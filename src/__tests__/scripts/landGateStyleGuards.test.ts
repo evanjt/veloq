@@ -147,8 +147,8 @@ describe('the landing gate plans a lane per CI check the landing touches', () =>
 
   it('lists only the always-on lanes for a change that reaches none of them', () => {
     const { root, base } = fixture();
-    write(root, 'src/features/feature.ts', 'export const feature = 2;\n');
-    commit(root, 'Change the feature');
+    write(root, 'docs/notes.txt', 'notes\n');
+    commit(root, 'Change the notes');
 
     const names = plannedLanes(root, base);
 

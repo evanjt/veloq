@@ -95,12 +95,17 @@ describe('insights page', () => {
     expect(container.querySelector('a[href="#/insights?type=strength"]')).toBeNull();
   });
 
-  it('links to the Fitness, Sections and Routes pages', () => {
+  it('links to the Fitness, Sections and Routes pages and the recent records list', () => {
     const { container } = page();
 
     const hrefs = [...container.querySelectorAll('#insights-links a')].map((link) =>
       link.getAttribute('href')
     );
-    expect(hrefs).toEqual(['#/fitness', '#/sections?ssort=visits', '#/routes']);
+    expect(hrefs).toEqual([
+      '#/fitness',
+      '#/sections?ssort=visits',
+      '#/routes',
+      '#/sections?recent=14',
+    ]);
   });
 });

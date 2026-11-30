@@ -52,6 +52,7 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: () => ({
     getPlannedEvents: () => mockEvents,
+    getNearbyPlaces: () => [],
     getRecordScreenData: () => undefined,
     syncCalendarEvents: jest.fn(),
     subscribe: (event: string, listener: Listener) => {

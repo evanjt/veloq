@@ -42,6 +42,8 @@ const CARD = summaryCardBundle({
     fitnessPrevious: 60,
     fitnessPreviousDate: OCT_8,
     form: 10,
+    formText: '+10',
+    formPreviousText: '+14',
     formTrend: '↓',
     formPrevious: 14,
     formPreviousDate: OCT_8,

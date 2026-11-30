@@ -141,14 +141,17 @@ describe('unflagging a section the detector called lift ground', () => {
     expect(onSectionRefresh).not.toHaveBeenCalled();
   });
 
-  vaultIt('does not ask when the engine is not up', async () => {
-    const { hook, onSectionRefresh } = await mountWith(null);
+  vaultIt(
+    'refreshes nothing when the engine is not up and the confirmed write is refused',
+    async () => {
+      const { hook, onSectionRefresh } = await mountWith(null);
 
-    await act(() => hook.result.current.handleUnflagLift());
+      await act(() => hook.result.current.handleUnflagLift());
+      await press('common.remove');
 
-    expect(Alert.alert).not.toHaveBeenCalled();
-    expect(onSectionRefresh).not.toHaveBeenCalled();
-  });
+      expect(onSectionRefresh).not.toHaveBeenCalled();
+    }
+  );
 
   it('does not refresh when the engine refuses the confirmed write', async () => {
     const setSectionIsLift = jest.fn(() => false);

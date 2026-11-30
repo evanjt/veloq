@@ -168,13 +168,14 @@ fn the_interval_body_queue_asks_for_every_named_row_and_the_demo_ones() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_stream_queue_reads_only_the_activity_row_for_an_upstream_id() {
+    // A demo key names no upstream activity, so no series can be fetched for it.
     let (_dir, engine) = library();
 
     let queue = engine.activities_missing_streams(u32::MAX).expect("queue");
 
     assert_eq!(
         sorted(queue.into_iter().map(|gap| gap.activity_id).collect()),
-        names(&["demo-x", "i1", "local-b", "local-r"])
+        names(&["i1", "local-b", "local-r"])
     );
 }
 

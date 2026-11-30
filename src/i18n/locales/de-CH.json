@@ -1407,7 +1407,8 @@
     "underPointRoute": "Route {{number}}",
     "underPointNoRoute": "Keiner Route zugeordnet",
     "underPointDrawn": "{{drawn}} von {{total}} eingezeichnet",
-    "underPointCount": "{{count}} unter dem Tipp",
+    "underPointCount_one": "{{count}} unter dem Tipp",
+    "underPointCount_other": "{{count}} unter dem Tipp",
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Route {{name}} öffnen",
     "underPointOpenSection": "Abschnitt {{name}} öffnen"
@@ -3768,10 +3769,6 @@
           "title": "Sicherig und Wiederherstellig",
           "why": "E Wiederherstellig ersetzt d Bibliothek uf em Handy, und d Sicherigsdateie lige det."
         },
-        "garmin": {
-          "title": "Garmin-Verbindig",
-          "why": "Dr Garmin-Schlüssel isch e Zuegangsberechtigung und bliibt uf em Handy."
-        },
         "clearCache": {
           "title": "Cache lösche",
           "why": "S Lösche vom Cache löscht Dateie uf em Handy, wo dä Browser nöd het."
@@ -3890,8 +3887,10 @@
       "rowMenu": "Zeilenaktionen"
     },
     "selectionExport": {
-      "saved": "In ZIP-Datei gespeicherte Dateien: {{count}}.",
-      "savedSkipped": "In ZIP-Datei gespeicherte Dateien: {{count}}. Ohne Datei übersprungen: {{names}}.",
+      "saved_one": "In ZIP-Datei gespeicherte Dateien: {{count}}.",
+      "saved_other": "In ZIP-Datei gespeicherte Dateien: {{count}}.",
+      "savedSkipped_one": "In ZIP-Datei gespeicherte Dateien: {{count}}. Ohne Datei übersprungen: {{names}}.",
+      "savedSkipped_other": "In ZIP-Datei gespeicherte Dateien: {{count}}. Ohne Datei übersprungen: {{names}}.",
       "none": "Keine Dateien zum Speichern. Ohne Datei übersprungen: {{names}}."
     },
     "routes": {
@@ -3990,12 +3989,17 @@
     "sections": {
       "acceptAll": "Alli akzeptiere",
       "acceptAllTitle": "Alli erkannte Abschnitt akzeptiere?",
-      "acceptAllBody": "Z akzeptierendi erkannti Abschnitt: {{count}}. Jede bliibt, wie er isch.",
-      "acceptAllCount": "Alli akzeptiere ({{count}} z prüefe)",
-      "acceptedAll": "Abschnitt akzeptiert: {{count}}",
+      "acceptAllBody_one": "Z akzeptierendi erkannti Abschnitt: {{count}}. Jede bliibt, wie er isch.",
+      "acceptAllBody_other": "Z akzeptierendi erkannti Abschnitt: {{count}}. Jede bliibt, wie er isch.",
+      "acceptAllCount_one": "Alli akzeptiere ({{count}} z prüefe)",
+      "acceptAllCount_other": "Alli akzeptiere ({{count}} z prüefe)",
+      "acceptedAll_one": "Abschnitt akzeptiert: {{count}}",
+      "acceptedAll_other": "Abschnitt akzeptiert: {{count}}",
       "accepted": "{{name}} akzeptiert",
-      "activitiesExcluded": "Usgschlosseni Aktivitäte: {{count}}",
-      "activitiesIncluded": "Iibezogeni Aktivitäte: {{count}}",
+      "activitiesExcluded_one": "Usgschlosseni Aktivitäte: {{count}}",
+      "activitiesExcluded_other": "Usgschlosseni Aktivitäte: {{count}}",
+      "activitiesIncluded_one": "Iibezogeni Aktivitäte: {{count}}",
+      "activitiesIncluded_other": "Iibezogeni Aktivitäte: {{count}}",
       "aheadBehind": "Vor oder hinder",
       "alongSection": "Entlang vom Abschnitt ({{unit}})",
       "average": "Durchschnitt",
@@ -4019,8 +4023,10 @@
       "includeActivities": "Aktivitäte iibezieh",
       "includeLaps": "Runde iibezieh",
       "laps": "Runde",
-      "lapsExcluded": "Usgschlosseni Runde: {{count}}",
-      "lapsIncluded": "Iibezogeni Runde: {{count}}",
+      "lapsExcluded_one": "Usgschlosseni Runde: {{count}}",
+      "lapsExcluded_other": "Usgschlosseni Runde: {{count}}",
+      "lapsIncluded_one": "Iibezogeni Runde: {{count}}",
+      "lapsIncluded_other": "Iibezogeni Runde: {{count}}",
       "latest": "Neuschti",
       "ledger": "Was sich gänderet het",
       "left": "Links",
@@ -4032,8 +4038,10 @@
       "liftGround": "Lift-Gländ",
       "match": "Übereistimmig",
       "merge": "Zämmefüehre",
-      "mergeBody": "Fahrte, wo usserhalb vom behaltene Abschnitt lige: {{count}}.",
-      "mergeCandidates": "Zämmefüehre ({{count}})",
+      "mergeBody_one": "Fahrte, wo usserhalb vom behaltene Abschnitt lige: {{count}}.",
+      "mergeBody_other": "Fahrte, wo usserhalb vom behaltene Abschnitt lige: {{count}}.",
+      "mergeCandidates_one": "Zämmefüehre ({{count}})",
+      "mergeCandidates_other": "Zämmefüehre ({{count}})",
       "mergeCandidatesLabel": "Abschnitt, mit dene dä zämmegfüehrt werde chönnt",
       "mergeTitle": "{{name}} i dä Abschnitt zämmefüehre?",
       "noCandidates": "Kein andere Abschnitt teilt gnueg Strecke für es Zämmefüehre.",
@@ -4092,7 +4100,8 @@
       "boundsDiscardBody": "D verschobene Ände sind nöd gspeicheret worde.",
       "boundsDiscardTitle": "D neue Ände verwärfe?",
       "boundsKeepEditing": "Wiiter bearbeite",
-      "boundsLaps": "Bim Speichere neu gmässeni Runde: {{count}}.",
+      "boundsLaps_one": "Bim Speichere neu gmässeni Runde: {{count}}.",
+      "boundsLaps_other": "Bim Speichere neu gmässeni Runde: {{count}}.",
       "boundsReset": "Grenze zrüggsetze",
       "boundsResetDone": "Grenze vo {{name}} zrüggsetzt",
       "boundsSave": "Speichere",
@@ -4107,8 +4116,10 @@
       "resetReference": "Referänz a d Erkennig zrüggeh",
       "useAsReference": "Die Fahrt als Referänz bruuche",
       "mergeDone": "{{name}} i dä Abschnitt zämmegfüehrt",
-      "mergeKept": "Behalte: {{name}}, {{length}}, {{count}} Durchfahrte",
-      "mergeLaps": "Uf dr behaltene Linie gmässeni Runde: {{count}}."
+      "mergeKept_one": "Behalte: {{name}}, {{length}}, {{count}} Durchfahrt",
+      "mergeKept_other": "Behalte: {{name}}, {{length}}, {{count}} Durchfahrte",
+      "mergeLaps_one": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
+      "mergeLaps_other": "Uf dr behaltene Linie gmässeni Runde: {{count}}."
     },
     "ranges": {
       "last90Days": "Letschti 90 Täg",
@@ -4149,7 +4160,8 @@
       "noneSaved": "Kei gspeicherti Trainigs",
       "failed": "S Handy het nöd gantwortet",
       "delete": "Lösche",
-      "deleted": "Trainigs glöscht: {{count}}",
+      "deleted_one": "Trainigs glöscht: {{count}}",
+      "deleted_other": "Trainigs glöscht: {{count}}",
       "undo": "Rückgängig",
       "recent": "Letschti Iiheite",
       "times": "{{times}}× gmacht",

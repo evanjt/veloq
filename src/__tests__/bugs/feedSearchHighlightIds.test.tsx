@@ -347,6 +347,10 @@ describe('feed search does not re-read the highlight bundle', () => {
       </QueryClientProvider>
     );
     await waitFor(() => expect(screen.getByTestId('home-activity-list')).toBeTruthy());
+    // The list draws more rows in a later batch timer, so the baseline is taken once that has run.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
     const before = renders;
 
     await act(() => {

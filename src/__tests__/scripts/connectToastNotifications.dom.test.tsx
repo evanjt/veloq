@@ -2,11 +2,13 @@
  * @jest-environment jsdom
  *
  * Scenario: the connect page's write toasts are Mantine notifications, with the kit's own
- * lifetimes, a hold while the pointer is over a toast, and an undo that runs once.
+ * lifetimes, a hold while the pointer is over a toast or keyboard focus is inside it, and an undo
+ * that runs once.
  *
  * Expected behaviour: a notice shows a toast with its message; undo runs once however often it is
  * pressed and removes the toast; a toast without undo lasts 6 s and one with undo 10 s; a toast
- * the pointer rests on stays past its lifetime.
+ * the pointer rests on, or that has focus inside it, stays past its lifetime, and when the hold
+ * ends the time left runs on.
  */
 
 import { notifications } from '@mantine/notifications';
@@ -81,6 +83,51 @@ describe('write toasts on Mantine notifications', () => {
     expect(screen.queryByText('Saved')).toBeTruthy();
     fireEvent.mouseLeave(toast);
     pass(7000);
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('holds an undo toast while keyboard focus is on it, then resumes the remainder', () => {
+    mount();
+    act(() => notify('Moved', { label: 'Undo', run: () => {} }));
+    pass(4000);
+    const button = screen.getByRole('button', { name: 'Undo' });
+    act(() => button.focus());
+    pass(20_000);
+    expect(screen.queryByText('Moved')).toBeTruthy();
+    act(() => button.blur());
+    pass(5900);
+    expect(screen.queryByText('Moved')).toBeTruthy();
+    pass(1000);
+    expect(screen.queryByText('Moved')).toBeNull();
+  });
+
+  it('keeps a toast held while the pointer is over it and focus is inside it', () => {
+    mount();
+    act(() => notify('Saved', { label: 'Undo', run: () => {} }));
+    const toast = screen.getByText('Saved').closest('[role="alert"]') as HTMLElement;
+    fireEvent.mouseEnter(toast);
+    act(() => screen.getByRole('button', { name: 'Undo' }).focus());
+    fireEvent.mouseLeave(toast);
+    pass(20_000);
+    expect(screen.queryByText('Saved')).toBeTruthy();
+    act(() => screen.getByRole('button', { name: 'Undo' }).blur());
+    pass(9900);
+    expect(screen.queryByText('Saved')).toBeTruthy();
+    pass(1000);
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('holds a plain toast while focus is on its close button', () => {
+    mount();
+    act(() => notify('Saved'));
+    const close = screen.getByRole('button', { name: 'Dismiss' });
+    act(() => close.focus());
+    pass(20_000);
+    expect(screen.queryByText('Saved')).toBeTruthy();
+    act(() => close.blur());
+    pass(5900);
+    expect(screen.queryByText('Saved')).toBeTruthy();
+    pass(1000);
     expect(screen.queryByText('Saved')).toBeNull();
   });
 

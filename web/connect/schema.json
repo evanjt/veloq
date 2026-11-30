@@ -16545,10 +16545,12 @@
           "type": "boolean"
         },
         "recentRecordDays": {
-          "type": "number"
+          "type": "number",
+          "unit": "day"
         },
         "recentRecordMinOutings": {
-          "type": "number"
+          "type": "number",
+          "unit": "count"
         }
       },
       "required": [
@@ -20417,8 +20419,5 @@
       "type": "number"
     }
   },
-  "unitless": [
-    "FfiSectionFilters.recentRecordDays",
-    "FfiSectionFilters.recentRecordMinOutings"
-  ]
+  "unitless": []
 }

@@ -64,10 +64,16 @@ describe('the gather path reads the sports the recording preferences published',
       getEngine: () => mockEngine,
       isEngineReady: () => true,
     }));
+    jest.doMock('veloqrs', () =>
+      require('./__shared__/veloqrsStub').withOverrides(
+        require('./__shared__/veloqrsStub').namespacesOver(() => mockEngine)
+      )
+    );
   });
 
   afterEach(() => {
     jest.dontMock('@/shared/native/engine');
+    jest.doMock('veloqrs', () => require('./__shared__/veloqrsStub').withOverrides());
   });
 
   function gatherWith(types: string[]) {

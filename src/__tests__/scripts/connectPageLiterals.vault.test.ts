@@ -23,6 +23,7 @@ const NOT_TEXT = new Set([
   'Swimming',
   'Esc',
   'Escape',
+  'Enter',
   'ArrowRight',
   'ArrowLeft',
   'currentColor',

@@ -820,11 +820,11 @@ export const activities = {
   getActivityDetailData: jest.fn(),
 };
 
-/** The section delegates a screen test feeds its own answer through `withOverrides`. */
+/** The section delegates, answering what the closed handle does: empty lists and `false` for a write. */
 export const sections = {
   getRetiredMapData: jest.fn(),
   getSectionCount: jest.fn(),
-  getSectionSummaries: jest.fn(),
+  getSectionSummaries: jest.fn(() => ({ totalCount: 0, summaries: [] })),
   getFilteredSectionSummaries: jest.fn(),
   getSectionById: jest.fn(),
   setSectionName: jest.fn(),
@@ -832,22 +832,22 @@ export const sections = {
   getNamedCorridors: jest.fn(),
   removeNamedCorridor: jest.fn(),
   getSectionPerformances: jest.fn(),
-  getWorkoutSections: jest.fn(),
+  getWorkoutSections: jest.fn(() => []),
   excludeActivityFromSection: jest.fn(),
   includeActivityInSection: jest.fn(),
   getExcludedActivityIds: jest.fn(),
-  excludeSectionLap: jest.fn(),
-  includeSectionLap: jest.fn(),
+  excludeSectionLap: jest.fn(() => false),
+  includeSectionLap: jest.fn(() => false),
   getSectionGeometryVersionPolyline: jest.fn(),
-  unpinSection: jest.fn(),
+  unpinSection: jest.fn(() => false),
   getSectionDetailData: jest.fn(),
   getSectionDetailPerformance: jest.fn(),
   loadSectionDetailPerformance: jest.fn(),
   getSectionsByType: jest.fn(),
   createSectionFromIndices: jest.fn(),
   deleteSection: jest.fn(),
-  disableSection: jest.fn(),
-  enableSection: jest.fn(),
+  disableSection: jest.fn(() => false),
+  enableSection: jest.fn(() => false),
   runSectionBoundsEdit: jest.fn(),
   getSectionExtensionTrack: jest.fn(),
   indexNewActivity: jest.fn(),
@@ -885,11 +885,14 @@ export const previewClient = createPreviewClientStub();
 export function namespacesOver(source: () => unknown): Record<string, Record<string, unknown>> {
   const over = (closed: Record<string, unknown>) =>
     Object.fromEntries(
-      Object.keys(closed).map((name) => [
+      Object.entries(closed).map(([name, closedCall]) => [
         name,
         jest.fn((...args: unknown[]) => {
           const fake = source() as Record<string, unknown> | null | undefined;
-          const method = fake?.[name];
+          // No engine at all is the closed handle, which answers as the closed
+          // namespace does; an engine that lacks the method is the fake's gap.
+          if (fake == null) return (closedCall as (...a: unknown[]) => unknown)(...args);
+          const method = fake[name];
           if (typeof method !== 'function') throw new TypeError(`${name} is not a function`);
           return method.apply(fake, args);
         }),

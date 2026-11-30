@@ -16,6 +16,12 @@ const mockEngine = {
   triggerRefresh: jest.fn(),
 };
 
+jest.mock('veloqrs', () =>
+  require('../__shared__/veloqrsStub').withOverrides({
+    settings: require('../__shared__/veloqrsStub').namespacesOver(() => mockEngine).settings,
+  })
+);
+
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: () => mockEngine,

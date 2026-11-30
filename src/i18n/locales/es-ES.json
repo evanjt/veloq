@@ -194,7 +194,9 @@
       "unflagLiftBody": "El detector marcó esto como terreno de remonte. Quitar la marca no se puede deshacer.",
       "boundsDiscardBody": "Los extremos que has movido no se han guardado.",
       "boundsDiscardTitle": "¿Descartar los nuevos extremos?",
-      "boundsLaps": "Vueltas medidas de nuevo al guardar: {{count}}."
+      "boundsLaps_one": "Vueltas medidas de nuevo al guardar: {{count}}.",
+      "boundsLaps_many": "Vueltas medidas de nuevo al guardar: {{count}}.",
+      "boundsLaps_other": "Vueltas medidas de nuevo al guardar: {{count}}."
     },
     "insights": {
       "category": {

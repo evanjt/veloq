@@ -48,6 +48,12 @@ jest.mock('@/features/maps/lib/mapSurfacePatch', () => {
   };
 });
 
+const mockSetOwnParams = jest.fn();
+
+jest.mock('@/shared/app/useSetOwnParams', () => ({
+  useSetOwnParams: () => mockSetOwnParams,
+}));
+
 const mockClearHeatmapView = jest.fn();
 
 jest.mock('@/features/maps/lib/heatmapGeneration', () => ({
@@ -204,6 +210,35 @@ describe('RegionalMapView', () => {
     } finally {
       useHeatmapPreference.setState({ sectionsVisible: true });
     }
+  });
+
+  /**
+   * Scenario: the athlete closes a linked section's popup, then taps Show on map
+   * for the same section again.
+   *
+   * Expected behaviour: closing the popup clears the link, and the same section
+   * opens again once the link names it anew.
+   */
+  it('opens a linked section again after its popup is closed and the link is taken anew', async () => {
+    const view = await renderRegional({ selectSectionId: 'sec-1' });
+
+    await fireEvent.press(screen.getByTestId('section-popup-close'));
+
+    expect(screen.queryByTestId('section-popup')).toBeNull();
+    expect(mockSetOwnParams).toHaveBeenCalledWith({ section: undefined });
+
+    await view.rerender(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+      </SafeAreaProvider>
+    );
+    await view.rerender(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <RegionalMapView activities={[activity('a1'), activity('a2')]} selectSectionId="sec-1" />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByTestId('section-popup')).toBeTruthy();
   });
 
   vaultIt('opens no section popup without a section in the link', async () => {

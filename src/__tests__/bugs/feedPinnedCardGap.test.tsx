@@ -244,3 +244,11 @@ describe('feed settings control', () => {
     }
   );
 });
+
+describe('feed list under the native header', () => {
+  it('lets iOS inset the list by the header and its search field', async () => {
+    await renderFeed();
+    const list = screen.getByTestId('home-activity-list');
+    expect(list.props.contentInsetAdjustmentBehavior).toBe('automatic');
+  });
+});

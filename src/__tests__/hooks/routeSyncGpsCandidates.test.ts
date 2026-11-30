@@ -78,6 +78,7 @@ describe('the tracks a route sync owes', () => {
         getActivityCount: () => 1,
         getStats: () => ({ libraryCount: 3 }),
         getGpsFetchCandidates: mockGetGpsFetchCandidates,
+        getFeedCards: mockGetFeedCards,
         getUnprocessedStrengthIds: () => [],
         batchFetchOwedFitFiles: () => 0,
         pollSectionDetection: () => 'idle',

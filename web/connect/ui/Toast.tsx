@@ -1,6 +1,6 @@
 // Toasts with an optional undo action, drawn as Mantine notifications. A toast stays until
-// dismissed or its lifetime ends, the lifetime pauses while the pointer is over it, and undo is a
-// real button that runs once.
+// dismissed or its lifetime ends, the lifetime pauses while the pointer is over it or keyboard
+// focus is inside it, and undo is a real button that runs once.
 
 import { Group } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
@@ -14,6 +14,49 @@ const ToastContext = createContext<Notify>(() => {});
 
 /** Marks the toast's root so a test or a page script can find it; the notification's data type names no data attribute. */
 const TOAST_PART = { 'data-kit': 'toast' } as object;
+
+type Hold = 'pointer' | 'focus';
+
+/**
+ * The one clock of a toast. It runs its lifetime once, and each hold stops it: the pointer over
+ * the toast, or keyboard focus inside it. A stopped clock keeps the time left, so the toast lasts
+ * as long after the hold as it had before.
+ */
+function toastClock(lifetimeMs: number, onEnd: () => void) {
+  const holds = new Set<Hold>();
+  let left = lifetimeMs;
+  let since = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    if (timer !== undefined || holds.size > 0) return;
+    since = Date.now();
+    timer = setTimeout(() => {
+      timer = undefined;
+      onEnd();
+    }, left);
+  };
+  const stop = () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    left -= Date.now() - since;
+  };
+  return {
+    start: run,
+    hold(by: Hold) {
+      holds.add(by);
+      stop();
+    },
+    release(by: Hold) {
+      holds.delete(by);
+      run();
+    },
+    cancel() {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
 
 export const useToast = () => useContext(ToastContext);
 
@@ -48,14 +91,27 @@ export function ToastProvider({
         notifications.hide(id);
         undo?.run();
       };
+      const clock = toastClock(
+        toastLifetime(undo ? { id: 0, message, undo } : { id: 0, message }),
+        () => notifications.hide(id)
+      );
       notifications.show({
         id,
         message: <ToastBody message={message} undo={undo} onUndo={onUndo} />,
-        autoClose: toastLifetime(undo ? { id: 0, message, undo } : { id: 0, message }),
+        autoClose: false,
+        onClose: () => clock.cancel(),
         ...TOAST_PART,
+        onMouseEnter: () => clock.hold('pointer'),
+        onMouseLeave: () => clock.release('pointer'),
+        onFocus: () => clock.hold('focus'),
+        onBlur: (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            clock.release('focus');
+        },
         withCloseButton: true,
         closeButtonProps: { 'aria-label': dismissLabel },
       });
+      clock.start();
     },
     [dismissLabel]
   );

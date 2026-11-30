@@ -126,7 +126,6 @@
     "connectPage.fitness.effortSport": "Word or phrase spelled the same in Danish.",
     "connectPage.recordings.upload": "Word or phrase spelled the same in Danish.",
     "connectPage.routes.type": "Word or phrase spelled the same in Danish.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.columns.sport": "Word or phrase spelled the same in Danish.",
     "connectPage.fitness.sport": "Word or phrase spelled the same in Danish.",
     "exerciseLabels.inchworm": "Gym exercise name used as written in English.",
@@ -161,8 +160,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Danish word or phrase with the same spelling.",
     "exerciseLabels.donkey_calf_raise": "Gym exercise name used as written in English.",
     "exerciseLabels.farmers_walk": "Gym exercise name used as written in English.",
@@ -208,7 +205,11 @@
     "exerciseLabels.squat_thrusts": "Gym exercise name used as written in English.",
     "exerciseLabels.donkey_kick": "Gym exercise name used as written in English.",
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
-    "exerciseLabels.front_squat": "Gym exercise name used as written in English."
+    "exerciseLabels.front_squat": "Gym exercise name used as written in English.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "de-CH": {
     "activity.stats.maxLabel": "Abbreviation of the German label with the same spelling.",
@@ -324,7 +325,6 @@
     "connectPage.recordings.upload": "Word or phrase spelled the same in German.",
     "connectPage.settings.name": "Word or phrase spelled the same in German.",
     "connectPage.routes.sortName": "Word or phrase spelled the same in German.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.columns.name": "Word or phrase spelled the same in German.",
     "connectPage.settings.options.system": "German word or phrase with the same spelling.",
     "connectPage.settings.options.auto": "Abbreviation of the German label with the same spelling.",
@@ -347,7 +347,6 @@
     "connectPage.fitness.tabTrends": "Established loanword with the same spelling.",
     "connectPage.fitness.wellnessLanes": "Established loanword with the same spelling.",
     "connectPage.insights.category.fitness_milestone": "Same word in this language.",
-    "connectPage.routes.lift": "German word, spelled as in English.",
     "connectPage.routes.name": "Word or phrase spelled the same in German.",
     "connectPage.routes.version": "German word or phrase with the same spelling.",
     "connectPage.sections.status": "German word or phrase with the same spelling.",
@@ -362,11 +361,13 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "German word or phrase with the same spelling.",
     "remoteLink.renameLabel": "German word or phrase with the same spelling.",
-    "connectPage.preview.renameLabel": "German word or phrase with the same spelling."
+    "connectPage.preview.renameLabel": "German word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "de-DE": {
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
@@ -509,7 +510,6 @@
     "connectPage.settings.backup": "Word or phrase spelled the same in German.",
     "connectPage.settings.name": "Word or phrase spelled the same in German.",
     "connectPage.routes.sortName": "Word or phrase spelled the same in German.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.settings.rows.backup": "Word or phrase spelled the same in German.",
     "connectPage.columns.name": "Word or phrase spelled the same in German.",
     "connectPage.settings.options.system": "German word or phrase with the same spelling.",
@@ -533,7 +533,6 @@
     "connectPage.fitness.tabTrends": "Established loanword with the same spelling.",
     "connectPage.fitness.wellnessLanes": "Established loanword with the same spelling.",
     "connectPage.insights.category.fitness_milestone": "Same word in this language.",
-    "connectPage.routes.lift": "German word, spelled as in English.",
     "connectPage.routes.name": "Word or phrase spelled the same in German.",
     "connectPage.routes.version": "German word or phrase with the same spelling.",
     "connectPage.sections.status": "German word or phrase with the same spelling.",
@@ -548,11 +547,13 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "German word or phrase with the same spelling.",
     "remoteLink.renameLabel": "German word or phrase with the same spelling.",
-    "connectPage.preview.renameLabel": "German word or phrase with the same spelling."
+    "connectPage.preview.renameLabel": "German word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "es-419": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -640,7 +641,6 @@
     "connectPage.title": "Product name.",
     "thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "exerciseLabels.thrusters": "Gym exercise name used as written in English.",
     "exerciseLabels.burpee": "Gym exercise name used as written in English.",
     "connectPage.keys.control": "Keyboard key label.",
@@ -652,15 +652,17 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Spanish word or phrase with the same spelling.",
     "exerciseLabels.muscle_up": "Gym exercise name used as written in English.",
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
     "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
-    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling."
+    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "es-ES": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -753,7 +755,6 @@
     "connectPage.title": "Product name.",
     "thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "exerciseLabels.thrusters": "Gym exercise name used as written in English.",
     "exerciseLabels.burpee": "Gym exercise name used as written in English.",
     "connectPage.keys.control": "Keyboard key label, the same abbreviation in Spanish.",
@@ -765,15 +766,17 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Spanish word or phrase with the same spelling.",
     "exerciseLabels.muscle_up": "Gym exercise name used as written in English.",
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
     "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
-    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling."
+    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "es": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -859,7 +862,6 @@
     "connectPage.title": "Product name.",
     "thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "exerciseLabels.thrusters": "Gym exercise name used as written in English.",
     "exerciseLabels.burpee": "Gym exercise name used as written in English.",
     "connectPage.keys.control": "Keyboard key label.",
@@ -870,15 +872,17 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Spanish word or phrase with the same spelling.",
     "exerciseLabels.muscle_up": "Gym exercise name used as written in English.",
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
     "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
-    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling."
+    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "fr": {
     "feed.filter.distance": "French word or phrase with the same spelling.",
@@ -1093,8 +1097,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "French word or phrase with the same spelling.",
     "exerciseLabels.criss_cross": "Gym exercise name used as written in English.",
     "exerciseLabels.double_crunch": "Gym exercise name used as written in English.",
@@ -1113,7 +1115,12 @@
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
     "exerciseLabels.hip_drop": "Gym exercise name used as written in English.",
     "connectPage.compare.byDistance": "French word or phrase with the same spelling.",
-    "connectPage.compare.series.cadence": "French word or phrase with the same spelling."
+    "connectPage.compare.series.cadence": "French word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.strength.records": "Word spelled the same in this language."
   },
   "it": {
     "activity.stats.maxLabel": "Abbreviation of the Italian label with the same spelling.",
@@ -1222,7 +1229,6 @@
     "connectPage.fitness.effortSport": "Word or phrase spelled the same in Italian.",
     "connectPage.strength.colVolume": "Word or phrase spelled the same in Italian.",
     "connectPage.settings.backup": "Word or phrase spelled the same in Italian.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.settings.rows.backup": "Word or phrase spelled the same in Italian.",
     "connectPage.settings.phoneOnly.account.title": "Word or phrase spelled the same in Italian.",
     "connectPage.columns.sport": "Word or phrase spelled the same in Italian.",
@@ -1252,8 +1258,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Italian word or phrase with the same spelling.",
     "exerciseLabels.donkey_calf_raise": "Gym exercise name used as written in English.",
     "exerciseLabels.criss_cross": "Gym exercise name used as written in English.",
@@ -1308,7 +1312,11 @@
     "exerciseLabels.bear_hug_squat": "Gym exercise name used as written in English.",
     "exerciseLabels.front_squat": "Gym exercise name used as written in English.",
     "exerciseLabels.hip_drop": "Gym exercise name used as written in English.",
-    "exerciseLabels.y_fly": "Gym exercise name used as written in English."
+    "exerciseLabels.y_fly": "Gym exercise name used as written in English.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "ja": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1360,7 +1368,6 @@
     "connectPage.facts.hrv": "Conventional training or recording abbreviation.",
     "thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.fitness.hrv": "Conventional training or recording abbreviation.",
     "connectPage.keys.control": "Keyboard key name.",
     "connectPage.settings.thresholds.fields.ftp": "Conventional training or recording abbreviation.",
@@ -1368,7 +1375,8 @@
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words."
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "nl": {
     "backup.carrierGoogleDrive": "Service and product names.",
@@ -1544,7 +1552,6 @@
     "connectPage.recordings.upload": "Word or phrase spelled the same in Dutch.",
     "connectPage.routes.routes": "Word or phrase spelled the same in Dutch.",
     "connectPage.routes.type": "Word or phrase spelled the same in Dutch.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.settings.phoneOnly.account.title": "Word or phrase spelled the same in Dutch.",
     "connectPage.settings.values.routes": "Word or phrase spelled the same in Dutch.",
     "connectPage.columns.sport": "Word or phrase spelled the same in Dutch.",
@@ -1577,7 +1584,6 @@
     "connectPage.live.set": "Dutch word or phrase with the same spelling.",
     "connectPage.palette.groups.recent": "Dutch word or phrase with the same spelling.",
     "connectPage.palette.groups.route": "Dutch word or phrase with the same spelling.",
-    "connectPage.routes.lift": "Dutch word or phrase with the same spelling.",
     "connectPage.routes.records": "Dutch word or phrase with the same spelling.",
     "connectPage.sections.overlap": "Dutch word or phrase with the same spelling.",
     "connectPage.sections.sport": "Dutch word or phrase with the same spelling.",
@@ -1597,8 +1603,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Dutch word or phrase with the same spelling.",
     "exerciseLabels.farmers_walk": "Gym exercise name used as written in English.",
     "exerciseLabels.overhead_carry": "Gym exercise name used as written in English.",
@@ -1742,7 +1746,12 @@
     "exerciseLabels.reverse_mountain_climber": "Gym exercise name used as written in English.",
     "exerciseLabels.reverse_plank": "Gym exercise name used as written in English.",
     "exerciseLabels.squat_jump": "Gym exercise name used as written in English.",
-    "connectPage.compare.map": "Dutch word or phrase with the same spelling."
+    "connectPage.compare.map": "Dutch word or phrase with the same spelling.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.strength.records": "Word spelled the same in this language."
   },
   "pl": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1838,7 +1847,6 @@
     "thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
     "connectPage.fitness.effortSport": "Word or phrase spelled the same in Polish.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.columns.sport": "Word or phrase spelled the same in Polish.",
     "connectPage.fitness.sport": "Word or phrase spelled the same in Polish.",
     "connectPage.settings.options.auto": "Abbreviation of the Polish label with the same spelling.",
@@ -1855,8 +1863,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Polish word or phrase with the same spelling.",
     "exerciseLabels.hollow_rock": "Gym exercise name used as written in English.",
     "exerciseLabels.toes_to_bar": "Gym exercise name used as written in English.",
@@ -1873,7 +1879,11 @@
     "exerciseLabels.renegade_row": "Gym exercise name used as written in English.",
     "exerciseLabels.wall_ball": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "exerciseLabels.pull_apart": "Gym exercise name used as written in English."
+    "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "pt-BR": {
     "activity.stats.maxLabel": "Abbreviation of the Brazilian Portuguese label with the same spelling.",
@@ -1975,7 +1985,6 @@
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
     "connectPage.strength.colVolume": "Word or phrase spelled the same in Portuguese.",
     "connectPage.settings.backup": "Word or phrase spelled the same in Portuguese.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.settings.rows.backup": "Word or phrase spelled the same in Portuguese.",
     "exerciseLabels.snatch": "Gym exercise name used as written in English.",
     "exerciseLabels.thrusters": "Gym exercise name used as written in English.",
@@ -1990,8 +1999,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Portuguese word or phrase with the same spelling.",
     "exerciseLabels.criss_cross": "Gym exercise name used as written in English.",
     "exerciseLabels.roll_up": "Gym exercise name used as written in English.",
@@ -2011,7 +2018,11 @@
     "exerciseLabels.the_teaser": "Gym exercise name used as written in English.",
     "exerciseLabels.leg_press": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "exerciseLabels.pull_apart": "Gym exercise name used as written in English."
+    "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "pt": {
     "activity.stats.maxLabel": "Abbreviation of the Portuguese label with the same spelling.",
@@ -2127,8 +2138,6 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.seconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "Portuguese word or phrase with the same spelling.",
     "exerciseLabels.criss_cross": "Gym exercise name used as written in English.",
     "exerciseLabels.roll_up": "Gym exercise name used as written in English.",
@@ -2148,7 +2157,11 @@
     "exerciseLabels.the_teaser": "Gym exercise name used as written in English.",
     "exerciseLabels.leg_press": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "exerciseLabels.pull_apart": "Gym exercise name used as written in English."
+    "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
+    "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
+    "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   },
   "zh-Hans": {
     "backgroundJobs.progressPercent": "Numeric percentage template.",
@@ -2189,7 +2202,6 @@
     "connectPage.facts.hrv": "Conventional training or recording abbreviation.",
     "thresholds.fields.ftp": "Conventional training or recording abbreviation.",
     "remoteLink.wrote": "Placeholders and a colon only, the same in this language.",
-    "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.fitness.hrv": "Conventional training or recording abbreviation.",
     "connectPage.keys.control": "Keyboard key name.",
     "connectPage.settings.thresholds.fields.ftp": "Conventional training or recording abbreviation.",
@@ -2197,6 +2209,7 @@
     "strength.focus.repsAt": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
-    "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words."
+    "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
   }
 }

@@ -10,7 +10,8 @@
 //! the cold detect and that rode its ground, a ride elsewhere in the library
 //! that synced beside it is never listed, one of
 //! them names the rides it was pending across, and a ledger built across an
-//! app restart still carries what arrived before it.
+//! app restart still carries the arrivals before it that rode its ground. A
+//! change fired by a neighbour's cut that no arrival rode names nothing.
 
 #![cfg(feature = "synthetic")]
 
@@ -148,12 +149,10 @@ fn a_fired_change_lists_the_activities_around_it() {
         .map(|a| a.id.as_str())
         .collect();
     let mut pended = false;
+    let mut named_any = false;
     for (firing_step, changes) in &fired {
         for (kind, around) in changes {
-            assert!(
-                !around.is_empty(),
-                "a fired {kind} names what was around it"
-            );
+            named_any |= !around.is_empty();
             let named: BTreeSet<&str> = around.iter().map(String::as_str).collect();
             assert!(
                 named.is_subset(&after_cold),
@@ -162,6 +161,10 @@ fn a_fired_change_lists_the_activities_around_it() {
             pended |= !named.is_subset(firing_step);
         }
     }
+    assert!(
+        named_any,
+        "a fired change that arrivals rode names what was around it"
+    );
     assert!(
         pended,
         "a change pending across single rides names the rides before the one it fired on"
@@ -172,29 +175,33 @@ fn a_fired_change_lists_the_activities_around_it() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn attribution_survives_a_restart() {
     let corpus = corpus();
-    let [_, before_restart, after_restart @ ..] = corpus.bucket_d_delta.as_slice() else {
+    // The first two rides of the last bucket come before the restart and the
+    // next two after it. Only the first rides the ground of the change the
+    // third fires; the second is elsewhere and is not listed.
+    let [on_ground, _, after_restart @ ..] = corpus.bucket_d_delta.as_slice() else {
         panic!("the last bucket holds six rides");
     };
     let dir = TempDir::new().unwrap();
     {
         let mut engine = open(&dir);
         through_c(&mut engine, &corpus);
-        ride(&mut engine, &corpus.bucket_d_delta[0]);
-        ride(&mut engine, before_restart);
+        for a in &corpus.bucket_d_delta[..2] {
+            ride(&mut engine, a);
+        }
     }
     let mut engine = open(&dir);
-    let fired: Fired = after_restart[..2]
+    let fired: Fired = after_restart[..1]
         .iter()
         .flat_map(|a| ride(&mut engine, a))
         .collect();
 
     assert!(
         !fired.is_empty(),
-        "a change pending across the restart fires on the second ride after it"
+        "a change pending across the restart fires on the first ride after it"
     );
     for (kind, around) in &fired {
         assert!(
-            around.contains(&before_restart.id),
+            around.contains(&on_ground.id),
             "the arrival before the restart is still around the {kind}: {around:?}"
         );
     }

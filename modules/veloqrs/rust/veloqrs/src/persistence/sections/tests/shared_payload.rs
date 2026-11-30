@@ -229,9 +229,12 @@ fn fixed_section(id: &str, latitude: f64, members: &[&str]) -> FrequentSection {
 /// row held its section by value and was never ranked. A shared payload must
 /// not move a byte. The digest was retaken when a section gained the field that
 /// says which way its line reads its reference range; the encoding names its
-/// fields, so a blob written before it decodes with the field forwards.
+/// fields, so a blob written before it decodes with the field forwards. It was
+/// retaken again when the churn-damping parameters dropped their dissolve-pressure
+/// threshold; a blob carrying that key still restores, which the registry test
+/// `a_blob_carrying_a_dropped_damping_parameter_reads_back` pins.
 const FIXED_REGISTRY_SHA256: &str =
-    "9e1c860228b2ce4d7ba8b3b33511f9e0e9c387cb08a10c510a6e9e85ba274b6b";
+    "3b24dce0fda9928844cf1b77d4a41c5c97ed1f268e57c1c38dab1338774edc63";
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]

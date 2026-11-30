@@ -26,6 +26,17 @@ onFlowComplete:
               visible: "(?i)discard"
             commands:
               - tapOn: "(?i)discard"
+        # The session leaves the switch on, and a later flow that starts a
+        # weight training entry expects the plain form, so it is turned off.
+        - runFlow:
+            file: helpers/open-experimental-page.yaml
+        - scrollUntilVisible:
+            element:
+              id: "experimental-switch-strengthRecorder"
+            direction: DOWN
+            timeout: 20000
+        - tapOn:
+            id: "experimental-switch-strengthRecorder"
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml
@@ -110,16 +121,32 @@ onFlowComplete:
 - takeScreenshot: "screenshots/strength-session"
 
 # The handle is a pan gesture, and a drop groups only over the middle half of
-# a card. The two past exercises sit at fixed heights before any set is added,
-# so the second handle is near the bottom of the screen and a swipe in screen
-# fractions carries it about 1450 px up, to the first card's middle. A slow
-# duration keeps the swipe from flinging the list.
+# a card. The two past exercises sit at fixed heights before any set is added.
+# On Android the second handle is near the bottom of the screen, and a swipe in
+# screen fractions carries it about 1450 px up, to the first card's middle. On
+# an iPhone Pro Max it sits at 60% of the height. The drop point is the dragged
+# card's middle, so the swipe has to carry it one card's height and a half up,
+# 38% of the height. A swipe that ends higher or lower reorders the cards
+# instead of grouping them.
+# A slow duration keeps the swipe from flinging the list.
 - assertVisible:
     id: "strength-exercise-1-handle"
-- swipe:
-    start: 13%,84%
-    end: 13%,21%
-    duration: 1500
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - swipe:
+          start: 13%,84%
+          end: 13%,21%
+          duration: 1500
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 10%,60%
+          end: 10%,22%
+          duration: 1500
 - waitForAnimationToEnd:
     timeout: 1500
 - takeScreenshot: "screenshots/strength-grouped"
@@ -129,10 +156,11 @@ onFlowComplete:
 - tapOn:
     id: "strength-set-0-0-reps-plus"
 # The first past group opens its bench sets at 5 reps. A stepper that does not
-# step leaves the reading at 5, which fails here.
+# step leaves the reading at 5, which fails here. Android reads the label with
+# the value, iOS reads the value alone.
 - assertVisible:
     id: "strength-set-0-0-reps-value"
-    text: "reps, 6"
+    text: "(reps, )?6"
 - takeScreenshot: "screenshots/strength-reps-stepped"
 
 - tapOn:

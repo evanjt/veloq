@@ -760,6 +760,9 @@ function FeedScreenContent() {
         ListEmptyComponent={renderListEmpty}
         ListFooterComponent={renderFooter}
         contentContainerStyle={listContentStyle}
+        // The native header and its stacked search field draw over the list on iOS, so the
+        // system insets the first card below them.
+        contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         refreshControl={refreshControl}

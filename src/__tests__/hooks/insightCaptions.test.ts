@@ -151,6 +151,8 @@ describe('insight card captions', () => {
         previousPace: 4.0,
         gainPercent: 5,
         deltaSeconds: 12,
+        latestPaceMetricText: '3:58',
+        previousPaceMetricText: '4:10',
         latestDate: NOW / 1000,
         previousDate: NOW / 1000 - 20 * DAY,
         sampleCount: 6,

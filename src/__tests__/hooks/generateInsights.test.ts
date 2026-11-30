@@ -305,12 +305,14 @@ describe('generateInsights', () => {
             previousDate: BigInt(500),
             gainPercent: (20 / 280) * 100,
             deltaSeconds: 20,
+            latestPaceMetricText: '4:40',
+            previousPaceMetricText: '5:00',
           },
         },
         mockT
       );
       const pace = result.find((i) => i.id === 'fitness_milestone-pace');
-      expect(pace!.title).toContain('delta: 20s/km');
+      expect(pace!.title).toContain('delta: units.secondsValue {value: 20}/km');
     });
 
     it('does not generate pace insight when pace got worse', () => {
@@ -340,12 +342,14 @@ describe('generateInsights', () => {
             previousDate: BigInt(500),
             gainPercent: 10,
             deltaSeconds: 100 - 100 / 1.1,
+            latestPaceMetricText: '1:31',
+            previousPaceMetricText: '1:40',
           },
         },
         mockT
       );
       const swim = result.find((i) => i.id === 'fitness_milestone-swim-pace');
-      expect(swim!.title).toContain('delta: 9s/100m');
+      expect(swim!.title).toContain('delta: units.secondsValue {value: 9}/100m');
     });
   });
 

@@ -23,6 +23,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 
 import { normaliseFingerprint, proof } from '../../../web/connect/link';
+import { LIST_PANE_WIDTH } from '../../../web/connect/ui/listPane';
 import vectors from '../../../modules/veloqrs/rust/veloqrs/tests/fixtures/track_codec_vectors.json';
 import { greyPng } from '../__shared__/headlessMapPage';
 import {
@@ -140,6 +141,22 @@ async function scriptFor(overrides: Partial<Script> = {}): Promise<Script> {
     results: {
       ...demoResults(),
       'feed.page': FEED_PAGE,
+      'activity.preview': {
+        id: 'ride-1',
+        name: 'Ridgeline loop',
+        sportType: 'Ride',
+        date: Date.parse('2026-03-02T07:30:00Z') / 1000,
+        distanceMeters: 42_300,
+        movingTimeSecs: 5_400,
+        elevationGainM: 640,
+        avgHr: 142,
+        avgPower: 188,
+        trainingLoad: 71,
+        track: RIDE_LINE,
+        profile: [],
+        sections: [],
+        route: null,
+      },
       'activity.summary': {
         movingTime: 5_400,
         elapsedTime: 5_700,
@@ -354,7 +371,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         'status'
       );
 
-      await connect.evaluate(`document.querySelector('#connection .chip').click()`);
+      await connect.evaluate(
+        `(() => { const chip = document.querySelector('#connection .chip'); chip.focus(); chip.click(); })()`
+      );
       await connect.until(
         `[...document.querySelectorAll('#connection-details dd')].some((dd) => dd.textContent === 'Direct, on the same network')`
       );
@@ -981,22 +1000,51 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.evaluate(`location.hash = '#/map'`);
       await connect.until(`document.querySelectorAll('#map-list tbody tr').length > 1`);
 
-      const boxes = await connect.evaluate<{ canvas: number[]; content: number[]; rail: number }>(
+      const boxes = await connect.evaluate<{
+        canvas: number[];
+        content: number[];
+        rail: number;
+        rem: number;
+      }>(
         `(() => {
           const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
           return {
             canvas: box(document.querySelector('.map-canvas')),
             content: box(document.getElementById('content')),
             rail: document.getElementById('rail').getBoundingClientRect().width,
+            rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
           };
         })()`
       );
-      expect(boxes.canvas).toEqual(boxes.content);
-      expect(boxes.rail).toBe(56);
-      const panel = await connect.evaluate<{ left: number; top: number; width: number }>(
-        `(() => { const r = document.getElementById('map-list').getBoundingClientRect(); const c = document.getElementById('content').getBoundingClientRect(); return { left: r.left - c.left, top: r.top - c.top, width: r.width }; })()`
+      const [canvasLeft, canvasTop, canvasWidth, canvasHeight] = boxes.canvas as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const [contentLeft, contentTop, contentWidth, contentHeight] = boxes.content as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      // The map's sidebar starts folded to the rail, 3.5rem wide, and the root size is fluid.
+      expect(boxes.rail).toBeCloseTo(3.5 * boxes.rem, 1);
+      const panel = await connect.evaluate<{
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+      }>(
+        `(() => { const r = document.getElementById('map-list').getBoundingClientRect(); const c = document.getElementById('content').getBoundingClientRect(); return { left: r.left - c.left, top: r.top - c.top, width: r.width, height: r.height }; })()`
       );
-      expect(panel).toEqual({ left: 10, top: 10, width: 380 });
+      // The list is the first pane of a split beside the map: flush to the pane's left edge at its
+      // full height, with the map taking the rest of the width to the right edge.
+      expect(panel).toEqual({ left: 0, top: 0, width: LIST_PANE_WIDTH, height: contentHeight });
+      expect(canvasTop).toBe(contentTop);
+      expect(canvasHeight).toBe(contentHeight);
+      expect(canvasLeft).toBeGreaterThanOrEqual(contentLeft + panel.width);
+      expect(canvasLeft + canvasWidth).toBe(contentLeft + contentWidth);
 
       await connect.evaluate(`document.getElementById('map-panel-fold').click()`);
       await connect.until(`document.getElementById('map-list') === null`);
@@ -1029,7 +1077,8 @@ describeWithChromium('the connect page in a headless Chromium', () => {
 
       await connect.evaluate(`document.querySelector('#map-list tbody tr').click()`);
       await connect.until(`document.getElementById('map-selection') !== null`);
-      expect(await connect.evaluate(`document.getElementById('map-list')`)).toBeNull();
+      // The selection opens beside the list, which stays in its pane.
+      expect(await connect.evaluate(`document.getElementById('map-list') !== null`)).toBe(true);
       await connect.evaluate(`document.getElementById('map-selection-back').click()`);
       await connect.until(`document.getElementById('map-list') !== null`);
       await connect.evaluate(`document.querySelector('#map-list tbody tr').click()`);

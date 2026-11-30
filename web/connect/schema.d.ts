@@ -7918,7 +7918,13 @@ export type FfiSectionFilters = {
   hideAuto: boolean;
   hideDisabled: boolean;
   hideUnaccepted: boolean;
+  /**
+   * Unit: day.
+   */
   recentRecordDays: number;
+  /**
+   * Unit: count.
+   */
   recentRecordMinOutings: number;
 };
 

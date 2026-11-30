@@ -71,6 +71,7 @@ import { useStoredTrackUrl } from '../hooks/useStoredTrackUrl';
 import { useSectionChooser } from './regional/useSectionChooser';
 import { useUnderPoint } from './regional/useUnderPoint';
 import { navigateTo } from '@/shared/app/navigation';
+import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 
 /**
  * Global map of every activity, clustered.
@@ -400,19 +401,37 @@ export function RegionalMapView({
     });
 
   // A link to a section opens its popup, with the overlay on so the popup is not
-  // cleared as hidden. Each id opens once, so closing the popup leaves it closed.
+  // cleared as hidden. The link stays set while its popup shows, and the ref resets
+  // once the link is cleared, so the same link taken again opens the popup again.
   const openedSectionRef = useRef<string | null>(null);
+  const setOwnParams = useSetOwnParams();
   useEffect(() => {
-    if (!selectSectionId || openedSectionRef.current === selectSectionId) return;
+    if (!selectSectionId) {
+      openedSectionRef.current = null;
+      return;
+    }
+    if (openedSectionRef.current === selectSectionId) return;
     openedSectionRef.current = selectSectionId;
     setShowSections(true);
     setSelectedSectionId(selectSectionId);
   }, [selectSectionId, setShowSections]);
 
+  // The link is spent once the popup it opened has left, closed, replaced or hidden.
+  // Clearing it is what lets the next Show on map name the same section.
+  useEffect(() => {
+    const linked = openedSectionRef.current;
+    if (!linked || selectedSectionId === linked) return;
+    setOwnParams({ section: undefined });
+  }, [selectedSectionId, setOwnParams]);
+
   // A link to a section brings the camera to it once, when the record loads.
   const flownToSectionRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectSectionId || flownToSectionRef.current === selectSectionId) return;
+    if (!selectSectionId) {
+      flownToSectionRef.current = null;
+      return;
+    }
+    if (flownToSectionRef.current === selectSectionId) return;
     if (selectedSection?.id !== selectSectionId) return;
     const bounds = boundsOfLngLat(lngLatFromShort(selectedSection.polyline), 0.1);
     if (!bounds) return;

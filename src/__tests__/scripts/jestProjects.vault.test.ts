@@ -44,10 +44,11 @@ describe('the app, tooling and vault projects', () => {
   const app = listTests('--selectProjects', 'app');
   const tooling = listTests('--selectProjects', 'tooling');
   const vault = listTests('--selectProjects', 'vault');
+  const dom = listTests('--selectProjects', 'dom');
 
   it('puts every suite in exactly one project', () => {
     expect(app.filter((suite) => tooling.includes(suite))).toEqual([]);
-    expect([...app, ...tooling, ...vault].sort()).toEqual(all);
+    expect([...app, ...tooling, ...vault, ...dom].sort()).toEqual(all);
     expect(app.length).toBeGreaterThan(0);
     expect(tooling.length).toBeGreaterThan(0);
   });

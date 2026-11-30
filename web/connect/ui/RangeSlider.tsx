@@ -1,9 +1,22 @@
 // A slider with two thumbs, drawn by the component kit. Each thumb is a slider of its own, named
 // and moved by the arrow keys, and the value is the pair of its two positions.
+//
+// When both thumbs sit on one value the kit draws To on top, so a press there always reaches To.
+// While the pointer is over the slider at such a value, the thumb on the other side of the pointer
+// is turned off for hit testing: the pointer at or left of the shared thumb's centre reaches From,
+// and the pointer right of it reaches To. The kit's own tie-break in the track takes From too.
 
+import { useLayoutEffect, useRef } from 'react';
 import { RangeSlider as KitRangeSlider } from '@mantine/core';
 
 export type Range = readonly [number, number];
+
+/** Turns the thumb at `index` off for hit testing, or both on when `index` is null. */
+function reachThumb(slider: HTMLElement | null, index: 0 | 1 | null) {
+  slider?.querySelectorAll<HTMLElement>('[role="slider"]').forEach((thumb, at) => {
+    thumb.style.pointerEvents = at === index ? 'none' : '';
+  });
+}
 
 export function RangeSlider(props: {
   label: string;
@@ -19,10 +32,24 @@ export function RangeSlider(props: {
   className?: string;
 }) {
   const text = props.valueText;
+  const slider = useRef<HTMLDivElement>(null);
+  const shared = props.value[0] === props.value[1];
+  useLayoutEffect(() => {
+    if (!shared) reachThumb(slider.current, null);
+  }, [shared]);
   return (
     <KitRangeSlider
+      ref={slider}
       className={props.className}
       data-kit="range-slider"
+      onPointerMove={(event) => {
+        if (!shared) return;
+        const from = slider.current?.querySelector<HTMLElement>('[role="slider"]');
+        if (!from) return;
+        const box = from.getBoundingClientRect();
+        reachThumb(slider.current, event.clientX <= box.left + box.width / 2 ? 1 : 0);
+      }}
+      onPointerLeave={() => reachThumb(slider.current, null)}
       aria-label={props.label}
       min={props.min}
       max={props.max}

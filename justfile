@@ -50,10 +50,6 @@ e2e:
 
 # --- Occasional / manual tools ---
 
-# Compare perf-test results to baseline (run `npm run test:perf:ci` first)
-perf-compare:
-    npx tsx scripts/perf-compare.ts
-
 # Capture UI hierarchy snapshots for visual-regression diffing
 capture-hierarchy:
     ./scripts/capture-hierarchy.sh

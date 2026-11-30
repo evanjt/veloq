@@ -3470,6 +3470,9 @@ impl PersistentEngine {
         self.mark_heatmap_dirty();
         self.load_metadata()?;
         self.load_sections()?;
+        // A section load settles the flag, and the catalogue it just read is
+        // the one the wipe emptied, so the next detect still has to re-cut.
+        self.sections_dirty = true;
 
         log::info!(
             "[engine] Cleared derived data: {} sections, {} activities removed, {} kept",

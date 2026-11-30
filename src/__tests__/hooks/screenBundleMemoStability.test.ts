@@ -19,6 +19,9 @@ import type { FrequentSection, Section } from '@/types';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
+    ...require('../__shared__/veloqrsStub').namespacesOver(() =>
+      require('@/shared/native/engine').getEngine()
+    ),
     decodeCoords: jest.fn(() => [
       { latitude: -37.8, longitude: 144.9 },
       { latitude: -37.81, longitude: 144.91 },

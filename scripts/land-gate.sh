@@ -7,7 +7,7 @@
 # land set of guards and the Rust test tree. A guard that names paths runs only
 # when the landing touches one of them, so a landing outside those paths does not
 # wait for it. A job runs the suites its change reaches and CI runs every suite,
-# so no suite runs here. A full suite on every landing held each one for about
+# so no suite runs here, except the vault tests the change reaches, which only this gate would run. A full suite on every landing held each one for about
 # fifteen minutes, and landings queue behind each other.
 #
 # The generated link files and bindings follow from the merged tree, so at a
@@ -61,6 +61,20 @@ RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
 ANDROID_PATHS='^modules/[^/]+/android/'
 TRACEMATCH_PATHS='^modules/veloqrs/rust/tracematch'
 IOS_PATHS='^(app\.json|app\.config\.js|ios/|src/plugins/)|/ios/'
+# Vault tests run only under VELOQ_VAULT=1 or `--features vault`, and nothing else on the landing path
+# sets either, so a landing that broke one stayed red until the nightly coverage run. The lanes run
+# the vault tests the landing reaches and no others: the Jest tests related to the changed app files,
+# and the Rust tests in the changed modules and test binaries.
+VAULT_JS_FILES=$(printf '%s\n' "$changed" | grep -E '^(src|modules/[^/]+/src)/.*\.(ts|tsx|js|jsx)$' | grep -v '/generated/' || true)
+VAULT_JS_FILES=$(for f in $VAULT_JS_FILES; do if [ -f "$f" ]; then echo "$f"; fi; done)
+vault_rust_filter() {
+  printf '%s\n' "$changed" | sed -n -E \
+    -e 's#^modules/veloqrs/rust/veloqrs/tests/([^/]+)\.rs$#binary(\1)#p' \
+    -e 's#^modules/veloqrs/rust/veloqrs/src/([^/.]+)(/.*|\.rs)$#test(/\1::/)#p' |
+    grep -v -E '^test\(/(lib|main)::/\)$' | sort -u | paste -sd'|' - | sed 's#|# | #g'
+}
+VAULT_RUST_FILTER=$(vault_rust_filter)
+VAULT_JEST_COMMAND='VELOQ_VAULT=1 jest --findRelatedTests'
 planned_lanes() {
   echo types
   echo guards
@@ -69,11 +83,19 @@ planned_lanes() {
   if touches "$ANDROID_PATHS"; then echo android-jvm; fi
   if touches "$TRACEMATCH_PATHS"; then echo tracematch-hash-order; fi
   if touches "$IOS_PATHS"; then echo ios-project; fi
+  if [ -n "$VAULT_JS_FILES" ]; then echo vault-jest; fi
+  if [ -n "$VAULT_RUST_FILTER" ]; then echo vault-rust; fi
 }
 
 if [ "${1:-}" = --list-lanes ]; then
   planned_lanes
   if touches "$RUST_PATHS"; then printf 'rust: %s\n' "$RUST_COMMAND"; fi
+  if [ -n "$VAULT_JS_FILES" ]; then
+    printf 'vault-jest: %s %s\n' "$VAULT_JEST_COMMAND" "$(printf '%s' "$VAULT_JS_FILES" | paste -sd' ' -)"
+  fi
+  if [ -n "$VAULT_RUST_FILTER" ]; then
+    printf 'vault-rust: cargo nextest run -p veloqrs --features synthetic,vault --profile ci -E %s\n' "'$VAULT_RUST_FILTER'"
+  fi
   exit 0
 fi
 
@@ -157,6 +179,15 @@ nextest() {
   cd modules/veloqrs/rust
   cargo nextest run -p veloqrs --features synthetic --profile ci
 }
+vault_jest() {
+  # shellcheck disable=SC2086
+  VELOQ_VAULT=1 npx jest --config config/jest.config.js --selectProjects app dom vault \
+    --passWithNoTests --findRelatedTests $VAULT_JS_FILES
+}
+vault_rust() {
+  cd modules/veloqrs/rust
+  cargo nextest run -p veloqrs --features synthetic,vault --profile ci -E "$VAULT_RUST_FILTER"
+}
 android_jvm() { ./scripts/check-android-jvm.sh; }
 tracematch_hash_order() {
   cd modules/veloqrs/rust/tracematch
@@ -170,6 +201,8 @@ for name in $(planned_lanes); do
     android-jvm) lane android-jvm android_jvm ;;
     tracematch-hash-order) lane tracematch-hash-order tracematch_hash_order ;;
     ios-project) lane ios-project ios_project ;;
+    vault-jest) lane vault-jest vault_jest ;;
+    vault-rust) lane vault-rust vault_rust ;;
     *) lane "$name" "$name" ;;
   esac
 done

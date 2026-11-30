@@ -38,7 +38,13 @@ function write(root: string, path: string, text: string, mode?: number): void {
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'land-gate-android-'));
   roots.push(root);
-  for (const script of ['land-gate.sh', 'check-android-jvm.sh', 'check-toolchain.mjs']) {
+  for (const script of [
+    'land-gate.sh',
+    'check-android-jvm.sh',
+    'check-toolchain.mjs',
+    'stage-job-work.sh',
+    'with-android-build-lock.sh',
+  ]) {
     write(root, `scripts/${script}`, readScript(script), 0o755);
   }
   write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n', 0o755);

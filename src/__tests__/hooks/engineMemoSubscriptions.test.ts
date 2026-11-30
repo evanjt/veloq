@@ -767,6 +767,7 @@ describe('useEngineMapActivities', () => {
 
   vaultIt('is empty when the engine is not open', async () => {
     (getEngine as jest.Mock).mockReturnValue(undefined);
+    getMapScreenData.mockReturnValue(undefined);
     const { result } = await renderHook(() => useEngineMapActivities(range));
 
     expect(result.current.activities).toEqual([]);

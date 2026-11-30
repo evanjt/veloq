@@ -2177,7 +2177,9 @@ pub struct FfiSectionFilters {
     pub hide_auto: bool,
     pub hide_disabled: bool,
     pub hide_unaccepted: bool,
+    /// Unit: day.
     pub recent_record_days: u32,
+    /// Unit: count.
     pub recent_record_min_outings: u32,
 }
 

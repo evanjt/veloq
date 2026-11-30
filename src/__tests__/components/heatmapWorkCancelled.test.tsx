@@ -73,7 +73,7 @@ describe('turning the heatmap off', () => {
     const { getByTestId } = await render(<HeatmapRow />);
     await fireEvent.press(getByTestId('heatmap-switch'));
 
-    await waitFor(() => expect(mock.clearHeatmapTiles).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mock.clearHeatmapTiles).toHaveBeenCalledTimes(1));
     const firstClear = mock.clearHeatmapTiles.mock.invocationCallOrder[0];
     expect(mock.disableHeatmapTiles.mock.invocationCallOrder[0]).toBeLessThan(firstClear);
     expect(mock.cancelHeatmapWork.mock.invocationCallOrder[0]).toBeLessThan(firstClear);

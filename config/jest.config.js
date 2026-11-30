@@ -23,11 +23,6 @@ const babelTransform = [
 const inWorktree = __dirname.includes(`${require('path').sep}.claude${require('path').sep}`);
 const worktreeIgnores = inWorktree ? [] : ['/.claude/worktrees/'];
 
-// Wall-clock assertions measure the machine as much as the code, and several
-// agents build on this one at once. `npm run test:perf` sets VELOQ_PERF and is
-// the only run that collects them.
-const perfIgnores = process.env.VELOQ_PERF === '1' ? [] : ['\\.perf\\.test\\.'];
-
 // A browser suite drives the built map pages in a headless Chromium, which the
 // build container does not carry. `npm run test:map-pages` sets VELOQ_BROWSER
 // and is the only run that collects them, in CI and by hand.
@@ -102,13 +97,7 @@ const { toolingDirectories, toolingSuites } = require('./jest.tooling.js');
 // A vault suite is named `*.vault.test.ts(x)` in place, so its imports stay as they are.
 const vaultSuites = '\\.vault\\.test\\.tsx?$';
 
-const ignored = [
-  '/node_modules/',
-  '/__tests__/e2e/',
-  ...perfIgnores,
-  ...browserIgnores,
-  ...worktreeIgnores,
-];
+const ignored = ['/node_modules/', '/__tests__/e2e/', ...browserIgnores, ...worktreeIgnores];
 // A DOM suite renders into jsdom, which the React Native preset's setup file cannot share a
 // global object with, so it is named `*.dom.test.tsx` and only the `dom` project collects it.
 const domSuites = '\\.dom\\.test\\.tsx?$';

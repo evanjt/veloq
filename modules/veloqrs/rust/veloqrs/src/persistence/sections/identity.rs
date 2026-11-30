@@ -3467,6 +3467,36 @@ mod tests {
         assert_eq!(row.section.version, 7);
     }
 
+    /// Scenario: a registry blob written before the churn-damping parameters
+    /// dropped their dissolve-pressure threshold still carries that key.
+    /// Expected behaviour: it restores with its rows and the other parameters
+    /// intact, rather than reseeding.
+    #[test]
+    fn a_blob_carrying_a_dropped_damping_parameter_reads_back() {
+        let dir = TempDir::new().expect("tempdir");
+        let mut engine = engine_holding(&dir, sample_registry_section());
+
+        let body = rmp_serde::to_vec_named(&engine.identity).expect("encode");
+        let mut doc = rmpv::decode::read_value(&mut body.as_slice()).expect("generic decode");
+        let params = map_entry_mut(map_entry_mut(&mut doc, "hysteresis"), "params");
+        entries_mut(params).push(("dissolve_pressure_hi".into(), 0.7.into()));
+        let mut old = Vec::new();
+        rmpv::encode::write_value(&mut old, &doc).expect("re-encode");
+        let tagged = codec::tag_blob(SECTION_IDENTITY_BLOB_VERSION, old);
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO identity_state (key, blob) VALUES (?, ?)",
+                rusqlite::params![SECTION_IDENTITY_KEY, tagged],
+            )
+            .expect("write blob");
+        engine.identity = SectionIdentity::default();
+
+        assert!(engine.section_identity_restore());
+        let row = engine.identity.rows.get("s_1").expect("the row");
+        assert_eq!(row.section.version, 7);
+    }
+
     /// The tag is the only thing standing between a blob written by an older
     /// build and a misparse, so a blob carrying any other version reseeds.
     #[test]

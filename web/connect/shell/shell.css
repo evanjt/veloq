@@ -53,6 +53,12 @@ a {
   text-decoration: underline;
 }
 
+/* The shell takes the window's height, so the content pane is the one that scrolls and a
+   sticky column inside it stays in view. */
+#shell {
+  height: 100%;
+}
+
 /* The kit's app shell places the header and the navbar and offsets the main pane by them. The
    pane holds the one scroller, so the offsets never meet the page's own gutter. */
 #shell > main {
