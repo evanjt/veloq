@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { getActivityColor } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { getMapLibreBounds } from '@/shared/geo/polyline';
 import { useMapPreferences } from '@/features/settings';
 import {
@@ -41,6 +41,7 @@ import {
 import { CARD_FIT_INSET, CARD_FOOTER_CLEARANCE } from '@/features/activity/lib/cardLayout';
 import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
+import { terrain3DModeFor } from '../lib/terrain3DModeFor';
 import type { PreviewTrack } from '@/features/home';
 import { debug } from '@/shared/debug/debug';
 import { freshLoginTimeline } from '@/shared/debug/freshLoginTimeline';
@@ -78,8 +79,8 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
   // A body with no sport falls back to Other in every helper, as it always has.
   const sport = toActivityType(activity.sportType);
   const mapStyle = getStyleForActivity(sport, activity.id);
-  const activityColor = getActivityColor(sport);
-  const terrain3DMode = getTerrain3DMode(sport, activity.id);
+  const activityColor = sportMarkColour(sport, isDark);
+  const terrain3DMode = terrain3DModeFor(getTerrain3DMode, activity);
   const savedCamera = getActivityCamera(activity.id) ?? null;
 
   const [cacheReady, setCacheReady] = useState(() => isTerrainCacheInitialised());
@@ -187,7 +188,10 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
   // supersedes go once the new one has landed, never before, so a failed
   // re-render leaves the card with the image it already had.
   useEffect(() => {
-    return subscribeSnapshot(activity.id, (uri) => {
+    return subscribeSnapshot(activity.id, (uri, identity) => {
+      // A render queued before the style or mode changed can finish after it.
+      // It is saved under its own key and is not what this card is showing.
+      if (identity && (identity.mapStyle !== mapStyle || identity.is3D !== !flat)) return;
       setSnapshotFailed(false);
       setTerrainImageUri(uri);
       if (hasActivityOverride(activity.id)) {

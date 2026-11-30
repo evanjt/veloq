@@ -19,6 +19,12 @@
 // a JDK: the first of JDK_CANDIDATES with a `java` binary is chosen and named.
 // `--print-java-home` prints the JDK on stdout, so a build script exports the
 // one this check passed rather than whatever `java` the path finds first.
+//
+// The Android SDK follows the same rule. A shell with no ANDROID_HOME is not
+// refused when the SDK sits at the default location, `~/Android/Sdk`, and
+// `--print-android-home` prints the one this check passed. Gradle reads the
+// SDK from ANDROID_HOME and from nothing else this tree provides, so a missing
+// one is named here rather than as Gradle's `SDK location not found`.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -79,6 +85,25 @@ export function javaHome(env) {
   return null;
 }
 
+/** The SDK at the location the interactive shell exports, `~/Android/Sdk`, or null when `env` names no home. */
+function defaultSdk(env) {
+  return env.HOME ? join(env.HOME, 'Android', 'Sdk') : null;
+}
+
+/**
+ * The Android SDK an Android build uses, as javaHome gives the JDK: `home`, and
+ * `chosen` when it was found rather than set. ANDROID_HOME wins when set, then
+ * ANDROID_SDK_ROOT, which Gradle also reads, then the default location when it
+ * holds the SDK's platform tools. Null when there is none.
+ */
+export function androidHome(env) {
+  const set = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
+  if (set) return { home: set, chosen: false };
+  const home = defaultSdk(env);
+  if (home && existsSync(join(home, 'platform-tools'))) return { home, chosen: true };
+  return null;
+}
+
 /** A warning when `version` is not the major `root` pins, or null when it is or nothing is pinned. */
 export function nodeMismatch(root, env, version = process.version) {
   if (env.CI) return null;
@@ -125,6 +150,11 @@ export function missing(root, env, platform) {
     if (!javaHome(env)) {
       lines.push(`JAVA_HOME is not set and ${jvmDir(env)} holds no JDK: point it at a JDK`);
     }
+    if (!androidHome(env)) {
+      lines.push(
+        `ANDROID_HOME is not set and ${defaultSdk(env) ?? 'the default SDK location'} holds no SDK: point ANDROID_HOME at the Android SDK`
+      );
+    }
   } else {
     for (const target of APPLE_TARGETS) {
       if (installed && !installed.includes(target)) {
@@ -162,6 +192,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (jdk?.chosen) console.error(`JAVA_HOME is not set; using ${jdk.home}`);
   if (argv.includes('--print-java-home')) {
     const home = jdk?.home ?? process.env.JAVA_HOME;
+    if (home) console.log(home);
+  }
+  const sdk = platform === 'android' && !process.env.CI ? androidHome(process.env) : null;
+  if (sdk?.chosen) console.error(`ANDROID_HOME is not set; using ${sdk.home}`);
+  if (argv.includes('--print-android-home')) {
+    const home = sdk?.home ?? process.env.ANDROID_HOME;
     if (home) console.log(home);
   }
 }

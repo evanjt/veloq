@@ -167,6 +167,9 @@ pub(crate) fn queue_estimate(conn: &rusqlite::Connection) -> rusqlite::Result<(u
 struct BackfillState {
     running: AtomicBool,
     cancelled: AtomicBool,
+    /// The last pass ended because the connection was gone, and none has
+    /// started since. Read by the online edge to ask for the pass again.
+    stopped_offline: AtomicBool,
     completed: AtomicU32,
     total: AtomicU32,
     stored: AtomicU32,
@@ -181,6 +184,7 @@ struct BackfillState {
 static BACKFILL: BackfillState = BackfillState {
     running: AtomicBool::new(false),
     cancelled: AtomicBool::new(false),
+    stopped_offline: AtomicBool::new(false),
     completed: AtomicU32::new(0),
     total: AtomicU32::new(0),
     stored: AtomicU32::new(0),
@@ -419,6 +423,7 @@ pub(crate) fn current_series_permission(
 #[cfg(test)]
 fn forget_process_state_for_test() {
     BACKFILL.cancelled.store(false, Ordering::SeqCst);
+    BACKFILL.stopped_offline.store(false, Ordering::SeqCst);
     set_phase(STREAM_PHASE_IDLE);
 }
 
@@ -489,6 +494,21 @@ pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
         AutostartVerdict::Start => Some(start_stream_backfill()),
         _ => None,
     }
+}
+
+/// The connection came back: ask for the pass again when the last one was cut
+/// short by losing it.
+///
+/// Only a pass that ended offline is restarted here. One that ended for
+/// another reason, or none at all, is left to the starts that already decide
+/// for it, and the first push of an online state, which is no edge from
+/// offline, finds no such pass. The start is the same decision every other
+/// caller takes, so consent, the athlete's stop and a cutover still hold it.
+pub(crate) fn reconnected() -> Option<FfiStartOutcome> {
+    if !BACKFILL.stopped_offline.load(Ordering::SeqCst) {
+        return None;
+    }
+    autostart_stream_backfill()
 }
 
 /// Record the athlete's yes to a large download and start the pass. Later
@@ -922,6 +942,7 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
             );
         }
         Some(Stopped::Offline) => {
+            BACKFILL.stopped_offline.store(true, Ordering::SeqCst);
             set_phase(STREAM_PHASE_PARTIAL);
             log::info!("[Streams] backfill stopped: offline");
         }
@@ -1133,6 +1154,7 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
     let Some(slot) = RunGuard::claim() else {
         return FfiStartOutcome::Busy;
     };
+    BACKFILL.stopped_offline.store(false, Ordering::SeqCst);
     if crate::net::connectivity::is_offline() {
         log::info!("[Streams] backfill deferred: offline");
         return FfiStartOutcome::Offline;
@@ -2523,6 +2545,38 @@ mod tests {
             profile.assert_calls(1);
             assert_eq!(stream_backfill_progress().phase, STREAM_PHASE_FAILED);
             assert_eq!(queue(), vec!["i1".to_string()]);
+        }
+
+        /// Scenario: the connection drops mid-pass and later returns.
+        ///
+        /// Expected behaviour: the online edge asks for the pass again; with
+        /// no pass cut short by the connection it asks for nothing.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn the_connection_returning_restarts_a_pass_it_cut_short() {
+            let _serial = serial_global_state();
+            connectivity::reset();
+            release_autostart_hold();
+            forget_process_state_for_test();
+            let _tmp = engine_with(&["i1", "i2"]);
+            crate::persistence::with_persistent_engine(|e| e.set_stream_retention_days(0))
+                .expect("engine")
+                .expect("keep every series");
+            let server = MockServer::start();
+            server.mock(|when, then| {
+                when.method(GET);
+                then.status(200).body("[]");
+            });
+
+            assert!(connectivity::set_online(true));
+            assert_eq!(reconnected(), None, "no pass was cut short");
+
+            connectivity::set_online(false);
+            run_stream_backfill(&transport(&server), "1");
+            assert_eq!(stream_backfill_progress().phase, STREAM_PHASE_PARTIAL);
+            assert!(connectivity::set_online(true));
+            assert!(reconnected().is_some(), "the pass is asked for again");
+            connectivity::reset();
         }
 
         /// A pass that starts while TypeScript says the network is gone asks

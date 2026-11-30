@@ -99,9 +99,6 @@
     "getUnprocessedStrengthIds": {
       "p95Ms": 4.2
     },
-    "getWeeklySummaries": {
-      "p95Ms": 0.1
-    },
     "getWellnessDays": {
       "p95Ms": 5.0
     },

@@ -54,7 +54,8 @@ import { FitText } from '@/shared/ui/FitText';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 
 import { useFFITimer } from '@/shared/debug/useFFITimer';
-import { getActivityColor, getActivityIcon } from '@/shared/activity/activityUtils';
+import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type {
   FfiAttemptHistograms,
   FfiSectionChartPoint,
@@ -196,9 +197,10 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const { showExcluded, handleExcludeActivity, handleIncludeActivity, handleToggleShowExcluded } =
     useExcludedActivities(id, refreshDetail);
 
-  const { chartData, bestTimeValue, firstActivityDate, lastActivityDate } = useSectionChartData({
-    preComputedChart: performance?.chartData ?? null,
-  });
+  const { chartData, bestTimeValue, bestTimeIsRecord, firstActivityDate, lastActivityDate } =
+    useSectionChartData({
+      preComputedChart: performance?.chartData ?? null,
+    });
   const excludedPoints = performance?.excludedPoints ?? EMPTY_EXCLUDED_POINTS;
   const { calendarSummary, combinedChartData } = useSectionChartDataEnriched({
     chartData,
@@ -253,7 +255,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   // The sport on screen colours the icon and the map placeholder. Forward is drawn
   // in one colour of its own on every view of the page.
   const displayType = toActivityType(effectiveSportType);
-  const activityColor = getActivityColor(displayType);
+  const activityColor = sportMarkColour(displayType, isDark);
 
   const peekInput = {
     kind: 'route' as const,
@@ -265,6 +267,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
       range: routeTimeRange,
     },
     bestTimeSecs: bestTimeValue,
+    bestTimeIsRecord,
     firstDate: firstActivityDate,
     lastDate: lastActivityDate,
   };

@@ -26,7 +26,7 @@ use std::fmt;
 use rusqlite::{Connection, Result as SqlResult};
 
 use super::PersistentEngine;
-use super::climb_bests::in_write_txn;
+use super::climb_bests::in_connection_write_txn;
 use super::exercise_usage::{LastTime, last_time};
 use super::strength_sessions::{
     HEART_RATE_RANGE, SessionExercise, SessionGroup, SessionKind, SessionRest, SessionSet,
@@ -874,7 +874,7 @@ impl PersistentEngine {
         from: &StartFrom,
         now: i64,
     ) -> Result<StrengthSession, LiveError> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             if self.live_strength_session()?.is_some() {
                 return Ok(Err(LiveError::LiveSessionExists));
             }
@@ -1078,7 +1078,7 @@ impl PersistentEngine {
         edit: &LiveEdit,
         now: i64,
     ) -> Result<LiveOutcome, LiveError> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let Some(mut session) = self.live_strength_session()? else {
                 return Ok(Err(LiveError::NoLiveSession));
             };
@@ -1113,7 +1113,7 @@ impl PersistentEngine {
         if !HEART_RATE_RANGE.contains(&bpm) {
             return Ok(false);
         }
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let Some(session) = self.live_strength_session()? else {
                 return Ok(false);
             };
@@ -1129,27 +1129,10 @@ impl PersistentEngine {
         })
     }
 
-    /// End the live session at `now` as a finished one for the ride stored
-    /// under `activity_key`: its done working sets enter the library at once.
-    pub fn finish_live_strength_session(
-        &self,
-        activity_key: &str,
-        now: i64,
-    ) -> Result<StrengthSession, LiveError> {
-        in_write_txn(&self.db, |_| {
-            let Some(mut session) = self.live_strength_session()? else {
-                return Ok(Err(LiveError::NoLiveSession));
-            };
-            session.finish(activity_key, now);
-            self.save_strength_session(&session)?;
-            Ok(Ok(session))
-        })?
-    }
-
     /// Drop the live session and everything in it. The library is unchanged:
     /// a live session wrote nothing there.
     pub fn discard_live_strength_session(&self) -> SqlResult<()> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             if let Some(session) = self.live_strength_session()? {
                 for table in &super::strength_sessions::SESSION_TABLES[1..] {
                     self.db.execute(
@@ -1672,6 +1655,48 @@ mod tests {
         engine.store_exercise_sets(id, sets).unwrap();
     }
 
+    /// Add one exercise with a single done set, so the session can be finished.
+    fn complete_one_set(engine: &PersistentEngine, now: i64) {
+        add(engine, BENCH, now);
+        for edit in [
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(5),
+            },
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+        ] {
+            engine.edit_live_strength_session(&edit, now).unwrap();
+        }
+    }
+
+    /// Finish the live session through the recording path, under the key
+    /// `local-recording-<id>`, and read the stored session back.
+    fn finish(dir: &TempDir, engine: &PersistentEngine, id: &str, now: i64) -> StrengthSession {
+        use crate::strength::recording::{FinishRecording, StrengthFinish};
+        let session_id = engine.live_strength_session().unwrap().unwrap().id;
+        let finished = engine
+            .finish_strength_recording(&FinishRecording {
+                recording_id: id,
+                name: "Strength",
+                athlete_id: None,
+                now,
+                rpe: None,
+                keep_on_device: true,
+                files_root: dir.path(),
+            })
+            .unwrap();
+        assert!(matches!(finished, StrengthFinish::Finished(_)));
+        engine.get_strength_session(&session_id).unwrap().unwrap()
+    }
+
     fn add(engine: &PersistentEngine, exercise: (u16, u16), now: i64) -> LiveOutcome {
         engine
             .edit_live_strength_session(
@@ -1730,7 +1755,7 @@ mod tests {
 
     #[test]
     fn adding_an_exercise_prefills_from_a_phone_recorded_session_too() {
-        let (_dir, engine) = engine();
+        let (dir, engine) = engine();
         engine
             .start_live_strength_session(&StartFrom::Blank, NOW - 2 * DAY)
             .unwrap();
@@ -1763,9 +1788,7 @@ mod tests {
                 NOW - 2 * DAY + 60,
             )
             .unwrap();
-        engine
-            .finish_live_strength_session("local-r1", NOW - 2 * DAY + 600)
-            .unwrap();
+        finish(&dir, &engine, "r1", NOW - 2 * DAY + 600);
 
         engine
             .start_live_strength_session(&StartFrom::Blank, NOW)
@@ -2063,7 +2086,7 @@ mod tests {
 
     #[test]
     fn finishing_stores_the_done_sets_in_the_library_and_ends_the_live_session() {
-        let (_dir, engine) = engine();
+        let (dir, engine) = engine();
         engine
             .save_strength_session(&finished_with_two_exercises())
             .unwrap();
@@ -2080,15 +2103,16 @@ mod tests {
             )
             .unwrap();
 
-        let finished = engine
-            .finish_live_strength_session("local-r10", NOW + 90)
-            .unwrap();
+        let finished = finish(&dir, &engine, "r10", NOW + 90);
 
         assert_eq!(finished.kind, SessionKind::Finished);
         assert_eq!(finished.ended_at, Some(NOW + 90));
-        assert_eq!(finished.activity_key.as_deref(), Some("local-r10"));
+        assert_eq!(
+            finished.activity_key.as_deref(),
+            Some("local-recording-r10")
+        );
         assert_eq!(engine.live_strength_session().unwrap(), None);
-        let stored = engine.get_exercise_sets("local-r10").unwrap();
+        let stored = engine.get_exercise_sets("local-recording-r10").unwrap();
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].repetitions, Some(10));
     }
@@ -2250,12 +2274,11 @@ mod tests {
 
     #[test]
     fn finishing_keeps_the_readings_and_discarding_removes_them() {
-        let (_dir, engine) = engine();
+        let (dir, engine) = engine();
         begun(&engine);
         engine.record_live_heart_rate(100, NOW + 1).unwrap();
-        let finished = engine
-            .finish_live_strength_session("local-r11", NOW + 60)
-            .unwrap();
+        complete_one_set(&engine, NOW + 2);
+        let finished = finish(&dir, &engine, "r11", NOW + 60);
         assert_eq!(finished.heart_rate.len(), 1);
         let stored = engine.get_strength_session(&finished.id).unwrap().unwrap();
         assert_eq!(stored.average_heart_rate(), Some(100));
@@ -2371,13 +2394,12 @@ mod tests {
 
     #[test]
     fn notes_survive_finishing_and_a_copy_starts_without_them() {
-        let (_dir, engine) = engine();
+        let (dir, engine) = engine();
         engine
             .start_live_strength_session(&plan(&["Goblet squat 20kg 3x5", "Foam roll after"]), NOW)
             .unwrap();
-        let finished = engine
-            .finish_live_strength_session("local-r12", NOW + 60)
-            .unwrap();
+        complete_one_set(&engine, NOW + 30);
+        let finished = finish(&dir, &engine, "r12", NOW + 60);
         let stored = engine.get_strength_session(&finished.id).unwrap().unwrap();
         assert_eq!(stored.notes, ["Foam roll after"]);
 

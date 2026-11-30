@@ -1,22 +1,39 @@
-// One recording: its head, its figures, where its upload stands and its notes.
-// The track is drawn by the map, and nothing here uploads or deletes.
+// One recording on the shared detail layout: its head, the track on a map beside its key figures,
+// where its upload stands and its notes. Nothing here uploads or deletes.
 
 import type { ParseKeys } from 'i18next';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { chartDataOf, DETAIL_STREAM_TYPES } from '../activity';
+import { activityFormatListed, exportActivityFile, type ActivityFormat } from '../activityFiles';
+import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
+import type { IndexRange } from '../charts/scale';
 import { clock, km, localDateTime } from '../format';
+import { ActivityMap } from '../map/ActivityMap';
 import { useSportName, useUploadStatusName } from '../names';
+import { sportMark } from '../preview';
 import { knownStatus, uploadTone, type UploadStatus } from '../recordingStatus';
 import type { Methods } from '../schema';
 import type { Route } from '../router';
+import { SportGlyph } from '../SportGlyph';
 import { Reading } from '../shell/StatePanes';
 import { usePageName } from '../shell/pageName';
-import { Badge, DetailHeader, EmptyState, Skeleton } from '../ui';
-import { useRead } from '../useRead';
+import {
+  Badge,
+  Button,
+  DetailHeader,
+  DetailPage,
+  EmptyState,
+  Skeleton,
+  StatStrip,
+  StatTile,
+} from '../ui';
+import { useQueries, useRead } from '../useRead';
 
 type Recording = NonNullable<Methods['recordings.get']['result']['recording']>;
 
-/** One recording's figures, as the stats grid the activity page uses, each shown when the phone has it. */
+/** One recording's key figures as tiles, each shown when the phone has it. */
 function Figures({ recording }: { recording: Recording }) {
   const { t } = useTranslation();
   const figures: [label: string, value: string | null][] = [
@@ -32,16 +49,36 @@ function Figures({ recording }: { recording: Recording }) {
     ],
   ];
   return (
-    <dl id="recording-stats">
+    <StatStrip id="recording-stats" label={t('connectPage.activity.facts')}>
       {figures
         .filter(([, value]) => value)
         .map(([label, value]) => (
-          <div className="recording-stat" key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
+          <StatTile key={label} label={label} value={value} />
         ))}
-    </dl>
+    </StatStrip>
+  );
+}
+
+/**
+ * The track the engine holds under the recording's key. A recording the engine holds no activity
+ * for has no track to draw, so the map pane says so rather than drawing nothing.
+ */
+function RecordingMap({ recording }: { recording: Recording }) {
+  const { t } = useTranslation();
+  const queries = useQueries();
+  const key = recording.engineActivityId;
+  if (!key) return <EmptyState title={t('connectPage.recordings.noTrack')} />;
+  return (
+    <ActivityMap
+      id={key}
+      revision={0}
+      queries={queries}
+      position={null}
+      onPosition={() => undefined}
+      litSection={null}
+      onLitSection={() => undefined}
+      compare={[]}
+    />
   );
 }
 
@@ -67,6 +104,68 @@ function UploadPanel({ recording }: { recording: Recording }) {
   );
 }
 
+const FORMAT_LABEL = {
+  gpx: 'connectPage.activity.exportGpx',
+  fit: 'connectPage.activity.exportFit',
+} as const satisfies Record<ActivityFormat, ParseKeys>;
+
+/**
+ * The activity's GPX and FIT, read from the phone by the key the recording was written under. A
+ * recording the engine holds no activity for has no track to ask for, so neither is offered.
+ */
+function RecordingExports({ recording }: { recording: Recording }) {
+  const { t } = useTranslation();
+  const queries = useQueries();
+  const key = recording.engineActivityId;
+  if (!key) return null;
+  return (
+    <>
+      {(['gpx', 'fit'] as const).map((format) =>
+        activityFormatListed(queries, format) ? (
+          <Button
+            key={format}
+            size="sm"
+            onClick={() => void exportActivityFile(queries, format, key)}
+          >
+            {t(FORMAT_LABEL[format])}
+          </Button>
+        ) : null
+      )}
+    </>
+  );
+}
+
+/**
+ * The recording's streams as lanes, read for the engine activity it was written under. A
+ * recording with no engine activity has no streams, and no lanes are drawn.
+ */
+function RecordingLanes({ recording }: { recording: Recording }) {
+  const key = recording.engineActivityId ?? null;
+  const streams = useRead(
+    'activity.streams',
+    key === null ? null : { id: key, types: DETAIL_STREAM_TYPES }
+  );
+  const summary = useRead('activity.summary', key === null ? null : { id: key });
+  const [position, setPosition] = useState<Position | null>(null);
+  const [range, setRange] = useState<IndexRange | null>(null);
+  if (key === null) return null;
+  const data = withPace(chartDataOf(streams.data), recording.activityType);
+  return (
+    <div id="recording-lanes">
+      <ActivityLanes
+        data={data}
+        cadenceUnit={summary.data?.cadenceUnit}
+        series={{ loading: streams.loading, error: streams.error }}
+        position={position}
+        onPosition={setPosition}
+        onRange={setRange}
+        range={range}
+        focus={null}
+      />
+    </div>
+  );
+}
+
 function RecordingPane({ answer }: { answer: Methods['recordings.get']['result'] }) {
   const { t } = useTranslation();
   const sportName = useSportName();
@@ -83,22 +182,39 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
     );
   }
   return (
-    <section id="recording">
-      <DetailHeader
-        facts={[localDateTime(recording.startTime), sportName(recording.activityType)]}
-        provenance={t('connectPage.recordings.provenance')}
-      />
-      <div className="recording-body">
-        <Figures recording={recording} />
-        <UploadPanel recording={recording} />
-      </div>
+    <DetailPage
+      id="recording"
+      header={
+        <DetailHeader
+          id="recording-header"
+          metaId="recording-when"
+          glyph={
+            <SportGlyph
+              family={sportMark(recording.activityType).family}
+              label={recording.activityType}
+            />
+          }
+          meta={[localDateTime(recording.startTime), sportName(recording.activityType)]
+            .filter(Boolean)
+            .join(' · ')}
+          note={t('connectPage.recordings.provenance')}
+          actionsLabel={t('connectPage.activity.actions')}
+          primary={[<RecordingExports key="exports" recording={recording} />]}
+        />
+      }
+      mapLabel={t('connectPage.activity.map')}
+      map={<RecordingMap recording={recording} />}
+      chart={<Figures recording={recording} />}
+    >
+      <UploadPanel recording={recording} />
+      <RecordingLanes recording={recording} />
       {recording.notes ? (
         <section id="recording-notes">
           <h3 className="panel-title">{t('connectPage.recordings.notes')}</h3>
           <p>{recording.notes}</p>
         </section>
       ) : null}
-    </section>
+    </DetailPage>
   );
 }
 

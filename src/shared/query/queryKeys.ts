@@ -71,12 +71,6 @@ export const queryKeys = {
     latestDate: ['wellness', 'latestDate'] as const,
   },
 
-  athleteSummary: {
-    all: ['athlete-summary'] as const,
-    byRange: (startDate: string, endDate: string) =>
-      ['athlete-summary', startDate, endDate] as const,
-  },
-
   charts: {
     powerCurve: {
       all: ['powerCurve'] as const,

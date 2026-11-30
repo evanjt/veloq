@@ -1047,6 +1047,8 @@ impl PersistentEngine {
 
         crate::threads::spawn_background("veloq-tiles", move || {
             let mut remarked = false;
+            let cancelled;
+            let ran_from = started_on.clone();
             let generated = {
                 // The slot is held for the generation itself, and released
                 // structurally, so a panic anywhere in the pass still frees it.
@@ -1069,6 +1071,7 @@ impl PersistentEngine {
                 // A cancelled pass is the exception, and it must be: it left
                 // ground undrawn on purpose, so clearing the marker would make
                 // the heatmap permanently half-drawn.
+                cancelled = run.cancelled;
                 if run.cancelled {
                     info!(
                         "[heatmap] Pass cancelled after {} tiles, the set stays dirty",
@@ -1097,7 +1100,9 @@ impl PersistentEngine {
             // catalogue as it is now. Asked before the count is sent, so a
             // caller that waits out this pass finds the next one already in
             // the handle slot rather than an idle engine.
-            if remarked {
+            // Decided again here, with the slot free: a mark written after the
+            // end-of-run check had its own request refused by the slot.
+            if follow_up_pass_owed(&tiles_path, &ran_from, remarked, cancelled) {
                 info!("[heatmap] The set changed during the pass, drawing it again");
                 request_tile_pass(&tiles_path, install);
             }
@@ -1193,7 +1198,7 @@ impl PersistentEngine {
         if changing.is_empty() {
             return Ok(());
         }
-        super::climb_bests::in_write_txn(&self.db, |conn| {
+        super::climb_bests::in_connection_write_txn(&self.db, |conn| {
             let mut statement = conn.prepare_cached(if hidden {
                 "INSERT OR IGNORE INTO heatmap_hidden_activities (activity_id, hidden_at)
                  VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))"
@@ -1698,6 +1703,31 @@ fn clear_dirty_marker(tiles_path: &str, started_on: Option<String>) -> bool {
     }
     remove_swept_record(base);
     false
+}
+
+/// Whether a finished pass owes another, asked once its slot is free.
+///
+/// A mark written after the run's own check but before the slot was released
+/// finds its pass request refused, so the request is made again from here,
+/// when it can start. A cancelled pass is not asked for again, and a mark the
+/// run started on that could not be removed would only make the pass spin.
+fn follow_up_pass_owed(
+    tiles_path: &str,
+    started_on: &Option<String>,
+    remarked: bool,
+    cancelled: bool,
+) -> bool {
+    if cancelled {
+        return false;
+    }
+    if remarked {
+        return true;
+    }
+    let _gate = mark_gate();
+    match read_dirty_token(Path::new(tiles_path)) {
+        Some(standing) => Some(&standing) != started_on.as_ref(),
+        None => false,
+    }
 }
 
 /// Delete the tiles this pass drew over ground a sweep changed after the pass
@@ -2643,6 +2673,40 @@ mod tests {
             base.join(DIRTY_MARKER).exists(),
             "a mark written mid-run must outlive the run that did not see it"
         );
+    }
+
+    /// Scenario: a sweep marks the set after the run cleared its own mark and
+    /// before the pass slot was released, so its request was refused.
+    /// Expected behaviour: the finished pass asks again once the slot is free.
+    #[test]
+    fn a_mark_written_after_the_clear_owes_a_follow_up_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let path = base.to_str().unwrap().to_string();
+
+        write_dirty_marker(base);
+        let started_on = read_dirty_token(base);
+        let remarked = clear_dirty_marker(&path, started_on.clone());
+        assert!(!remarked);
+        assert!(!follow_up_pass_owed(&path, &started_on, remarked, false));
+
+        write_dirty_marker(base);
+        assert!(follow_up_pass_owed(&path, &started_on, remarked, false));
+        assert!(
+            !follow_up_pass_owed(&path, &started_on, remarked, true),
+            "a cancelled pass leaves the set dirty on purpose"
+        );
+    }
+
+    #[test]
+    fn a_mark_that_could_not_be_removed_does_not_owe_a_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let path = base.to_str().unwrap().to_string();
+
+        write_dirty_marker(base);
+        let started_on = read_dirty_token(base);
+        assert!(!follow_up_pass_owed(&path, &started_on, false, false));
     }
 
     #[test]

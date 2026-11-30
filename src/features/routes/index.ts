@@ -125,6 +125,7 @@ export { changeCopy } from './lib/sectionChangeCopy';
 export { loadTrackFetchNotice } from './lib/trackFetchNotice';
 export { useEngineStatus } from './stores/EngineStatusStore';
 export {
+  adoptStoredDetectionSwitch,
   initialiseRouteSettings,
   isRouteMatchingEnabled,
   useRouteSettings,

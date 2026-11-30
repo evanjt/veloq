@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gitFreeEnv } from '../__shared__/gitFixture';
 
 const SCRIPT = join(__dirname, '../../../scripts/lint-connect-contrast.mjs');
 
@@ -57,10 +58,11 @@ function runWithBrandColour(token: string): { status: number; output: string } {
     join(root, 'web/connect/shell/shell.css'),
     `#rail .brand {\n  color: var(${token});\n}\n`
   );
-  execFileSync('git', ['init', '-q'], { cwd: root });
-  execFileSync('git', ['add', '-A'], { cwd: root });
+  execFileSync('git', ['init', '-q'], { cwd: root, env: gitFreeEnv() });
+  execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   try {
     const output = execFileSync('node', [SCRIPT, '--root', root], {
+      env: gitFreeEnv(),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });

@@ -512,9 +512,10 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         anyOwedPassing = true;
         continue;
       }
+      let backupId = '';
       try {
         if (libraryMoved()) return NOTHING_WRITTEN;
-        const backupId = await carrier.upload(recordPath, entry);
+        backupId = await carrier.upload(recordPath, entry);
         if (libraryMoved()) return NOTHING_WRITTEN;
         await verifyCarrierCopy(carrier, backupId, sentZip(recordPath));
       } catch (error) {
@@ -530,6 +531,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         continue;
       }
       if (libraryMoved()) return NOTHING_WRITTEN;
+      await pruneCarrier(carrier, backupId);
       clearBackupFailure(carrier.id);
       stampDestination(carrier.id, Date.now());
       carriers[carrier.id] = { status: 'written' };
@@ -553,6 +555,20 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (engineErrorTag(error) !== 'Cancelled') recordDeviceFailure();
     // Rethrow the original so the caller keeps the failure kind
     throw error instanceof Error ? error : new Error(msg);
+  }
+}
+
+/**
+ * Delete the zips a carrier the athlete cannot browse no longer keeps. A failure
+ * here is logged and nothing more: the run's own copy is already confirmed, and
+ * the next run prunes again.
+ */
+async function pruneCarrier(carrier: BackupBackend, writtenId: string): Promise<void> {
+  if (!carrier.prune) return;
+  try {
+    await carrier.prune(writtenId);
+  } catch (error) {
+    log.warn(`Pruning old backups on ${carrier.id} failed:`, errorMessage(error));
   }
 }
 

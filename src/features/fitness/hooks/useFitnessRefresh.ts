@@ -9,7 +9,7 @@ type Refetcher = () => Promise<unknown>;
  * Orchestrates pull-to-refresh across every query the Fitness screen depends on.
  *
  * Re-fetches wellness (via the passed refetcher), invalidates activity,
- * power-curve, pace-curve and athlete-summary caches in parallel, and reads
+ * power-curve, pace-curve and best-effort caches in parallel, and reads
  * the screen read again, which holds the calendar, the weekly totals and the
  * year comparison.
  */
@@ -29,7 +29,6 @@ export function useFitnessRefresh(refetchWellness: Refetcher, rereadScreen: () =
         queryClient.invalidateQueries({ queryKey: queryKeys.charts.powerCurve.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.charts.paceCurve.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.charts.bestEfforts.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.athleteSummary.all }),
       ]);
     } finally {
       // A rejected refetch is offline, not broken. Leaving the spinner on has

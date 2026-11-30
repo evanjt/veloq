@@ -20,6 +20,8 @@ import {
   routeDetailSpec,
   sectionDetailSpec,
   listSpec,
+  otherPage,
+  otherLineOpens,
   boundsOfGeoText,
 } from '../../../web/connect/map/routeLayers';
 import { compareColoursOn } from '../../../web/connect/map/activityLayers';
@@ -88,6 +90,43 @@ describe('specs', () => {
     });
   });
 
+  it.each(['routes', 'sections'] as const)(
+    'dims every %s line but the lit one while a row is hovered, and leaves them whole otherwise',
+    (kind) => {
+      const opacity = (dim: boolean) =>
+        listSpec('light', kind, 0, dim).layers[0]?.paint?.['line-opacity'];
+      expect(opacity(false)).toBe(1);
+      const dimmed = opacity(true) as unknown[];
+      expect(JSON.stringify(dimmed)).toContain('"highlighted"');
+      expect(dimmed.slice(2)).toEqual([1, 0.25]);
+    }
+  );
+
+  it.each([
+    ['routes', 'sections', 'veloq://geo/sections/all?v=2'],
+    ['sections', 'routes', 'veloq://geo/route-lines/all?v=2'],
+  ] as const)(
+    'draws the other list under the %s lines when asked, in its own source and layer',
+    (kind, _other, data) => {
+      const plain = listSpec('light', kind, 2);
+      expect(plain.layers.map((layer) => layer.id)).toEqual(['lines']);
+      const both = listSpec('light', kind, 2, false, true);
+      expect(both.layers.map((layer) => layer.id)).toEqual(['other-lines', 'lines']);
+      expect(both.sources['other-lines']).toEqual({ kind: 'geojson', data });
+      expect(both.sources.lines).toEqual(plain.sources.lines);
+      expect(both.interactiveLayers).toEqual(['lines', 'other-lines']);
+      expect(both.layers[0]?.source).toBe('other-lines');
+    }
+  );
+
+  it("opens a line of the other list on that list's page", () => {
+    expect(otherPage('routes')).toBe('sections');
+    expect(otherPage('sections')).toBe('routes');
+    expect(otherLineOpens(feature('other-lines', 's1'))).toBe('s1');
+    expect(otherLineOpens(feature('lines', 's1'))).toBeNull();
+    expect(otherLineOpens(null)).toBeNull();
+  });
+
   it('draws the representative bold, the latest ride lighter and shows only the hovered track', () => {
     const spec = routeDetailSpec('light', 'g 1', ['a1', 'a2'], 'a2');
     expect(spec.layers.map((layer) => layer.id)).toEqual([
@@ -108,6 +147,28 @@ describe('specs', () => {
     const width = (id: string) =>
       spec.layers.find((layer) => layer.id === id)?.paint?.['line-width'];
     expect(width('route') as number).toBeGreaterThan(width('route-latest') as number);
+  });
+
+  it('draws two or more compared attempts as layers in their compare colours, asked or not', () => {
+    const spec = routeDetailSpec('light', 'g1', ['a1'], null, null, ['a1', 'a2']);
+    expect(spec.layers.map((layer) => layer.id)).toEqual([
+      'route-attempts',
+      'route-latest',
+      'route',
+      'track-a1',
+      'track-a2',
+    ]);
+    const layer = (id: string) => spec.layers.find((candidate) => candidate.id === id);
+    expect([layer('track-a1')?.visible, layer('track-a2')?.visible]).toEqual([true, true]);
+    expect(layer('track-a1')?.paint?.['line-color']).not.toBe(
+      layer('track-a2')?.paint?.['line-color']
+    );
+    expect(spec.sources['track-a2']).toEqual({ kind: 'geojson', data: 'veloq://geo/track/a2' });
+  });
+
+  it('draws a single selected attempt as no comparison', () => {
+    const spec = routeDetailSpec('light', 'g1', ['a1'], null, null, ['a1']);
+    expect(spec.layers.find((candidate) => candidate.id === 'track-a1')?.visible).toBe(false);
   });
 
   it('draws every attempt faint through one read and makes only that layer clickable', () => {

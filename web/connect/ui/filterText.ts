@@ -4,6 +4,11 @@
 
 import { queryValue, withQuery, type Route } from '../router';
 
+/** The text lower-cased with accents removed, so a name is found typed either way. */
+export function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
 /** The hash key the filter text is kept under. */
 export const FILTER_KEY = 'q';
 
@@ -17,14 +22,14 @@ export function withFilterText(route: Route, text: string): Route {
   return withQuery(route, { [FILTER_KEY]: text.trim() === '' ? null : text });
 }
 
-/** True when every word of `text` is found, ignoring case, in one of the row's fields. */
+/** True when every word of `text` is found, ignoring case and accents, in one of the row's fields. */
 export function matchesFilter(
   text: string,
   fields: readonly (string | null | undefined)[]
 ): boolean {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(text).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const held = fields.map((field) => (field ?? '').toLowerCase());
+  const held = fields.map((field) => fold(field ?? ''));
   return words.every((word) => held.some((field) => field.includes(word)));
 }
 

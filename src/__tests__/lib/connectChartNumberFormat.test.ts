@@ -6,7 +6,12 @@
  * fractional one keeps one decimal, and the decimal mark follows the locale.
  */
 
-import { plainNumber, setNumberLocale, signedDuration } from '../../../web/connect/format';
+import {
+  groupedNumber,
+  plainNumber,
+  setNumberLocale,
+  signedDuration,
+} from '../../../web/connect/format';
 import { clock } from '../../../web/connect/pages/FitnessPane';
 
 describe('plainNumber', () => {
@@ -56,5 +61,19 @@ describe('the fitness curve axis duration', () => {
     expect(clock(75)).toBe('1:15');
     expect(clock(3600)).toBe('1 h 00 min');
     expect(clock(4980)).toBe('1 h 23 min');
+  });
+});
+
+describe('groupedNumber', () => {
+  afterEach(() => setNumberLocale('en-GB'));
+
+  it('writes a whole number with the locale’s grouping and rounds a fraction away', () => {
+    expect(groupedNumber(14000)).toBe('14,000');
+    expect(groupedNumber(999)).toBe('999');
+    expect(groupedNumber(1234567.6)).toBe('1,234,568');
+    expect(groupedNumber(0)).toBe('0');
+    expect(groupedNumber(-0.2)).toBe('0');
+    setNumberLocale('de-DE');
+    expect(groupedNumber(14000)).toBe('14.000');
   });
 });

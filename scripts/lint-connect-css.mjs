@@ -4,7 +4,7 @@
 // A colour, or a length in a spacing, radius, border or font-size property, written
 // into any other stylesheet under `web/connect/` is a second copy of a token and
 // drifts from the app. Read the variable instead. The page's type, density and layout come
-// from the `web` scale (`--web-*`), never the phone's `--type-*`, `--radius-*` or `--size-*` roles, a pixel height on a `.ui-*` rule, and every `var()` names
+// from the `web` scale (`--web-*`), never the phone's `--type-*`, `--radius-*` or `--size-*` roles, a pixel length in any property, and every `var()` names
 // a custom property the generated file or a stylesheet defines. A `z-index` is a rung of the
 // layer scale in `src/theme/tokens.json`, read as `var(--layer-*)`, never a number.
 
@@ -51,11 +51,23 @@ const CSS_VALUE_COLOUR = (value) =>
     .replace(/var\([^)]*\)/g, '')
     .split(/[\s,]+/)
     .some((word) => NAMED_COLOURS.has(word.toLowerCase()));
-const LENGTH_PROPERTY =
-  /^(padding|margin|gap|column-gap|row-gap|border-radius|border|outline|outline-offset|font-size)(-[a-z]+)*$/;
 const PHONE_ROLE = /^--(radius|size)(-|$)/;
-const HEIGHT_PROPERTY = /^(min-|max-)?height$/;
-const PIXELS = /(?<![\w.-])\d*\.?\d+px\b/;
+// A length is rem so it follows the reader's text size and zoom. A hairline stays one pixel, and
+// a media or container query condition measures the viewport and is read by the browser as is.
+const PIXELS = /(?<![\w.])-?\d*\.?\d+px\b/g;
+const isHairline = (length) => /^-?1px$/.test(length);
+const hasPixelLength = (value) => (value.match(PIXELS) ?? []).some((px) => !isHairline(px));
+const AT_QUERY = /^\s*@(media|container|supports)\b/;
+// A duration, an easing and a shadow are rungs of the motion and elevation scales in
+// `src/theme/tokens.json`, read as `var(--duration-*)`, `var(--easing-*)` and `var(--shadow-*)`.
+// An inset edge (a zone strip, a ring drawn from the stroke scale) is not elevation.
+const MOTION_PROPERTY = /^(transition|animation)(-duration|-delay|-timing-function)?$/;
+const MOTION_LITERAL =
+  /(?<![\w.-])-?\d*\.?\d+m?s\b|\bcubic-bezier\(|\bsteps\(|\b(?:ease|ease-in|ease-out|ease-in-out|linear)\b/;
+const isShadowLiteral = (value) => {
+  const bare = value.replace(/var\([^)]*\)/g, 'var').trim();
+  return !/^(none|var)(\s*,\s*var)*$/.test(bare) && !/^inset\b/.test(bare) && bare !== '';
+};
 const LAYER_READ = /^var\(\s*--layer-[A-Za-z0-9_-]+\s*\)$/;
 
 const sources = indexedSources(root, ['web/connect']);
@@ -73,9 +85,8 @@ const failures = [];
 for (const [file, bytes] of stylesheets) {
   if (file === GENERATED) continue;
   const lines = bytes.toString('utf8').split('\n');
-  let selector = '';
   lines.forEach((line, index) => {
-    if (line.includes('{')) selector = line.slice(0, line.indexOf('{'));
+    if (AT_QUERY.test(line)) return;
     for (const read of line.matchAll(/var\(\s*(--[A-Za-z0-9_-]+)/g)) {
       const name = read[1];
       if (name.startsWith('--type-'))
@@ -92,13 +103,16 @@ for (const [file, bytes] of stylesheets) {
       if (!declaration) continue;
       if (declaration[1] === 'z-index' && !LAYER_READ.test(declaration[2].trim())) {
         failures.push(`${file}:${index + 1} a z-index literal`);
+      } else if (
+        MOTION_PROPERTY.test(declaration[1]) &&
+        MOTION_LITERAL.test(declaration[2].replace(/var\([^)]*\)/g, ''))
+      ) {
+        failures.push(`${file}:${index + 1} a motion literal in ${declaration[1]}`);
+      } else if (declaration[1] === 'box-shadow' && isShadowLiteral(declaration[2])) {
+        failures.push(`${file}:${index + 1} a shadow literal`);
       } else if (CSS_VALUE_COLOUR(declaration[2])) {
         failures.push(`${file}:${index + 1} a colour literal`);
-      } else if (
-        (LENGTH_PROPERTY.test(declaration[1]) ||
-          (HEIGHT_PROPERTY.test(declaration[1]) && /\.ui-/.test(selector))) &&
-        PIXELS.test(declaration[2])
-      ) {
+      } else if (hasPixelLength(declaration[2])) {
         failures.push(`${file}:${index + 1} a pixel length in ${declaration[1]}`);
       }
     }

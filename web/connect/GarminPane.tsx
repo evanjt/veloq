@@ -1,0 +1,141 @@
+// The Garmin connector's pane: a link to Garmin's key page, a field to paste
+// the key into, and Connect. The key goes to the phone in one write, which the
+// athlete allows on the phone before anything is kept. The field is cleared as
+// the key is sent, and the key is held nowhere else on the page: not in the
+// read cache, a toast or an undo. The pane then shows where the connector
+// stands, with Disconnect. A held key also shows the Garmin pull's status and
+// counts, in the words the settings screen uses.
+
+import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { GARMIN_KEY_PAGE } from '../../src/shared/net/garminKeyPage';
+import { formatPullMonth, garminPullKey } from '../../src/shared/net/garminPullKey';
+import { canSend, resultKey, wasKept } from './garminSettings';
+import { refusalText } from './link';
+import type { FfiGarminPull } from './schema';
+import { Button, LinkButton, TextField } from './ui';
+import { useRead, useWrite } from './useRead';
+
+/** The Garmin pull's status line and its counts, as the settings screen words them. */
+function PullStatus({ pull, locale }: { pull: FfiGarminPull; locale: string }) {
+  const { t } = useTranslation();
+  const key = garminPullKey(pull.phase, pull.halt ?? null, pull.backfillDone);
+  const time =
+    pull.phase === 'paused' && pull.resumeAt != null
+      ? new Date(pull.resumeAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+      : '';
+  const detail = [
+    t('garmin.pullStored', { count: pull.stored }),
+    pull.reachedMonth
+      ? t('garmin.pullReached', { month: formatPullMonth(pull.reachedMonth, locale) })
+      : null,
+    pull.givenUp > 0 ? t('garmin.pullGivenUp', { count: pull.givenUp }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <>
+      <p id="garmin-pull">{t(key, { time })}</p>
+      <p id="garmin-pull-detail">{detail}</p>
+    </>
+  );
+}
+
+export function GarminPane() {
+  const { t, i18n } = useTranslation();
+  const state = useRead('garmin.state', { unused: null });
+  const { run, pending } = useWrite();
+  const [pasted, setPasted] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+
+  const connect = useCallback(async () => {
+    if (!canSend(pasted)) return;
+    const key = pasted;
+    setPasted('');
+    setNotice(null);
+    setWaiting(true);
+    try {
+      const { result } = await run('garmin.connectKey', { key }, { invalidates: ['garmin.state'] });
+      const word = resultKey(result.status);
+      setNotice(word && !wasKept(result) ? t(word) : null);
+    } catch (error) {
+      setNotice(refusalText(error, t));
+      state.retry();
+    } finally {
+      setWaiting(false);
+    }
+  }, [pasted, run, state, t]);
+
+  const disconnect = useCallback(async () => {
+    setNotice(null);
+    try {
+      await run('garmin.disconnect', { unused: null }, { invalidates: ['garmin.state'] });
+    } catch (error) {
+      setNotice(refusalText(error, t));
+    }
+  }, [run, t]);
+
+  const standing = state.data;
+  return (
+    <section id="garmin-pane">
+      <p className="note">{t('connectPage.settings.garmin.intro')}</p>
+      <p>
+        <LinkButton href={GARMIN_KEY_PAGE}>{t('connectPage.settings.garmin.getKey')}</LinkButton>
+      </p>
+      <TextField
+        id="garmin-key"
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        label={t('connectPage.settings.garmin.keyLabel')}
+        value={pasted}
+        onChange={setPasted}
+      />
+      <Button
+        id="garmin-connect"
+        variant="primary"
+        busy={waiting}
+        disabled={!canSend(pasted) || pending}
+        onClick={() => void connect()}
+      >
+        {t('connectPage.settings.garmin.connect')}
+      </Button>
+      {waiting ? (
+        <p id="garmin-waiting" role="status">
+          {t('connectPage.settings.garmin.waiting')}
+        </p>
+      ) : null}
+      {notice ? (
+        <p id="garmin-notice" role="alert">
+          {notice}
+        </p>
+      ) : null}
+      {standing ? (
+        <p id="garmin-state">
+          {standing.status === 'connected'
+            ? standing.account
+              ? t('connectPage.settings.garmin.connectedAs', { account: standing.account })
+              : t('connectPage.settings.garmin.connected')
+            : standing.status === 'keyNeeded'
+              ? t('connectPage.settings.garmin.keyNeeded')
+              : standing.status === 'off'
+                ? t('connectPage.settings.garmin.off')
+                : t('connectPage.settings.garmin.stateUnknown')}
+        </p>
+      ) : null}
+      {standing?.pull ? <PullStatus pull={standing.pull} locale={i18n.language} /> : null}
+      {standing?.status === 'connected' ? (
+        <Button
+          id="garmin-disconnect"
+          variant="destructive"
+          disabled={pending}
+          onClick={() => void disconnect()}
+        >
+          {t('connectPage.settings.garmin.disconnect')}
+        </Button>
+      ) : null}
+    </section>
+  );
+}

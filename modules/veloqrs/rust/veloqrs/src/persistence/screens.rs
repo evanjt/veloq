@@ -309,6 +309,35 @@ pub fn history_range_estimate(
     from: &str,
     to: &str,
 ) -> Result<crate::FfiHistoryRangeEstimate, crate::objects::error::VeloqError> {
+    history_range_estimate_under(
+        conn,
+        from,
+        to,
+        crate::governor::backfill_allowance_now(),
+        crate::governor::backfill_day_today(),
+    )
+}
+
+/// The range estimate under an explicit allowance and today's share and draw,
+/// so its day count is the one the jobs screen counts with.
+pub(crate) fn history_range_estimate_under(
+    conn: &rusqlite::Connection,
+    from: &str,
+    to: &str,
+    allowance: crate::governor::Allowance,
+    today: (Option<u32>, u32),
+) -> Result<crate::FfiHistoryRangeEstimate, crate::objects::error::VeloqError> {
+    let mut estimate = range_count(conn, from, to)?;
+    let left_today = crate::governor::share_left(today.0, today.1).unwrap_or_default();
+    estimate.days = crate::governor::days_to_draw(u64::from(estimate.count), allowance, left_today);
+    Ok(estimate)
+}
+
+fn range_count(
+    conn: &rusqlite::Connection,
+    from: &str,
+    to: &str,
+) -> Result<crate::FfiHistoryRangeEstimate, crate::objects::error::VeloqError> {
     use crate::objects::error::VeloqError;
     let database = |error: rusqlite::Error| VeloqError::database(error.to_string());
     let missing: i64 = conn
@@ -331,6 +360,7 @@ pub fn history_range_estimate(
         return Ok(crate::FfiHistoryRangeEstimate {
             count: missing as u32,
             approximate: false,
+            days: None,
         });
     }
     let parse = |date: &str| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok();
@@ -338,6 +368,7 @@ pub fn history_range_estimate(
         return Ok(crate::FfiHistoryRangeEstimate {
             count: 0,
             approximate: true,
+            days: None,
         });
     };
     let mut total = 0.0;
@@ -354,6 +385,7 @@ pub fn history_range_estimate(
     Ok(crate::FfiHistoryRangeEstimate {
         count: total.round() as u32,
         approximate: true,
+        days: None,
     })
 }
 
@@ -392,6 +424,7 @@ pub fn exercise_detail_data(
         .map_err(|error| VeloqError::database(error.to_string()))?;
     let mut sessions: Vec<crate::FfiExerciseHistorySession> = Vec::new();
     let mut exercise_name = String::new();
+    let mut volumes: Vec<crate::FfiExerciseRecord> = Vec::new();
     for (activity_id, activity_name, date, set) in rows {
         let ffi = crate::objects::strength::sets_to_ffi(&activity_id, &[set]);
         let Some(set) = ffi.into_iter().next() else {
@@ -403,6 +436,15 @@ pub fn exercise_detail_data(
         let Some(weight) = set.weight_kg.filter(|weight| weight.is_finite()) else {
             continue;
         };
+        let set_volume = f64::from(set.repetitions.unwrap_or(0)) * weight;
+        match volumes.last_mut().filter(|v| v.activity_id == activity_id) {
+            Some(volume) => volume.value += set_volume,
+            None => volumes.push(crate::FfiExerciseRecord {
+                activity_id: activity_id.clone(),
+                date: date as f64,
+                value: set_volume,
+            }),
+        }
         let current = sessions
             .last_mut()
             .filter(|session| session.activity_id == activity_id);
@@ -426,11 +468,49 @@ pub fn exercise_detail_data(
             });
         }
     }
+    let records = exercise_records(&sessions, volumes);
     Ok(crate::FfiExerciseDetailData {
         exercise_category,
         exercise_name,
         sessions,
+        records,
     })
+}
+
+/// Later sessions win ties, so a record is dated when it was last matched.
+fn exercise_records(
+    sessions: &[crate::FfiExerciseHistorySession],
+    volumes: Vec<crate::FfiExerciseRecord>,
+) -> crate::FfiExerciseRecords {
+    let weight =
+        |session: &&crate::FfiExerciseHistorySession| session.best_set.weight_kg.unwrap_or(0.0);
+    let best_set = sessions
+        .iter()
+        .max_by(|a, b| weight(a).total_cmp(&weight(b)))
+        .cloned();
+    let highest = |records: Vec<crate::FfiExerciseRecord>| {
+        records
+            .into_iter()
+            .filter(|record| record.value > 0.0)
+            .reduce(|best, next| if next.value >= best.value { next } else { best })
+    };
+    let one_rep_max = highest(
+        sessions
+            .iter()
+            .filter_map(|session| {
+                Some(crate::FfiExerciseRecord {
+                    activity_id: session.activity_id.clone(),
+                    date: session.date,
+                    value: session.estimated_one_rep_max_kg?,
+                })
+            })
+            .collect(),
+    );
+    crate::FfiExerciseRecords {
+        best_set,
+        one_rep_max,
+        best_volume: highest(volumes),
+    }
 }
 
 /// The exercise picker's list for the given filters. A filter word the catalogue does not
@@ -518,19 +598,21 @@ pub fn background_jobs_data(
     background_jobs_data_under(
         conn,
         crate::governor::backfill_allowance_now(),
-        crate::governor::backfill_share_today(),
+        crate::governor::backfill_day_today(),
     )
 }
 
 /// The background jobs read under the backfill's allowance as the governor
-/// holds it: `allowance` is the one a later day draws against, and
-/// `share_today` the figure today draws, which the upgrade day raises.
+/// holds it: `allowance` is the one a later day draws against, and `today` is
+/// the figure today draws, which the upgrade day raises, with what has been
+/// drawn of it.
 pub(crate) fn background_jobs_data_under(
     conn: &rusqlite::Connection,
     allowance: crate::governor::Allowance,
-    share_today: Option<u32>,
+    today: (Option<u32>, u32),
 ) -> Result<crate::FfiBackgroundJobsData, crate::objects::error::VeloqError> {
-    let first_day = share_today.unwrap_or_default();
+    let (share_today, drawn_today) = today;
+    let left_today = crate::governor::share_left(share_today, drawn_today).unwrap_or_default();
     let runs = crate::persistence::job_runs::job_runs(conn)
         .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
     let detection_awaiting =
@@ -539,14 +621,14 @@ pub(crate) fn background_jobs_data_under(
             .map(|owed| owed.try_into().unwrap_or(u32::MAX));
     let stream_days_to_finish = crate::net::stream_backfill::queue_estimate(conn)
         .ok()
-        .and_then(|(owed, _)| crate::governor::days_to_draw(owed, allowance, first_day));
+        .and_then(|(owed, _)| crate::governor::days_to_draw(owed, allowance, left_today));
     let hold = crate::net::resume::downloads_hold();
     Ok(crate::FfiBackgroundJobsData {
         runs,
         detection_awaiting,
         cutover_owed: crate::persistence::cutover::pooled::cutover_is_owed(conn),
         stream_days_to_finish,
-        backfill_day_share: allowance.per_day,
+        backfill_day_share: share_today,
         garmin_pull: crate::net::garmin::pull::screen_read(conn),
         downloads_held_until_ms: hold.map(|hold| hold.until.timestamp_millis() as f64),
         downloads_held_cause: hold.map(|hold| crate::FfiHoldCause::from(hold.cause)),
@@ -561,7 +643,7 @@ pub(crate) fn background_jobs_data_under(
                 days_to_finish: crate::governor::days_to_draw(
                     u64::from(total.saturating_sub(done)),
                     allowance,
-                    first_day,
+                    left_today,
                 ),
             },
         ),
@@ -908,9 +990,10 @@ const DEFAULT_HR_ZONE_UPPER_FRACTIONS: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
 /// entry marked `other` for an unlisted sport. Each is the upper edge of its
 /// zone, so zone 1 starts at 0 and a bound belongs to the zone above it.
 /// A sport with no zones in bpm gets
-/// [`DEFAULT_HR_ZONE_UPPER_FRACTIONS`] of its `max_hr`, or of
-/// [`DEFAULT_MAX_HR`]. A reading at or above the top bound is the top zone, and
-/// a reading that is not a positive number has none.
+/// [`DEFAULT_HR_ZONE_UPPER_FRACTIONS`] of its `max_hr`, and has no zone at all
+/// when it carries no max HR either, since no figure is assumed for the
+/// athlete. A reading at or above the top bound is the top zone, and a reading
+/// that is not a positive number has none.
 fn hr_zone_number(sport_settings: Option<&str>, sport_type: &str, bpm: f64) -> Option<u32> {
     hr_zone_in(&SportSettings::parse(sport_settings), sport_type, bpm)
 }
@@ -918,7 +1001,12 @@ fn hr_zone_number(sport_settings: Option<&str>, sport_type: &str, bpm: f64) -> O
 /// [`hr_zone_number`] over sport settings already parsed.
 pub(crate) fn hr_zone_in(settings: &SportSettings, sport_type: &str, bpm: f64) -> Option<u32> {
     let entry = settings.entry_for(sport_type);
-    let max_hr = positive(entry.and_then(|e| e.max_hr)).unwrap_or(DEFAULT_MAX_HR);
+    let has_zones = entry.is_some_and(|e| usable_zone_bounds(&e.hr_zones));
+    let max_hr = match positive(entry.and_then(|e| e.max_hr)) {
+        Some(max_hr) => max_hr,
+        None if has_zones => DEFAULT_MAX_HR,
+        None => return None,
+    };
     hr_zone_index(&hr_zone_bounds(&[], entry, max_hr), bpm)
 }
 
@@ -2182,10 +2270,18 @@ pub(crate) fn week_hours(week: &crate::FfiPeriodStats) -> f64 {
 /// The arrows for this week's hours and activity count against the same part
 /// of the week before, judged once for the summary card and the widget. Hours
 /// are judged as printed, so the arrow never disagrees with the two numbers.
+///
+/// `whole` says both weeks are fully on the device. The local total of a week
+/// the device holds part of is not the week's total, so no arrow is drawn
+/// until it is, the rule [`summary_comparison`] holds for the weekly card.
 pub(crate) fn week_trends(
     current: &crate::FfiPeriodStats,
     previous: &crate::FfiPeriodStats,
+    whole: bool,
 ) -> (Option<String>, Option<String>) {
+    if !whole {
+        return (None, None);
+    }
     (
         crate::trend_table::glyph(
             "weekHours",
@@ -2201,7 +2297,8 @@ pub(crate) fn week_trends(
 }
 
 /// One total against the same total of an earlier period, or none when the
-/// earlier one is not a positive number. The move is judged through the trend
+/// earlier one is not a positive number. The percent is absent when the move
+/// rounds to zero, so an arrow is never drawn beside "0%". The move is judged through the trend
 /// table on the values as printed, `(current, previous)`, so the arrow never
 /// disagrees with the two numbers, and sized from the raw totals.
 fn stat_trend(
@@ -2215,7 +2312,8 @@ fn stat_trend(
     }
     let glyph = crate::trend_table::glyph(metric, Some(printed.0), Some(printed.1))?;
     let change = (current - previous) / previous * 100.0;
-    let percent = (glyph != "→").then(|| change.abs().round() as u32);
+    let whole_percent = change.abs().round() as u32;
+    let percent = (glyph != "→" && whole_percent > 0).then_some(whole_percent);
     Some(crate::FfiStatTrend {
         glyph,
         percent,
@@ -2289,14 +2387,14 @@ pub(crate) struct SeasonWindows {
     pub month_previous: (i64, i64),
 }
 
-/// The year and the month to date, each against the same elapsed days of the
-/// year before, for the day `now_wall_seconds` falls on.
+/// The year and the month to date, each against the same elapsed span of the
+/// year before, to the second `now_wall_seconds` names.
 ///
-/// Every window runs from midnight on its first day to the last second of its
-/// last. The current windows end on today; a previous window starts on the
-/// same calendar day a year back and runs as many days as the current one has,
-/// and never past the last day of its own year or month, so 29 February is set
-/// against the whole of the previous February.
+/// Every window starts at midnight on its first day. The current windows end
+/// at the instant, as the weekly card's do; a previous window starts on the
+/// same calendar day a year back and runs as many seconds as the current one
+/// has, and never past the last second of its own year or month, so 29
+/// February is set against the whole of the previous February.
 pub(crate) fn season_windows(now_wall_seconds: i64) -> SeasonWindows {
     use chrono::{Datelike, NaiveDate};
     let today = chrono::DateTime::from_timestamp(now_wall_seconds, 0)
@@ -2304,6 +2402,7 @@ pub(crate) fn season_windows(now_wall_seconds: i64) -> SeasonWindows {
     let midnight = |date: NaiveDate| date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
     let last_second =
         |date: NaiveDate| midnight(date) + chrono::Duration::days(1).num_seconds() - 1;
+    let now = now_wall_seconds;
     let last_day_of_month = |year: i32, month: u32| {
         let next = if month == 12 {
             NaiveDate::from_ymd_opt(year + 1, 1, 1)
@@ -2313,11 +2412,11 @@ pub(crate) fn season_windows(now_wall_seconds: i64) -> SeasonWindows {
         next.and_then(|first| first.pred_opt())
     };
     let window = |first: NaiveDate, previous_first: NaiveDate, previous_last: NaiveDate| {
-        let elapsed = today.signed_duration_since(first);
-        let previous_end = (previous_first + elapsed).min(previous_last);
+        let elapsed = now - midnight(first);
+        let previous_end = (midnight(previous_first) + elapsed).min(last_second(previous_last));
         (
-            (midnight(first), last_second(today)),
-            (midnight(previous_first), last_second(previous_end)),
+            (midnight(first), now),
+            (midnight(previous_first), previous_end),
         )
     };
     let (year, month) = (today.year(), today.month());
@@ -3686,7 +3785,6 @@ pub mod pooled {
         p: &crate::FfiInsightsParams,
     ) -> crate::FfiInsightsData {
         use crate::persistence::fitness::derivations::pooled as derivations;
-        use crate::persistence::fitness::performances::pooled as performances;
         use crate::persistence::sections::named::pooled as named;
         use crate::persistence::sections::queries::pooled as sections;
         use crate::persistence::sections::ranking::pooled as ranking;
@@ -3713,48 +3811,16 @@ pub mod pooled {
         let run_pace_trend = derivations::pace_trend(conn, "Run");
 
         // Recent PRs - loop stays in Rust, never crosses FFI
-        let recent_since = now_ts as i64 - i64::from(p.recent_pr_window_days) * 86_400;
         let mut recent_prs = Vec::new();
         let available_sports = available_sport_types(conn);
-        // One candidate per (section, sport): shared ground holds a record in
-        // each sport that travels it, and neither may be measured against the
-        // other's laps.
-        // One read, then the fan-out in memory. Asking per sport runs the whole
-        // summary query once per sport and throws away every row belonging to
-        // the others, which on a fourteen-sport library is thirteen wasted
-        // scans and a third of this bundle.
-        let recent_visits = sections_visited_since(conn, recent_since);
-        // A record inside the window needs an outing inside the window, so only
-        // the sections visited in it are read. When the junction cannot be
-        // read, every section is a candidate.
-        let candidates = match &recent_visits {
-            Some(_) => sections::section_summaries_visited_since(conn, recent_since, &names),
-            None => sections::section_summaries_filtered(conn, None, true, &names),
-        };
-        let all_summaries = crate::persistence::sections::summaries_by_sport(
-            &candidates,
-            &available_sports,
-            // Outings, not passes: a PR slot is earned by returning.
+        for_each_recent_record(
+            conn,
+            now_ts as i64,
+            p.recent_pr_window_days,
             p.recent_pr_min_outings,
-        );
-
-        for (sport, s) in &all_summaries {
-            // A record inside the window needs an outing inside the window, and
-            // computing one section's performances costs tens of milliseconds,
-            // so the junction says which sections are worth asking about before
-            // any of them is computed.
-            if let Some(recent) = &recent_visits
-                && !recent.contains(&(s.id.clone(), sport.clone()))
-            {
-                continue;
-            }
-            let perf = performances::cached_section_performances(conn, &s.id, Some(sport));
-            // The per-direction bests exclude partial and short traversals.
-            let best = crate::persistence::records::headline_section_record(&perf);
-            if let Some((reverse, record)) = best
-                && record.activity_date >= crate::WholeNumber(recent_since)
-            {
-                let days_ago = crate::calendar_days_between(record.activity_date.0, now_ts as i64);
+            &names,
+            &available_sports,
+            |s, sport, perf, reverse, record, days_ago| {
                 let standing = super::section_pr_standing(&perf.records, record, reverse);
                 // One row per (section, sport): a section holds a record in
                 // each sport that travels it, and neither replaces the other.
@@ -3824,8 +3890,8 @@ pub mod pooled {
                         encoded_polyline: Vec::new(),
                     }),
                 }
-            }
-        }
+            },
+        );
 
         // The card draws the section it names, so each row carries the line.
         // One query over the sections that earned a slot, after the loop,
@@ -4108,6 +4174,96 @@ pub mod pooled {
             recent_section_changes,
             stale_pr_opportunities,
         }
+    }
+
+    /// Calls `found` for each (section, sport) holding a record set inside the
+    /// last `window_days` before `now`, with the section's performances, the
+    /// direction and record, and the record's age in days. A section needs
+    /// `min_outings` outings in the sport to hold a slot. The insights' recent
+    /// records and the sections list's recent-record view both read through it.
+    pub(crate) fn for_each_recent_record(
+        conn: &Connection,
+        now: i64,
+        window_days: u32,
+        min_outings: u32,
+        names: &std::collections::BTreeMap<String, String>,
+        available_sports: &[String],
+        mut found: impl FnMut(
+            &crate::sections::SectionSummary,
+            &String,
+            &crate::SectionPerformanceResult,
+            bool,
+            &crate::SectionPerformanceRecord,
+            u32,
+        ),
+    ) {
+        use crate::persistence::fitness::performances::pooled as performances;
+        use crate::persistence::sections::queries::pooled as sections;
+
+        let recent_since = now - i64::from(window_days) * 86_400;
+        // One read, then the fan-out in memory. Asking per sport runs the whole
+        // summary query once per sport and throws away every row belonging to
+        // the others, which on a fourteen-sport library is thirteen wasted
+        // scans and a third of this bundle.
+        let recent_visits = sections_visited_since(conn, recent_since);
+        // A record inside the window needs an outing inside the window, so only
+        // the sections visited in it are read. When the junction cannot be
+        // read, every section is a candidate.
+        let candidates = match &recent_visits {
+            Some(_) => sections::section_summaries_visited_since(conn, recent_since, names),
+            None => sections::section_summaries_filtered(conn, None, true, names),
+        };
+        // One candidate per (section, sport): shared ground holds a record in
+        // each sport that travels it, and neither may be measured against the
+        // other's laps. Outings, not passes: a slot is earned by returning.
+        let all_summaries = crate::persistence::sections::summaries_by_sport(
+            &candidates,
+            available_sports,
+            min_outings,
+        );
+        for (sport, s) in &all_summaries {
+            // Computing one section's performances costs tens of milliseconds,
+            // so the junction says which sections are worth asking about before
+            // any of them is computed.
+            if let Some(recent) = &recent_visits
+                && !recent.contains(&(s.id.clone(), sport.clone()))
+            {
+                continue;
+            }
+            let perf = performances::cached_section_performances(conn, &s.id, Some(sport));
+            // The per-direction bests exclude partial and short traversals.
+            if let Some((reverse, record)) =
+                crate::persistence::records::headline_section_record(&perf)
+                && record.activity_date >= crate::WholeNumber(recent_since)
+            {
+                let days_ago = crate::calendar_days_between(record.activity_date.0, now);
+                found(s, sport, &perf, reverse, record, days_ago);
+            }
+        }
+    }
+
+    /// The sections holding a record set inside the window, as the insights
+    /// read judges one.
+    pub(crate) fn recent_record_section_ids(
+        conn: &Connection,
+        now: i64,
+        window_days: u32,
+        min_outings: u32,
+    ) -> std::collections::HashSet<String> {
+        let names = crate::persistence::sections::named::pooled::overlay_names(conn);
+        let mut ids = std::collections::HashSet::new();
+        for_each_recent_record(
+            conn,
+            now,
+            window_days,
+            min_outings,
+            &names,
+            &available_sport_types(conn),
+            |s, _, _, _, _, _| {
+                ids.insert(s.id.clone());
+            },
+        );
+        ids
     }
 
     /// The (section, sport) pairs travelled on or after `since`, or `None`
@@ -4414,7 +4570,9 @@ pub mod pooled {
         use crate::persistence::fitness::derivations::pooled as fitness;
         let current_week = fitness::period_stats(conn, current_start, current_end);
         let prev_week = fitness::period_stats(conn, prev_start, prev_end);
-        let (week_hours_trend, week_count_trend) = super::week_trends(&current_week, &prev_week);
+        let whole = weeks_are_whole(conn, current_start, current_end, prev_start, prev_end);
+        let (week_hours_trend, week_count_trend) =
+            super::week_trends(&current_week, &prev_week, whole);
         crate::FfiSummaryCardData {
             wellness: crate::persistence::wellness::pooled::summary(conn),
             current_week,
@@ -4427,6 +4585,20 @@ pub mod pooled {
         }
     }
 
+    /// Whether the device holds both weeks in full, so a move between them is
+    /// the account's and not a gap in what was downloaded.
+    fn weeks_are_whole(
+        conn: &Connection,
+        current_start: i64,
+        current_end: i64,
+        prev_start: i64,
+        prev_end: i64,
+    ) -> bool {
+        use crate::persistence::activities::pooled::period_is_covered;
+        period_is_covered(conn, current_start, current_end)
+            && period_is_covered(conn, prev_start, prev_end)
+    }
+
     fn widget_summary_card(
         conn: &Connection,
         current_start: i64,
@@ -4435,10 +4607,17 @@ pub mod pooled {
         prev_end: i64,
     ) -> crate::WidgetSummaryCardData {
         use crate::persistence::fitness::derivations::pooled as fitness;
+        let current_week = fitness::period_stats(conn, current_start, current_end);
+        let prev_week = fitness::period_stats(conn, prev_start, prev_end);
+        let whole = weeks_are_whole(conn, current_start, current_end, prev_start, prev_end);
+        let (week_hours_trend, week_count_trend) =
+            super::week_trends(&current_week, &prev_week, whole);
         crate::WidgetSummaryCardData {
             wellness: crate::persistence::wellness::pooled::widget_summary(conn),
-            current_week: fitness::period_stats(conn, current_start, current_end),
-            prev_week: fitness::period_stats(conn, prev_start, prev_end),
+            current_week,
+            prev_week,
+            week_hours_trend,
+            week_count_trend,
             ftp_trend: fitness::ftp_trend_to(conn, &crate::persistence::wellness::today_iso()),
             run_pace_trend: fitness::pace_trend(conn, "Run"),
             swim_pace_trend: fitness::pace_trend(conn, "Swim"),
@@ -4860,6 +5039,10 @@ pub mod pooled {
 }
 
 #[cfg(test)]
+#[path = "tests/week_trends_coverage.rs"]
+mod week_trends_coverage_tests;
+
+#[cfg(test)]
 #[path = "tests/cache_screen_originals.rs"]
 mod cache_screen_originals;
 
@@ -5141,10 +5324,18 @@ mod tests {
 
         #[test]
         #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn falls_back_to_the_default_max_hr_for_a_sport_with_no_setting() {
-            assert_eq!(hr_zone_number(Some(RIDE_ZONES), "Run", 150.0), Some(3));
-            assert_eq!(hr_zone_number(None, "Ride", 150.0), Some(3));
-            assert_eq!(hr_zone_number(Some("{"), "Ride", 150.0), Some(3));
+        fn names_no_zone_when_no_source_carries_a_max_hr() {
+            assert_eq!(hr_zone_number(Some(RIDE_ZONES), "Run", 160.0), None);
+            assert_eq!(hr_zone_number(None, "Ride", 160.0), None);
+            assert_eq!(hr_zone_number(Some("{"), "Ride", 160.0), None);
+            assert_eq!(
+                hr_zone_number(Some(r#"[{"types":["Ride"]}]"#), "Ride", 160.0),
+                None
+            );
+            assert_eq!(
+                hr_zone_number(Some(r#"[{"types":["Ride"],"max_hr":0}]"#), "Ride", 160.0),
+                None
+            );
         }
 
         #[test]
@@ -9819,3 +10010,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "tests/stat_trend_percent.rs"]
+mod stat_trend_percent_tests;

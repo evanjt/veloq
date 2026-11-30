@@ -1,76 +1,29 @@
 /**
- * Scenario: two passes of a section are selected on the section page, the
- * selection being the `ids` the address carries.
+ * Scenario: two attempts of a route are selected on the route page, the selection being the `ids`
+ * the address carries.
  *
- * Expected behaviour: each selected pass row carries a swatch in its compare
- * colour, and the map slot draws one overlay path per selected pass in that
- * colour. The page reads each selected pass's stream once, and a page without
- * the selection draws neither.
+ * Expected behaviour: each selected attempt row carries a swatch in its compare colour, and the
+ * map is told the selected attempts in selection order, which it draws as its own layers in those
+ * colours; no overlay element is drawn over it. A page without the selection draws neither.
  */
 
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
 import type { Route } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
-import vectors from '../../../modules/veloqrs/rust/veloqrs/tests/fixtures/track_codec_vectors.json';
 
-type Case = { name: string; bytes: number[] };
-
-const TRACK = Buffer.from(
-  (vectors.cases as Case[]).find((entry) => entry.name === 'every point carries elevation')
-    ?.bytes ?? []
-).toString('base64');
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
 const LIST = {
   groups: [],
   filteredGroupCount: 0,
   hasMoreGroups: false,
-  sections: [
-    {
-      id: 's1',
-      name: 'Col',
-      distanceMeters: 1000,
-      visitCount: 3,
-      sportTypes: ['Ride'],
-    },
-  ],
-  filteredSectionCount: 1,
+  sections: [],
+  filteredSectionCount: 0,
   hasMoreSections: false,
 };
-
-const PASS = (activityId: string, movingTime: number, startTime: number) => ({
-  activityId,
-  name: activityId,
-  sportType: 'Ride',
-  startTime,
-  distance: 1000,
-  movingTime,
-  averageSpeed: 3,
-});
-
-const DETAIL = {
-  activityCount: 3,
-  section: { id: 's1', name: 'Col', distanceMeters: 1000, sectionType: 'auto' },
-  activityRows: [
-    PASS('p1', 300, 1_700_000_000),
-    PASS('p2', 280, 1_700_100_000),
-    PASS('p3', 310, 1_700_200_000),
-  ],
-  history: [],
-  geometryVersions: [],
-  mergeCandidates: [],
-  excludedActivityIds: [],
-};
-
-function fakeSession() {
-  return fakePhone(async (method: string) => {
-    if (method === 'routes.screen') return LIST;
-    if (method === 'section.detail') return DETAIL;
-    if (method === 'activity.streams') return { latlng: TRACK };
-    throw new Error(`unexpected read ${method}`);
-  });
-}
 
 async function settle() {
   for (let at = 0; at < 4; at += 1) {
@@ -78,14 +31,6 @@ async function settle() {
       await Promise.resolve();
     });
   }
-}
-
-function sectionAt(ids: string | null): Route {
-  return {
-    screen: 'section',
-    id: 's1',
-    query: ids === null ? [] : [['ids', ids]],
-  };
 }
 
 /** Each row that carries a swatch, with the swatch's colour class. */
@@ -104,41 +49,7 @@ const swatches = (root: ReactTestRenderer) =>
     );
 
 const overlays = (root: ReactTestRenderer) =>
-  root.root
-    .findAll((node) => node.type === 'path' && node.props['data-compared'] !== undefined)
-    .map((node) => node.props['data-compared']);
-
-describe('the section page with two passes selected', () => {
-  it('shows a swatch on each selected pass and an overlay path for each', async () => {
-    const session = fakeSession();
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(session.wrap(<RoutesPage route={sectionAt('p1,p2')} />));
-    });
-    await settle();
-    expect(swatches(root)).toEqual([
-      { row: 'p2', colour: 'line-1' },
-      { row: 'p1', colour: 'line-0' },
-    ]);
-    expect(overlays(root)).toEqual(['p1', 'p2']);
-    const streamReads = session.callsOf('activity.streams');
-    expect(streamReads.map((call) => (call.params as { id: string }).id)).toEqual(['p1', 'p2']);
-    root.unmount();
-  });
-
-  it('draws neither a swatch nor an overlay without a selection', async () => {
-    const session = fakeSession();
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(session.wrap(<RoutesPage route={sectionAt(null)} />));
-    });
-    await settle();
-    expect(swatches(root)).toEqual([]);
-    expect(overlays(root)).toEqual([]);
-    expect(session.callsOf('activity.streams')).toHaveLength(0);
-    root.unmount();
-  });
-});
+  root.root.findAll((node) => node.props.id === 'compare-overlay');
 
 describe('the route page with two attempts selected', () => {
   const ROUTE_LIST = {
@@ -153,8 +64,6 @@ describe('the route page with two attempts selected', () => {
       },
     ],
     filteredGroupCount: 1,
-    sections: [],
-    filteredSectionCount: 0,
   };
   const ATTEMPT = (activityId: string, movingTime: number, date: number) => ({
     activityId,
@@ -195,7 +104,6 @@ describe('the route page with two attempts selected', () => {
           ],
         };
       }
-      if (method === 'activity.streams') return { latlng: TRACK };
       throw new Error(`unexpected read ${method}`);
     });
   const routeAt = (ids: string | null): Route => ({
@@ -204,7 +112,7 @@ describe('the route page with two attempts selected', () => {
     query: ids === null ? [] : [['ids', ids]],
   });
 
-  it('shows a swatch on each selected attempt and an overlay path for each', async () => {
+  it('shows a swatch on each selected attempt and hands the map the selection, with no overlay', async () => {
     const session = routeSession();
     let root!: ReactTestRenderer;
     await act(async () => {
@@ -215,7 +123,8 @@ describe('the route page with two attempts selected', () => {
       { row: 'a2', colour: 'line-1' },
       { row: 'a1', colour: 'line-0' },
     ]);
-    expect(overlays(root)).toEqual(['a1', 'a2']);
+    expect(root.root.findByType(RoutesMap).props.selected).toEqual(['a1', 'a2']);
+    expect(overlays(root)).toEqual([]);
     root.unmount();
   });
 
@@ -227,8 +136,8 @@ describe('the route page with two attempts selected', () => {
     });
     await settle();
     expect(swatches(root)).toEqual([]);
+    expect(root.root.findByType(RoutesMap).props.selected).toEqual([]);
     expect(overlays(root)).toEqual([]);
-    expect(session.callsOf('activity.streams')).toHaveLength(0);
     root.unmount();
   });
 });

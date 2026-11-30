@@ -13,6 +13,11 @@ import {
   compareRows,
   compareColour,
   compareSeries,
+  cardOfRecord,
+  compareHref,
+  compareLinePaths,
+  compareOverflow,
+  readElapsed,
   compareSet,
   compareTracks,
   passTableRows,
@@ -20,11 +25,12 @@ import {
   select,
   writeIds,
 } from '../../../web/connect/compare';
+import { COMPARE_TOKENS, compareColours } from '../../../web/connect/charts/colours';
 import type { ChartData } from '../../../web/connect/chart';
 import { feedQuery, readFeedQuery } from '../../../web/connect/table';
-import { parse, write } from '../../../web/connect/router';
+import { parse, queryValue, write } from '../../../web/connect/router';
 
-const order = ['a', 'b', 'c', 'd', 'e', 'f'];
+const order = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'];
 const none = { ids: [] as string[], anchor: null as string | null };
 
 describe('select', () => {
@@ -33,9 +39,9 @@ describe('select', () => {
     expect(select({ ids: [], anchor: 'd' }, order, 'b', 'range').ids).toEqual(['d', 'c', 'b']);
   });
 
-  it('keeps the four nearest the target when a range is longer than four', () => {
-    const next = select({ ids: [], anchor: 'a' }, order, 'f', 'range');
-    expect(next.ids).toEqual(['c', 'd', 'e', 'f']);
+  it('keeps the ten nearest the target when a range is longer than ten', () => {
+    const next = select({ ids: [], anchor: 'a' }, order, 'l', 'range');
+    expect(next.ids).toEqual(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']);
     expect(next.dropped).toEqual(['a', 'b']);
   });
 
@@ -49,10 +55,10 @@ describe('select', () => {
     expect(select(on, order, 'c', 'toggle').ids).toEqual(['a']);
   });
 
-  it('drops the oldest when a fifth is added and says which', () => {
-    const four = { ids: ['a', 'b', 'c', 'd'], anchor: 'a' };
-    const next = select(four, order, 'e', 'toggle');
-    expect(next.ids).toEqual(['b', 'c', 'd', 'e']);
+  it('drops the oldest when an eleventh is added and says which', () => {
+    const ten = { ids: order.slice(0, 10), anchor: 'a' };
+    const next = select(ten, order, 'k', 'toggle');
+    expect(next.ids).toEqual(order.slice(1, 11));
     expect(next.dropped).toEqual(['a']);
     expect(next.ids).toHaveLength(MAX_COMPARED);
   });
@@ -86,9 +92,9 @@ describe('the hash', () => {
     expect(readFeedQuery(parse(hash)).id).toBe('i1');
   });
 
-  it('writes no ids for fewer than two, and reads at most four', () => {
+  it('writes no ids for fewer than two, and reads at most ten', () => {
     expect(writeIds(['a'])).toBeNull();
-    expect(readIds('a,b,c,d,e,f')).toEqual(['a', 'b', 'c', 'd']);
+    expect(readIds(order.join(','))).toEqual(order.slice(0, 10));
     expect(readIds(null)).toEqual([]);
     expect(readIds('a,,a,b')).toEqual(['a', 'b']);
   });
@@ -127,8 +133,17 @@ describe('compareRows', () => {
 
 describe('compareColour', () => {
   it('gives each selected column its own colour', () => {
-    const colours = [0, 1, 2, 3].map(compareColour);
-    expect(new Set(colours).size).toBe(4);
+    const colours = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(compareColour);
+    expect(new Set(colours).size).toBe(10);
+  });
+
+  it('draws each of the ten classes in a distinct token with a distinct light and dark value', () => {
+    const classes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(compareColour);
+    expect(new Set(classes.map((line) => COMPARE_TOKENS[line])).size).toBe(10);
+    for (const tone of ['light', 'dark'] as const) {
+      const values = compareColours(tone);
+      expect(new Set(classes.map((line) => values[line])).size).toBe(10);
+    }
   });
 });
 
@@ -167,8 +182,16 @@ describe('a compared set across the pass table, the chart and the map slot', () 
     expect(tracks).toEqual([{ id: 'p2', colour: set[0]?.colour, points: [[1, 2]] }]);
   });
 
-  it('keeps at most four and none for a single selection', () => {
-    expect(compareSet(['a', 'b', 'c', 'd', 'e'])).toHaveLength(4);
+  it('keeps ten with distinct colours, drops the eleventh and names it', () => {
+    const eleven = order.slice(0, 11);
+    const set = compareSet(eleven);
+    expect(set.map((entry) => entry.id)).toEqual(order.slice(0, 10));
+    expect(new Set(set.map((entry) => entry.colour)).size).toBe(10);
+    expect(compareOverflow(eleven)).toEqual(['k']);
+    expect(compareOverflow(order.slice(0, 10))).toEqual([]);
+  });
+
+  it('keeps none for a single selection', () => {
     expect(compareSet(['a'])).toEqual([]);
     expect(passTableRows(passes, [])).toHaveLength(4);
   });
@@ -179,5 +202,70 @@ describe('a compared set across the pass table, the chart and the map slot', () 
     expect(
       rows.find((r) => r.label === 'connectPage.compare.deltaToBest')?.cells.map((c) => c.text)
     ).toEqual(['+0:20', '0:00']);
+  });
+});
+
+describe('compareLinePaths', () => {
+  const data = (time: number[], watts: number[]): ChartData => ({
+    time,
+    distance: time,
+    series: { watts },
+  });
+
+  it('draws every line on one pair of axes, so a longer or higher line reaches further', () => {
+    const set = compareSet(['a', 'b']);
+    const lines = compareSeries(
+      set,
+      { a: data([0, 10], [100, 200]), b: data([0, 20], [100, 300]) },
+      'watts'
+    );
+    const [a, b] = compareLinePaths(lines, 'time', 'watts', 200, 100);
+    expect(a?.d).toBe('M0.0 100.0L100.0 50.0');
+    expect(b?.d).toBe('M0.0 100.0L200.0 0.0');
+  });
+
+  it('breaks a line at a gap and draws nothing with no finite value', () => {
+    const lines = compareSeries(
+      compareSet(['a', 'b']),
+      { a: data([0, 1, 2, 3], [1, NaN, 2, 3]), b: data([0, 1], [NaN, NaN]) },
+      'watts'
+    );
+    const [a, b] = compareLinePaths(lines, 'time', 'watts', 30, 10);
+    expect(a?.d.match(/M/g)).toHaveLength(2);
+    expect(b?.d).toBe('');
+    expect(compareLinePaths([], 'time', 'watts', 30, 10)).toEqual([]);
+  });
+});
+
+describe('compare address', () => {
+  it('writes ids and elapsed seconds that read back, and nothing for one id', () => {
+    const href = compareHref(['x', 'y', 'z'], [300, null, 310]) as string;
+    const route = parse(href);
+    expect(route.screen).toBe('compare');
+    expect(readIds(queryValue(route, 'ids'))).toEqual(['x', 'y', 'z']);
+    expect(readElapsed(queryValue(route, 'elapsed'), 3)).toEqual([300, null, 310]);
+    expect(compareHref(['x'])).toBeNull();
+    expect(compareHref(['x', 'y'])).toBe('#/compare?ids=x,y');
+  });
+
+  it('keeps ten ids in the address', () => {
+    const ten = order.slice(0, 10);
+    expect(readIds(queryValue(parse(compareHref(order) as string), 'ids'))).toEqual(ten);
+  });
+});
+
+describe('cardOfRecord', () => {
+  it('names an unnamed record by its id', () => {
+    const card = cardOfRecord({
+      id: 'i9',
+      name: ' ',
+      distance: 1,
+      movingTime: 2,
+      elevationGain: 3,
+      avgHr: null,
+      avgPower: null,
+      trainingLoad: null,
+    });
+    expect(card.name).toBe('i9');
   });
 });

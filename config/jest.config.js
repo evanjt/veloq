@@ -109,6 +109,9 @@ const ignored = [
   ...browserIgnores,
   ...worktreeIgnores,
 ];
+// A DOM suite renders into jsdom, which the React Native preset's setup file cannot share a
+// global object with, so it is named `*.dom.test.tsx` and only the `dom` project collects it.
+const domSuites = '\\.dom\\.test\\.tsx?$';
 const escape = (path) => path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Jest reads these per project, so both projects carry them. The options on
@@ -179,6 +182,7 @@ module.exports = {
       testPathIgnorePatterns: [
         ...ignored,
         vaultSuites,
+        domSuites,
         ...toolingDirectories.map((dir) => `/${escape(dir)}`),
         ...toolingSuites.map((suite) => `/${escape(suite)}$`),
       ],
@@ -190,7 +194,22 @@ module.exports = {
         ...toolingDirectories.map((dir) => `<rootDir>/${dir}**/*.test.{ts,tsx}`),
         ...toolingSuites.map((suite) => `<rootDir>/${suite}`),
       ],
-      testPathIgnorePatterns: [...ignored, vaultSuites],
+      testPathIgnorePatterns: [...ignored, vaultSuites, domSuites],
+    },
+    {
+      // The connect page's component kit portals menus, popovers and modals, which a
+      // react-test-renderer tree cannot show. No React Native preset: its setup file redefines
+      // `window`, which jsdom owns.
+      displayName: 'dom',
+      cacheDirectory,
+      testEnvironment: 'jsdom',
+      rootDir: project.rootDir,
+      modulePathIgnorePatterns: worktreeIgnores,
+      moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
+      transform: { '\\.[jt]sx?$': babelTransform },
+      setupFiles: ['<rootDir>/config/jest.dom.setup.js'],
+      testMatch: ['**/__tests__/**/*.dom.test.tsx'],
+      testPathIgnorePatterns: ignored,
     },
     {
       ...project,

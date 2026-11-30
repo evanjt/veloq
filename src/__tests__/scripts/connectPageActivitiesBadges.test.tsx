@@ -98,7 +98,7 @@ const textOf = (node: ReactTestInstance | string): string =>
 
 const badges = (root: ReactTestRenderer) =>
   root.root
-    .findAll((node) => node.type === 'span' && node.props.className === 'ui-badge')
+    .findAll((node) => typeof node.type === 'string' && node.props['data-kit'] === 'badge')
     .map(textOf);
 
 describe('the route badges on the activities list', () => {

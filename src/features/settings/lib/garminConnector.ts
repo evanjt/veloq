@@ -17,14 +17,14 @@ import {
   type CredentialKeychainIo,
 } from '@/shared/app/credentialKeychain';
 import * as engineKey from '@/shared/native/garminKey';
+import { GARMIN_KEY_PAGE } from '@/shared/net/garminKeyPage';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 
 import { parseGarminOfferRecord } from './garminOffer';
 
 export { GARMIN_KEY_STORAGE_KEY };
 
-/** Where a Personal key is made, on Garmin Connect Web. */
-export const GARMIN_KEY_PAGE = 'https://connect.garmin.com/app/settings/personalApiToken';
+export { GARMIN_KEY_PAGE };
 
 /** The post in the intervals.icu forum thread that says what Garmin's terms mean for the data it shares. */
 export const GARMIN_FORUM_THREAD =

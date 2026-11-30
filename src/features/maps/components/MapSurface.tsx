@@ -175,7 +175,6 @@ export interface MapSurfaceProps {
   scrollEnabled?: boolean | undefined;
   zoomEnabled?: boolean | undefined;
   rotateEnabled?: boolean | undefined;
-  pitchEnabled?: boolean | undefined;
   /**
    * Releases the page's map while true, for a screen another screen covers,
    * and rebuilds it at the camera it settled on when it turns false.
@@ -233,7 +232,6 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
     scrollEnabled = true,
     zoomEnabled = true,
     rotateEnabled = true,
-    pitchEnabled = false,
     released = false,
     onMapReady,
     onMapLost,
@@ -316,7 +314,7 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
         scroll: scrollEnabled,
         zoom: zoomEnabled,
         rotate: rotateEnabled,
-        pitch: pitchEnabled,
+        pitch: false,
       },
       devicePixelRatio: Math.min(PixelRatio.get(), 2),
       regionChangeThrottleMs: REGION_CHANGE_DEBOUNCE_MS,
@@ -324,7 +322,7 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
     });
     // `pageEpoch` moves when a released map comes back at a new camera.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The settings object is reconstructed by callers.
-  }, [scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, pageEpoch]);
+  }, [scrollEnabled, zoomEnabled, rotateEnabled, pageEpoch]);
 
   const inject = useCallback((script: string) => {
     webViewRef.current?.injectJavaScript(script);

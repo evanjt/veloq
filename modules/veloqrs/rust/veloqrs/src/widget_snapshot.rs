@@ -740,13 +740,19 @@ pub fn compose(
             .iter()
             .all(|s| s.is_empty());
     let impact = compose_impact(ctx, clock, fitness, fatigue, form, latest.as_ref(), w);
-    let today_zone = form.last().and_then(|&tsb| {
-        form_zone(
-            f64::from(tsb),
-            fitness.last().map(|&f| f64::from(f)),
-            as_percent,
-        )
-    });
+    // The headline's own reading decides the zone, so a today without form names none.
+    let today_zone = match w {
+        Some(w) => w
+            .form
+            .and_then(|form| form_zone(finite(form), w.fitness.map(finite), as_percent)),
+        None => form.last().and_then(|&tsb| {
+            form_zone(
+                f64::from(tsb),
+                fitness.last().map(|&f| f64::from(f)),
+                as_percent,
+            )
+        }),
+    };
     let form_history = form_history(sp, as_percent);
     let chart_labels = chart_labels(
         ctx,
@@ -1215,8 +1221,7 @@ fn summary_entry(
             "default",
         ),
         "weekHours" => {
-            let (trend, _) =
-                crate::persistence::screens::week_trends(&summary.current_week, &summary.prev_week);
+            let trend = summary.week_hours_trend.clone();
             entry(
                 translate(ctx, "metrics.week"),
                 duration_human(ctx, summary.current_week.total_duration),
@@ -1225,8 +1230,7 @@ fn summary_entry(
             )
         }
         "weekCount" => {
-            let (_, trend) =
-                crate::persistence::screens::week_trends(&summary.current_week, &summary.prev_week);
+            let trend = summary.week_count_trend.clone();
             entry(
                 "#",
                 summary.current_week.count.to_string(),
@@ -2133,13 +2137,23 @@ fn compose_impact(
     let form_before = at(form, day - 1);
     let today = w.filter(|_| days_back == 0);
     let form_before_zone = form_zone(form_before, Some(at(fitness, day - 1)), as_percent);
-    let form_after_zone = form_zone(form_after, Some(at(fitness, day)), as_percent);
+    // Today's row carries the summary's reading; with none, the carried-forward value is not shown.
+    let form_after_unread = today.is_some_and(|w| w.form.is_none());
+    let form_after_zone = if form_after_unread {
+        None
+    } else {
+        form_zone(form_after, Some(at(fitness, day)), as_percent)
+    };
     let zone_text = |zone: Option<&str>| zone.map(|z| translate(ctx, &zone_key(z)).to_string());
     Some(Impact {
         form_before,
         form_after,
         form_before_text: form_text(form_before, at(fitness, day - 1), as_percent),
-        form_after_text: form_text(form_after, at(fitness, day), as_percent),
+        form_after_text: if form_after_unread {
+            TEXT_NONE.to_string()
+        } else {
+            form_text(form_after, at(fitness, day), as_percent)
+        },
         form_before_zone,
         form_after_zone,
         form_before_zone_text: zone_text(form_before_zone),

@@ -1,9 +1,8 @@
-// Tabs whose selection lives in the address hash, so a tab is linkable and the
-// back button steps through them. Arrow keys, Home and End move between tabs.
+// Tabs drawn by the component kit, whose selection lives in the address hash, so a tab is
+// linkable and the back button steps through them. Arrow keys, Home and End move between tabs.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-
-import { stepIndex } from './behaviour';
+import { Tabs as KitTabs } from '@mantine/core';
+import { useEffect, useState, type ReactNode } from 'react';
 
 export type TabItem = { id: string; label: string; panel: ReactNode };
 
@@ -31,6 +30,10 @@ export function Tabs(props: {
    */
   value?: string;
   onChange?: (id: string) => void;
+  /** A class the page names for its own layout rules; the kit's class stays. */
+  className?: string;
+  /** The tab labels stay on one line. */
+  nowrap?: boolean;
 }) {
   const key = props.param ?? 'tab';
   const ids = props.items.map((item) => item.id);
@@ -38,57 +41,41 @@ export function Tabs(props: {
   const read = () => tabFromHash(window.location.hash, key, ids);
   const [own, setActive] = useState(() => (held ? (ids[0] ?? '') : read()));
   const active = props.value !== undefined && ids.includes(props.value) ? props.value : own;
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     if (held) return undefined;
     const sync = () => setActive(read());
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   });
-  const choose = (id: string) => {
+  const choose = (id: string | null) => {
+    if (id === null) return;
     setActive(id);
     props.onChange?.(id);
     if (!held) window.location.assign(hashWithTab(window.location.hash, key, id));
   };
-  function onKeyDown(event: KeyboardEvent) {
-    const to = stepIndex(event.key, ids.indexOf(active), ids.length, false);
-    if (to === null) return;
-    event.preventDefault();
-    buttons.current[to]?.focus();
-    const next = ids[to];
-    if (next !== undefined) choose(next);
-  }
   const current = props.items.find((item) => item.id === active) ?? props.items[0];
   if (!current) return null;
   return (
-    <div className="ui-tabs">
-      <div role="tablist" aria-label={props.label} className="ui-tablist" onKeyDown={onKeyDown}>
-        {props.items.map((item, at) => (
-          <button
-            key={item.id}
-            ref={(node) => {
-              buttons.current[at] = node;
-            }}
-            type="button"
-            role="tab"
-            id={`tab-${item.id}`}
-            aria-selected={item.id === current.id}
-            aria-controls={`panel-${item.id}`}
-            tabIndex={item.id === current.id ? 0 : -1}
-            onClick={() => choose(item.id)}
-          >
+    <KitTabs
+      value={current.id}
+      onChange={choose}
+      className={props.className}
+      data-kit="tabs"
+      data-nowrap={props.nowrap || undefined}
+      keepMounted={false}
+    >
+      <KitTabs.List aria-label={props.label}>
+        {props.items.map((item) => (
+          <KitTabs.Tab key={item.id} value={item.id}>
             {item.label}
-          </button>
+          </KitTabs.Tab>
         ))}
-      </div>
-      <div
-        role="tabpanel"
-        id={`panel-${current.id}`}
-        aria-labelledby={`tab-${current.id}`}
-        tabIndex={0}
-      >
-        {current.panel}
-      </div>
-    </div>
+      </KitTabs.List>
+      {props.items.map((item) => (
+        <KitTabs.Panel key={item.id} value={item.id} tabIndex={0}>
+          {item.panel}
+        </KitTabs.Panel>
+      ))}
+    </KitTabs>
   );
 }

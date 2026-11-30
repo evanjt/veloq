@@ -9,11 +9,17 @@
  * accepted writes.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ToastProvider } from '../../../web/connect/ui';
 import { useBatch, type Batch, type Undo, type Write } from '../../../web/connect/useBatch';
 import { fakePhone } from '../__shared__/connectPhone';
+import { createWithKit as create } from '../__shared__/connectKit';
+
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 
 const FAILED = 'failed';
 
@@ -66,7 +72,7 @@ async function run(refuseAt: number | null, undo: Undo) {
   });
   await settle();
   const toasts = root.root.findAll(
-    (node) => node.type === 'div' && node.props.className === 'ui-toast'
+    (node) => node.type === 'div' && node.props['data-kit'] === 'toast'
   );
   const undoButton = root.root.findAll(
     (node) => node.type === 'button' && node.findAll((n) => n.children.includes('undo')).length > 0

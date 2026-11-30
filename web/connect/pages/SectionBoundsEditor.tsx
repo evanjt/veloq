@@ -28,7 +28,7 @@ import {
   type Handle,
   type Span,
 } from '../sectionBounds';
-import { Button, ConfirmDialog, SegmentedControl } from '../ui';
+import { Button, Card, ConfirmDialog, SegmentedControl } from '../ui';
 import type { Batch } from '../useBatch';
 import { useRead } from '../useRead';
 
@@ -108,7 +108,8 @@ export function useBoundsEditing(args: {
     mode === 'trim'
       ? span.start === 0 && span.end === line.length - 1
       : onTrack !== null && span.start === onTrack.start && span.end === onTrack.end;
-  const proposed = draft && !unchanged && keepsEnough(span) ? writeOf(draft, extension.data, id) : null;
+  const proposed =
+    draft && !unchanged && keepsEnough(span) ? writeOf(draft, extension.data, id) : null;
   const preview = useRead('section.boundsPreview', proposed?.params ?? null);
   const shown = shownBounds(
     unchanged,
@@ -178,11 +179,7 @@ export function useBoundsEditing(args: {
     : null;
 
   const panel = draft ? (
-    <section
-      id="section-editor"
-      className="ui-card"
-      aria-label={t('connectPage.sections.editBounds')}
-    >
+    <Card id="section-editor" label={t('connectPage.sections.editBounds')}>
       <h2 className="panel-title">{t('connectPage.sections.editBounds')}</h2>
       <p className="meta">{t('connectPage.sections.boundsHint')}</p>
       <dl className="facts section-facts">
@@ -198,6 +195,7 @@ export function useBoundsEditing(args: {
       ) : null}
       {extension.data ? (
         <SegmentedControl
+          className="editor-choice"
           label={t('connectPage.sections.boundsShow')}
           value={mode}
           options={[
@@ -246,7 +244,7 @@ export function useBoundsEditing(args: {
         }}
         onClose={() => setDiscarding(false)}
       />
-    </section>
+    </Card>
   ) : null;
 
   return { map, panel, begin, active: draft !== null };

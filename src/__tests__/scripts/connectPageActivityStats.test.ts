@@ -10,7 +10,14 @@
  * holds the first and last position; the grade line is the phone's own banding.
  */
 
-import { rangeReadout, statGroups, gpxOf, type DetailData } from '../../../web/connect/activity';
+import {
+  rangeReadout,
+  statGroups,
+  keyFigures,
+  fitToSave,
+  gpxToSave,
+  type DetailData,
+} from '../../../web/connect/activity';
 import {
   activityMapSpec,
   endpointsData,
@@ -122,6 +129,45 @@ describe('the figures beside the map', () => {
   });
 });
 
+describe('the key figures leading the page', () => {
+  const figures = (record: FfiActivityRecord, detail: DetailData | undefined) =>
+    keyFigures(statGroups({ record, summary: SUMMARY, detail })).map((row) => row.key);
+
+  it('names distance, moving time, climbing, average power, average heart rate and load, in that order', () => {
+    expect(figures(RECORD, DETAIL)).toEqual([
+      'distance',
+      'movingTime',
+      'climbing',
+      'averagePower',
+      'averageHr',
+      'trainingLoad',
+    ]);
+  });
+
+  it('shows average speed where there is no power', () => {
+    const noPower = { ...RECORD, avgPower: null } as unknown as FfiActivityRecord;
+    expect(figures(noPower, DETAIL)).toEqual([
+      'distance',
+      'movingTime',
+      'climbing',
+      'averageSpeed',
+      'averageHr',
+      'trainingLoad',
+    ]);
+  });
+
+  it('leaves out a figure the activity does not carry and reads nothing before the record answers', () => {
+    const bare = {
+      ...RECORD,
+      avgHr: null,
+      trainingLoad: null,
+      elevationGain: 0,
+    } as unknown as FfiActivityRecord;
+    expect(figures(bare, undefined)).toEqual(['distance', 'movingTime', 'averagePower']);
+    expect(keyFigures([])).toEqual([]);
+  });
+});
+
 describe('the readout of a brushed range', () => {
   const data: ChartData = {
     time: [0, 10, 20, 30, 40, 50],
@@ -167,28 +213,34 @@ describe('the readout of a brushed range', () => {
 });
 
 describe('the GPX export', () => {
-  const positions: LngLat[] = [
-    [7.3, 46.2],
-    [7.31, 46.21],
-    [7.32, 46.22],
-  ];
+  const file = { filename: 'Lake_loop.gpx', content: '<gpx/>' };
 
-  it('writes one track point per position in order, with elevation where there is one', () => {
-    const gpx = gpxOf('Lake loop', positions, [400, NaN, 412.5]);
-    expect(gpx.startsWith('<?xml')).toBe(true);
-    expect(gpx).toContain('<name>Lake loop</name>');
-    const points = [
-      ...gpx.matchAll(/<trkpt lat="([\d.]+)" lon="([\d.]+)">(<ele>([\d.]+)<\/ele>)?/g),
-    ];
-    expect(points.map((p) => [p[1], p[2], p[4]])).toEqual([
-      ['46.2', '7.3', '400'],
-      ['46.21', '7.31', undefined],
-      ['46.22', '7.32', '412.5'],
-    ]);
+  it('saves the file the phone wrote, as it is', () => {
+    expect(gpxToSave({ outcome: 'ready', file })).toBe(file);
   });
 
-  it('escapes the name', () => {
-    expect(gpxOf('Hill <&> back', positions)).toContain('<name>Hill &lt;&amp;&gt; back</name>');
+  it('saves nothing for a missing track, a trimmed-away track or no answer', () => {
+    expect(gpxToSave({ outcome: 'noTrack' })).toBeNull();
+    expect(gpxToSave({ outcome: 'trimmedAway' })).toBeNull();
+    expect(gpxToSave({ outcome: 'ready', file: null })).toBeNull();
+    expect(gpxToSave(null)).toBeNull();
+  });
+});
+
+describe('the FIT file the browser saves for an activity', () => {
+  const file = { filename: 'Lake_loop.fit', content: 'RklU' };
+
+  it('saves the bytes the phone wrote, decoded from the link answer', () => {
+    const saved = fitToSave({ outcome: 'ready', file });
+    expect(saved?.filename).toBe('Lake_loop.fit');
+    expect(Array.from(saved?.bytes ?? [])).toEqual([70, 73, 84]);
+  });
+
+  it('saves nothing for an activity with no samples, a trimmed-away track or no answer', () => {
+    expect(fitToSave({ outcome: 'noRows' })).toBeNull();
+    expect(fitToSave({ outcome: 'trimmedAway' })).toBeNull();
+    expect(fitToSave({ outcome: 'ready', file: null })).toBeNull();
+    expect(fitToSave(null)).toBeNull();
   });
 });
 

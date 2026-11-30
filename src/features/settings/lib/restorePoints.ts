@@ -1,0 +1,93 @@
+/**
+ * The restore points each carrier lists, for the backup history: every carrier
+ * a backup can be read from, its entries newest first, and the first failure a
+ * carrier raised.
+ *
+ * This is the one owner of how a listing is read. The history screen lists
+ * through it and the backup screen names a carrier through `carrierName`.
+ */
+
+import type { TFunction } from 'i18next';
+
+import type { BackupBackend, BackupEntry } from './autobackup/backends';
+
+/** One carrier's restore points, newest first. */
+export interface RestorePointGroup {
+  backend: BackupBackend;
+  entries: BackupEntry[];
+}
+
+/** A carrier asked for its restore points, and whether it is listed while turned off. */
+export interface RestorePointCandidate {
+  backend: BackupBackend;
+  /** iCloud Drive is listed while it is turned off, since an earlier install's backups stay there. */
+  listedWhenOff: boolean;
+}
+
+interface RestorePointListing {
+  groups: RestorePointGroup[];
+  /** Whether a destination the athlete set up was among those asked. */
+  setUpDestination: boolean;
+  /** The first failure a carrier raised, reported once. */
+  firstError: unknown;
+}
+
+/** The name a carrier is shown under. */
+export function carrierName(t: TFunction, id: string): string {
+  switch (id) {
+    case 'webdav':
+      return t('backup.backendWebdav');
+    case 'folder':
+      return t('backup.carrierFolder');
+    case 'googleDrive':
+      return t('backup.carrierGoogleDrive');
+    case 'icloud':
+      return t('backup.carrierIcloud');
+    case 'local':
+      return t('backup.carrierOlderOnDevice');
+    default:
+      return id;
+  }
+}
+
+/** Newest first, with an entry that records no time last. */
+function newestFirst(entries: BackupEntry[]): BackupEntry[] {
+  const time = (entry: BackupEntry) => {
+    const parsed = Date.parse(entry.timestamp);
+    return Number.isNaN(parsed) ? -Infinity : parsed;
+  };
+  return [...entries].sort((a, b) => time(b) - time(a));
+}
+
+/**
+ * Lists every candidate in the order given. A destination that is not
+ * available is an error, except the device's own copies, which are simply not
+ * there when there is nothing in them. The device's older copies are listed
+ * only when they hold backups.
+ */
+export async function listRestorePoints(
+  candidates: RestorePointCandidate[],
+  { icloudOn, t }: { icloudOn: boolean; t: TFunction }
+): Promise<RestorePointListing> {
+  const groups: RestorePointGroup[] = [];
+  let firstError: unknown = null;
+  for (const { backend, listedWhenOff } of candidates) {
+    try {
+      if (!listedWhenOff && !(await backend.isAvailable())) {
+        if (backend.id !== 'local') throw new Error(t('backup.destinationUnavailable'));
+        continue;
+      }
+      const entries = await backend.listBackups();
+      if (entries.length > 0 || backend.id !== 'local') {
+        groups.push({ backend, entries: newestFirst(entries) });
+      }
+    } catch (error) {
+      if (!listedWhenOff || icloudOn) firstError ??= error;
+    }
+  }
+  return {
+    groups,
+    setUpDestination: candidates.some(({ backend }) => backend.id !== 'local'),
+    firstError,
+  };
+}

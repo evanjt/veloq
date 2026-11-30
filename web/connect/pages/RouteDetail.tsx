@@ -1,15 +1,25 @@
-// A route's detail on the desktop page: the name in place, the facts, three views of the
-// attempts (over time, spread, ahead or behind) and the attempts table. A dot on a chart, a row of
-// the table and the line on the map are one selection, held by the page. The engine computes every
-// figure; this places and orders what it answered.
+// A route's page: the header, the map beside the primary chart with three views of the attempts
+// (over time, spread, ahead or behind, the view held in the address), and the attempts table below
+// them. A dot on the chart, a row of the table and the line on the map are one selection, held by
+// the page. The engine computes every figure; this places and orders what it answered.
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
+import type { IndexRange } from '../charts/scale';
 import { Histogram } from '../charts/Histogram';
-import { ACHIEVEMENT_COLOUR } from '../charts/colours';
-import type { Compared } from '../compare';
+import { ACHIEVEMENT_COLOUR, compareLineColour } from '../charts/colours';
+import {
+  compareColour,
+  compareHref,
+  compareSet,
+  lastAttemptIds,
+  MAX_COMPARED,
+  readIds,
+  writeIds,
+  type Compared,
+} from '../compare';
 import { clock as clockOf, km, kmh, signedDuration } from '../format';
 import {
   ATTEMPT_COLUMNS,
@@ -32,22 +42,48 @@ import {
   type RouteAttempts,
   type Side,
 } from '../routesDetail';
-import { parseOrder, type Ordering } from '../router';
+import { RoutesMap } from '../map/RoutesMap';
+import { HOVER_TRACK_MS, withAsked } from '../map/routeLayers';
+import {
+  formatOrder,
+  go,
+  parseOrder,
+  queryValue,
+  withQuery,
+  type Ordering,
+  type Route,
+} from '../router';
 import { callOf } from '../routesEdits';
 import type { Write } from '../useBatch';
 import type { Methods } from '../schema';
 import { usePageName } from '../shell/pageName';
 import { useTableLabels } from '../tableLabels';
-import { Button, ContextMenu, EmptyState, Skeleton, Tabs, DataTable, type Column } from '../ui';
+import {
+  Button,
+  ChartControls,
+  ConfirmDialog,
+  ContextMenu,
+  DataTable,
+  DetailHeader,
+  DetailPage,
+  EmptyState,
+  ManagePanel,
+  NameField,
+  SegmentedControl,
+  Skeleton,
+  type Column,
+  type MenuItem,
+} from '../ui';
 import { useEdit } from '../useEdit';
-import { useBatch } from '../useBatch';
 import { useQueries } from '../useRead';
+import { useBatch } from '../useBatch';
 import type { Editor } from '../useEdit';
-import { Facts, Refused, RenameField, useRouteRead } from './routePanes';
+import { Refused, useRouteRead } from './routePanes';
+import { courseMenu } from './CourseExports';
 
 type RouteDetailResult = Methods['route.detail']['result'];
 
-const DEFAULT_ORDER = { column: 'date', descending: true } as const;
+const DEFAULT_ORDER = { column: 'rank', descending: false } as const;
 
 /** The three reads a route's detail is drawn from, asked once for the page and the pane alike. */
 export function useRouteModel(id: string | null) {
@@ -97,33 +133,37 @@ const clock = (seconds: number) => clockOf(seconds) ?? '';
 
 const dateOf = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
-type View = 'time' | 'spread' | 'delta';
-const VIEWS: readonly View[] = ['time', 'spread', 'delta'];
+export type View = 'time' | 'spread' | 'delta';
+export const VIEWS: readonly View[] = ['time', 'spread', 'delta'];
 
-/** The views over the attempts: each reads what the engine answered and none computes a figure. */
-function Views({
+/** The view the address names, the over-time view when it names none the page has. */
+export const viewOf = (route: Route): View => {
+  const named = queryValue(route, 'view');
+  return VIEWS.find((view) => view === named) ?? 'time';
+};
+
+/** The chart for one view of the attempts: each reads what the engine answered and none computes a figure. */
+function RouteChart({
   model,
-  id,
+  view,
   selected,
   picked,
-  editor,
   onPick,
+  onAt,
+  onRange,
 }: {
   model: RouteModel;
-  id: string;
+  view: View;
   selected: readonly string[];
   picked: string | null;
-  editor: Editor;
   onPick: (activityId: string) => void;
+  /** Told the attempt under the chart's crosshair, or null when it leaves. */
+  onAt: (activityId: string | null) => void;
+  /** Told the attempts a brush on the over-time chart covers, none when the zoom resets. */
+  onRange: (activityIds: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const [view, setView] = useState<View>('time');
   const performance = model.performance.value;
-  const names: Record<View, string> = {
-    time: t('connectPage.routes.viewTime'),
-    spread: t('connectPage.routes.viewSpread'),
-    delta: t('connectPage.routes.viewDelta'),
-  };
   if (model.performance.failed && model.performance.error) {
     return (
       <Refused
@@ -136,84 +176,87 @@ function Views({
   if (!performance) return <Skeleton label={t('connectPage.routes.reading')} />;
   const points = [...performance.chartData.points].sort((a, b) => a.activityDate - b.activityDate);
   const pickedAt = points.findIndex((point) => point.activityId === picked);
-  const panels: Record<View, React.ReactNode> = {
-    time: (
-      <Chart
-        kind="scatter"
-        label={t('connectPage.routes.performanceChart')}
-        empty={t('connectPage.routes.noAttempts')}
-        none={t('connectPage.routes.none')}
-        categories={points.map((point) => `${dateOf(point.activityDate)} ${point.activityName}`)}
-        series={[
-          {
-            name: t('connectPage.routes.time'),
-            colour: 'var(--colour-chart-series)',
-            values: points.map((point) => point.sectionTime),
-          },
-        ]}
-        x={{ values: points.map((point) => point.activityDate * 1000), kind: 'time' }}
+  // Each selected attempt is a series of its own, drawn at its own date in its compare colour.
+  const selectedSeries = selected.slice(0, MAX_COMPARED).flatMap((activityId, order) => {
+    const at = points.findIndex((point) => point.activityId === activityId);
+    const point = points[at];
+    if (!point) return [];
+    return [
+      {
+        name: `${dateOf(point.activityDate)} ${point.activityName}`,
+        colour: compareLineColour(compareColour(order)),
+        values: points.map((_, index) => (index === at ? point.sectionTime : null)),
+      },
+    ];
+  });
+  if (view === 'spread') {
+    const bins = spreadBins(performance.histograms.forward);
+    return (
+      <Histogram
+        binned={bins}
+        label={t('connectPage.routes.spreadChart')}
+        empty={t('connectPage.routes.spreadEmpty')}
         format={clock}
-        xTitle={t('connectPage.routes.axisDate')}
-        yTitle={t('connectPage.routes.axisTime')}
-        curveBand={{ points: trendBandOf(performance.trendCurves.forwardTime) }}
-        steps={{
-          name: t('connectPage.routes.records'),
-          colour: ACHIEVEMENT_COLOUR,
-          points: recordSteps(performance.recordProgression.forward).map(
-            ([date, seconds]) => [date * 1000, seconds] as const
-          ),
-        }}
-        picked={pickedAt >= 0 ? pickedAt : null}
-        onPick={(at) => {
-          const point = points[at];
-          if (point) onPick(point.activityId);
-        }}
-        height={240}
+        count={String}
+        binText={(low, high, n) => `${clock(low)}–${clock(high)}: ${n}`}
+        xTitle={t('connectPage.routes.axisBin')}
+        yTitle={t('connectPage.routes.attempts')}
+        colour="var(--colour-chart-series)"
+        height={CHART_HEIGHT}
       />
-    ),
-    spread: (() => {
-      const bins = spreadBins(performance.histograms.forward);
-      return (
-        <Histogram
-          binned={bins}
-          label={t('connectPage.routes.spreadChart')}
-          empty={t('connectPage.routes.spreadEmpty')}
-          format={clock}
-          count={String}
-          binText={(low, high, n) => `${clock(low)}–${clock(high)}: ${n}`}
-          xTitle={t('connectPage.routes.axisBin')}
-          yTitle={t('connectPage.routes.attempts')}
-          colour="var(--colour-chart-series)"
-          height={240}
-        />
-      );
-    })(),
-    delta: <DeltaView model={model} id={id} selected={selected} picked={picked} editor={editor} />,
-  };
+    );
+  }
+  if (view === 'delta') {
+    return <DeltaView model={model} picked={picked} />;
+  }
   return (
-    <Tabs
-      label={t('connectPage.routes.views')}
-      value={view}
-      onChange={(next) => setView(next as View)}
-      items={VIEWS.map((key) => ({ id: key, label: names[key], panel: panels[key] }))}
+    <Chart
+      kind="scatter"
+      label={t('connectPage.routes.performanceChart')}
+      empty={t('connectPage.routes.noAttempts')}
+      none={t('connectPage.routes.none')}
+      categories={points.map((point) => `${dateOf(point.activityDate)} ${point.activityName}`)}
+      series={[
+        {
+          name: t('connectPage.routes.time'),
+          colour: 'var(--colour-chart-series)',
+          values: points.map((point) => point.sectionTime),
+        },
+        ...selectedSeries,
+      ]}
+      onRange={(range: IndexRange | null) =>
+        onRange(
+          range ? points.slice(range.from, range.to + 1).map((point) => point.activityId) : []
+        )
+      }
+      x={{ values: points.map((point) => point.activityDate * 1000), kind: 'time' }}
+      format={clock}
+      xTitle={t('connectPage.routes.axisDate')}
+      yTitle={t('connectPage.routes.axisTime')}
+      curveBand={{ points: trendBandOf(performance.trendCurves.forwardTime) }}
+      steps={{
+        name: t('connectPage.routes.records'),
+        colour: ACHIEVEMENT_COLOUR,
+        points: recordSteps(performance.recordProgression.forward).map(
+          ([date, seconds]) => [date * 1000, seconds] as const
+        ),
+      }}
+      picked={pickedAt >= 0 ? pickedAt : null}
+      onPick={(at) => {
+        const point = points[at];
+        if (point) onPick(point.activityId);
+      }}
+      onAt={(at) => onAt(at === null ? null : (points[at]?.activityId ?? null))}
+      height={CHART_HEIGHT}
     />
   );
 }
 
+/** The plot's height in the hero row, which also holds the view switch and a reference line. */
+const CHART_HEIGHT = 250;
+
 /** The selected attempt's time ahead of or behind the reference along the route, and the typical attempt's. */
-function DeltaView({
-  model,
-  id,
-  selected,
-  picked,
-  editor,
-}: {
-  model: RouteModel;
-  id: string;
-  selected: readonly string[];
-  picked: string | null;
-  editor: Editor;
-}) {
+function DeltaView({ model, picked }: { model: RouteModel; picked: string | null }) {
   const { t } = useTranslation();
   const performance = model.performance.value;
   const curves = performance?.curves;
@@ -222,8 +265,6 @@ function DeltaView({
   const attempts = attemptsOfModel(model);
   const referenceRow = attempts.find((row) => row.activityId === reference?.id);
   const series = deltaSeriesOf(direction, picked, curves?.gridStepM ?? 0);
-  const setTo = selected.length === 1 ? (selected[0] ?? null) : null;
-  const reset = direction?.referenceSource === 'athleteSet';
   return (
     <>
       <p className="reference">
@@ -233,20 +274,6 @@ function DeltaView({
               time: clock(referenceRow.movingTime),
             })
           : t('connectPage.routes.referenceNone')}
-        <Button
-          size="sm"
-          disabled={setTo === null || setTo === reference?.id}
-          onClick={() => {
-            if (setTo) void editor.run({ kind: 'setReference', id, activityId: setTo });
-          }}
-        >
-          {t('connectPage.routes.setReference')}
-        </Button>
-        {reset ? (
-          <Button size="sm" onClick={() => void editor.run({ kind: 'resetReference', id })}>
-            {t('connectPage.routes.resetReference')}
-          </Button>
-        ) : null}
       </p>
       {series.metres.length === 0 ? (
         <p className="meta">
@@ -290,7 +317,7 @@ function DeltaView({
           format={signedDuration}
           xTitle={t('connectPage.routes.axisDistance')}
           yTitle={t('connectPage.routes.axisDelta')}
-          height={240}
+          height={CHART_HEIGHT - 40}
         />
       )}
       {picked === null ? <p className="meta">{t('connectPage.routes.deltaPick')}</p> : null}
@@ -357,7 +384,22 @@ function AttemptsTable({
     defaultHidden: column === 'speed',
     cell: cells[column],
   }));
+  const lastIds = menuRow
+    ? lastAttemptIds(
+        rows.map((row) => ({ activityId: row.activityId, date: row.date })),
+        menuRow
+      )
+    : [];
   const menu = [
+    {
+      id: 'compareLast',
+      label: t('connectPage.routes.compareLast'),
+      disabled: lastIds.length === 0,
+      onSelect: () => {
+        const href = compareHref(lastIds);
+        if (href) location.hash = href;
+      },
+    },
     {
       id: 'setReference',
       label: t('connectPage.routes.setReference'),
@@ -457,34 +499,134 @@ function ExcludedTable({
   );
 }
 
-export function RoutePane({
+type RouteConfirming = 'setReference' | 'resetReference';
+
+/** A route's settings: its name and which attempt the others are measured against. */
+function RouteManage({
   id,
-  model,
-  selected,
-  set,
-  picked,
-  order,
-  onOrder,
-  onSelect,
-  onHover,
+  name,
+  naming,
+  editor,
+  referenceAttempt,
+  onClose,
 }: {
   id: string;
-  model: RouteModel;
-  selected: readonly string[];
-  set: readonly Compared[];
-  picked: string | null;
-  order: string | null;
-  onOrder: (order: Ordering<string>) => void;
-  onSelect: (ids: string[]) => void;
-  onHover: (id: string | null) => void;
+  name: string;
+  naming: Editor;
+  editor: Editor;
+  /** The one attempt selected, which the reference can be set to. */
+  referenceAttempt: string | null;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const [confirming, setConfirming] = useState<RouteConfirming | null>(null);
+  const set = confirming === 'setReference';
+  return (
+    <>
+      <ManagePanel
+        id="route-manage"
+        title={t('connectPage.activity.manage')}
+        closeLabel={t('common.close')}
+        fields={
+          <NameField
+            key={name}
+            label={t('connectPage.routes.name')}
+            saveLabel={t('connectPage.routes.actionRename')}
+            value={name}
+            onSave={(next) => void naming.run({ kind: 'renameRoute', id, name: next, was: name })}
+          />
+        }
+        groups={[]}
+        actions={
+          <>
+            <Button
+              size="sm"
+              disabled={referenceAttempt === null}
+              onClick={() => setConfirming('setReference')}
+            >
+              {t('connectPage.routes.setReference')}
+            </Button>
+            <Button size="sm" onClick={() => setConfirming('resetReference')}>
+              {t('connectPage.routes.resetReference')}
+            </Button>
+          </>
+        }
+        refusal={naming.refusal ?? editor.refusal}
+        onClose={onClose}
+      />
+      <ConfirmDialog
+        open={confirming !== null}
+        title={set ? t('connectPage.routes.setReference') : t('connectPage.routes.resetReference')}
+        description={t('connectPage.sections.referenceChangeBody')}
+        confirmLabel={t('connectPage.sections.referenceConfirm')}
+        cancelLabel={t('connectPage.sections.cancel')}
+        variant="primary"
+        onConfirm={() => {
+          if (set && referenceAttempt) {
+            void editor.run({ kind: 'setReference', id, activityId: referenceAttempt });
+          } else if (!set) {
+            void editor.run({ kind: 'resetReference', id });
+          }
+        }}
+        onClose={() => setConfirming(null)}
+      />
+    </>
+  );
+}
+
+/** One route: the header, the map beside the chart, and the attempts below, read from the address. */
+export function RoutePage({ route }: { route: Route }) {
+  if (!route.id) return null;
+  return <RouteBody route={route} id={route.id} />;
+}
+
+function RouteBody({ route, id }: { route: Route; id: string }) {
+  const { t } = useTranslation();
+  const queries = useQueries();
+  const model = useRouteModel(id);
   const naming = useEdit();
   const editing = useEdit();
-  const queries = useQueries();
   const batch = useBatch(queries, t('connectPage.routes.editFailed'));
   const detail = model.detail.value;
   usePageName(detail?.group?.customName);
+  const view = viewOf(route);
+  const orderText = queryValue(route, 'psort');
+  // The attempts selected in the table, on the chart or on the map are one selection.
+  const [selected, setSelected] = useState<string[]>(() => readIds(queryValue(route, 'ids')));
+  const picked = selected[selected.length - 1] ?? null;
+  const side = pickedSide(model, picked);
+  const compared = selected.length >= 2 && selected.length <= MAX_COMPARED ? selected : [];
+  const set = compareSet(compared);
+  const select = (ids: string[]) => {
+    setSelected(ids);
+    go(
+      withQuery(route, {
+        ids: ids.length >= 2 && ids.length <= MAX_COMPARED ? writeIds(ids) : null,
+      })
+    );
+  };
+  const onOrder = (next: Ordering<string>) =>
+    go(withQuery(route, { psort: formatOrder(next, DEFAULT_ORDER) }));
+
+  // The attempt under the pointer, in the table, on the chart or on the map. Its full track is
+  // asked for once the pointer has rested on it, and kept for as long as the route is open.
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [managing, setManaging] = useState(false);
+  // The attempts inside the brush on the over-time chart, lit on the map.
+  const [brushed, setBrushed] = useState<string[]>([]);
+  const [rested, setRested] = useState<string | null>(null);
+  const [tracks, setTracks] = useState<string[]>([]);
+  useEffect(() => {
+    if (hovered === null) return undefined;
+    const rest = setTimeout(() => {
+      setTracks((prior) => withAsked(prior, hovered) as string[]);
+      setRested(hovered);
+    }, HOVER_TRACK_MS);
+    return () => clearTimeout(rest);
+  }, [hovered]);
+  const lit = hovered !== null && rested === hovered ? hovered : null;
+  const asked = useMemo(() => withAsked(tracks, picked) as string[], [tracks, picked]);
+
   if (model.detail.failed && model.detail.error) {
     return (
       <Refused
@@ -510,33 +652,109 @@ export function RoutePane({
       writes(!excluded),
       t('connectPage.routes.undo')
     );
-    if (taken && excluded) onSelect(selected.filter((chosen) => !ids.includes(chosen)));
+    if (taken && excluded) select(selected.filter((chosen) => !ids.includes(chosen)));
   };
 
+  const viewNames: Record<View, string> = {
+    time: t('connectPage.routes.viewTime'),
+    spread: t('connectPage.routes.viewSpread'),
+    delta: t('connectPage.routes.viewDelta'),
+  };
+  const attempts = attemptsOfModel(model);
+  const exports = courseMenu(queries, 'route', id, null, {
+    gpx: t('connectPage.routes.exportGpx'),
+    fit: t('connectPage.routes.exportFit'),
+  });
   return (
-    <>
-      <RenameField
-        key={detail.group?.customName ?? ''}
-        value={detail.group?.customName ?? ''}
-        label={t('connectPage.routes.name')}
-        editor={naming}
-        edit={(name) => ({ kind: 'renameRoute', id, name, was: detail.group?.customName ?? '' })}
-      />
-      <Facts
-        facts={[
-          [t('connectPage.routes.sortActivities'), String(detail.activityCount)],
-          [t('connectPage.facts.distance'), km(detail.distanceMeters)],
-          [t('connectPage.facts.climbing'), `${Math.round(detail.elevationGainMeters)} m`],
-        ]}
-      />
-      <Views
-        model={model}
-        id={id}
-        selected={selected}
-        picked={picked}
-        editor={editing}
-        onPick={(activityId) => onSelect([activityId])}
-      />
+    <DetailPage
+      id="route-page"
+      mapLabel={t('connectPage.activity.map')}
+      header={
+        <>
+          <DetailHeader
+            id="route-header"
+            glyph={null}
+            meta={[
+              detail.group?.customName || t('connectPage.routes.unnamedRoute'),
+              `${t('connectPage.routes.sortActivities')}: ${detail.activityCount}`,
+              km(detail.distanceMeters),
+              `${t('connectPage.facts.climbing')}: ${Math.round(detail.elevationGainMeters)} m`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            note={exports.needsUpdate ? t('connectPage.routes.exportNeedsUpdate') : undefined}
+            actionsLabel={t('connectPage.activity.actions')}
+            menu={{
+              label: t('connectPage.activity.actions'),
+              trigger: t('connectPage.activity.more'),
+              items: [
+                {
+                  id: 'manage',
+                  label: t('connectPage.activity.manage'),
+                  onSelect: () => setManaging(true),
+                },
+                ...exports.items,
+              ] satisfies MenuItem[],
+            }}
+          />
+          {managing ? (
+            <RouteManage
+              id={id}
+              name={detail.group?.customName ?? ''}
+              naming={naming}
+              editor={editing}
+              referenceAttempt={selected.length === 1 ? (selected[0] ?? null) : null}
+              onClose={() => setManaging(false)}
+            />
+          ) : null}
+        </>
+      }
+      map={
+        <>
+          <RoutesMap
+            queries={queries}
+            target={{ kind: 'route', id }}
+            hoveredRow={lit}
+            onHoverRow={setHovered}
+            askedTracks={asked}
+            brushed={brushed}
+            selected={compared}
+            picked={picked && side ? { id: picked, side } : null}
+            onOpen={() => undefined}
+            onPickPass={(activityId) =>
+              select(selected.includes(activityId) ? selected : [...selected, activityId])
+            }
+          />
+          {compared.length >= 2 ? (
+            <a id="open-compare" className="open-compare" href={compareHref(compared) ?? undefined}>
+              {t('connectPage.compare.open')}
+            </a>
+          ) : null}
+        </>
+      }
+      chart={
+        <>
+          <ChartControls>
+            <SegmentedControl
+              id="route-views"
+              label={t('connectPage.routes.views')}
+              value={view}
+              options={VIEWS.map((key) => ({ value: key, label: viewNames[key] }))}
+              onChange={(next) => go(withQuery(route, { view: next === 'time' ? null : next }))}
+            />
+          </ChartControls>
+          <RouteChart
+            model={model}
+            view={view}
+            selected={selected}
+            picked={picked}
+            onPick={(activityId) => select([activityId])}
+            onAt={setHovered}
+            onRange={setBrushed}
+          />
+        </>
+      }
+    >
       {model.attempts.failed && model.attempts.error ? (
         <Refused
           error={model.attempts.error}
@@ -544,19 +762,19 @@ export function RoutePane({
           onRetry={model.attempts.retry}
         />
       ) : model.attempts.value ? (
-        attemptsOfModel(model).length === 0 ? (
+        attempts.length === 0 ? (
           <EmptyState title={t('connectPage.routes.noAttempts')} />
         ) : (
           <AttemptsTable
             id={id}
             editor={editing}
-            rows={attemptsOfModel(model)}
+            rows={attempts}
             selected={selected}
             set={set}
-            order={order}
+            order={orderText}
             onOrder={onOrder}
-            onSelect={onSelect}
-            onHover={onHover}
+            onSelect={select}
+            onHover={setHovered}
             onExclude={(ids) => void change(ids, true)}
           />
         )
@@ -574,6 +792,6 @@ export function RoutePane({
           {batch.refusal ?? editing.refusal}
         </p>
       ) : null}
-    </>
+    </DetailPage>
   );
 }

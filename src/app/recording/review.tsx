@@ -32,6 +32,7 @@ import {
   ActivityStatsCard,
   SaveErrorBanner,
   recordingBackAction,
+  movingSecondsAtIndex,
 } from '@/features/recording';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
@@ -188,6 +189,11 @@ function ReviewScreenContent() {
       params,
     });
 
+  const movingSecondsAt = useCallback(
+    (index: number) => movingSecondsAtIndex(streams.time ?? [], pauseIntervals, index),
+    [streams.time, pauseIntervals]
+  );
+
   const ridingWithoutScope = useUploadPermissionStore((s) => s.recordingWithoutScope);
 
   // Save/upload orchestration extracted to useReviewSave
@@ -301,7 +307,7 @@ function ReviewScreenContent() {
           trimEnd={trimEnd}
           mapTrimStart={mapTrim[0]}
           mapTrimEnd={mapTrim[1]}
-          totalDuration={summary.duration}
+          movingSecondsAt={movingSecondsAt}
           totalPoints={pointCount}
           onTrimChange={handleTrimChange}
           onTrimCommit={handleTrimCommit}

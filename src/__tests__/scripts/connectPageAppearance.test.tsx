@@ -7,21 +7,28 @@
  * the same choice rather than the operating system's.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
+  TEXT_SIZE_KEY,
   THEME_KEY,
+  applyTextSize,
   flipTheme,
   isDarkScheme,
   isThemeChoice,
+  readTextSize,
   readTheme,
+  setTextSize,
   schemeIsDark,
   systemPrefersDark,
   useTheme,
   type ThemeChoice,
 } from '../../../web/connect/appearance';
+import { connectColorSchemeManager } from '../../../web/connect/ui/Provider';
+import { applyTheme } from '../../../web/connect/appearance';
 import { CommandPalette } from '../../../web/connect/shell/CommandPalette';
 import { fakePhone } from '../__shared__/connectPhone';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -46,7 +53,11 @@ function installBrowser() {
       setItem: (key: string, value: string) => void stored.set(key, value),
     },
     document: { documentElement: pageRoot },
-    matchMedia: () => ({ matches: systemDark }),
+    matchMedia: () => ({
+      matches: systemDark,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
   });
 }
 
@@ -108,10 +119,12 @@ describe('the palette theme action', () => {
     await runToggle(root);
     expect(stored.get(THEME_KEY)).toBe('light');
     expect(pageRoot.dataset.theme).toBe('light');
+    expect(pageRoot.dataset.mantineColorScheme).toBe('light');
 
     await runToggle(root);
     expect(stored.get(THEME_KEY)).toBe('dark');
     expect(pageRoot.dataset.theme).toBe('dark');
+    expect(pageRoot.dataset.mantineColorScheme).toBe('dark');
     root.unmount();
   });
 
@@ -166,5 +179,85 @@ describe('the theme choice', () => {
     expect(isDarkScheme()).toBe(false);
     stored.set(THEME_KEY, 'system');
     expect(isDarkScheme()).toBe(true);
+  });
+});
+
+describe('the component kit colour scheme', () => {
+  beforeEach(() => {
+    systemDark = false;
+    installBrowser();
+  });
+  afterEach(() => removeBrowser());
+
+  it('carries a kept dark choice on both root attributes before first render', () => {
+    stored.set(THEME_KEY, 'dark');
+    applyTheme(readTheme());
+    expect(pageRoot.dataset.theme).toBe('dark');
+    expect(pageRoot.dataset.mantineColorScheme).toBe('dark');
+  });
+
+  it('resolves the system choice to the scheme the system asks for', () => {
+    systemDark = true;
+    applyTheme('system');
+    expect(pageRoot.dataset.theme).toBe('system');
+    expect(pageRoot.dataset.mantineColorScheme).toBe('dark');
+  });
+
+  it('writes the page key, not the kit key, and appends no style element', () => {
+    const appended: unknown[] = [];
+    Object.assign(document, { head: { appendChild: (n: unknown) => appended.push(n) } });
+    const manager = connectColorSchemeManager();
+    const heard: string[] = [];
+    manager.subscribe((scheme) => heard.push(scheme));
+    expect(manager.get('light')).toBe('auto');
+    manager.set('dark');
+    manager.set('auto');
+    expect(stored.get(THEME_KEY)).toBe('system');
+    expect([...stored.keys()]).toEqual([THEME_KEY]);
+    expect(heard).toEqual(['dark', 'auto']);
+    expect(appended).toEqual([]);
+    manager.unsubscribe();
+    manager.set('light');
+    expect(heard).toEqual(['dark', 'auto']);
+  });
+});
+
+describe('the text size choice', () => {
+  beforeEach(() => installBrowser());
+  afterEach(() => removeBrowser());
+
+  it('is kept per browser and set on the page root, where the stylesheet scales the root size', () => {
+    setTextSize('larger');
+    expect(stored.get(TEXT_SIZE_KEY)).toBe('larger');
+    expect(pageRoot.dataset.textSize).toBe('larger');
+  });
+
+  it('is read back on the next visit and applied before first render', () => {
+    stored.set(TEXT_SIZE_KEY, 'smaller');
+    expect(readTextSize()).toBe('smaller');
+    applyTextSize(readTextSize());
+    expect(pageRoot.dataset.textSize).toBe('smaller');
+  });
+
+  it('reads an unknown or missing value as the default size', () => {
+    expect(readTextSize()).toBe('default');
+    stored.set(TEXT_SIZE_KEY, 'huge');
+    expect(readTextSize()).toBe('default');
+  });
+
+  it('reads as the default size when the browser refuses storage', () => {
+    Object.assign(globalThis, {
+      localStorage: {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+      },
+    });
+    expect(readTextSize()).toBe('default');
+    expect(() => setTextSize('larger')).not.toThrow();
+    expect(pageRoot.dataset.textSize).toBe('larger');
   });
 });

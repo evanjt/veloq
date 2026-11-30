@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useMemo, ReactNode, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { View, StyleSheet, Animated } from 'react-native';
 import { useTheme } from '@/shared/app';
 // Straight from the context, not the app barrel: a surface mounted with no
@@ -66,10 +66,6 @@ export interface BaseMapViewProps {
   showStyleToggle?: boolean | undefined;
   /** Show 3D toggle button */
   show3DToggle?: boolean | undefined;
-  /** Show orientation/compass button */
-  showOrientationButton?: boolean | undefined;
-  /** Show location button */
-  showLocationButton?: boolean | undefined;
   /** Show attribution */
   showAttribution?: boolean | undefined;
   /** Called when map is pressed */
@@ -91,8 +87,6 @@ export interface BaseMapViewProps {
   overlayImages?: MapImageSpec[] | undefined;
   /** Overlay layers that respond to a tap, most specific first. */
   interactiveLayers?: string[] | undefined;
-  /** Custom control buttons to add to the control stack */
-  extraControls?: ReactNode | undefined;
   /** Close button handler (for fullscreen maps) */
   onClose?: (() => void) | undefined;
 }
@@ -110,8 +104,6 @@ export function BaseMapView({
   initialStyle,
   showStyleToggle = true,
   show3DToggle = true,
-  showOrientationButton = true,
-  showLocationButton = true,
   showAttribution = true,
   onPress,
   overlaySources = NO_SOURCES,
@@ -119,7 +111,6 @@ export function BaseMapView({
   underRouteLayers = NO_LAYERS,
   overlayImages,
   interactiveLayers,
-  extraControls,
   onClose,
 }: BaseMapViewProps) {
   const { t } = useTranslation();
@@ -304,32 +295,26 @@ export function BaseMapView({
           </MapControlButton>
         ) : null}
 
-        {showOrientationButton ? (
-          <MapControlButton
-            onPress={resetOrientation}
-            accessibilityLabel={t('maps.resetOrientation')}
-          >
-            <MapControlButton.Compass rotation={bearingAnim} />
-          </MapControlButton>
-        ) : null}
+        <MapControlButton
+          onPress={resetOrientation}
+          accessibilityLabel={t('maps.resetOrientation')}
+        >
+          <MapControlButton.Compass rotation={bearingAnim} />
+        </MapControlButton>
 
-        {showLocationButton ? (
-          <MapControlButton
-            onPress={handleGetLocation}
-            disabled={locationLoading}
-            selected={userLocation !== null}
-            accessibilityLabel={t('maps.goToLocation')}
-            accessibilityState={{ busy: locationLoading }}
-          >
-            {locationLoading ? (
-              <MapControlButton.Spinner />
-            ) : (
-              <MapControlButton.Glyph name={LOCATE_GLYPH} />
-            )}
-          </MapControlButton>
-        ) : null}
-
-        {extraControls}
+        <MapControlButton
+          onPress={handleGetLocation}
+          disabled={locationLoading}
+          selected={userLocation !== null}
+          accessibilityLabel={t('maps.goToLocation')}
+          accessibilityState={{ busy: locationLoading }}
+        >
+          {locationLoading ? (
+            <MapControlButton.Spinner />
+          ) : (
+            <MapControlButton.Glyph name={LOCATE_GLYPH} />
+          )}
+        </MapControlButton>
       </View>
 
       {showAttribution ? (

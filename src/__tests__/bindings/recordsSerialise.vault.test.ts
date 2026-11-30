@@ -16,7 +16,6 @@ describe('a record the engine hands back', () => {
   const records = {
     activityMetrics: { activityId: 'a1', name: 'Ride', date: 1_768_435_200, distance: 30_000 },
     periodStats: { count: 3, totalDuration: 5_400, totalDistance: 30_000, totalTss: 120 },
-    weeklySummary: { weekStart: 1_768_435_200, count: 3, movingTime: 5_400, distance: 30_000 },
     recordingEntry: {
       id: 'r1',
       startTime: 1_768_435_200_000,

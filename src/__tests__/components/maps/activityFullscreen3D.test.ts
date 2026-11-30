@@ -1,15 +1,12 @@
 /**
- * Scenario: an activity with a PR section and a matched route is opened in
- * fullscreen and switched to 3D.
+ * Scenario: an activity with a PR section and a matched route.
  *
- * Expected behaviour: the fullscreen terrain layer gets the same section
- * portions and matched route the inline one does, and the PR markers it gets
- * are ones the terrain page draws as trophies, the layer its tap reads.
+ * Expected behaviour: the layers hold the section portions and the matched
+ * route, and the fullscreen markers are the PR ones, tagged as PR.
  */
 
 import { renderHook } from '@testing-library/react-native';
 import { useMapLayers } from '@/features/maps/hooks/useMapLayers';
-import { buildActivity3DCollections } from '@/features/maps/components/activityMapLayerSpecs';
 import type { SectionOverlay } from '@/features/maps/components/ActivityMapView';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub'));
@@ -47,50 +44,17 @@ async function renderLayers() {
   ).result.current;
 }
 
-it('gives the fullscreen terrain layer the portions and matched route the inline one draws', async () => {
+it('holds the section portions and the matched route', async () => {
   const layers = await renderLayers();
 
-  const inline = buildActivity3DCollections({
-    portions: layers.consolidatedPortionsGeoJSON,
-    matchedRoute: layers.overlayGeoJSON,
-    markers: layers.sectionMarkersGeoJSON,
-  });
-  const fullscreen = buildActivity3DCollections({
-    portions: layers.consolidatedPortionsGeoJSON,
-    matchedRoute: layers.overlayGeoJSON,
-    markers: layers.fullscreenPRMarkersGeoJSON,
-  });
-
-  expect(fullscreen.tracesGeoJSON).toEqual(inline.tracesGeoJSON);
-  expect(fullscreen.routesGeoJSON).toEqual(inline.routesGeoJSON);
-  expect(fullscreen.tracesGeoJSON?.features.length).toBeGreaterThan(0);
-  expect(fullscreen.routesGeoJSON?.features.length).toBe(1);
+  expect(layers.consolidatedPortionsGeoJSON.features.length).toBeGreaterThan(0);
+  expect(layers.overlayGeoJSON.type).toBe('Feature');
 });
 
-it('marks the fullscreen PR markers as PR, so the terrain page draws and taps them as trophies', async () => {
+it('marks the fullscreen PR markers as PR', async () => {
   const { fullscreenPRMarkersGeoJSON } = await renderLayers();
 
-  const markers = buildActivity3DCollections({
-    portions: { type: 'FeatureCollection', features: [] },
-    matchedRoute: { type: 'FeatureCollection', features: [] },
-    markers: fullscreenPRMarkersGeoJSON,
-  }).sectionMarkersGeoJSON;
-
-  expect(markers?.features.map((f) => f.properties)).toEqual([
+  expect(fullscreenPRMarkersGeoJSON.features.map((f) => f.properties)).toEqual([
     expect.objectContaining({ sectionId: 'ridge-climb', isPR: true }),
   ]);
-});
-
-vaultIt('leaves out the collections that hold nothing', () => {
-  const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-
-  const collections = buildActivity3DCollections({
-    portions: empty,
-    matchedRoute: empty,
-    markers: empty,
-  });
-
-  expect(collections.tracesGeoJSON).toBeUndefined();
-  expect(collections.sectionMarkersGeoJSON).toBeUndefined();
-  expect(collections.routesGeoJSON).toEqual(empty);
 });

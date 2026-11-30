@@ -23,15 +23,16 @@ import {
   type Kind,
   type Recent,
 } from '../palette';
+import { usePageActions } from '../paletteActions';
 import { NAV } from '../pages';
 import { feedPageAsk } from '../link';
 import { parse, type Route } from '../router';
 import { opening, queryFor } from '../routesList';
 import { SETTINGS_GROUPS } from '../settings';
 import { stepIndex } from '../ui/behaviour';
+import { TextField } from '../ui/Controls';
 import { Dialog } from '../ui/Dialog';
 import { matchesFilter } from '../ui/filterText';
-import { TextField } from '../ui/TextField';
 import { useRead } from '../useRead';
 
 export type PaletteAction = { id: string; label: string; run: () => void };
@@ -113,6 +114,7 @@ function OpenPalette(props: PaletteProps) {
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const listId = useId();
   const query = text.trim();
+  const pageActions = usePageActions();
 
   useEffect(() => {
     if (query === needle) return undefined;
@@ -191,7 +193,7 @@ function OpenPalette(props: PaletteProps) {
       route: { screen: 'settings', id: row.screen, query: [] },
     }));
     const actions = rank(
-      props.actions.map<Found>((action) => ({
+      [...props.actions, ...pageActions].map<Found>((action) => ({
         id: `action:${action.id}`,
         kind: 'action',
         label: action.label,
@@ -290,6 +292,7 @@ function OpenPalette(props: PaletteProps) {
     query,
     recent,
     props.actions,
+    pageActions,
     props.navigate,
     props.onClose,
     activities.data,
@@ -331,11 +334,12 @@ function OpenPalette(props: PaletteProps) {
         aria-expanded="true"
         aria-controls={listId}
         aria-activedescendant={entries[current] ? `${listId}-${current}` : undefined}
-        aria-label={t('connectPage.palette.label')}
+        label={t('connectPage.palette.label')}
+        hideLabel
         placeholder={t('connectPage.palette.placeholder')}
         value={text}
-        onChange={(event) => {
-          setText(event.currentTarget.value);
+        onChange={(value) => {
+          setText(value);
           setAt(0);
         }}
         onKeyDown={onKeyDown}

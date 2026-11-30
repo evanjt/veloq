@@ -4,9 +4,9 @@ use rusqlite::{OptionalExtension, params};
 use std::collections::HashMap;
 
 use super::super::{PersistentEngine, get_section_word};
+use super::named::resolves_onto;
 use super::numbers::label_number;
 use tracematch::GpsPoint;
-use tracematch::sections::shares_ground;
 
 #[cfg(test)]
 #[path = "tests/section_numbers.rs"]
@@ -255,7 +255,7 @@ impl PersistentEngine {
         if self.get_named_corridors().iter().any(|c| {
             c.section_id.is_none()
                 && c.name == name
-                && (own_line.is_empty() || !shares_ground(own_line, &c.footprint))
+                && (own_line.is_empty() || !resolves_onto(own_line, &c.footprint))
         }) {
             return Ok(true);
         }

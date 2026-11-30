@@ -22,6 +22,7 @@ const mockNativeEngine = {
 
 jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () => ({
   ...jest.requireActual('../../../modules/veloqrs/src/generated/veloqrs'),
+  __esModule: true,
   VeloqEngine: { create: () => mockNativeEngine },
   default: { initialize: () => {} },
   takeQuarantineReport: () => mockTake(),

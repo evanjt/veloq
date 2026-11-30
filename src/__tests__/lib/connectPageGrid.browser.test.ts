@@ -116,10 +116,10 @@ describeWithChromium('the connect chart pages on a wide window in a headless Chr
       await openAt(
         width,
         '#/fitness',
-        `document.querySelectorAll('#fitness-page .ui-card').length > 0`
+        `document.querySelectorAll('#fitness-page [data-kit=card]').length > 0`
       );
       expectFilled(
-        await connect.evaluate<Layout>(layoutOf('#fitness-page', '#fitness-page .ui-card'))
+        await connect.evaluate<Layout>(layoutOf('#fitness-page', '#fitness-page [data-kit=card]'))
       );
     },
     TIMEOUT_MS

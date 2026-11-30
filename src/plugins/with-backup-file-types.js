@@ -33,6 +33,14 @@ const DATABASE_BACKUP_TYPE = {
   UTTypeTagSpecification: { "public.filename-extension": ["veloqdb"] },
 };
 
+/** A sealed record backup, a container of its own rather than a zip archive. */
+const SEALED_BACKUP_TYPE = {
+  UTTypeIdentifier: "com.veloq.app.sealed-backup",
+  UTTypeDescription: "Veloq Sealed Backup",
+  UTTypeConformsTo: ["public.data"],
+  UTTypeTagSpecification: { "public.filename-extension": ["sealed"] },
+};
+
 const DOCUMENT_TYPES = [
   {
     CFBundleTypeName: BACKUP_TYPE.UTTypeDescription,
@@ -45,6 +53,12 @@ const DOCUMENT_TYPES = [
     CFBundleTypeRole: "Viewer",
     LSHandlerRank: "Owner",
     LSItemContentTypes: [DATABASE_BACKUP_TYPE.UTTypeIdentifier],
+  },
+  {
+    CFBundleTypeName: SEALED_BACKUP_TYPE.UTTypeDescription,
+    CFBundleTypeRole: "Viewer",
+    LSHandlerRank: "Owner",
+    LSItemContentTypes: [SEALED_BACKUP_TYPE.UTTypeIdentifier],
   },
   {
     CFBundleTypeName: "Zip Archive",
@@ -65,7 +79,7 @@ function setBackupDocumentTypes(plist) {
     ...plist,
     UTExportedTypeDeclarations: mergeBy(
       plist.UTExportedTypeDeclarations,
-      [BACKUP_TYPE, DATABASE_BACKUP_TYPE],
+      [BACKUP_TYPE, DATABASE_BACKUP_TYPE, SEALED_BACKUP_TYPE],
       "UTTypeIdentifier"
     ),
     CFBundleDocumentTypes: mergeBy(plist.CFBundleDocumentTypes, DOCUMENT_TYPES, "CFBundleTypeName"),
@@ -105,6 +119,7 @@ const VIEW_FILTERS = [
       { $: { "android:mimeType": "*/*" } },
       { $: { "android:pathPattern": endingIn("veloq") } },
       { $: { "android:pathPattern": endingIn("veloqdb") } },
+      { $: { "android:pathPattern": endingIn("sealed") } },
     ],
   },
 ];

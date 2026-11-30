@@ -9,7 +9,7 @@
  * cannot be created, and Escape closes the panel and sends nothing.
  */
 
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ActivityPage } from '../../../web/connect/pages/ActivityPage';
 import type { DetailData } from '../../../web/connect/activity';
@@ -17,6 +17,12 @@ import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { ToastProvider } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
+import { createWithKit as create } from '../__shared__/connectKit';
+
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 
 type MapProps = {
   range?: { from: number; to: number } | null;
@@ -122,14 +128,24 @@ const pointer = (clientX: number) => ({
   },
 });
 
-const field = (root: ReactTestRenderer, label: string) =>
-  hosts(root, 'input').find(
-    (input) => input.parent?.findAll((n) => n.children.includes(label)).length
-  )!;
+const field = (root: ReactTestRenderer, label: string) => {
+  const caption = hosts(root, 'label').find((node) => textOf(node).includes(label));
+  return hosts(root, 'input').find((input) => input.props.id === caption?.props.htmlFor)!;
+};
+// Enter in a field submits its form in a browser; the test renderer has no such default, so the
+// test submits the field's own form.
+const formOf = (node: ReactTestInstance) => {
+  let at: ReactTestInstance | null = node;
+  while (at && at.type !== 'form') at = at.parent;
+  if (!at) throw new Error('the field sits in no form');
+  return at;
+};
 const typeInto = async (root: ReactTestRenderer, label: string, text: string) => {
   const input = field(root, label);
   await act(async () => input.props.onChange({ currentTarget: { value: text } }));
-  await act(async () => field(root, label).props.onKeyDown({ key: 'Enter' }));
+  await act(async () =>
+    formOf(field(root, label)).props.onSubmit({ preventDefault: () => undefined })
+  );
 };
 
 const keys: ((event: { key: string }) => void)[] = [];

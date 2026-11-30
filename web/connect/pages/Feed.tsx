@@ -7,8 +7,9 @@ import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { Sparkline } from '../charts/Sparkline';
-import { compareColour, compareRows, MAX_COMPARED } from '../compare';
-import { clock, distanceUnit, km, kmh, metresOfDistance } from '../format';
+import { CompareTable } from '../CompareTable';
+import { compareHref, MAX_COMPARED } from '../compare';
+import { clock, distanceUnit, km, metresOfDistance } from '../format';
 import type { FeedFilter, SportFamily } from '../link';
 import { sportMark, THUMB, trackShape } from '../preview';
 import { go, queryValue, replaceRoute, type Route } from '../router';
@@ -21,8 +22,10 @@ import {
   type Sparklines,
   type Summary,
 } from '../feedReads';
+import { Preview } from '../ObjectPreview';
 import { ReadNotice } from '../shell/StatePanes';
 import { useRead, type Read } from '../useRead';
+import { useSelectionExport } from '../useSelectionExport';
 import { SportGlyph } from '../SportGlyph';
 import {
   COLUMNS,
@@ -43,9 +46,9 @@ import {
   Button,
   Chip,
   ChipGroup,
+  Popover,
   DataTable,
-  EmptyState,
-  SegmentedControl,
+  Select,
   TextField,
   Skeleton,
   StatStrip,
@@ -160,7 +163,8 @@ function Library(props: {
     .map((id) => props.cards.find((row) => row.id === id))
     .filter((row): row is Card => row !== undefined);
   const comparing = compared.length >= 2;
-  const card = props.cards.find((row) => row.id === props.shownId);
+  // Before any row is pointed at, the newest activity is the one previewed.
+  const card = props.cards.find((row) => row.id === props.shownId) ?? props.cards[0];
   // Until the first page answers, a count or chip would read as a zero the phone never gave.
   const answered = props.first.data !== undefined;
   // A new filter's rows are on their way: the table, and the field in its toolbar, stay mounted
@@ -176,7 +180,6 @@ function Library(props: {
       ) : props.summary.error && !props.first.error ? (
         <ReadNotice error={props.summary.error} onRetry={props.summary.retry} />
       ) : null}
-      <FilterBar query={props.query} counts={answered ? props.familyCounts : null} />
       <div id="list-pane">
         {props.query.sort && props.more ? (
           <p id="sort-note" role="note">
@@ -194,6 +197,7 @@ function Library(props: {
               query={props.query}
               onPreview={props.onPreview}
               onDropped={setDropped}
+              counts={answered ? props.familyCounts : null}
             />
             {props.more ? <MoreButton onMore={props.onMore} /> : null}
           </>
@@ -205,24 +209,25 @@ function Library(props: {
       </div>
       <aside id="detail-pane" aria-label={t('connectPage.library.detailLabel')}>
         {comparing ? (
-          <CompareTable
-            cards={compared}
-            details={props.details}
-            dropped={props.cards.filter((row) => dropped.includes(row.id)).map((row) => row.name)}
-          />
-        ) : card ? (
           <>
-            <h3 id="detail-title" className="panel-title">
-              {card.name}
-            </h3>
-            <DetailFacts card={card} detail={props.detail} />
-            <a className="open-activity" href={`#/activity/${encodeURIComponent(card.id)}`}>
-              {t('connectPage.library.open')}
+            <CompareTable
+              cards={compared}
+              details={props.details}
+              dropped={props.cards.filter((row) => dropped.includes(row.id)).map((row) => row.name)}
+            />
+            <a
+              className="open-activity"
+              id="open-compare"
+              href={compareHref(compared.map((row) => row.id)) ?? undefined}
+            >
+              {t('connectPage.compare.open')}
             </a>
           </>
-        ) : (
-          <EmptyState title={t('connectPage.library.pick')} />
-        )}
+        ) : card ? (
+          <>
+            <Preview kind="activity" id={card.id} />
+          </>
+        ) : null}
       </aside>
     </section>
   );
@@ -257,7 +262,7 @@ function SummaryStrip({ card, lines }: { card: Summary; lines: Sparklines | null
     },
   ];
   return (
-    <StatStrip id="summary" label={t('connectPage.library.summary')}>
+    <StatStrip id="summary" line label={t('connectPage.library.summary')}>
       {tiles.map((tile) => (
         <StatTile
           key={tile.key}
@@ -346,7 +351,8 @@ function FilterBar({
   const unit = distanceUnit();
   return (
     <div id="filters" role="search">
-      <SegmentedControl<RangePreset | typeof everything>
+      <Select
+        hideLabel
         label={t('connectPage.library.range')}
         value={query.range ?? everything}
         options={[
@@ -356,42 +362,10 @@ function FilterBar({
             label: t(RANGE_LABELS[preset]),
           })),
         ]}
-        onChange={(value) => goFeed({ ...query, range: value === everything ? null : value })}
+        onChange={(value) =>
+          goFeed({ ...query, range: value === everything ? null : (value as RangePreset) })
+        }
       />
-      <fieldset className="bound-pair">
-        <legend>{t('connectPage.library.distance', { unit })}</legend>
-        <BoundField
-          label={t('connectPage.library.distanceMin', { unit })}
-          placeholder={boundPlaceholder(bounds?.minDistance, perDistanceUnit)}
-          value={query.minDistance}
-          perUnit={perDistanceUnit}
-          onCommit={(minDistance) => goFeed({ ...query, minDistance })}
-        />
-        <BoundField
-          label={t('connectPage.library.distanceMax', { unit })}
-          placeholder={boundPlaceholder(bounds?.maxDistance, perDistanceUnit)}
-          value={query.maxDistance}
-          perUnit={perDistanceUnit}
-          onCommit={(maxDistance) => goFeed({ ...query, maxDistance })}
-        />
-      </fieldset>
-      <fieldset className="bound-pair">
-        <legend>{t('connectPage.library.duration')}</legend>
-        <BoundField
-          label={t('connectPage.library.durationMin')}
-          placeholder={boundPlaceholder(bounds?.minMovingTime, SECONDS_PER_MINUTE)}
-          value={query.minMovingTime}
-          perUnit={SECONDS_PER_MINUTE}
-          onCommit={(minMovingTime) => goFeed({ ...query, minMovingTime })}
-        />
-        <BoundField
-          label={t('connectPage.library.durationMax')}
-          placeholder={boundPlaceholder(bounds?.maxMovingTime, SECONDS_PER_MINUTE)}
-          value={query.maxMovingTime}
-          perUnit={SECONDS_PER_MINUTE}
-          onCommit={(maxMovingTime) => goFeed({ ...query, maxMovingTime })}
-        />
-      </fieldset>
       {counts ? (
         <ChipGroup label={t('connectPage.library.sportLabel')}>
           {FAMILIES.map(([family, label]) => {
@@ -416,6 +390,48 @@ function FilterBar({
           })}
         </ChipGroup>
       ) : null}
+      <Popover
+        label={t('connectPage.library.bounds')}
+        trigger={t('connectPage.library.moreFilters')}
+        size="sm"
+      >
+        <div id="bounds">
+          <fieldset className="bound-pair">
+            <legend>{t('connectPage.library.distance', { unit })}</legend>
+            <BoundField
+              label={t('connectPage.library.distanceMin', { unit })}
+              placeholder={boundPlaceholder(bounds?.minDistance, perDistanceUnit)}
+              value={query.minDistance}
+              perUnit={perDistanceUnit}
+              onCommit={(minDistance) => goFeed({ ...query, minDistance })}
+            />
+            <BoundField
+              label={t('connectPage.library.distanceMax', { unit })}
+              placeholder={boundPlaceholder(bounds?.maxDistance, perDistanceUnit)}
+              value={query.maxDistance}
+              perUnit={perDistanceUnit}
+              onCommit={(maxDistance) => goFeed({ ...query, maxDistance })}
+            />
+          </fieldset>
+          <fieldset className="bound-pair">
+            <legend>{t('connectPage.library.duration')}</legend>
+            <BoundField
+              label={t('connectPage.library.durationMin')}
+              placeholder={boundPlaceholder(bounds?.minMovingTime, SECONDS_PER_MINUTE)}
+              value={query.minMovingTime}
+              perUnit={SECONDS_PER_MINUTE}
+              onCommit={(minMovingTime) => goFeed({ ...query, minMovingTime })}
+            />
+            <BoundField
+              label={t('connectPage.library.durationMax')}
+              placeholder={boundPlaceholder(bounds?.maxMovingTime, SECONDS_PER_MINUTE)}
+              value={query.maxMovingTime}
+              perUnit={SECONDS_PER_MINUTE}
+              onCommit={(maxMovingTime) => goFeed({ ...query, maxMovingTime })}
+            />
+          </fieldset>
+        </div>
+      </Popover>
     </div>
   );
 }
@@ -491,6 +507,7 @@ function FeedTable({
   query,
   onPreview,
   onDropped,
+  counts,
 }: {
   rows: Card[];
   matched: number | undefined;
@@ -500,6 +517,7 @@ function FeedTable({
   query: FeedQuery;
   onPreview: (id: string | null) => void;
   onDropped: (ids: string[]) => void;
+  counts: Readonly<Partial<Record<string, number>>> | null;
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
@@ -514,6 +532,10 @@ function FeedTable({
     },
     [onPreview]
   );
+  const exports = useSelectionExport<Card>('activity', (card) => ({
+    id: card.id,
+    label: card.name,
+  }));
   const shown = columnsForWidth(useWindowWidth());
   const columns: Column<Card>[] = COLUMNS.filter((column) => shown.includes(column.key)).map(
     (column) => ({
@@ -565,8 +587,11 @@ function FeedTable({
           count: matched === undefined || total === undefined ? null : filterCount(matched, total),
           countText: (count) => t('connectPage.filter.count', count),
         }}
+        dense
         rowAction="open"
         selectable
+        bulkActions={exports}
+        toolbar={<FilterBar query={query} counts={counts} />}
         href={(card) => `#/activity/${encodeURIComponent(card.id)}`}
         columns={columns}
         rows={rows}
@@ -624,92 +649,5 @@ export function Thumbnail({ card, preview }: { card: Card; preview: string | und
       <circle cx={shape.start[0]} cy={shape.start[1]} r="2.5" className="thumb-start" />
       <circle cx={shape.end[0]} cy={shape.end[1]} r="2.5" className="thumb-end" />
     </svg>
-  );
-}
-
-/** One column per compared activity, the best value in each row marked. */
-function CompareTable(props: {
-  cards: Card[];
-  details: Readonly<Record<string, Detail | undefined>>;
-  dropped: string[];
-}) {
-  const { t } = useTranslation();
-  const labels = useTableLabels();
-  const rows = compareRows(props.cards, props.details);
-  const columns: Column<(typeof rows)[number]>[] = [
-    { key: 'fact', header: '', label: t('connectPage.compare.fact'), cell: (row) => t(row.label) },
-    ...props.cards.map((card, at) => ({
-      key: card.id,
-      header: card.name,
-      label: card.name,
-      clip: true,
-      headerClass: `compare-${compareColour(at)}`,
-      cellProps: (row: (typeof rows)[number]) => ({ 'data-best': row.cells[at]?.best }),
-      cell: (row: (typeof rows)[number]) => row.cells[at]?.text,
-    })),
-  ];
-  return (
-    <section id="compare">
-      <h3 className="panel-title">
-        {t('connectPage.compare.heading', { count: props.cards.length })}
-      </h3>
-      {props.dropped.length ? (
-        <p id="compare-note" role="status">
-          {t('connectPage.compare.dropped', { names: props.dropped.join(', ') })}
-        </p>
-      ) : null}
-      <div id="compare-table">
-        <DataTable
-          label={t('connectPage.compare.heading', { count: props.cards.length })}
-          tableId="compare"
-          labels={labels}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.label}
-        />
-      </div>
-    </section>
-  );
-}
-
-function DetailFacts({ card, detail }: { card: Card | undefined; detail: Detail | undefined }) {
-  const { t } = useTranslation();
-  const facts: [label: string, value: string | null][] =
-    card && detail
-      ? [
-          [t('connectPage.facts.distance'), km(card.distance)],
-          [t('connectPage.facts.movingTime'), clock(detail.movingTime)],
-          [t('connectPage.facts.elapsedTime'), clock(detail.elapsedTime)],
-          [t('connectPage.facts.averageSpeed'), kmh(detail.averageSpeed)],
-          [t('connectPage.facts.topSpeed'), kmh(detail.maxSpeed)],
-          [
-            t('connectPage.facts.climbing'),
-            card.elevationGain == null ? null : `${Math.round(card.elevationGain)} m`,
-          ],
-          [
-            t('connectPage.facts.averageHr'),
-            card.avgHr == null ? null : `${Math.round(card.avgHr)} bpm`,
-          ],
-          [
-            t('connectPage.facts.averagePower'),
-            card.avgPower == null ? null : `${Math.round(card.avgPower)} W`,
-          ],
-          [
-            t('connectPage.facts.trainingLoad'),
-            card.trainingLoad == null ? null : String(Math.round(card.trainingLoad)),
-          ],
-        ]
-      : [];
-  return (
-    <dl id="detail">
-      {facts
-        .filter(([, value]) => value)
-        .map(([label, value]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </Fragment>
-        ))}
-    </dl>
   );
 }

@@ -120,6 +120,11 @@ pub enum EntryKind {
     /// The engine's own binary encoding of the ride's streams.
     #[serde(rename = "streams.bin")]
     StreamsBin,
+    /// A standard FIT file built from the ride's stored rows, for a ride that
+    /// keeps no original. It is for other software to read; a restore reads
+    /// `streams.bin`.
+    #[serde(rename = "activity.fit")]
+    ActivityFit,
 }
 
 impl EntryKind {
@@ -128,6 +133,7 @@ impl EntryKind {
         match self {
             EntryKind::OriginalFit => "original.fit",
             EntryKind::StreamsBin => "streams.bin",
+            EntryKind::ActivityFit => "activity.fit",
         }
     }
 

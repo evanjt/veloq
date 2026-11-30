@@ -56,10 +56,13 @@ export function syncStateChanged(
   return state;
 }
 
-/** The pickup deadline running out, which only `awaitingPickup` can reach. */
+/**
+ * The pickup deadline running out, which only `awaitingPickup` can reach. The
+ * caller measures the deadline on awake time, so this does not read the wall
+ * clock again.
+ */
 export function expirePickup(state: ExtendedFetchState, now: number): ExtendedFetchState {
   if (state.phase !== 'awaitingPickup') return state;
-  if (now - state.since < PICKUP_DEADLINE_MS) return state;
   return { phase: 'expired', since: now };
 }
 

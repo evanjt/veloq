@@ -136,6 +136,10 @@
       "maxHr": "Frecuencia cardíaca máxima"
     },
     "activity": {
+      "compareLast": "Comparar con los tres últimos intentos de esta ruta",
+      "compareClose": "Cerrar la comparación",
+      "compareNone": "No hay ningún intento previo en esta ruta con el que comparar.",
+      "compareFailed": "No se han podido leer los intentos de la ruta, así que no se ha comparado nada.",
       "maxHr": "Frecuencia cardíaca máxima {{bpm}} lpm, de {{source}}",
       "group": {
         "heartRate": "Frecuencia cardíaca"
@@ -181,16 +185,11 @@
     "table": {
       "selected_one": "{{count}} seleccionada"
     },
-    "routes": {
-      "historyFailed": "El teléfono no respondió al historial de esta sección.",
-      "allRoutes": "Todas las rutas"
-    },
     "sections": {
       "how": "Resultado",
       "ledger": "Cambios",
       "liftChanged": "Se cambió la marca de terreno de remonte",
       "liftGround": "Terreno de remonte",
-      "liftHint": "El detector marca el terreno de remonte; esto activa o quita la marca",
       "unflagLift": "¿Quitar la marca de remonte?",
       "unflagLiftBody": "El detector marcó esto como terreno de remonte. Quitar la marca no se puede deshacer.",
       "boundsDiscardBody": "Los extremos que has movido no se han guardado.",
@@ -198,10 +197,6 @@
       "boundsLaps": "Vueltas medidas de nuevo al guardar: {{count}}."
     },
     "insights": {
-      "colVisits": "Visitas",
-      "colDaysAgo": "Días atrás",
-      "fitnessCtl": "Forma física (CTL)",
-      "formTsb": "Forma (TSB)",
       "category": {
         "fitness_milestone": "Forma física",
         "hrv_trend": "Variabilidad de la frecuencia cardíaca"

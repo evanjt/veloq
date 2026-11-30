@@ -1,0 +1,440 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Scenario: the connect page's primitive controls are the component kit's, drawn behind the
+ * kit's own exports, so a page that imports `Button` or `Select` from `ui/` gets the kit's
+ * control with the props it already passes.
+ *
+ * Expected behaviour: each control renders the kit's component, keeps its accessible name and
+ * state attributes, and runs the same handler with the same value as before. A busy button does
+ * not click, a file picker hands over the same file twice, and a switch reads as a switch.
+ */
+
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+
+import { useState } from 'react';
+
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  Chip,
+  ChipGroup,
+  ContextMenu,
+  DateRangePicker,
+  FilePicker,
+  LinkButton,
+  ListFilter,
+  Popover,
+  RangeSlider,
+  SearchField,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  Switch,
+  TextField,
+} from '../../../web/connect/ui';
+import { renderConnect } from '../__shared__/connectMantine';
+
+const kit = (name: string) => document.querySelector(`.mantine-${name}`);
+
+describe('Button and LinkButton', () => {
+  it('draws the kit button, runs its handler and keeps pressed state', () => {
+    const onClick = jest.fn();
+    renderConnect(
+      <Button variant="primary" aria-pressed={true} onClick={onClick}>
+        Save
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: 'Save' });
+    expect(button.classList.contains('mantine-Button-root')).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.getAttribute('type')).toBe('button');
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('is disabled and marked busy while busy, and does not click', () => {
+    const onClick = jest.fn();
+    renderConnect(
+      <Button busy onClick={onClick}>
+        Saving
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: /Saving/ });
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('is not marked busy when it is not', () => {
+    renderConnect(<Button>Save</Button>);
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('draws a link out of the page in a new tab', () => {
+    renderConnect(<LinkButton href="https://example.org/docs">Read</LinkButton>);
+    const link = screen.getByRole('link', { name: 'Read' });
+    expect(link.classList.contains('mantine-Button-root')).toBe(true);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
+describe('Badge, Card and Skeleton', () => {
+  it('pairs a tone with its mark and its words', () => {
+    renderConnect(<Badge tone="good">Synced</Badge>);
+    const badge = kit('Badge-root');
+    expect(badge?.textContent).toBe('✓Synced');
+    expect(kit('Badge-root')?.querySelector('[aria-hidden="true"]')?.textContent).toBe('✓');
+  });
+
+  it('draws a neutral badge with no mark', () => {
+    renderConnect(<Badge>Draft</Badge>);
+    expect(kit('Badge-root')?.textContent).toBe('Draft');
+  });
+
+  it('names its section and heads it', () => {
+    renderConnect(
+      <Card label="Totals">
+        <CardHeader title="Totals" actions={<Button>More</Button>} />
+      </Card>
+    );
+    expect(kit('Paper-root')).not.toBeNull();
+    expect(screen.getByRole('region', { name: 'Totals' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Totals' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More' })).toBeTruthy();
+  });
+
+  it('is a busy status with the number of lines asked for', () => {
+    renderConnect(<Skeleton label="Loading" lines={4} />);
+    const status = screen.getByRole('status', { name: 'Loading' });
+    expect(status.getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelectorAll('.mantine-Skeleton-root')).toHaveLength(4);
+  });
+});
+
+describe('Chip and ChipGroup', () => {
+  it('toggles, with the check mark and aria-pressed together', () => {
+    const onToggle = jest.fn();
+    renderConnect(
+      <ChipGroup label="Sport">
+        <Chip selected onToggle={onToggle}>
+          Ride
+        </Chip>
+        <Chip selected={false} onToggle={onToggle}>
+          Run
+        </Chip>
+      </ChipGroup>
+    );
+    expect(screen.getByRole('group', { name: 'Sport' })).toBeTruthy();
+    const ride = screen.getByRole('button', { name: /Ride/ });
+    const run = screen.getByRole('button', { name: /Run/ });
+    expect(ride.getAttribute('aria-pressed')).toBe('true');
+    expect(ride.textContent).toBe('✓Ride');
+    expect(run.getAttribute('aria-pressed')).toBe('false');
+    expect(run.textContent).toBe('Run');
+    expect(ride.classList.contains('mantine-Button-root')).toBe(true);
+    fireEvent.click(run);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not toggle while disabled', () => {
+    const onToggle = jest.fn();
+    renderConnect(
+      <Chip selected={false} disabled onToggle={onToggle}>
+        Swim
+      </Chip>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Swim' }));
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('TextField, Checkbox and Switch', () => {
+  it('labels the input and hands its value to onChange', () => {
+    const onChange = jest.fn();
+    renderConnect(<TextField label="Name" defaultValue="Lap" onChange={onChange} />);
+    const input = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(input.classList.contains('mantine-TextInput-input')).toBe(true);
+    fireEvent.change(input, { target: { value: 'Lap 2' } });
+    expect(onChange).toHaveBeenCalledWith('Lap 2');
+  });
+
+  it('names a field whose label is hidden', () => {
+    renderConnect(<TextField label="Name" hideLabel value="" onChange={() => {}} />);
+    expect(screen.getByLabelText('Name')).toBeTruthy();
+    expect(screen.queryByText('Name')).toBeNull();
+  });
+
+  it('hands the checked state of a checkbox to onChange', () => {
+    const onChange = jest.fn();
+    renderConnect(<Checkbox aria-label="Select row" checked={false} onChange={onChange} />);
+    const box = screen.getByRole('checkbox', { name: 'Select row' });
+    expect(kit('Checkbox-root')).not.toBeNull();
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it('reads as a switch with its words and hands on or off to onChange', () => {
+    const onChange = jest.fn();
+    renderConnect(<Switch label="Detect sections" checked={true} onChange={onChange} />);
+    const toggle = screen.getByRole('switch', { name: 'Detect sections' });
+    expect(kit('Switch-root')).not.toBeNull();
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('Select', () => {
+  const options = [
+    { value: 'a', label: 'Alpha' },
+    { value: 'b', label: 'Beta' },
+  ];
+
+  it('is a native select with a visible label, so the platform keyboard reaches it', () => {
+    const onChange = jest.fn();
+    renderConnect(<Select label="Order" value="a" options={options} onChange={onChange} />);
+    const select = screen.getByLabelText('Order') as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    expect(select.classList.contains('mantine-NativeSelect-input')).toBe(true);
+    expect(select.value).toBe('a');
+    fireEvent.change(select, { target: { value: 'b' } });
+    expect(onChange).toHaveBeenCalledWith('b');
+  });
+
+  it('names a select whose label is hidden and honours disabled', () => {
+    renderConnect(
+      <Select label="Order" hideLabel disabled value="a" options={options} onChange={() => {}} />
+    );
+    const select = screen.getByLabelText('Order') as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+    expect(screen.queryByText('Order')).toBeNull();
+  });
+});
+
+describe('SegmentedControl', () => {
+  it('is a labelled group whose chosen segment is pressed and whose click picks one', () => {
+    const onChange = jest.fn();
+    renderConnect(
+      <SegmentedControl
+        label="Units"
+        value="km"
+        options={[
+          { value: 'km', label: 'Kilometres' },
+          { value: 'mi', label: 'Miles' },
+        ]}
+        onChange={onChange}
+      />
+    );
+    expect(screen.getByRole('group', { name: 'Units' })).toBeTruthy();
+    expect(kit('ButtonGroup-group')).not.toBeNull();
+    const km = screen.getByRole('button', { name: 'Kilometres' });
+    const mi = screen.getByRole('button', { name: 'Miles' });
+    expect(km.getAttribute('aria-pressed')).toBe('true');
+    expect(mi.getAttribute('aria-pressed')).toBe('false');
+    expect(km.classList.contains('mantine-Button-root')).toBe(true);
+    fireEvent.click(mi);
+    expect(onChange).toHaveBeenCalledWith('mi');
+  });
+});
+
+describe('SearchField and ListFilter', () => {
+  it('shows a clear button only once it holds text, and clearing hands over an empty value', () => {
+    const onChange = jest.fn();
+    const { rerender } = renderConnect(
+      <SearchField label="Find" clearLabel="Clear" value="" onChange={onChange} />
+    );
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    const input = screen.getByLabelText('Find') as HTMLInputElement;
+    expect(input.type).toBe('search');
+    expect(input.classList.contains('mantine-TextInput-input')).toBe(true);
+    fireEvent.change(input, { target: { value: 'tempo' } });
+    expect(onChange).toHaveBeenCalledWith('tempo');
+    rerender(<SearchField label="Find" clearLabel="Clear" value="tempo" onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('counts in a polite live region and says nothing until the count is known', () => {
+    const countText = (count: { shown: number; total: number }) =>
+      `${count.shown} of ${count.total}`;
+    const { rerender } = renderConnect(
+      <ListFilter
+        label="Filter rides"
+        clearLabel="Clear"
+        value=""
+        onChange={() => {}}
+        count={null}
+        countText={countText}
+      />
+    );
+    const search = screen.getByRole('search');
+    const live = search.querySelector('[aria-live="polite"]') as HTMLElement;
+    expect(live.textContent).toBe('');
+    expect(
+      screen.getByLabelText('Filter rides').classList.contains('mantine-TextInput-input')
+    ).toBe(true);
+    rerender(
+      <ListFilter
+        label="Filter rides"
+        clearLabel="Clear"
+        value="x"
+        onChange={() => {}}
+        count={{ shown: 2, total: 9 }}
+        countText={countText}
+      />
+    );
+    expect(search.querySelector('[aria-live="polite"]')?.textContent).toBe('2 of 9');
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
+  });
+});
+
+describe('FilePicker', () => {
+  it('hands over a file, and the same file again once it is picked a second time', () => {
+    const onPick = jest.fn();
+    renderConnect(<FilePicker id="gpx" label="Choose file" accept=".gpx" onPick={onPick} />);
+    const input = document.getElementById('gpx') as HTMLInputElement;
+    expect(input.type).toBe('file');
+    expect(input.accept).toBe('.gpx');
+    const file = new File(['<gpx/>'], 'ride.gpx');
+    for (let pick = 0; pick < 2; pick += 1) {
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      fireEvent.change(input);
+    }
+    expect(onPick).toHaveBeenCalledTimes(2);
+    expect(onPick).toHaveBeenNthCalledWith(1, file);
+    expect(onPick).toHaveBeenNthCalledWith(2, file);
+    expect(
+      screen.getByRole('button', { name: 'Choose file' }).classList.contains('mantine-Button-root')
+    ).toBe(true);
+  });
+
+  it('hands over nothing when the dialog is dismissed', () => {
+    const onPick = jest.fn();
+    renderConnect(<FilePicker id="gpx" label="Choose file" accept=".gpx" onPick={onPick} />);
+    const input = document.getElementById('gpx') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { configurable: true, value: [] });
+    fireEvent.change(input);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe('ContextMenu', () => {
+  const items = [
+    { id: 'open', label: 'Open', onSelect: jest.fn() },
+    { id: 'hide', label: 'Hide', onSelect: jest.fn() },
+  ];
+
+  it('opens at the pointer on a right click, draws the kit menu and closes on Escape', () => {
+    renderConnect(
+      <ContextMenu label="Row actions" items={items}>
+        <p>Row</p>
+      </ContextMenu>
+    );
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.contextMenu(screen.getByText('Row'), { clientX: 120, clientY: 80 });
+    const menu = screen.getByRole('menu', { name: 'Row actions' });
+    expect(menu.classList.contains('mantine-Menu-dropdown')).toBe(true);
+    const anchor = document.querySelector<HTMLElement>('[data-context-anchor]');
+    expect(anchor?.style.left).toBe('120px');
+    expect(anchor?.style.top).toBe('80px');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('runs the chosen item once and closes', () => {
+    const onSelect = jest.fn();
+    renderConnect(
+      <ContextMenu label="Row actions" items={[{ id: 'a', label: 'Open', onSelect }]}>
+        <p>Row</p>
+      </ContextMenu>
+    );
+    fireEvent.contextMenu(screen.getByText('Row'), { clientX: 1, clientY: 1 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('Popover', () => {
+  it('opens from its trigger, traps focus inside and closes on Escape', async () => {
+    renderConnect(
+      <Popover label="Filters" trigger="Filters">
+        <button type="button">First</button>
+        <button type="button">Second</button>
+      </Popover>
+    );
+    const trigger = screen.getByRole('button', { name: 'Filters' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('First')).toBeNull();
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const dialog = screen.getByRole('dialog', { name: 'Filters' });
+    expect(dialog.classList.contains('mantine-Popover-dropdown')).toBe(true);
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('DateRangePicker', () => {
+  it('hands over both days as local calendar dates, not instants', () => {
+    const onChange = jest.fn();
+    renderConnect(
+      <DateRangePicker
+        label="Between"
+        value={['2026-03-01', null]}
+        onChange={onChange}
+        openToDate="2026-03-01"
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Between/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^10 March 2026/ }));
+    expect(onChange).toHaveBeenCalledWith(['2026-03-01', '2026-03-10']);
+  });
+
+  it('keeps the first day when only one is chosen and is labelled', () => {
+    renderConnect(<DateRangePicker label="Between" value={[null, null]} onChange={() => {}} />);
+    expect(screen.getByText('Between')).toBeTruthy();
+  });
+});
+
+describe('RangeSlider', () => {
+  it('moves each thumb by keyboard and reports both values', () => {
+    const onChange = jest.fn();
+    function Held() {
+      const [value, setValue] = useState<readonly [number, number]>([2, 8]);
+      return (
+        <RangeSlider
+          label="Days"
+          min={0}
+          max={10}
+          step={1}
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            onChange(next);
+          }}
+          thumbLabels={['From', 'To']}
+        />
+      );
+    }
+    renderConnect(<Held />);
+    const from = screen.getByRole('slider', { name: 'From' });
+    const to = screen.getByRole('slider', { name: 'To' });
+    expect(from.getAttribute('aria-valuenow')).toBe('2');
+    expect(to.getAttribute('aria-valuenow')).toBe('8');
+    act(() => from.focus());
+    fireEvent.keyDown(from, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith([3, 8]);
+    act(() => to.focus());
+    fireEvent.keyDown(to, { key: 'ArrowLeft' });
+    expect(onChange).toHaveBeenLastCalledWith([3, 7]);
+    expect(to.getAttribute('aria-valuenow')).toBe('7');
+  });
+});

@@ -8,7 +8,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use rusqlite::{OpenFlags, Result as SqlResult};
+use rusqlite::{OpenFlags, OptionalExtension, Result as SqlResult};
 
 use super::PersistentEngine;
 use super::codec::TrackRead;
@@ -469,6 +469,55 @@ pub(crate) fn route_gpx_file_from(
     single_gpx_file_from(conn, &name, sport, None, &track)
 }
 
+/// What asking for one activity's GPX file came to.
+#[derive(Debug, Clone)]
+pub(crate) enum ActivityGpx {
+    /// The file, shortened by the export privacy trim when one is set.
+    Ready(GpxFile),
+    /// The activity has no stored track with a usable point.
+    NoTrack,
+    /// The activity has a track and the trim leaves too little of it.
+    TrimmedAway,
+}
+
+/// The GPX file for one stored activity, read by its id: its track with the
+/// elevation of each point, its name, sport and start, through the same
+/// privacy trim as the bulk export.
+pub(crate) fn activity_gpx_file_from(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<ActivityGpx, String> {
+    let Some(points) = crate::persistence::activities::pooled::gps_track(conn, activity_id) else {
+        return Ok(ActivityGpx::NoTrack);
+    };
+    if !points.iter().any(is_finite_point) {
+        return Ok(ActivityGpx::NoTrack);
+    }
+    let (name, sport, date) = conn
+        .query_row(
+            "SELECT name, sport_type, date FROM activity_metrics WHERE activity_id = ?1",
+            [activity_id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| format!("Query failed: {}", e))?
+        .unwrap_or((None, None, None));
+    let name = name.unwrap_or_else(|| activity_id.to_string());
+    let time = date.and_then(wall_clock);
+    Ok(
+        match single_gpx_file_from(conn, &name, sport.as_deref(), time.as_deref(), &points)? {
+            Some(file) => ActivityGpx::Ready(file),
+            None => ActivityGpx::TrimmedAway,
+        },
+    )
+}
+
 /// A FIT course file ready to share.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -528,6 +577,143 @@ pub(crate) fn route_fit_course_from(
         return Ok(None);
     };
     fit_course_file_from(conn, &name, sport, &track)
+}
+
+/// What asking for one activity's FIT file came to.
+#[derive(Debug, Clone)]
+pub(crate) enum ActivityFit {
+    /// The file, shortened by the export privacy trim when one is set.
+    Ready(FitCourseFile),
+    /// The library holds no samples for the activity to write.
+    NoRows,
+    /// The activity has a track and the trim leaves too little of it.
+    TrimmedAway,
+}
+
+/// Whether a sample carries a position. A latitude or longitude of exactly
+/// zero is no fix, as the recording writer reads it.
+fn sample_has_fix(lat: f64, lng: f64) -> bool {
+    lat.is_finite() && lng.is_finite() && lat != 0.0 && lng != 0.0
+}
+
+/// The recording shortened at both ends by the privacy trim, or `None` when too
+/// little of its track is left. The cut is by sample, the first and the last
+/// that lie outside the radius, so the file keeps every sensor reading of the
+/// samples it keeps. Time and distance restart at the first kept sample and
+/// the start moves with it. Laps are dropped from a shortened recording,
+/// because their summaries cover the samples that were cut. A recording with
+/// no positions has no start to hide and is returned as it is.
+fn trim_recording(
+    trim: &PrivacyTrim,
+    mut recording: crate::fit_recording::FfiRecordingFit,
+) -> Option<(crate::fit_recording::FfiRecordingFit, bool)> {
+    let streams = &recording.streams;
+    let fixes: Vec<usize> = (0..streams.latitude.len())
+        .filter(|&i| sample_has_fix(streams.latitude[i], streams.longitude[i]))
+        .collect();
+    if fixes.is_empty() {
+        return Some((recording, false));
+    }
+    let outside = |i: &usize| {
+        super::haversine_distance_meters(
+            streams.latitude[*i],
+            streams.longitude[*i],
+            trim.home_lat,
+            trim.home_lng,
+        ) > trim.radius_m
+    };
+    let first = fixes.iter().copied().find(outside)?;
+    let last = fixes.iter().copied().rfind(outside)?;
+    let kept_fixes = fixes
+        .iter()
+        .filter(|&&i| (first..=last).contains(&i))
+        .count();
+    if kept_fixes < MIN_EXPORTABLE_POINTS {
+        return None;
+    }
+    let total = streams.time.len();
+    if first == 0 && last + 1 >= total {
+        return Some((recording, false));
+    }
+
+    // A column a ride has no reading for is stored empty, and stays empty.
+    fn cut<T: Clone>(column: &mut Vec<T>, first: usize, last: usize) {
+        *column = column
+            .get(first..=last.min(column.len().saturating_sub(1)))
+            .map(<[T]>::to_vec)
+            .unwrap_or_default();
+    }
+    let streams = &mut recording.streams;
+    let origin_time = streams.time[first];
+    let origin_distance = streams.distance.get(first).copied().unwrap_or(0.0);
+    cut(&mut streams.time, first, last);
+    cut(&mut streams.latitude, first, last);
+    cut(&mut streams.longitude, first, last);
+    cut(&mut streams.altitude, first, last);
+    cut(&mut streams.heartrate, first, last);
+    cut(&mut streams.cadence, first, last);
+    cut(&mut streams.speed, first, last);
+    cut(&mut streams.distance, first, last);
+    cut(&mut streams.power, first, last);
+    if origin_time.is_finite() {
+        streams.time.iter_mut().for_each(|t| *t -= origin_time);
+        recording.start_unix_millis += origin_time * 1000.0;
+    }
+    if origin_distance.is_finite() {
+        streams
+            .distance
+            .iter_mut()
+            .for_each(|d| *d -= origin_distance);
+    }
+    recording.laps.clear();
+    Some((recording, true))
+}
+
+/// The FIT file for one stored activity, written from the same rows and the
+/// same writer as the file a sealed pack carries, through the same export
+/// privacy trim as the GPX file. `NoRows` for a key the library holds no
+/// samples for.
+pub(crate) fn activity_fit_file_from(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<ActivityFit, String> {
+    let recording = crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
+        .map_err(|e| format!("Query failed: {}", e))?;
+    let Some(recording) = recording else {
+        return Ok(ActivityFit::NoRows);
+    };
+    let recording = match PrivacyTrim::from_connection(conn)? {
+        None => recording,
+        Some(trim) => match trim_recording(&trim, recording) {
+            Some((kept, _)) => kept,
+            None => return Ok(ActivityFit::TrimmedAway),
+        },
+    };
+    let name = activity_name(conn, activity_id)?.unwrap_or_else(|| activity_id.to_string());
+    Ok(ActivityFit::Ready(FitCourseFile {
+        filename: format!("{}.fit", gpx_file_stem(&name)),
+        content: recording.to_fit(),
+    }))
+}
+
+/// The name an activity is shown under, from its metrics row or else its
+/// activities row.
+fn activity_name(conn: &rusqlite::Connection, activity_id: &str) -> Result<Option<String>, String> {
+    for sql in [
+        "SELECT name FROM activity_metrics WHERE activity_id = ?1",
+        "SELECT name FROM activities WHERE id = ?1",
+    ] {
+        let found = conn
+            .query_row(sql, [activity_id], |row| row.get::<_, Option<String>>(0))
+            .optional()
+            .map_err(|e| format!("Query failed: {}", e))?
+            .flatten()
+            .filter(|n| !n.is_empty());
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
 }
 
 /// Generate GPX 1.1 XML for a single activity. A missing sport is written as
@@ -1098,9 +1284,13 @@ impl PrivacyTrim {
             let Some(raw) = stored else {
                 return Ok(None);
             };
-            raw.parse::<f64>().map(Some).map_err(|_| {
-                "The export privacy settings hold a value that is not a number".to_string()
-            })
+            raw.parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())
+                .map(Some)
+                .ok_or_else(|| {
+                    "The export privacy settings hold a value that is not a number".to_string()
+                })
         };
         let Some(radius_m) = number(super::settings_keys::EXPORT_PRIVACY_RADIUS_M)? else {
             return Ok(None);
@@ -1456,6 +1646,19 @@ mod privacy_trim_tests {
     }
 
     #[test]
+    fn a_stored_value_that_parses_but_is_not_finite_fails_the_export() {
+        for bad in ["NaN", "inf", "-inf"] {
+            for key in [RADIUS_KEY, HOME_LAT_KEY, HOME_LNG_KEY] {
+                let mut stored = HOME_AND_RADIUS.to_vec();
+                stored.retain(|(k, _)| *k != key);
+                stored.push((key, bad));
+                let trim = PrivacyTrim::from_reader(settings(&stored, None));
+                assert!(trim.is_err(), "{key} = {bad}");
+            }
+        }
+    }
+
+    #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_complete_trim_is_read_as_stored() {
         let trim = PrivacyTrim::from_reader(settings(&HOME_AND_RADIUS, None))
@@ -1590,6 +1793,7 @@ impl PersistentEngine {
     /// Where the athlete's rides start and finish most often, or none when
     /// there is not enough to guess from. The guess is
     /// `suggest_export_home_from` over the engine's connection.
+    #[cfg(test)]
     pub fn suggest_export_home(&self) -> Option<SuggestedHome> {
         suggest_export_home_from(&self.db)
     }
@@ -2968,6 +3172,99 @@ mod bulk_export_tests {
         assert_eq!(lines(&single.content, "<trkpt").len(), 3);
         assert_eq!(single.filename, "Morning_ride.gpx");
         assert_eq!(entries[0], "2026-09-22_Morning_ride.gpx");
+    }
+
+    fn climbing_ride(engine: &mut PersistentEngine, id: &str) {
+        let points: Vec<GpsPoint> = [0.0, 30.0, 60.0, 900.0, 1400.0, 2000.0, 60.0, 30.0]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| GpsPoint {
+                elevation: Some(400.0 + i as f64),
+                ..north(*m)
+            })
+            .collect();
+        engine
+            .add_activity(id.into(), points, "Ride".into())
+            .expect("add ride");
+        metrics(engine, id, "Morning ride", SEVEN_AM);
+    }
+
+    /// Scenario: a ride starts and ends at the door with a 100 m radius set.
+    /// Expected behaviour: the file holds no point inside the radius, one
+    /// elevation per point, and the bytes the bulk export writes for it.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn one_activity_file_is_trimmed_and_carries_elevation() {
+        let dir = TempDir::new().unwrap();
+        let mut engine = engine(&dir);
+        climbing_ride(&mut engine, "door-ride");
+        set_home(&engine, 100.0);
+
+        let ActivityGpx::Ready(file) =
+            activity_gpx_file_from(&engine.db, "door-ride").expect("read")
+        else {
+            panic!("expected a file");
+        };
+
+        let points = file.content.matches("<trkpt").count();
+        assert_eq!(points, 3, "{}", file.content);
+        assert_eq!(file.content.matches("<ele>").count(), points);
+        assert!(file.content.contains("<time>2026-09-22T07:00:00</time>"));
+        assert_eq!(file.filename, "Morning_ride.gpx");
+
+        let dest = dir.path().join("export.zip");
+        engine
+            .bulk_export_gpx(dest.to_str().unwrap())
+            .expect("bulk");
+        let entries = gpx_entries(&dest);
+        let bulk = archive_entry(&dest, &entries[0]);
+        let body = |gpx: &str| -> String {
+            gpx.lines()
+                .filter(|l| !l.contains("<desc>Exported"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(body(&file.content), body(&bulk));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn one_activity_file_tells_no_track_from_trimmed_away() {
+        let dir = TempDir::new().unwrap();
+        let mut engine = engine(&dir);
+        ride(
+            &mut engine,
+            "near-door",
+            "Short loop",
+            SEVEN_AM,
+            &[0.0, 30.0, 60.0],
+        );
+        set_home(&engine, 100.0);
+
+        assert!(matches!(
+            activity_gpx_file_from(&engine.db, "near-door").expect("read"),
+            ActivityGpx::TrimmedAway
+        ));
+        assert!(matches!(
+            activity_gpx_file_from(&engine.db, "never-synced").expect("read"),
+            ActivityGpx::NoTrack
+        ));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn one_activity_file_is_whole_with_no_trim_set() {
+        let dir = TempDir::new().unwrap();
+        let mut engine = engine(&dir);
+        climbing_ride(&mut engine, "door-ride");
+
+        let ActivityGpx::Ready(file) =
+            activity_gpx_file_from(&engine.db, "door-ride").expect("read")
+        else {
+            panic!("expected a file");
+        };
+        assert_eq!(file.content.matches("<trkpt").count(), 8);
+        assert_eq!(file.content.matches("<ele>").count(), 8);
     }
 
     /// A track synced before its summary has no metrics row, so its date,

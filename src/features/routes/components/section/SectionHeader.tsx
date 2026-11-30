@@ -41,6 +41,7 @@ export interface SectionHeaderProps {
   scopeRange?: Period | undefined;
   /** The fastest traversal's time, in seconds, absent until the lap times are read. */
   bestTimeSecs?: number | undefined;
+  bestTimeIsRecord?: boolean | undefined;
   /** The first and the last traversal in the range. */
   firstDate?: Date | null | undefined;
   lastDate?: Date | null | undefined;
@@ -78,6 +79,7 @@ export function SectionHeader({
   sportsOffered = 0,
   scopeRange,
   bestTimeSecs,
+  bestTimeIsRecord,
   firstDate = null,
   lastDate = null,
   forwardStats = null,
@@ -104,6 +106,7 @@ export function SectionHeader({
       range: scopeRange ?? 'all',
     },
     bestTimeSecs,
+    bestTimeIsRecord,
     firstDate,
     lastDate,
   };

@@ -24,6 +24,7 @@ import {
 } from './backup';
 import { RestoreRefusedError } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
+import { backupExtension } from './backupFileKind';
 
 /** What a restore placed and what it gave up on. */
 interface CheckedRestoreOutcome extends RestoreReport {
@@ -41,16 +42,17 @@ let convertedSequence = 0;
 
 /**
  * Check the backup at `fileUri` as its restore would, writing nothing. The
- * kind is told by name: a record zip, an older `.veloq` file, or an older
- * database file, which is converted to a record zip first. Rejects with the
- * refusal the restore would give.
+ * kind is told by name: a record, plain or sealed, an older `.veloq` file, or
+ * an older database file, which is converted to a record zip first. Rejects
+ * with the refusal the restore would give.
  */
 export async function checkBackupFile(fileUri: string, fileName: string): Promise<CheckedBackup> {
   if (importWaitsForSignIn()) throw new SignInRequiredError();
   const info = await FileSystem.getInfoAsync(fileUri);
   if (!info.exists || info.size === 0) throw new RestoreRefusedError('missing');
 
-  if (fileName.endsWith('.zip')) {
+  const extension = backupExtension(fileName);
+  if (extension === '.zip' || extension === '.sealed') {
     return {
       check: await checkRecordBackup(fileUri),
       restore: () => restoreRecordBackup(fileUri),

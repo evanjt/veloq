@@ -75,7 +75,7 @@ describe('whether Rust can announce anything', () => {
   it('is not live when the checksum check throws', () => {
     mockFlags.initialiseThrows = true;
     const client = closedClient();
-    expect(client.initWithPath(DB)).toBe(true);
+    expect(client.initWithPath(DB)).toBe(false);
     expect(mockNativeEngine.setObserver).not.toHaveBeenCalled();
     expect(client.eventsAreLive()).toBe(false);
   });

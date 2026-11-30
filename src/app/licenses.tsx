@@ -103,11 +103,6 @@ const LICENSE_DATA: LicenseSection[] = [
         repository: 'https://github.com/maplibre/maplibre-gl-js',
       },
       {
-        name: '@mapbox/polyline',
-        license: 'BSD-3-Clause',
-        repository: 'https://github.com/mapbox/polyline',
-      },
-      {
         name: 'React Native Skia',
         license: 'MIT',
         repository: 'https://github.com/Shopify/react-native-skia',
@@ -209,6 +204,31 @@ const LICENSE_DATA: LicenseSection[] = [
     titleKey: 'licenses.sectionNetworkingUtilities',
     entries: [
       { name: 'i18next', license: 'MIT', repository: 'https://github.com/i18next/i18next' },
+      {
+        name: '@mantine/core',
+        license: 'MIT',
+        repository: 'https://github.com/mantinedev/mantine',
+      },
+      {
+        name: '@mantine/dates',
+        license: 'MIT',
+        repository: 'https://github.com/mantinedev/mantine',
+      },
+      {
+        name: 'dayjs',
+        license: 'MIT',
+        repository: 'https://github.com/iamkun/dayjs',
+      },
+      {
+        name: '@mantine/hooks',
+        license: 'MIT',
+        repository: 'https://github.com/mantinedev/mantine',
+      },
+      {
+        name: '@mantine/notifications',
+        license: 'MIT',
+        repository: 'https://github.com/mantinedev/mantine',
+      },
       {
         name: 'react-i18next',
         license: 'MIT',

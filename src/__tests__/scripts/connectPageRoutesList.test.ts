@@ -12,7 +12,10 @@ import {
   CHIPS,
   ROUTE_SORTS,
   SECTION_SORTS,
+  MAX_PAGE,
   fromRoute,
+  joined,
+  moreAfter,
   opening,
   pageOpening,
   passes,
@@ -86,6 +89,8 @@ describe('the engine query', () => {
       hideAuto: false,
       hideDisabled: true,
       hideUnaccepted: false,
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
     });
     const all = CHIPS.reduce(toggled, opening('sections'));
     expect(queryFor(withList('sections', { chips: all.chips })).sectionFilters).toEqual({
@@ -93,6 +98,8 @@ describe('the engine query', () => {
       hideAuto: true,
       hideDisabled: false,
       hideUnaccepted: true,
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
     });
   });
 
@@ -203,5 +210,51 @@ describe('the pass table', () => {
     expect(date).toEqual({ column: 'date', descending: true });
     expect(pressed(date, 'date')).toEqual({ column: 'date', descending: false });
     expect(pressed(date, 'time')).toEqual({ column: 'time', descending: false });
+  });
+});
+
+describe('the whole-collection browse', () => {
+  it('asks each page at the engine cap with the offset advancing by it', () => {
+    const page = pageOpening();
+    expect(queryFor(page)).toMatchObject({
+      groupLimit: MAX_PAGE,
+      sectionLimit: MAX_PAGE,
+      groupOffset: 0,
+      sectionOffset: 0,
+    });
+    expect(queryFor(page, 2)).toMatchObject({
+      groupOffset: 2 * MAX_PAGE,
+      sectionOffset: 2 * MAX_PAGE,
+    });
+  });
+
+  it('joins pages into one answer: rows in order, the last page deciding whether more is left', () => {
+    const answer = (sections: string[], hasMoreSections: boolean) =>
+      ({
+        activityCount: 9,
+        groups: [],
+        sections: sections.map((id) => ({ id })),
+        hasMoreGroups: false,
+        hasMoreSections,
+        filteredSectionCount: 5,
+      }) as never;
+    const whole = joined([answer(['a', 'b'], true), answer(['c'], false)]);
+    expect(whole.sections.map((row: { id: string }) => row.id)).toEqual(['a', 'b', 'c']);
+    expect(whole.hasMoreSections).toBe(false);
+    expect(whole.filteredSectionCount).toBe(5);
+  });
+
+  it('wants another page only while the list in view has more and the last page held rows', () => {
+    const page = (rows: number, more: boolean) =>
+      ({
+        groups: [],
+        sections: Array(rows).fill({}),
+        hasMoreGroups: false,
+        hasMoreSections: more,
+      }) as never;
+    expect(moreAfter(page(100, true), 'sections')).toBe(true);
+    expect(moreAfter(page(100, false), 'sections')).toBe(false);
+    expect(moreAfter(page(0, true), 'sections')).toBe(false);
+    expect(moreAfter(page(100, true), 'routes')).toBe(false);
   });
 });

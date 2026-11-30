@@ -393,6 +393,27 @@ fn search(
         .unwrap()
 }
 
+fn named_sort(descending: bool, offset: u32, limit: u32) -> crate::FfiFeedCardsPage {
+    ActivityManager::new()
+        .get_feed_cards(crate::FfiActivityBodiesQuery {
+            oldest_ts: None,
+            newest_ts: None,
+            needle: String::new(),
+            sport_families: vec![],
+            offset,
+            limit: Some(limit),
+            min_distance: None,
+            max_distance: None,
+            min_moving_time: None,
+            max_moving_time: None,
+            sort: Some(crate::FfiFeedSort {
+                key: crate::FfiFeedSortKey::Name,
+                descending,
+            }),
+        })
+        .unwrap()
+}
+
 fn ids(page: &crate::FfiFeedCardsPage) -> Vec<String> {
     page.cards.iter().map(|card| card.id.clone()).collect()
 }
@@ -594,4 +615,46 @@ fn an_indicator_chip_marks_a_section_record_or_the_trend_and_never_shows_the_kin
         crate::indicator_chip_label("section_trend", "Hill", 0),
         "Hill"
     );
+}
+
+/// Scenario: names that differ by accent and case.
+/// Expected behaviour: a plain-letter search finds the accented name, and the
+/// Name order places each accented name among its base letter, ascending and
+/// descending, with paging taken after the order.
+#[test]
+fn test_feed_name_search_and_order_fold_accents() {
+    let _serial = serial_global_state();
+    let _dir = init_global_engine("feed_name_fold.db");
+    let rows = [
+        ("zurich", "Zurich loop"),
+        ("soseaua", "Șoseaua ride"),
+        ("alpine", "alpine climb"),
+        ("epalinges", "Épalinges drag"),
+        ("ostersund", "Östersund tempo"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(day, (id, name))| crate::FfiActivityBody {
+        activity_id: (*id).into(),
+        date: NOW - day as f64 * DAY,
+        raw: library_body(id, name, "Ride"),
+    })
+    .collect();
+    ActivityManager::new().upsert_activity_bodies(rows).unwrap();
+
+    assert_eq!(ids(&search("epalinges", None, 0, 30)), vec!["epalinges"]);
+    assert_eq!(ids(&search("OSTERSUND", None, 0, 30)), vec!["ostersund"]);
+
+    assert_eq!(
+        ids(&named_sort(false, 0, 30)),
+        vec!["alpine", "epalinges", "ostersund", "soseaua", "zurich"]
+    );
+    assert_eq!(
+        ids(&named_sort(true, 0, 30)),
+        vec!["zurich", "soseaua", "ostersund", "epalinges", "alpine"]
+    );
+    let page = named_sort(false, 1, 2);
+    assert_eq!(ids(&page), vec!["epalinges", "ostersund"]);
+    assert_eq!(page.matched_count, 5);
+    assert!(page.has_more);
 }

@@ -9,7 +9,7 @@
  * address names the workout being edited.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { parse, tabOf, write } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -20,7 +20,10 @@ import {
   canSave,
   editedSet,
   fromGroup,
+  isChanged,
+  leavesWorkout,
   movedExercise,
+  reorderStep,
   openingPicker,
   pickerAsk,
   restoreAsk,
@@ -35,6 +38,14 @@ import {
   withSetsFrom,
   type DraftSet,
 } from '../../../web/connect/workoutBuilder';
+import { createWithKit as create } from '../__shared__/connectKit';
+
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
+
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 
 const SET = (reps: number, weightKg: number): DraftSet => ({
   reps,
@@ -101,6 +112,32 @@ describe('the draft', () => {
     expect(movedExercise(draft, 1, -1).exercises.map((e) => e.category)).toEqual([7, 0]);
     expect(movedExercise(draft, 0, -1)).toBe(draft);
     expect(movedExercise(draft, 1, 1)).toBe(draft);
+  });
+
+  it('reads Alt with an arrow as a move of the focused card, and nothing else', () => {
+    expect(reorderStep({ key: 'ArrowUp', altKey: true })).toBe(-1);
+    expect(reorderStep({ key: 'ArrowDown', altKey: true })).toBe(1);
+    expect(reorderStep({ key: 'ArrowDown', altKey: false })).toBeNull();
+    expect(reorderStep({ key: 'Enter', altKey: true })).toBeNull();
+  });
+
+  it('is changed once it differs from what it started as, and not after the change is undone', () => {
+    const base = withExercise(blankDraft(), 0, 1, [SET(8, 40)]);
+    expect(isChanged(base, base)).toBe(false);
+    expect(isChanged(blankDraft(), blankDraft())).toBe(false);
+    expect(isChanged(editedSet(base, 0, 0, 'reps', 9), base)).toBe(true);
+    expect(isChanged(editedSet(editedSet(base, 0, 0, 'reps', 9), 0, 0, 'reps', 8), base)).toBe(
+      false
+    );
+    expect(isChanged({ ...base, name: 'Push' }, base)).toBe(true);
+  });
+
+  it('leaves the workout when the screen or the workout changes, not when only the filter does', () => {
+    const open = { screen: 'workout', id: 'a', query: [] as [string, string][] };
+    expect(leavesWorkout(open, { ...open, query: [['q', 'press']] })).toBe(false);
+    expect(leavesWorkout(open, { ...open, id: 'b' })).toBe(true);
+    expect(leavesWorkout(open, { screen: 'workouts', id: null, query: [] })).toBe(true);
+    expect(leavesWorkout(open, { screen: 'activities', id: null, query: [] })).toBe(true);
   });
 
   it('drops a group once the exercises in it are removed', () => {
@@ -324,6 +361,46 @@ describe('the builder page', () => {
   });
 });
 
+describe('reordering on the page', () => {
+  it('moves the focused card down on Alt+Down and offers icon buttons for the same move', async () => {
+    const phone = fakeSession();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        phone.wrap(<WorkoutsPage route={{ screen: 'workouts', id: null, query: [] }} />)
+      );
+    });
+    await settle();
+    for (const row of [0, 1]) {
+      await act(async () => {
+        pickerRows(root)[row].props.onClick({});
+      });
+      await settle();
+    }
+    const cards = () => root.root.findAll((node) => node.props.className === 'workout-exercise');
+    const titles = () => cards().map((card) => card.findAllByType('h3')[0].props.children);
+    const before = titles();
+    expect(before).toHaveLength(2);
+    expect(cards()[0].props.tabIndex).toBe(0);
+    const focused: string[] = [];
+    (document as unknown as { getElementById: (id: string) => unknown }).getElementById = (id) => ({
+      focus: () => focused.push(id),
+    });
+    const preventDefault = jest.fn();
+    await act(async () => {
+      cards()[0].props.onKeyDown({ key: 'ArrowDown', altKey: true, preventDefault });
+    });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(titles()).toEqual([before[1], before[0]]);
+    expect(focused).toEqual(['workout-card-1']);
+    const handles = root.root.findAll(
+      (node) => node.props['aria-label'] === 'connectPage.workouts.dragHandle'
+    );
+    expect(handles.length).toBeGreaterThan(0);
+    root.unmount();
+  });
+});
+
 describe('deleting saved workouts', () => {
   const row = {
     id: 'saved-3',
@@ -395,7 +472,7 @@ describe('deleting saved workouts', () => {
     });
     await settle();
     const toasts = root.root.findAll(
-      (node) => node.type === 'div' && node.props.className === 'ui-toast'
+      (node) => node.type === 'div' && node.props['data-kit'] === 'toast'
     );
     const undoButton = root.root.findAll(
       (node) =>

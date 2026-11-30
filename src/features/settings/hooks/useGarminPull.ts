@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FfiGarminPullPhase, type FfiGarminPull, settings } from 'veloqrs';
+import { FfiGarminPullPhase, type FfiGarminPull } from 'veloqrs';
 
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { pullGarminNow } from '@/shared/native/garminPull';
+import { pullGarminNow, readGarminPull, retryGarminGivenUp } from '@/shared/native/garminPull';
 
 /** How often a running or paused pass is read again, in milliseconds. */
 const FOLLOW_MS = 5000;
@@ -13,21 +13,14 @@ const FOLLOW_MS = 5000;
  * again on a short timer, and a pull now reads once straight away. Undefined
  * while no key is held or the engine could not answer.
  */
-export function useGarminPull(): { pull: FfiGarminPull | undefined; pullNow: () => void } {
+export function useGarminPull(): {
+  pull: FfiGarminPull | undefined;
+  pullNow: () => void;
+  retryGivenUp: () => void;
+} {
   const [tick, setTick] = useState(0);
   const readEngine = useEngineRead([], [tick]);
-  const pull = useMemo(
-    () =>
-      readEngine(() => {
-        try {
-          return settings.getBackgroundJobsData()?.garminPull;
-        } catch {
-          // empty-on-error: undefined is "could not answer", and the row stays away.
-          return undefined;
-        }
-      }),
-    [readEngine]
-  );
+  const pull = useMemo(() => readEngine(readGarminPull), [readEngine]);
 
   const live =
     pull?.phase === FfiGarminPullPhase.Running || pull?.phase === FfiGarminPullPhase.Paused;
@@ -42,5 +35,10 @@ export function useGarminPull(): { pull: FfiGarminPull | undefined; pullNow: () 
     setTick((n) => n + 1);
   }, []);
 
-  return { pull, pullNow };
+  const retryGivenUp = useCallback(() => {
+    retryGarminGivenUp();
+    setTick((n) => n + 1);
+  }, []);
+
+  return { pull, pullNow, retryGivenUp };
 }

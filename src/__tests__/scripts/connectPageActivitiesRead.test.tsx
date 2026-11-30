@@ -79,8 +79,11 @@ const hostsWhere = (root: ReactTestInstance, test: (node: ReactTestInstance) => 
 
 /** The text of every sport chip count and table row count on the page. */
 const counts = (root: ReactTestRenderer) =>
-  hostsWhere(root.root, (node) =>
-    /\b(chip-count|ui-table-count)\b/.test(String(node.props.className ?? ''))
+  hostsWhere(
+    root.root,
+    (node) =>
+      /\bchip-count\b/.test(String(node.props.className ?? '')) ||
+      node.props['data-kit'] === 'table-count'
   ).map(textOf);
 
 const alerts = (root: ReactTestRenderer) =>

@@ -2323,11 +2323,11 @@ fn startup_matches_the_calls_it_replaces() {
 /// Scenario: the summary card judged its week hours and week count arrows in
 /// TypeScript, from the two weeks the engine handed it.
 ///
-/// Expected behaviour: the bundle carries both arrows, judged on the shared
-/// table: two activities against none is a rise, ten minutes against none is
-/// inside the half-hour deadband and reads flat.
+/// Expected behaviour: with no census the device cannot say it holds either
+/// week in full, so the bundle carries no arrow; the arrows' verdicts on a
+/// whole pair of weeks are pinned where `week_trends` is.
 #[test]
-fn startup_judges_the_week_against_the_week_before() {
+fn startup_draws_no_week_arrow_before_the_census_covers_the_weeks() {
     let _serial_state = crate::serial_state();
     let s = populated();
     let p = insights_params();
@@ -2343,8 +2343,8 @@ fn startup_judges_the_week_against_the_week_before() {
 
     assert_eq!(bundle.summary_card.current_week.count, 2);
     assert_eq!(bundle.summary_card.prev_week.count, 0);
-    assert_eq!(bundle.summary_card.week_count_trend.as_deref(), Some("↑"));
-    assert_eq!(bundle.summary_card.week_hours_trend.as_deref(), Some("→"));
+    assert_eq!(bundle.summary_card.week_count_trend, None);
+    assert_eq!(bundle.summary_card.week_hours_trend, None);
 }
 
 #[test]

@@ -1,62 +1,32 @@
-// Toasts with an optional undo action. The region is a polite live region, a
-// toast stays until dismissed or its lifetime ends, and undo is a real button.
+// Toasts with an optional undo action, drawn as Mantine notifications. A toast stays until
+// dismissed or its lifetime ends, the lifetime pauses while the pointer is over it, and undo is a
+// real button that runs once.
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Group } from '@mantine/core';
+import { Notifications, notifications } from '@mantine/notifications';
+import { createContext, useCallback, useContext, useRef, type ReactNode } from 'react';
 
-import { dismissToast, pushToast, toastLifetime, undoToast, type ToastEntry } from './behaviour';
+import { toastLifetime, type ToastEntry } from './behaviour';
 import { Button } from './Button';
 
 type Notify = (message: string, undo?: ToastEntry['undo']) => void;
 const ToastContext = createContext<Notify>(() => {});
 
+/** Marks the toast's root so a test or a page script can find it; the notification's data type names no data attribute. */
+const TOAST_PART = { 'data-kit': 'toast' } as object;
+
 export const useToast = () => useContext(ToastContext);
 
-export function ToastRegion(props: {
-  toasts: readonly ToastEntry[];
-  dismissLabel: string;
-  onDismiss: (id: number) => void;
-  onUndo: (id: number) => void;
-  /** Called when a pointer or focus enters (true) or leaves (false) the region. */
-  onHold?: (held: boolean) => void;
-}) {
-  const { onHold } = props;
+function ToastBody(props: { message: string; undo?: ToastEntry['undo']; onUndo: () => void }) {
   return (
-    <div
-      className="ui-toasts"
-      role="status"
-      aria-live="polite"
-      onMouseEnter={() => onHold?.(true)}
-      onMouseLeave={() => onHold?.(false)}
-      onFocus={() => onHold?.(true)}
-      onBlur={() => onHold?.(false)}
-    >
-      {props.toasts.map((toast) => (
-        <div key={toast.id} className="ui-toast">
-          <span>{toast.message}</span>
-          {toast.undo ? (
-            <Button size="sm" variant="ghost" onClick={() => props.onUndo(toast.id)}>
-              {toast.undo.label}
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={props.dismissLabel}
-            onClick={() => props.onDismiss(toast.id)}
-          >
-            ×
-          </Button>
-        </div>
-      ))}
-    </div>
+    <Group wrap="nowrap" gap="var(--space-sm)" c="var(--colour-text-primary)">
+      <span>{props.message}</span>
+      {props.undo ? (
+        <Button size="sm" variant="ghost" onClick={props.onUndo}>
+          {props.undo.label}
+        </Button>
+      ) : null}
+    </Group>
   );
 }
 
@@ -67,33 +37,32 @@ export function ToastProvider({
   dismissLabel: string;
   children: ReactNode;
 }) {
-  const [toasts, setToasts] = useState<ToastEntry[]>([]);
-  const [held, setHeld] = useState(false);
   const next = useRef(1);
-  const notify = useCallback<Notify>((message, undo) => {
-    const id = next.current++;
-    setToasts((list) => pushToast(list, undo ? { id, message, undo } : { id, message }));
-  }, []);
-  useEffect(() => {
-    const first = toasts[0];
-    if (!first || held) return undefined;
-    const oldest = first.id;
-    const timer = setTimeout(
-      () => setToasts((list) => dismissToast(list, oldest)),
-      toastLifetime(first)
-    );
-    return () => clearTimeout(timer);
-  }, [toasts, held]);
+  const notify = useCallback<Notify>(
+    (message, undo) => {
+      const id = `toast-${next.current++}`;
+      let used = false;
+      const onUndo = () => {
+        if (used) return;
+        used = true;
+        notifications.hide(id);
+        undo?.run();
+      };
+      notifications.show({
+        id,
+        message: <ToastBody message={message} undo={undo} onUndo={onUndo} />,
+        autoClose: toastLifetime(undo ? { id: 0, message, undo } : { id: 0, message }),
+        ...TOAST_PART,
+        withCloseButton: true,
+        closeButtonProps: { 'aria-label': dismissLabel },
+      });
+    },
+    [dismissLabel]
+  );
   return (
     <ToastContext.Provider value={notify}>
       {children}
-      <ToastRegion
-        toasts={toasts}
-        dismissLabel={dismissLabel}
-        onDismiss={(id) => setToasts((list) => dismissToast(list, id))}
-        onUndo={(id) => setToasts((list) => undoToast(list, id))}
-        onHold={setHeld}
-      />
+      <Notifications position="bottom-right" limit={5} />
     </ToastContext.Provider>
   );
 }

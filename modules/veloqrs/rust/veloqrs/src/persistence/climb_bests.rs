@@ -225,7 +225,7 @@ impl PersistentEngine {
             .collect();
         for id in &ids {
             attempted.insert(id.clone());
-            in_write_txn(&self.db, |conn| refresh(conn, id))?;
+            in_connection_write_txn(&self.db, |conn| refresh(conn, id))?;
         }
         Ok(ids.len())
     }
@@ -280,7 +280,7 @@ pub fn start_backfill() -> FfiStartOutcome {
 
 /// Run `work` inside a write transaction of its own, or inside a savepoint
 /// when the connection is already in one, rolling back if it fails.
-pub(crate) fn in_write_txn<T>(
+pub(crate) fn in_connection_write_txn<T>(
     conn: &Connection,
     work: impl FnOnce(&Connection) -> SqlResult<T>,
 ) -> SqlResult<T> {

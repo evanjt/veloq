@@ -88,7 +88,12 @@ export function demoScript(
           field: 'days',
           bounds: 'day',
           rows: WELLNESS.days,
-          alongside: { form: WELLNESS.form },
+          alongside: {
+            form: WELLNESS.form,
+            formZone: WELLNESS.formZone,
+            formText: WELLNESS.formText,
+            tsbText: WELLNESS.tsbText,
+          },
           rest: {
             coverage: WELLNESS.coverage,
             formAsPercent: WELLNESS.formAsPercent,

@@ -22,7 +22,7 @@ import {
 } from '@/features/maps';
 import { initialiseRecordingPreferences, initialiseUploadPermission } from '@/features/recording';
 import { initialiseKnownSensors } from '@/features/sensors';
-import { initialiseRouteSettings } from '@/features/routes';
+import { adoptStoredDetectionSwitch, initialiseRouteSettings } from '@/features/routes';
 import { initialiseDebugStore } from '@/features/settings/stores/DebugStore';
 import { initialiseNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { reloadMapPreferences } from '@/features/settings/stores/MapPreferencesContext';
@@ -638,6 +638,7 @@ export async function restoreBackup(json: string): Promise<RestoreResult> {
   const restored = await engine.restoreRecordJson(JSON.stringify(record));
   requestRecordActivities(restored);
   await mirrorRestoredPreferences();
+  await adoptStoredDetectionSwitch();
   await reinitialiseAllStores();
   await queryClient.invalidateQueries();
   return { unplacedCount: restored.unplaced, drops: restored };

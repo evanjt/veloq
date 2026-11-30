@@ -7,13 +7,14 @@ import { useTranslation } from 'react-i18next';
 
 import { DetectionPane } from '../DetectionPane';
 import { ExportPane } from '../ExportPane';
+import { GarminPane } from '../GarminPane';
 import { ImportPane } from '../ImportPane';
 import { openSink } from '../archiveSink';
 import { ThresholdsPane } from '../ThresholdsPane';
 import { deviceLines } from '../link';
 import {
   DETECTION_SCREEN,
-  ON_THE_PHONE,
+  GARMIN_SCREEN,
   PANE_NOTE,
   PROFILE_SCREEN,
   SCREEN_SETTINGS,
@@ -28,7 +29,7 @@ import {
 } from '../settings';
 import { ReadNotice } from '../shell/StatePanes';
 import { useSettingsReads, type SettingsReads } from '../settingsReads';
-import { Card as Panel, Select } from '../ui';
+import { Card as Panel, Select, Skeleton } from '../ui';
 import { useSavedWrite } from '../useSavedWrite';
 import type { PageProps } from './types';
 
@@ -62,6 +63,7 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
               <Select
                 id={`setting-${control.key}`}
                 label={t(control.label)}
+                beside
                 value={control.value ?? ''}
                 onChange={(value) =>
                   void save(
@@ -240,22 +242,9 @@ function SettingsPane({ id, reads }: { id: string | null; reads: Readonly<Settin
             </ul>
           </div>
         ))}
-        <div className="settings-group">
-          <h2>{t('connectPage.settings.onThePhone')}</h2>
-          <ul>
-            {ON_THE_PHONE.map((entry) => (
-              <li key={entry.title}>
-                {entry.screen ? (
-                  <a href={`#/settings/${entry.screen}`} aria-current={id === entry.screen}>
-                    {t(entry.title)}
-                  </a>
-                ) : (
-                  t(entry.title)
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <p id="settings-phone-only" className="note">
+          {t('connectPage.settings.phoneOnlyLine')}
+        </p>
       </nav>
       <div id="settings-pane" className="settings-form">
         <SettingsBody shown={pane(id)} screen={id} reads={reads} />
@@ -281,6 +270,16 @@ function SettingsBody({
           {t(shown.title)}
         </h3>
         <DetectionPane />
+      </>
+    );
+  }
+  if (shown.kind === 'readable' && screen === GARMIN_SCREEN) {
+    return (
+      <>
+        <h3 id="settings-title" className="panel-title">
+          {t(shown.title)}
+        </h3>
+        <GarminPane />
       </>
     );
   }
@@ -341,11 +340,15 @@ function SettingsBody({
 }
 
 export function SettingsPage({ session, snapshot, route }: PageProps) {
-  const { reads, errors } = useSettingsReads();
+  const { reads, errors, loading } = useSettingsReads();
+  const { t } = useTranslation();
   const first = Object.values(errors)[0];
   return (
     <>
       {first && Object.keys(reads).length === 0 ? <ReadNotice error={first} /> : null}
+      {loading && Object.keys(reads).length === 0 && !first ? (
+        <Skeleton lines={6} label={t('connectPage.read.loading')} />
+      ) : null}
       <SettingsPane id={route.id} reads={reads} />
       {route.id === null ? (
         <ImportPane

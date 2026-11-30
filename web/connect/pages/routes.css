@@ -1,34 +1,18 @@
-/* The map page: the list beside a map that stays in view while the page scrolls, and the
-   selected row's detail to its right. The map is bound to the window, not to the tallest sibling. */
+/* The routes list: the list beside a map that stays in view while the page scrolls. The map is
+   bound to the window, not to the tallest sibling. */
 #routes-page {
-  --routes-list-width: clamp(var(--web-layout-list-pane), 30vw, 460px);
-  --routes-detail-width: clamp(420px, 34vw, 640px);
-  display: grid;
-  grid-template-columns: var(--routes-list-width) minmax(0, 1fr);
-  gap: var(--space-md);
-  align-items: start;
+  --page-viewport: calc(100vh - var(--topbar-height) - 2 * var(--page-gutter));
   margin-top: 0;
+  height: var(--page-viewport);
 }
 
-#routes-page[data-open] {
-  grid-template-columns: var(--routes-list-width) minmax(0, 1fr) var(--routes-detail-width);
-}
-
-#routes-list,
-#routes-detail {
+#routes-list {
   min-width: 0;
 }
 
-/* The page rule that spaces a section from the one above does not apply to the cards in a pane. */
-#routes-page .ui-card {
-  margin-top: 0;
-}
-
 #map-slot {
-  position: sticky;
-  top: 0;
-  height: calc(100vh - var(--topbar-height) - 2 * var(--page-gutter));
-  min-height: 360px;
+  height: 100%;
+  min-height: 22.5rem;
   overflow: hidden;
   background: var(--card);
   border: var(--stroke-1) solid var(--border);
@@ -39,65 +23,15 @@
   height: 100%;
 }
 
-/* Below this width the list gives way to the detail of an open route, which has a way back. */
-@media (max-width: 1800px) {
-  #routes-page[data-kind='routes'][data-open] {
-    grid-template-columns: minmax(0, 1fr) var(--routes-detail-width);
-  }
-
-  #routes-page[data-kind='routes'][data-open] #routes-list {
-    display: none;
-  }
-
-  /* A section's detail sits under its map in the right column, since the three would not fit. */
-  #routes-page[data-kind='sections'] {
-    grid-template-columns: var(--routes-list-width) minmax(0, 1fr);
-    grid-template-areas:
-      'list map'
-      'list detail';
-  }
-
-  #routes-page[data-kind='sections'] #routes-list {
-    grid-area: list;
-  }
-
-  #routes-page[data-kind='sections'] #map-slot {
-    grid-area: map;
-    position: relative;
-    height: 45vh;
-  }
-
-  #routes-page[data-kind='sections'] #routes-detail {
-    grid-area: detail;
-  }
-}
-
-/* In a narrow pane the list, the map and the detail share one column, in that order, and the
-   map scrolls with them. */
+/* In a narrow pane the list and the map share one column, in that order, and the map scrolls
+   with them. */
 @container content (max-width: 900px) {
-  #routes-page,
-  #routes-page[data-open],
-  #routes-page[data-kind='routes'][data-open],
-  #routes-page[data-kind='sections'] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'list'
-      'map'
-      'detail';
-  }
-
-  #routes-page #routes-list {
-    grid-area: list;
+  #routes-page {
+    height: auto;
   }
 
   #routes-page #map-slot {
-    grid-area: map;
-    position: relative;
     height: 45vh;
-  }
-
-  #routes-page #routes-detail {
-    grid-area: detail;
   }
 }
 
@@ -120,8 +54,8 @@
 
 #routes-list .row-thumb {
   display: inline-flex;
-  width: 24px;
-  height: 24px;
+  width: 1.5rem;
+  height: 1.5rem;
   color: var(--sport-other);
 }
 
@@ -149,43 +83,19 @@
   stroke-linejoin: round;
 }
 
-#routes-detail .back {
-  margin: 0 0 var(--space-sm);
-}
-
-#routes-detail .rename {
+#route-page .rename {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
 }
 
-#routes-detail .rename .ui-field {
+#route-page .rename label {
   flex: 1;
   min-width: 0;
 }
 
-#routes-detail .facts {
-  display: grid;
-  grid-template-columns: repeat(3, max-content);
-  gap: var(--space-xs) var(--space-lg);
-  margin: 0 0 var(--space-md);
-}
-
-#routes-detail .facts dt {
-  grid-row: 1;
-  color: var(--text-muted);
-  font-size: var(--web-type-micro-size);
-  line-height: var(--web-type-micro-line);
-}
-
-#routes-detail .facts dd {
-  grid-row: 2;
-  margin: 0;
-}
-
-#routes-detail .reference {
+#route-page .reference {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -193,42 +103,12 @@
   margin: var(--space-sm) 0;
 }
 
-#routes-detail .ui-tabs {
-  margin-bottom: var(--space-md);
-}
-
-#routes-detail tr[data-pr='true'] {
+#route-page tr[data-pr='true'] {
   font-weight: 600;
 }
 
-#routes-detail .excluded {
+#route-page .excluded {
   margin-top: var(--space-md);
-}
-
-#passes {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-#passes tr[data-pr='true'] {
-  font-weight: 600;
-}
-
-#passes tr[data-hovered] {
-  background: var(--colour-state-hover);
-}
-
-.performance-chart {
-  width: 100%;
-  height: auto;
-}
-
-.performance-chart circle {
-  fill: var(--text-muted);
-}
-
-.performance-chart circle[data-best='true'] {
-  fill: var(--primary);
 }
 
 .history {

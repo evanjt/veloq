@@ -53,6 +53,8 @@ jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () => {
     throw Object.assign(new Error('Database'), { tag: 'Database', inner: { msg: 'locked' } });
   };
   return {
+    __esModule: true,
+    default: { initialize: () => {} },
     FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
     FfiStartOutcome: { NotReady: 0, Failed: 1 },
     VeloqEngine: { create: () => mockNativeEngine },

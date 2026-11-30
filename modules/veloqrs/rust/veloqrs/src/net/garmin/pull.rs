@@ -111,6 +111,8 @@ pub fn state() -> PullState {
 pub(crate) trait PullStore: Send + Sync {
     fn setting(&self, key: &str) -> Option<String>;
     fn set_setting(&self, key: &str, value: &str);
+    /// Remove a setting, so a reader finds it absent.
+    fn delete_setting(&self, key: &str);
     /// Which of `ids` the device holds complete: stored from Garmin's
     /// original, or served in full by intervals.icu. Read in one query per
     /// window, off the engine's write lock.
@@ -130,6 +132,20 @@ pub(crate) trait PullStore: Send + Sync {
 /// The library open at one install.
 pub(crate) struct InstallStore(pub(crate) u64);
 
+impl InstallStore {
+    /// Write one setting row, or remove it when `value` is `None`: the one
+    /// place a pass takes the engine's write lock for a setting.
+    fn write_setting(&self, key: &str, value: Option<&str>) {
+        let written = crate::persistence::with_persistent_engine_for(self.0, |e| match value {
+            Some(value) => e.set_setting(key, value),
+            None => e.delete_setting(key),
+        });
+        if !matches!(written, Some(Ok(()))) {
+            log::warn!("veloqrs: [garmin] a pull setting did not write: {key}");
+        }
+    }
+}
+
 impl PullStore for InstallStore {
     fn setting(&self, key: &str) -> Option<String> {
         crate::objects::error::with_reader(|conn| {
@@ -142,11 +158,11 @@ impl PullStore for InstallStore {
     }
 
     fn set_setting(&self, key: &str, value: &str) {
-        let written =
-            crate::persistence::with_persistent_engine_for(self.0, |e| e.set_setting(key, value));
-        if !matches!(written, Some(Ok(()))) {
-            log::warn!("veloqrs: [garmin] a pull setting did not store: {key}");
-        }
+        self.write_setting(key, Some(value));
+    }
+
+    fn delete_setting(&self, key: &str) {
+        self.write_setting(key, None);
     }
 
     fn completed(&self, ids: &[i64]) -> HashSet<i64> {
@@ -232,6 +248,9 @@ pub struct Progress {
     pub reached: Option<NaiveDate>,
     /// Whether the backfill has passed the oldest ride.
     pub backfill_done: bool,
+    /// Rides whose original failed on [`SKIPS_TO_GIVE_UP`] passes, which no
+    /// later pass tries until the athlete retries them.
+    pub given_up: u32,
 }
 
 /// The pull's progress in the library open now.
@@ -248,6 +267,13 @@ fn progress_from(setting: &dyn Fn(&str) -> Option<String>) -> Progress {
         stored: setting(STORED).and_then(|n| n.parse().ok()).unwrap_or(0),
         reached: setting(CURSOR).and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()),
         backfill_done: setting(BACKFILL_DONE).is_some(),
+        given_up: u32::try_from(
+            parse_skipped(&setting(SKIPPED).unwrap_or_default())
+                .values()
+                .filter(|passes| **passes >= SKIPS_TO_GIVE_UP)
+                .count(),
+        )
+        .unwrap_or(u32::MAX),
     }
 }
 
@@ -295,6 +321,7 @@ pub(crate) fn report(state: &PullState, seen: &Progress) -> crate::FfiGarminPull
         stored: seen.stored,
         reached_month: seen.reached.map(|d| d.format("%Y-%m").to_string()),
         backfill_done: seen.backfill_done,
+        given_up: seen.given_up,
     }
 }
 
@@ -321,16 +348,38 @@ fn halt_of(e: &GarminError) -> Option<Halt> {
     }
 }
 
-fn read_skipped(store: &dyn PullStore) -> HashMap<i64, u32> {
-    store
-        .setting(SKIPPED)
-        .unwrap_or_default()
-        .split(',')
+fn parse_skipped(text: &str) -> HashMap<i64, u32> {
+    text.split(',')
         .filter_map(|pair| {
             let (id, passes) = pair.split_once('=')?;
             Some((id.parse().ok()?, passes.parse().ok()?))
         })
         .collect()
+}
+
+fn read_skipped(store: &dyn PullStore) -> HashMap<i64, u32> {
+    parse_skipped(&store.setting(SKIPPED).unwrap_or_default())
+}
+
+/// Forget the rides given up, and the checkpoints that walked past them, so
+/// the next pass lists the history again and tries each of them afresh. A ride
+/// still being tried keeps its count, and so does everything stored. Changes
+/// nothing when no ride is given up.
+pub(crate) fn clear_given_up(store: &dyn PullStore) {
+    let mut skipped = read_skipped(store);
+    let before = skipped.len();
+    skipped.retain(|_, passes| *passes < SKIPS_TO_GIVE_UP);
+    if skipped.len() == before {
+        return;
+    }
+    if skipped.is_empty() {
+        store.delete_setting(SKIPPED);
+    } else {
+        write_skipped(store, &skipped);
+    }
+    for key in [WATERMARK, CURSOR, FLOOR, BACKFILL_DONE] {
+        store.delete_setting(key);
+    }
 }
 
 fn write_skipped(store: &dyn PullStore, skipped: &HashMap<i64, u32>) {
@@ -375,6 +424,9 @@ async fn pull_window(
     let mut stored_keys: Vec<String> = Vec::new();
     let mut stored_rides: Vec<&ListedActivity> = Vec::new();
     let mut failures = 0u32;
+    // Rides whose download failed in this pass, with the count they held
+    // before it, so a pass that halts on an outage can hand the counts back.
+    let mut download_failed: Vec<(i64, u32)> = Vec::new();
     let mut skipped = read_skipped(store);
     let before = skipped.clone();
     let mut settled = true;
@@ -412,8 +464,18 @@ async fn pull_window(
                 }
                 log::warn!("veloqrs: [garmin] an original did not download: {e}");
                 failures += 1;
+                download_failed.push((ride.activity_id, passes));
                 skip(&mut settled);
                 if failures >= FAILURES_TO_STOP {
+                    // Five downloads in a row failing is an outage, not five
+                    // bad rides, so the pass does not count against them.
+                    for (id, prior) in download_failed.drain(..) {
+                        if prior == 0 {
+                            skipped.remove(&id);
+                        } else {
+                            skipped.insert(id, prior);
+                        }
+                    }
                     outcome = Err(Halt::Unreachable);
                     break;
                 }
@@ -597,11 +659,24 @@ pub(crate) async fn run_settled(
     }
 }
 
-/// Clears the running mark however the pass thread ends.
+/// Holds the Garmin lane. Clears the running mark however the pass ends, a
+/// panic or a refused thread included, and a state still reading Running or
+/// Paused then reads Idle, since no verdict was reached.
 struct Active;
+
+impl Active {
+    fn take() -> Option<Self> {
+        (!ACTIVE.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
 
 impl Drop for Active {
     fn drop(&mut self) {
+        let mut state = STATE.lock_recover();
+        if matches!(*state, PullState::Running | PullState::Paused { .. }) {
+            *state = PullState::Idle;
+        }
+        drop(state);
         ACTIVE.store(false, Ordering::SeqCst);
     }
 }
@@ -612,14 +687,14 @@ pub(crate) fn start(install: u64) -> bool {
     let Some(client) = crate::objects::garmin_key::GARMIN_KEY.client() else {
         return false;
     };
-    if ACTIVE.swap(true, Ordering::SeqCst) {
+    let Some(active) = Active::take() else {
         return false;
-    }
+    };
     CANCEL.store(false, Ordering::SeqCst);
     RESUME_NOW.store(false, Ordering::SeqCst);
     set_state(PullState::Running);
     crate::threads::spawn_named("veloq-garmin", move || {
-        let _active = Active;
+        let _active = active;
         let end = crate::runtime::block_on(run_settled(
             &client,
             &InstallStore(install),
@@ -654,6 +729,17 @@ pub(crate) fn pull_now(install: u64) -> bool {
         request_resume();
         return true;
     }
+    start(install)
+}
+
+/// Retry the rides given up: clear them and start a pass. Refused while a
+/// pass runs or sleeps out a hold, since it reads and writes the same rows.
+/// Returns whether a pass started.
+pub(crate) fn retry_given_up(install: u64) -> bool {
+    if is_active() || crate::objects::garmin_key::GARMIN_KEY.client().is_none() {
+        return false;
+    }
+    clear_given_up(&InstallStore(install));
     start(install)
 }
 

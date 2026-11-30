@@ -88,7 +88,9 @@ function copy(selector: string): HTMLElement {
 
 /** Shows only the lanes named, by pressing the chips of the others. */
 async function lanes(keep: string[]): Promise<void> {
-  for (const chip of document.querySelectorAll<HTMLButtonElement>('#activity-page .ui-chip')) {
+  for (const chip of document.querySelectorAll<HTMLButtonElement>(
+    '#activity-page [data-kit=chip]'
+  )) {
     const name = chip.textContent?.replace('✓', '').trim() ?? '';
     if (!keep.includes(name) && chip.getAttribute('aria-pressed') === 'true') chip.click();
   }
@@ -116,10 +118,10 @@ const activity: Arrangement = async () => {
       document.querySelectorAll('#activity-lanes .lane').length > 2
   );
   const header = take('#activity-header');
-  const actions = take('.ui-detail-actions', header);
+  const actions = take('[data-kit=detail-actions]', header);
   actions.replaceChildren(
-    byText('#activity-header .ui-button', 'Create section'),
-    byText('#activity-header .ui-button', 'Open on intervals.icu'),
+    byText('#activity-header [data-kit=button]', 'Create section'),
+    byText('#activity-header [data-kit=button]', 'Open on intervals.icu'),
     menu(['Export GPX', 'Compare with the last three on this route', 'Manage this activity'])
   );
   const summary = take('#activity-summary');
@@ -145,7 +147,7 @@ const activity: Arrangement = async () => {
   const intervals = await tabPanel('#tab-intervals', '#panel-intervals');
   const zones = await tabPanel('#tab-zones', '#panel-zones');
   await lanes(['Elevation', 'Power', 'Heart rate', 'Speed']);
-  const charts = take('#activity-lanes').closest('.ui-card') as HTMLElement;
+  const charts = take('#activity-lanes').closest('[data-kit=card]') as HTMLElement;
   const map = take('#activity-map');
 
   const compared = card(
@@ -192,15 +194,15 @@ function detailHeader(
 ): HTMLElement {
   return h(
     'header',
-    { class: 'ui-detail-header' },
+    { 'data-kit': 'detail-header' },
     h(
       'div',
-      { class: 'ui-detail-meta' },
+      { 'data-kit': 'detail-meta' },
       h('p', {}, meta),
       extra ?? null,
-      note ? h('p', { class: 'ui-detail-note' }, note) : null
+      note ? h('p', { 'data-kit': 'detail-note' }, note) : null
     ),
-    h('div', { class: 'ui-detail-actions', role: 'group' }, ...actions, menu(items))
+    h('div', { 'data-kit': 'detail-actions', role: 'group' }, ...actions, menu(items))
   );
 }
 
@@ -210,12 +212,12 @@ function detailHeader(
  */
 function selectWithBar(frame: HTMLElement, rows: number[], noun: string, actions: string[]): void {
   selectRows(frame, rows);
-  const bar = frame.querySelector('.ui-table-bar');
+  const bar = frame.querySelector('[data-kit=table-bar]');
   const bulk = bulkBar(rows.length, noun, actions);
-  const filter = bar?.querySelector('.ui-list-filter');
-  const actionsBar = bulk.querySelector('.ui-table-bulk');
+  const filter = bar?.querySelector('[data-kit=list-filter]');
+  const actionsBar = bulk.querySelector('[data-kit=table-bulk]');
   if (filter && actionsBar) {
-    bar?.querySelector('.ui-table-bulk')?.remove();
+    bar?.querySelector('[data-kit=table-bulk]')?.remove();
     filter.after(actionsBar);
   } else if (bar) bar.replaceWith(bulk);
   else frame.prepend(bulk);
@@ -225,7 +227,7 @@ function selectWithBar(frame: HTMLElement, rows: number[], noun: string, actions
 function views(labels: string[], on: string): HTMLElement {
   return h(
     'div',
-    { class: 'ui-segmented', role: 'group' },
+    { 'data-kit': 'segmented', role: 'group' },
     ...labels.map((label) => h('button', { type: 'button', 'aria-pressed': label === on }, label))
   );
 }
@@ -238,21 +240,21 @@ function titled(
 ): HTMLElement {
   return h(
     'section',
-    { class: 'ui-card' },
+    { 'data-kit': 'card' },
     h(
       'header',
-      { class: 'ui-card-header' },
+      { 'data-kit': 'card-header' },
       h('h2', {}, title),
-      actions ? h('div', { class: 'ui-card-actions' }, actions) : null
+      actions ? h('div', { 'data-kit': 'card-actions' }, actions) : null
     ),
     ...children
   );
 }
 
 const activities: Arrangement = async () => {
-  const tiles = [...document.querySelectorAll('#summary .ui-stat-tile')];
+  const tiles = [...document.querySelectorAll('#summary [data-kit=stat-tile]')];
   const read = (at: number) => {
-    const value = tiles[at]?.querySelector('.ui-stat-value')?.textContent ?? '';
+    const value = tiles[at]?.querySelector('[data-kit=stat-value]')?.textContent ?? '';
     const [main, rest] = value.split(' · ');
     return { main: main ?? '', rest: rest ?? '' };
   };
@@ -268,7 +270,7 @@ const activities: Arrangement = async () => {
   );
   const filters = take('#filters');
   const list = take('#feed-scroll');
-  selectWithBar(take('.ui-table-frame', list), [1, 3, 4], 'activities', [
+  selectWithBar(take('[data-kit=table-frame]', list), [1, 3, 4], 'activities', [
     'Compare',
     'Hide from heatmap',
     'Show on heatmap',
@@ -295,12 +297,13 @@ async function pickAttempts(rows: number[]): Promise<void> {
 }
 
 const compare: Arrangement = async () => {
-  await preframe('#map-slot', heroMap(), location.hash, routeReady);
+  await preframe('#detail-map', heroMap(), location.hash, routeReady);
   await pickAttempts([0, 1, 2]);
-  const deltaTab = document.querySelector<HTMLElement>('#tab-delta');
-  deltaTab?.click();
+  document
+    .querySelector<HTMLElement>('#detail-chart [data-kit=segmented] button:nth-child(3)')
+    ?.click();
   await wait(800);
-  const chart = take('#routes-detail .ui-tabs [role="tabpanel"], #panel-delta');
+  const chart = take('#detail-chart figure.chart');
   const rows = [
     ...document.querySelectorAll<HTMLTableRowElement>('#route-attempts tbody tr'),
   ].slice(0, 3);
@@ -318,7 +321,7 @@ const compare: Arrangement = async () => {
     rows.map((row) => data([...row.cells]).map((cell) => cell.cloneNode(true) as Node))
   );
   const name = (
-    document.querySelector<HTMLInputElement>('#routes-detail form.rename input')?.value ?? ''
+    document.querySelector<HTMLInputElement>('#detail-header form.rename input')?.value ?? ''
   ).trim();
   const swatches = h(
     'div',
@@ -332,7 +335,7 @@ const compare: Arrangement = async () => {
       )
     )
   );
-  const map = take('#map-slot');
+  const map = take('#detail-map');
   await mount(
     page(
       'mock-compare',
@@ -369,7 +372,7 @@ const mapPage: Arrangement = async () => {
   const selection = h(
     'aside',
     { class: 'map-panel mock-selection' },
-    h('header', { class: 'ui-card-header' }, h('h2', {}, name), button('Open', 'primary')),
+    h('header', { 'data-kit': 'card-header' }, h('h2', {}, name), button('Open', 'primary')),
     h('p', { class: 'mock-note' }, first.querySelector('td')?.textContent?.trim() ?? ''),
     h(
       'div',
@@ -401,20 +404,18 @@ const routes: Arrangement = async () => {
 
 const routeReady = () =>
   document.querySelector('#route-attempts tbody tr[data-row]') !== null &&
-  document.querySelector('#panel-time figure') !== null;
+  document.querySelector('#detail-chart figure') !== null;
 
 const route: Arrangement = async () => {
-  await preframe('#map-slot', heroMap(), location.hash, routeReady);
-  const detail = take('#routes-detail');
+  await preframe('#detail-map', heroMap(), location.hash, routeReady);
+  const detail = take('#detail-header');
   const name = (detail.querySelector<HTMLInputElement>('form.rename input')?.value ?? '').trim();
-  const facts = [...detail.querySelectorAll('dl.facts dt')].map(
-    (dt) => `${dt.nextElementSibling?.textContent ?? ''} ${dt.textContent?.toLowerCase() ?? ''}`
-  );
+  const facts = (detail.querySelector('.detail-facts')?.firstChild?.textContent ?? '').split(' · ');
   await pickAttempts([0, 2, 3]);
-  const chart = take('#panel-time');
-  const attempts = take('#route-attempts').closest('.ui-table-frame') as HTMLElement;
+  const chart = take('#detail-chart figure.chart');
+  const attempts = take('#route-attempts').closest('[data-kit=table-frame]') as HTMLElement;
   selectWithBar(attempts, [0, 2, 3], 'attempts', ['Compare', 'Leave out of this route']);
-  const map = take('#map-slot');
+  const map = take('#detail-map');
   const settings = manage(name, [
     { label: 'Name', field: name },
     { group: 'Reference attempt' },
@@ -445,14 +446,18 @@ const route: Arrangement = async () => {
 };
 
 const sections: Arrangement = async () => {
-  const review = byText('.filter-bar .ui-button', 'Accept all (3 to review)');
+  const review = byText('.filter-bar [data-kit=button]', 'Accept all (3 to review)');
   const waiting = strip(
     tile('To review', '3', 'detected, not yet accepted'),
     tile('Could merge', '1', 'Vineyard Climb with a neighbour'),
     tile('Removed', '1', 'kept for restoring')
   );
   const list = take('#sections-list');
-  selectWithBar(take('.ui-table-frame', list), [3, 5], 'sections', ['Accept', 'Remove', 'Compare']);
+  selectWithBar(take('[data-kit=table-frame]', list), [3, 5], 'sections', [
+    'Accept',
+    'Remove',
+    'Compare',
+  ]);
   const screen = take('#sections-page');
   screen.classList.add('mock-browse-page');
   screen.before(grid('mock-review', waiting, review));
@@ -462,27 +467,26 @@ const sections: Arrangement = async () => {
 
 const section: Arrangement = async () => {
   await preframe(
-    '#section-map',
+    '#detail-map',
     heroMap(),
     location.hash,
     () =>
-      document.querySelector('#section-body .section-name') !== null &&
-      document.querySelector('#panel-time figure') !== null
+      document.querySelector('#detail-header .section-name') !== null &&
+      document.querySelector('#detail-chart figure') !== null
   );
-  const laps = await tabPanel('#tab-laps', '#panel-laps');
-  document.querySelector<HTMLElement>('#tab-time')?.click();
-  await drawn('#panel-time figure');
+  await drawn('#section-laps tbody tr');
   await wait(300);
-  const body = take('#section-body');
+  const body = take('#detail-header');
   const facts = [...body.querySelectorAll('dl.section-facts dt')].map(
     (dt) => `${dt.nextElementSibling?.textContent ?? ''} ${dt.textContent?.toLowerCase() ?? ''}`
   );
   const stats = take('table.section-stats');
-  const range = take('.section-controls .ui-segmented');
-  const chart = take('#panel-time');
-  const map = take('#section-map');
-  const passes = laps ?? h('p', {}, '');
-  const frame = passes.querySelector<HTMLElement>('.ui-table-frame') ?? passes;
+  const range = take(
+    '#detail-chart [data-kit=detail-chart-controls] [data-kit=segmented]:last-child'
+  );
+  const chart = take('#detail-chart figure.chart');
+  const map = take('#detail-map');
+  const frame = take('#section-laps').closest('[data-kit=table-frame]') as HTMLElement;
   selectWithBar(frame, [0, 1], 'passes', [
     'Compare',
     'Leave out of this section',
@@ -528,7 +532,7 @@ const section: Arrangement = async () => {
           frame,
           h(
             'div',
-            { class: 'ui-tablist mock-row' },
+            { class: 'mock-row', 'data-kit': 'tablist' },
             h('button', { type: 'button' }, 'History'),
             h('button', { type: 'button' }, 'Merge (1)')
           )
@@ -542,7 +546,7 @@ const section: Arrangement = async () => {
 const fitness: Arrangement = async () => {
   document.querySelector<HTMLElement>('#tab-calendar')?.click();
   const comparisons = await drawn('#panel-screen-comparisons tbody tr');
-  const held = comparisons.closest<HTMLElement>('.ui-card');
+  const held = comparisons.closest<HTMLElement>('[data-kit=card]');
   if (!held) throw new Error('Week and season is not drawn in a card');
   const season = held.cloneNode(true) as HTMLElement;
   document.querySelector<HTMLElement>('#tab-overview')?.click();
@@ -556,8 +560,8 @@ const fitness: Arrangement = async () => {
     )
   );
   const toolbar = take('#fitness-page .toolbar');
-  const tabs = take('#fitness-page .ui-tablist');
-  const cardOf = (panel: string) => take(panel).closest<HTMLElement>('.ui-card');
+  const tabs = take('#fitness-page [data-kit=tablist]');
+  const cardOf = (panel: string) => take(panel).closest<HTMLElement>('[data-kit=card]');
   await mount(
     page(
       'mock-fitness',
@@ -579,27 +583,24 @@ const fitness: Arrangement = async () => {
 
 const insights: Arrangement = async () => {
   const cards = [...document.querySelectorAll<HTMLElement>('#insight-cards > section')];
-  for (const each of cards) each.classList.add('ui-card');
+  for (const each of cards) each.setAttribute('data-kit', 'card');
   const planned = [...document.querySelectorAll<HTMLElement>('#insights-page section.panel')].find(
     (panel) => panel.querySelector('h3')?.textContent?.startsWith('Planned')
   );
-  const recent = [...document.querySelectorAll<HTMLElement>('#insights-page section.panel')].find(
-    (panel) => panel.querySelector('h3')?.textContent === 'Recent records'
-  );
-  const kinds = take('#insights-kinds');
-  await mount(
-    page('mock-insights', kinds, grid('mock-cards', ...cards, planned ?? null, recent ?? null))
-  );
+  const links = take('#insights-links');
+  await mount(page('mock-insights', links, grid('mock-cards', ...cards, planned ?? null)));
 };
 
 const strength: Arrangement = async () => {
   const toolbar = take('.strength-toolbar');
-  const overview = [...document.querySelectorAll<HTMLElement>('.strength-overview > .ui-card')];
+  const overview = [
+    ...document.querySelectorAll<HTMLElement>('.strength-overview > [data-kit=card]'),
+  ];
   const [figureCard, balance, progression] = overview;
   const exercises = [...document.querySelectorAll<HTMLElement>('.strength-table')].find(
     (each) => each.querySelector('h2')?.textContent === 'Exercises'
   );
-  const frame = exercises?.querySelector<HTMLElement>('.ui-table-frame');
+  const frame = exercises?.querySelector<HTMLElement>('[data-kit=table-frame]');
   if (frame) selectWithBar(frame, [0, 1], 'exercises', ['Compare']);
   await mount(
     page(
@@ -613,7 +614,7 @@ const strength: Arrangement = async () => {
 
 const exercise: Arrangement = async () => {
   const chart = take('#exercise-chart');
-  const sessions = take('#exercise .ui-table-frame');
+  const sessions = take('#exercise [data-kit=table-frame]');
   const rows = [...sessions.querySelectorAll<HTMLTableRowElement>('tbody tr')];
   const latest = rows.at(-1)?.cells[2]?.textContent?.trim() ?? '';
   await mount(
@@ -632,7 +633,7 @@ const exercise: Arrangement = async () => {
 
 const workouts: Arrangement = async () => {
   const library = take('.workouts-library');
-  const tables = [...library.querySelectorAll<HTMLElement>('.ui-table-frame')];
+  const tables = [...library.querySelectorAll<HTMLElement>('[data-kit=table-frame]')];
   const [saved, recent] = tables;
   if (saved) selectWithBar(saved, [1, 2], 'workouts', ['Delete', 'Compare muscle load']);
   await mount(
@@ -656,7 +657,7 @@ const workouts: Arrangement = async () => {
 const workout: Arrangement = async () => {
   const name = take('#workout-name') as HTMLInputElement;
   const exercises = take('#workout-exercises');
-  const picker = take('#workout-picker').closest('.ui-table-frame') as HTMLElement;
+  const picker = take('#workout-picker').closest('[data-kit=table-frame]') as HTMLElement;
   const field = h('input', {
     class: 'mock-field mock-name',
     value: name.value,
@@ -768,12 +769,12 @@ export const LAYOUTS = `
 .mock-key-figures .mock-tile { flex-direction: column; align-items: flex-start; gap: 0; }
 .mock-activity-below { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 .mock-activities #filters { display: flex; align-items: flex-end; gap: var(--space-sm-plus); }
-.mock-activities .ui-table td, .mock-activities .ui-table th { height: var(--web-size-row); padding-top: 0; padding-bottom: 0; }
+.mock-activities [data-kit=table] td, .mock-activities [data-kit=table] th { height: var(--web-size-row); padding-top: 0; padding-bottom: 0; }
 .mock-activities .feed-table .thumb { width: var(--space-lg); height: var(--space-lg); }
-.mock-activities .ui-table td > a, .mock-activities .ui-table td[data-primary] { max-width: 360px; }
+.mock-activities [data-kit=table] td > a, .mock-activities [data-kit=table] td[data-primary] { max-width: 360px; }
 .mock-hero { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); height: clamp(360px, 42vh, 520px); align-items: start; }
 .mock-hero > * { position: relative !important; top: auto !important; overflow: hidden; }
-.mock-hero > .ui-card { height: 100%; }
+.mock-hero > [data-kit=card] { height: 100%; }
 .mock-hero .map-pane, .mock-hero .map-canvas { height: 100% !important; }
 .mock-table-rail { grid-template-columns: minmax(0, 1fr) var(--web-layout-selection-panel); align-items: start; }
 .mock-browse-grid { grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); height: calc(100vh - var(--web-layout-topbar) - 3 * var(--space-md) - 72px); }
@@ -823,7 +824,7 @@ const CHECKS: Record<string, Check> = {
       (each) => each.getBoundingClientRect().width > 0
     );
     if (charts.length < 2) return 'the Fitness timeline holds fewer than two drawn charts';
-    if (!document.querySelector('.mock-timeline .ui-table tbody tr')) {
+    if (!document.querySelector('.mock-timeline [data-kit=table] tbody tr')) {
       return 'Week and season holds no rows beside the timeline';
     }
     return null;

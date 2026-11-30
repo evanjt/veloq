@@ -7,12 +7,13 @@
  * figures until that record has answered.
  */
 
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ActivityPage } from '../../../web/connect/pages/ActivityPage';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import type { Detail } from '../../../web/connect/feedReads';
 import { PageNameContext } from '../../../web/connect/shell/pageName';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 const RECORD = {
   id: 'run-9',

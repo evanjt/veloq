@@ -140,27 +140,26 @@ fn season_days(now: i64) -> [(String, String); 4] {
 }
 
 /// Scenario: the season card sets the year and the month to date against the
-/// same elapsed days of last year, from the wall-clock instant the screen
-/// names, whatever the time of day.
+/// same elapsed span of last year, from the wall-clock instant the screen
+/// names, as the weekly card does.
 ///
-/// Expected behaviour: each window runs from the first day's midnight to the
-/// last second of its last day, and the previous windows run as many days from
-/// their own start as the current one has.
+/// Expected behaviour: each current window runs from its first day's midnight
+/// to the instant, and each previous window runs as many seconds from its own
+/// start, so an activity at 15:00 last year is outside a window read at 09:00.
 #[test]
-fn the_season_windows_follow_the_day_the_instant_falls_on() {
+fn the_season_windows_run_to_the_second_the_screen_names() {
     assert_eq!(
-        season_days(wall_at("2026-09-24", "07:15:00")),
+        season_days(wall_at("2026-11-19", "09:00:00")),
         [
-            ("2026-01-01 00:00:00".into(), "2026-09-24 23:59:59".into()),
-            ("2025-01-01 00:00:00".into(), "2025-09-24 23:59:59".into()),
-            ("2026-09-01 00:00:00".into(), "2026-09-24 23:59:59".into()),
-            ("2025-09-01 00:00:00".into(), "2025-09-24 23:59:59".into()),
+            ("2026-01-01 00:00:00".into(), "2026-11-19 09:00:00".into()),
+            ("2025-01-01 00:00:00".into(), "2025-11-19 09:00:00".into()),
+            ("2026-11-01 00:00:00".into(), "2026-11-19 09:00:00".into()),
+            ("2025-11-01 00:00:00".into(), "2025-11-19 09:00:00".into()),
         ]
     );
-    assert_eq!(
-        season_days(wall_at("2026-09-24", "23:59:59")),
-        season_days(wall_at("2026-09-24", "00:00:00")),
-    );
+    let [_, year_previous, _, month_previous] = season_days(wall_at("2026-11-03", "09:00:00"));
+    assert_eq!(year_previous.1, "2025-11-03 09:00:00");
+    assert_eq!(month_previous.1, "2025-11-03 09:00:00");
 }
 
 /// Expected behaviour: the previous month never runs past its own length, so
@@ -171,13 +170,13 @@ fn the_previous_month_is_capped_at_its_length() {
     assert_eq!(month_previous.1, "2023-02-28 23:59:59");
 }
 
-/// Expected behaviour: the previous year is counted in days from its own
+/// Expected behaviour: the previous year is counted in seconds from its own
 /// first day, so after a leap year 1 March reaches 29 February and not
 /// 1 March, and 31 December stops at the previous year's last day.
 #[test]
 fn the_previous_year_runs_the_same_number_of_days_and_stops_at_its_end() {
     let [_, year_previous, _, _] = season_days(wall_at("2025-03-01", "12:00:00"));
-    assert_eq!(year_previous.1, "2024-02-29 23:59:59");
+    assert_eq!(year_previous.1, "2024-02-29 12:00:00");
     let [_, year_previous, _, _] = season_days(wall_at("2024-12-31", "12:00:00"));
     assert_eq!(year_previous.1, "2023-12-31 23:59:59");
 }
@@ -248,18 +247,24 @@ fn each_part_answers_what_its_own_query_answers() {
 }
 
 #[test]
-fn a_window_includes_an_activity_on_its_last_second() {
+fn a_window_includes_an_activity_on_its_last_second_and_leaves_out_the_next() {
     let mut engine = PersistentEngine::in_memory().unwrap();
+    let now = windows().now_wall_seconds as i64;
     let mut last = activity("edge", "2026-03-03", "Ride", 600);
-    last.date = day("2026-03-03") + 86_399;
-    engine.set_activity_metrics(vec![last]).unwrap();
+    last.date = now;
+    let mut later = activity("later", "2026-03-03", "Ride", 600);
+    later.date = now + 1;
+    let mut last_year_later = activity("last-year-later", "2025-03-03", "Ride", 600);
+    last_year_later.date = day("2025-03-03") + 15 * 3_600;
+    engine
+        .set_activity_metrics(vec![last, later, last_year_later])
+        .unwrap();
 
     let data = read(&engine.db, &windows()).unwrap();
     let [year_current, _, month_current, _] = season_totals(&data);
     assert_eq!(year_current.count, 1);
     assert_eq!(month_current.count, 1);
-    assert_eq!(data.months.len(), 1);
-    assert_eq!(data.heatmap.len(), 1);
+    assert_eq!(data.season_year.previous_stats.count, 0);
 }
 
 #[test]

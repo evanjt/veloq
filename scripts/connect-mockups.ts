@@ -19,7 +19,8 @@ import { captureScreenshots, exitStatus, type Capture, type Size } from './conne
 
 export const MOCKUP_SIZES: Size[] = [
   { width: 1440, height: 900 },
-  { width: 2560, height: 1440 },
+  { width: 1920, height: 1080 },
+  { width: 2560, height: 1600 },
 ];
 
 const has = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`;
@@ -42,7 +43,7 @@ export const MOCKUPS: Record<string, { hash: string; ready: string }> = {
   routes: { hash: '#/routes', ready: has('#routes-list tbody tr') },
   route: {
     hash: '#/route/route-0',
-    ready: `${has('#route-attempts tbody tr[data-row]')} && ${has('#panel-time figure')}`,
+    ready: `${has('#route-attempts tbody tr[data-row]')} && ${has('#detail-chart figure')}`,
   },
   sections: {
     hash: '#/sections',
@@ -50,13 +51,13 @@ export const MOCKUPS: Record<string, { hash: string; ready: string }> = {
   },
   section: {
     hash: '#/section/section-0',
-    ready: `${has('#section-body .section-name')} && ${has('#panel-time figure')}`,
+    ready: `${has('#detail-header .section-name')} && ${has('#detail-chart figure')}`,
   },
   fitness: {
     hash: '#/fitness',
     ready: `${has('#fitness-tiles')} && ${has('#panel-wellness-lanes figure')}`,
   },
-  insights: { hash: '#/insights', ready: has('#ranked-sections tbody tr') },
+  insights: { hash: '#/insights', ready: has('#insight-cards article') },
   strength: {
     hash: '#/strength?period=3m',
     ready: `${has('#strength-exercises tbody tr')} && ${has('#strength-balance li')}`,
@@ -71,6 +72,33 @@ export const MOCKUPS: Record<string, { hash: string; ready: string }> = {
   recording: { hash: '#/recording/recording-1', ready: has('#recording-stats dt') },
   settings: { hash: '#/settings/thresholds-settings', ready: has('#settings-zones-Ride tbody tr') },
 };
+
+/** The premium mock-ups, drawn in Mantine under the Veloq theme over the page's own tokens. */
+export const PREMIUM = ['map', 'activities', 'activity', 'routes', 'muscles'].map(
+  (name) => `premium-${name}`
+);
+
+/** The Mantine mock-ups, bundled once with the stylesheet the kit ships. */
+function premiumScript(): string {
+  const built = buildSync({
+    entryPoints: [resolve(__dirname, 'connect-mockups/premium/index.tsx')],
+    bundle: true,
+    format: 'iife',
+    target: 'es2022',
+    jsx: 'automatic',
+    loader: { '.ttf': 'dataurl' },
+    define: { 'process.env.NODE_ENV': '"production"' },
+    outdir: 'out',
+    write: false,
+  });
+  const script = built.outputFiles.find((file) => file.path.endsWith('.js'));
+  const sheet = built.outputFiles.find((file) => file.path.endsWith('.css'));
+  if (!script) throw new Error('the premium mock-ups did not bundle');
+  const style = sheet
+    ? `{ const style = document.createElement('style'); style.textContent = ${JSON.stringify(sheet.text)}; document.head.append(style); }\n`
+    : '';
+  return `${style}${script.text}`;
+}
 
 /** The arrangements, bundled once into a script the page runs. */
 function arrangementScript(): string {
@@ -88,9 +116,21 @@ function arrangementScript(): string {
 
 /** The screenshot tool's captures for each mock-up, its arrangement run once the page has drawn. */
 export function mockupCaptures(names: string[]): Record<string, Capture> {
-  const script = arrangementScript();
+  const premium = names.some((name) => PREMIUM.includes(name)) ? premiumScript() : '';
+  const script = names.some((name) => !PREMIUM.includes(name)) ? arrangementScript() : '';
   const captures: Record<string, Capture> = {};
   for (const name of names) {
+    if (PREMIUM.includes(name)) {
+      captures[name] = {
+        hash: '#/activities',
+        ready: has('#status[data-state="connected"]'),
+        then: {
+          do: `${premium}\nwindow.premiumRun(${JSON.stringify(name.replace('premium-', ''))})`,
+          until: `(() => { if (window.premiumError) throw new Error(window.premiumError); return window.premiumDone === true; })()`,
+        },
+      };
+      continue;
+    }
     const mockup = MOCKUPS[name];
     if (!mockup)
       throw new Error(`no mock-up named ${name}; they are ${Object.keys(MOCKUPS).join(', ')}`);
@@ -113,7 +153,7 @@ function argument(flag: string): string | undefined {
 }
 
 if (require.main === module) {
-  const names = argument('--pages')?.split(',') ?? Object.keys(MOCKUPS);
+  const names = argument('--pages')?.split(',') ?? [...Object.keys(MOCKUPS), ...PREMIUM];
   const sizes = argument('--sizes')
     ?.split(',')
     .map((text) => {

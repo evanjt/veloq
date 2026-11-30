@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::super::SectionDetectionProgress;
 
 /// Rows fetched per IN(...) batch, bounding the transient SQL/parse spike.
-const CHUNK_SIZE: usize = 150;
+pub(crate) const CHUNK_SIZE: usize = 150;
 
 /// One row whose blob would not decode, and why.
 pub(crate) struct CorruptTrack {
@@ -158,22 +158,15 @@ pub(crate) fn load_tracks_chunked(
     })
 }
 
-/// Per-point time offsets for `tracks`, positional and in `tracks` order.
-///
-/// A stream is fetched separately from its track, so its length is evidence
-/// rather than a guarantee: one that disagrees with the points it claims to
-/// index is not in the track's index space, and the lift veto reading it
-/// would judge speed off the wrong points. Such a stream, and a missing one,
-/// yield an empty row, which is how the detector reads "untimed" for that
-/// track alone. `bodies.rs` applies the same rule before serving a stream to
-/// the scrubber, and `lift_spans_tuned` applies it again on the far side.
-pub(crate) fn load_seconds_chunked(
+/// Decoded time streams for `ids`, read in [`CHUNK_SIZE`] batches. An id with
+/// no stored stream, or whose blob does not decode, is absent from the map.
+pub(crate) fn load_time_streams_chunked(
     conn: &Connection,
-    tracks: &[(String, Vec<GpsPoint>)],
-) -> Vec<Vec<f64>> {
-    let mut streams: HashMap<String, Vec<u32>> = HashMap::with_capacity(tracks.len());
+    ids: &[&str],
+) -> HashMap<String, Vec<u32>> {
+    let mut streams: HashMap<String, Vec<u32>> = HashMap::with_capacity(ids.len());
 
-    for chunk in tracks.chunks(CHUNK_SIZE) {
+    for chunk in ids.chunks(CHUNK_SIZE) {
         let placeholders: String = question_marks(chunk.len());
         let sql = format!(
             "SELECT activity_id, times FROM time_streams WHERE activity_id IN ({})",
@@ -181,11 +174,7 @@ pub(crate) fn load_seconds_chunked(
         );
         match conn.prepare(&sql) {
             Ok(mut stmt) => {
-                let params_slice: Vec<&dyn rusqlite::ToSql> = chunk
-                    .iter()
-                    .map(|(id, _)| id as &dyn rusqlite::ToSql)
-                    .collect();
-                let rows = stmt.query_map(params_slice.as_slice(), |row| {
+                let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
                 });
                 if let Ok(iter) = rows {
@@ -210,6 +199,25 @@ pub(crate) fn load_seconds_chunked(
             }
         }
     }
+
+    streams
+}
+
+/// Per-point time offsets for `tracks`, positional and in `tracks` order.
+///
+/// A stream is fetched separately from its track, so its length is evidence
+/// rather than a guarantee: one that disagrees with the points it claims to
+/// index is not in the track's index space, and the lift veto reading it
+/// would judge speed off the wrong points. Such a stream, and a missing one,
+/// yield an empty row, which is how the detector reads "untimed" for that
+/// track alone. `bodies.rs` applies the same rule before serving a stream to
+/// the scrubber, and `lift_spans_tuned` applies it again on the far side.
+pub(crate) fn load_seconds_chunked(
+    conn: &Connection,
+    tracks: &[(String, Vec<GpsPoint>)],
+) -> Vec<Vec<f64>> {
+    let ids: Vec<&str> = tracks.iter().map(|(id, _)| id.as_str()).collect();
+    let mut streams = load_time_streams_chunked(conn, &ids);
 
     tracks
         .iter()

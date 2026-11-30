@@ -126,6 +126,17 @@
       }
     },
     {
+      "name": "activity.preview",
+      "write": false,
+      "description": "A hover card's worth of one activity in one read: its figures, a thinned track, an elevation profile of at most 200 points, its sections with lap times and record flags, and its route with its rank.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkActivityAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkActivityPreview"
+      }
+    },
+    {
       "name": "activity.detail",
       "write": false,
       "description": "The activity detail screen's data for one activity.",
@@ -266,6 +277,17 @@
       },
       "result": {
         "$ref": "#/$defs/FfiRoutePerformanceResult"
+      }
+    },
+    {
+      "name": "route.standing",
+      "write": false,
+      "description": "Where one route stands: its best time, its outings, its trend and its newest attempt over a range of days, in a few kilobytes.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkSectionStandingAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkRouteStanding"
       }
     },
     {
@@ -574,6 +596,72 @@
       },
       "result": {
         "$ref": "#/$defs/FfiLinkGeoText"
+      }
+    },
+    {
+      "name": "export.activityGpx",
+      "write": false,
+      "description": "One activity's GPX file with its elevation, shortened by the export privacy trim; the outcome tells no track from a track the trim removed.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkActivityAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkActivityGpx"
+      }
+    },
+    {
+      "name": "export.activityFit",
+      "write": false,
+      "description": "One activity's FIT file written from its stored samples, shortened by the export privacy trim; the outcome tells an activity with no samples from a track the trim removed.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkActivityAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkActivityFit"
+      }
+    },
+    {
+      "name": "export.routeGpx",
+      "write": false,
+      "description": "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkCourseAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkGpxFile"
+      }
+    },
+    {
+      "name": "export.routeFit",
+      "write": false,
+      "description": "One route's representative line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkCourseAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkFitFile"
+      }
+    },
+    {
+      "name": "export.sectionGpx",
+      "write": false,
+      "description": "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkCourseAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkGpxFile"
+      }
+    },
+    {
+      "name": "export.sectionFit",
+      "write": false,
+      "description": "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkCourseAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkFitFile"
       }
     },
     {
@@ -1311,6 +1399,39 @@
       },
       "result": {
         "$ref": "#/$defs/FfiLinkImportStatus"
+      }
+    },
+    {
+      "name": "garmin.connectKey",
+      "write": true,
+      "description": "Keeps a Garmin Personal key the athlete pasted, after the athlete allows it on the phone. The answer names the status and the account, never the key.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkGarminKeyAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkGarminAnswer"
+      }
+    },
+    {
+      "name": "garmin.disconnect",
+      "write": true,
+      "description": "Forgets the Garmin key on the phone. Rides already fetched stay.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkGarminAnswer"
+      }
+    },
+    {
+      "name": "garmin.state",
+      "write": false,
+      "description": "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkGarminAnswer"
       }
     }
   ],
@@ -4785,12 +4906,16 @@
           "items": {
             "$ref": "#/$defs/FfiExerciseHistorySession"
           }
+        },
+        "records": {
+          "$ref": "#/$defs/FfiExerciseRecords"
         }
       },
       "required": [
         "exerciseCategory",
         "exerciseName",
-        "sessions"
+        "sessions",
+        "records"
       ],
       "additionalProperties": false,
       "description": "The sessions and estimated one-rep-max trend for one exercise category."
@@ -4957,6 +5082,72 @@
       ],
       "additionalProperties": false,
       "description": "One exercise in the picker's list."
+    },
+    "FfiExerciseRecord": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "date": {
+          "type": "number",
+          "unit": "epoch_second"
+        },
+        "value": {
+          "type": "number",
+          "unit": "kilogram"
+        }
+      },
+      "required": [
+        "activityId",
+        "date",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "A best value of one exercise and the session it came from."
+    },
+    "FfiExerciseRecords": {
+      "type": "object",
+      "properties": {
+        "bestSet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiExerciseHistorySession"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The session whose best set is the heaviest, ties going to the latest."
+        },
+        "oneRepMax": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiExerciseRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bestVolume": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiExerciseRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "bestSet",
+        "oneRepMax",
+        "bestVolume"
+      ],
+      "additionalProperties": false,
+      "description": "The records of one exercise: the heaviest set, the highest one-rep estimate and the\nsession with the most volume (weight times repetitions, summed over its sets)."
     },
     "FfiExerciseSession": {
       "type": "object",
@@ -6169,6 +6360,11 @@
         "backfillDone": {
           "type": "boolean",
           "description": "Whether the history pull has passed the oldest ride."
+        },
+        "givenUp": {
+          "type": "number",
+          "description": "Rides whose original failed on every pass tried, which no pass lists\nagain until the athlete retries them.",
+          "unit": "count"
         }
       },
       "required": [
@@ -6177,7 +6373,8 @@
         "halt",
         "stored",
         "reachedMonth",
-        "backfillDone"
+        "backfillDone",
+        "givenUp"
       ],
       "additionalProperties": false,
       "description": "The Garmin pull's count, month and terminal state, for the settings screen."
@@ -7066,6 +7263,58 @@
       "additionalProperties": false,
       "description": "What a method that reads one activity is asked."
     },
+    "FfiLinkActivityFit": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "description": "`ready`, `noRows` when the library holds no samples for the activity, or\n`trimmedAway` when the trim leaves too little of its track."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FitCourseFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The file to save, set when the outcome is `ready`."
+        }
+      },
+      "required": [
+        "outcome",
+        "file"
+      ],
+      "additionalProperties": false,
+      "description": "One activity's FIT file, with the export privacy trim applied."
+    },
+    "FfiLinkActivityGpx": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "description": "`ready`, `noTrack` when the activity has no stored track, or `trimmedAway`\nwhen the trim leaves too little of it to be a track."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GpxFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The file to save, set when the outcome is `ready`."
+        }
+      },
+      "required": [
+        "outcome",
+        "file"
+      ],
+      "additionalProperties": false,
+      "description": "One activity's GPX file, with the export privacy trim applied."
+    },
     "FfiLinkActivityIntervals": {
       "type": "object",
       "properties": {
@@ -7085,6 +7334,115 @@
       ],
       "additionalProperties": false,
       "description": "What `activity.intervals` answers: the laps, or none when the body was\nnever fetched or will not parse."
+    },
+    "FfiLinkActivityPreview": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sportType": {
+          "type": "string"
+        },
+        "date": {
+          "$ref": "#/$defs/WholeNumber",
+          "description": "Unix seconds."
+        },
+        "distanceMeters": {
+          "type": "number",
+          "unit": "metre"
+        },
+        "movingTimeSecs": {
+          "type": "number",
+          "unit": "second"
+        },
+        "elevationGainM": {
+          "type": "number",
+          "unit": "metre"
+        },
+        "avgHr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "beat_per_minute"
+        },
+        "avgPower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "watt"
+        },
+        "trainingLoad": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "tss"
+        },
+        "track": {
+          "$ref": "#/$defs/Base64",
+          "description": "The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in\nthe engine's track encoding. Empty without a track."
+        },
+        "profile": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.\nEmpty when the track carries none.",
+          "unit": "metre"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkPreviewSection"
+          }
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiLinkPreviewRoute"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "sportType",
+        "date",
+        "distanceMeters",
+        "movingTimeSecs",
+        "elevationGainM",
+        "avgHr",
+        "avgPower",
+        "trainingLoad",
+        "track",
+        "profile",
+        "sections",
+        "route"
+      ],
+      "additionalProperties": false,
+      "description": "What `activity.preview` answers: enough of one activity to draw a hover\ncard, in one read."
     },
     "FfiLinkActivityRecord": {
       "type": "object",
@@ -7225,6 +7583,30 @@
       ],
       "additionalProperties": false,
       "description": "What a client says it is in `link.hello`: a browser sends its user agent,\na computer tool its name and version. The phone shows it as the client's\nown claim, never as verified."
+    },
+    "FfiLinkCourseAsk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sport"
+      ],
+      "additionalProperties": false,
+      "description": "What the route and section export methods are asked: the route or section, and the sport its\nline is written under, as the phone's own screen passes it."
     },
     "FfiLinkDayLoads": {
       "type": "object",
@@ -7829,6 +8211,26 @@
       "additionalProperties": false,
       "description": "What `feed.page` is asked: a window of the feed, narrowed by a search, a\nset of sport families and a span of start times, as the phone's own filter\nchips narrow it."
     },
+    "FfiLinkFitFile": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FitCourseFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false,
+      "description": "One route's or section's FIT course, with the export privacy trim applied. `file` is null when\nthe trim leaves too little of the line to be a course."
+    },
     "FfiLinkFitnessScreenAsk": {
       "type": "object",
       "properties": {
@@ -7849,6 +8251,57 @@
       ],
       "additionalProperties": false,
       "description": "What `fitness.screen` is asked: the spans the decoupling ride and the\nstrip's activities are read for, and the windows the calendar, the weekly\ncard and the year comparison are read over."
+    },
+    "FfiLinkGarminAnswer": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "`connected`, `keyNeeded` or `off` for where the connector stands;\n`rejected`, `malformed`, `unreachable` or `noActivityAccess` for a key\nGarmin did not take; `notKept` for a key Garmin took that the phone's\nkeychain would not keep; `refused` when the athlete declined on the phone."
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Garmin account behind the key, when one was read."
+        },
+        "pull": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiGarminPull"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Garmin pull the phone reads, for the browser's status line. `None`\nwhile no Garmin key is held."
+        }
+      },
+      "required": [
+        "status",
+        "account",
+        "pull"
+      ],
+      "additionalProperties": false,
+      "description": "What the app answers, and what the browser is told."
+    },
+    "FfiLinkGarminKeyAsk": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "What `garmin.connectKey` is asked. The key is a credential, so the record\nhas no `Debug` that prints it."
     },
     "FfiLinkGeoGroupAsk": {
       "type": "object",
@@ -7947,6 +8400,26 @@
       ],
       "additionalProperties": false,
       "description": "A GeoJSON `FeatureCollection` as its text."
+    },
+    "FfiLinkGpxFile": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GpxFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false,
+      "description": "One route's or section's GPX file, with the export privacy trim applied. `file` is null when\nthe line has no finite point or the trim leaves too little of it to be a track."
     },
     "FfiLinkGroupsAsk": {
       "type": "object",
@@ -9058,6 +9531,76 @@
       "additionalProperties": false,
       "description": "What `fitness.powerCurve` is asked: a sport and a window in days, where 0\nis all time."
     },
+    "FfiLinkPreviewRoute": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rank": {
+          "type": "number",
+          "unit": "index"
+        },
+        "attempts": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "rank",
+        "attempts"
+      ],
+      "additionalProperties": false,
+      "description": "The route an activity belongs to and where it ranks by moving time among\nthe route's outings, 1 the quickest."
+    },
+    "FfiLinkPreviewSection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "description": "\"same\" or \"reverse\"."
+        },
+        "distanceMeters": {
+          "type": "number",
+          "unit": "metre"
+        },
+        "lapTimeSecs": {
+          "type": "number",
+          "unit": "second"
+        },
+        "isRecord": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "direction",
+        "distanceMeters",
+        "lapTimeSecs",
+        "isRecord"
+      ],
+      "additionalProperties": false,
+      "description": "A section an activity ran, with its time and whether it is the record."
+    },
     "FfiLinkRecordingAnswer": {
       "type": "object",
       "properties": {
@@ -9224,6 +9767,77 @@
       ],
       "additionalProperties": false,
       "description": "What `route.rename` is asked: the route and its new name, where an empty\nname clears it."
+    },
+    "FfiLinkRouteStanding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sportType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sport the answer is for."
+        },
+        "distanceMeters": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The representative activity's distance.",
+          "unit": "metre"
+        },
+        "attempts": {
+          "type": "number",
+          "description": "Outings over the window.",
+          "unit": "count"
+        },
+        "best": {
+          "$ref": "#/$defs/FfiLinkSectionBests"
+        },
+        "recent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkSectionAttempt"
+          },
+          "description": "Attempts inside the window, newest first, at most `recent_limit`."
+        },
+        "trend": {
+          "$ref": "#/$defs/FfiLinkSectionTrend"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "sportType",
+        "distanceMeters",
+        "attempts",
+        "best",
+        "recent",
+        "trend"
+      ],
+      "additionalProperties": false,
+      "description": "What `route.standing` answers: where one route stands, in a few kilobytes.\n`attempts` counts the outings the best and the trend are read over; `recent`\nholds the newest of them, one by default."
     },
     "FfiLinkSaveWorkoutAsk": {
       "type": "object",
@@ -15190,6 +15804,10 @@
           "type": "boolean",
           "description": "`best_time_secs` is an estimate: no lap in the direction it was read\nfrom was timed on the ground."
         },
+        "bestTimeIsRecord": {
+          "type": "boolean",
+          "description": "`best_time_secs` is the lap the section's record stands on, judged over\nevery included traversal. A range's best that is not that lap is only\nthe best of the range."
+        },
         "firstActivityDate": {
           "anyOf": [
             {
@@ -15225,6 +15843,7 @@
         "hasReverseRuns",
         "bestTimeSecs",
         "bestTimeEstimated",
+        "bestTimeIsRecord",
         "firstActivityDate",
         "lastActivityDate",
         "totalActivities"
@@ -15924,16 +16543,24 @@
         },
         "hideUnaccepted": {
           "type": "boolean"
+        },
+        "recentRecordDays": {
+          "type": "number"
+        },
+        "recentRecordMinOutings": {
+          "type": "number"
         }
       },
       "required": [
         "hideCustom",
         "hideAuto",
         "hideDisabled",
-        "hideUnaccepted"
+        "hideUnaccepted",
+        "recentRecordDays",
+        "recentRecordMinOutings"
       ],
       "additionalProperties": false,
-      "description": "The four kinds the sections list can hide. Each is true when that kind is\nhidden, which is how the screen holds them."
+      "description": "The four kinds the sections list can hide, and the recent-record narrowing.\nEach kind is true when it is hidden, which is how the screen holds them.\n`recent_record_days` above zero keeps only the sections that hold a record\nset inside that many days, judged as the insights read judges its recent\nrecords with `recent_record_min_outings`; zero keeps every section."
     },
     "FfiSectionGeometryVersion": {
       "type": "object",
@@ -19578,6 +20205,40 @@
       ],
       "description": "Where a list of zone edges came from."
     },
+    "FitCourseFile": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "content": {
+          "$ref": "#/$defs/Base64"
+        }
+      },
+      "required": [
+        "filename",
+        "content"
+      ],
+      "additionalProperties": false,
+      "description": "A FIT course file ready to share."
+    },
+    "GpxFile": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "content"
+      ],
+      "additionalProperties": false,
+      "description": "A GPX file ready to share: the name to save it under and its XML."
+    },
     "LibraryCoverage": {
       "type": "object",
       "properties": {
@@ -19756,5 +20417,8 @@
       "type": "number"
     }
   },
-  "unitless": []
+  "unitless": [
+    "FfiSectionFilters.recentRecordDays",
+    "FfiSectionFilters.recentRecordMinOutings"
+  ]
 }

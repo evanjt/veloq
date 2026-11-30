@@ -198,10 +198,6 @@ export const GROUP_KINDS: Record<string, GroupSpec> = {
     kind: 'series',
     reason: 'alpha steps, not colours',
   },
-  activityTypeColors: {
-    kind: 'series',
-    reason: 'one hue per activity type, every site labelling or icon-ing it as well',
-  },
   zoneColorsDark: {
     kind: 'mark',
     reason: 'the zone ladder as a bar, dot or skyline step on a dark ground, held to 3:1',

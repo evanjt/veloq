@@ -41,7 +41,7 @@ const hero = (overrides: Record<string, unknown> = {}) =>
       trimEnd={90}
       mapTrimStart={0}
       mapTrimEnd={120}
-      totalDuration={600}
+      movingSecondsAt={(i) => i}
       totalPoints={121}
       onTrimChange={jest.fn()}
       onTrimCommit={jest.fn()}

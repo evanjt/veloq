@@ -41,39 +41,84 @@ export function withAsked(asked: readonly string[], id: string | null): readonly
 }
 
 const ROUND = { 'line-cap': 'round', 'line-join': 'round' } as const;
+/** The opacity of a list line while another line is lit. */
+const DIMMED_LINE_OPACITY = 0.25;
+/** The opacity of the other list's lines drawn beneath the page's own. */
+const OTHER_LINE_OPACITY = 0.5;
 const lit = ['case', ['boolean', ['feature-state', 'highlighted'], false]];
 const geo = (kind: string, key: string) => `veloq://geo/${kind}/${encodeURIComponent(key)}`;
 
-/** The whole list's lines on the global map's own collections; hover lights a line through feature state. */
+type ListKind = 'routes' | 'sections';
+
+/** The list whose lines the layer chip draws under this page's own. */
+export const otherPage = (kind: ListKind): ListKind => (kind === 'routes' ? 'sections' : 'routes');
+
+/** The id of the other list's line a pointer is on, or null when it is on anything else. */
+export function otherLineOpens(feature: PickedFeature | null): string | null {
+  return feature?.layerId === 'other-lines' ? feature.id : null;
+}
+
+const listLine = (source: string, kind: ListKind, version: number) => ({
+  data: `veloq://geo/${kind === 'sections' ? 'sections/all' : 'route-lines/all'}?v=${version}`,
+  source,
+});
+
+/**
+ * The whole list's lines on the global map's own collections; hover lights a line through feature
+ * state, and with `dimOthers` set (a row is hovered) every line that is not lit is drawn faint.
+ * With `withOther` set the other list's lines are drawn beneath, thinner and faint, in their own
+ * source and layer.
+ */
 export function listSpec(
   _base: PageBase,
-  kind: 'routes' | 'sections',
-  version: number
+  kind: ListKind,
+  version: number,
+  dimOthers = false,
+  withOther = false
 ): MapSurfaceSpec {
   const sections = kind === 'sections';
-  return {
-    sources: {
-      lines: {
-        kind: 'geojson',
-        data: `veloq://geo/${sections ? 'sections/all' : 'route-lines/all'}?v=${version}`,
+  const other = otherPage(kind);
+  const sources: MapSurfaceSpec['sources'] = {
+    lines: { kind: 'geojson', data: listLine('lines', kind, version).data },
+  };
+  const layers: MapSurfaceSpec['layers'] = [
+    {
+      id: 'lines',
+      type: 'line',
+      source: 'lines',
+      layout: { ...ROUND },
+      paint: {
+        'line-color': sections
+          ? colourIndexExpression(sectionPalette, ['get', 'colorIndex'])
+          : routePaletteExpression(),
+        'line-width': sections ? [...lit, 6, 4] : [...lit, 5, 3],
+        'line-opacity': dimOthers ? [...lit, 1, DIMMED_LINE_OPACITY] : 1,
       },
     },
-    layers: [
-      {
-        id: 'lines',
-        type: 'line',
-        source: 'lines',
-        layout: { ...ROUND },
-        paint: {
-          'line-color': sections
+  ];
+  const interactiveLayers = ['lines'];
+  if (withOther) {
+    sources['other-lines'] = {
+      kind: 'geojson',
+      data: listLine('other-lines', other, version).data,
+    };
+    layers.unshift({
+      id: 'other-lines',
+      type: 'line',
+      source: 'other-lines',
+      layout: { ...ROUND },
+      paint: {
+        'line-color':
+          other === 'sections'
             ? colourIndexExpression(sectionPalette, ['get', 'colorIndex'])
             : routePaletteExpression(),
-          'line-width': sections ? [...lit, 6, 4] : [...lit, 5, 3],
-        },
+        'line-width': 2,
+        'line-opacity': OTHER_LINE_OPACITY,
       },
-    ],
-    interactiveLayers: ['lines'],
-  };
+    });
+    interactiveLayers.push('other-lines');
+  }
+  return { sources, layers, interactiveLayers };
 }
 
 /** The attempt the athlete picked and which side of the reference it finished. */
@@ -88,16 +133,19 @@ export function sideColour(side: Side, base: PageBase): string {
 /**
  * A route: every attempt faint and clickable, the latest ride lighter under the
  * representative, then the full track of every attempt asked for so far, each
- * kept mounted and shown only while it is the hovered one or the picked one.
- * The picked one takes its side's colour.
+ * kept mounted and shown only while it is the hovered one, the picked one, one of the compared
+ * ones or one a brush on the chart covers. The picked one takes its side's colour.
  */
 export function routeDetailSpec(
   base: PageBase,
   groupId: string,
   asked: readonly string[],
   hoveredActivity: string | null,
-  picked: PickedAttempt | null = null
+  picked: PickedAttempt | null = null,
+  compared: readonly string[] = [],
+  brushed: readonly string[] = []
 ): MapSurfaceSpec {
+  const together = compared.length >= 2 ? compareSet(compared) : [];
   const sources: MapSurfaceSpec['sources'] = {
     route: { kind: 'geojson', data: geo('route', groupId) },
     'route-latest': { kind: 'geojson', data: geo('route-latest', groupId) },
@@ -126,8 +174,14 @@ export function routeDetailSpec(
       paint: { 'line-color': routePaletteExpression(), 'line-width': 6 },
     },
   ];
-  for (const id of asked) {
+  for (const id of [
+    ...asked,
+    ...[...together.map((entry) => entry.id), ...brushed].filter(
+      (id, at, all) => !asked.includes(id) && all.indexOf(id) === at
+    ),
+  ]) {
     const source = `track-${id}`;
+    const member = together.find((entry) => entry.id === id);
     sources[source] = { kind: 'geojson', data: geo('track', id) };
     layers.push({
       id: source,
@@ -135,11 +189,15 @@ export function routeDetailSpec(
       source,
       layout: { ...ROUND },
       paint: {
-        'line-color':
-          picked?.id === id ? sideColour(picked.side, base) : compareColoursOn(base)['line-1'],
-        'line-width': picked?.id === id ? 5 : 4,
+        'line-color': member
+          ? (compareColoursOn(base)[member.colour] ?? compareColoursOn(base)['line-1'])
+          : picked?.id === id
+            ? sideColour(picked.side, base)
+            : compareColoursOn(base)['line-1'],
+        'line-width': member || picked?.id === id || brushed.includes(id) ? 5 : 4,
       },
-      visible: id === hoveredActivity || id === picked?.id,
+      visible:
+        member !== undefined || brushed.includes(id) || id === hoveredActivity || id === picked?.id,
     });
   }
   return { sources, layers, interactiveLayers: ['route-attempts'] };

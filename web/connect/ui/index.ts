@@ -11,6 +11,7 @@ export { GridCell, PageGrid } from './PageGrid';
 export { StatStrip, StatTile, sparkPoints, type StatDelta } from './StatTile';
 export { Chip, ChipGroup } from './Chip';
 export { DetailHeader } from './DetailHeader';
+export { ChartControls, DetailPage } from './DetailPage';
 export {
   DataTable,
   type BulkAction,
@@ -24,11 +25,17 @@ export { Select, type SelectOption } from './Select';
 export { SegmentedControl, type Segment } from './SegmentedControl';
 export { EmptyState, ErrorState, Skeleton } from './States';
 export { FilePicker } from './FilePicker';
-export { Checkbox, ChipButton, HeatCell, SortButton, Switch, TextField } from './Controls';
-export { ManagePanel, type ManageGroup, type ManageRow } from './ManagePanel';
+export { Checkbox, ChipButton, Switch, TextField, TitleButton } from './Controls';
+export { ManagePanel, NameField, type ManageGroup, type ManageRow } from './ManagePanel';
 export { ConfirmDialog, Dialog } from './Dialog';
 export { ContextMenu, Menu, type MenuItem } from './Menu';
 export { SplitPane } from './SplitPane';
 export { Tabs, type TabItem } from './Tabs';
-export { ToastProvider, ToastRegion, useToast } from './Toast';
+export { ToastProvider, useToast } from './Toast';
 export { Tooltip } from './Tooltip';
+export { Kbd } from './Kbd';
+export { NavLink } from './NavLink';
+export { ShellFrame } from './ShellFrame';
+export { Popover, PopoverFrame } from './Popover';
+export { DateRangePicker, type DayRange } from './DateRangePicker';
+export { RangeSlider, type Range } from './RangeSlider';

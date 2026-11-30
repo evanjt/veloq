@@ -46,7 +46,21 @@ export interface TokenFile {
   stroke?: NamedValues;
   layer?: NamedValues;
   duration?: NamedValues;
+  easing?: NamedValues;
+  focus?: NamedValues;
   web?: WebScale;
+}
+
+/**
+ * A web scale length in rem. The page's root size is 16 px at its reference width, so a pixel
+ * length in the token file is that many sixteenths of a rem;
+ * Other units pass through.
+ */
+export function webLength(value: string): string {
+  const match = /^(-?\d*\.?\d+)px$/.exec(value.trim());
+  if (!match) return value;
+  const rem = Number(match[1]) / 16;
+  return `${Number(rem.toFixed(4))}rem`;
 }
 
 /** The desktop scale the connect page reads, emitted as `--web-*` custom properties. */
@@ -415,6 +429,8 @@ const PLAIN_FAMILIES = [
   'stroke',
   'layer',
   'duration',
+  'easing',
+  'focus',
 ] as const;
 
 /** One face of the page's font: the family, the weight it is drawn at and its file. */
@@ -467,15 +483,16 @@ export function renderCss(
     type.push(declare(`font-${name}`, stack));
   }
   const web: string[] = [];
+  const rem = webLength;
   if (file.web?.numerals) web.push(declare('web-numerals', file.web.numerals));
   for (const style of file.web?.type ?? []) {
-    web.push(declare(`web-type-${style.name}-size`, style.fontSize));
-    web.push(declare(`web-type-${style.name}-line`, style.lineHeight));
+    web.push(declare(`web-type-${style.name}-size`, rem(style.fontSize)));
+    web.push(declare(`web-type-${style.name}-line`, rem(style.lineHeight)));
     web.push(declare(`web-type-${style.name}-weight`, String(style.fontWeight)));
   }
   for (const family of ['size', 'radius', 'layout'] as const) {
     for (const token of file.web?.[family] ?? [])
-      web.push(declare(`web-${family}-${token.name}`, token.value));
+      web.push(declare(`web-${family}-${token.name}`, rem(token.value)));
   }
   const fontFaces = faces.map(
     (face) =>

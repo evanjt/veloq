@@ -131,6 +131,26 @@ type StartPass = Box<dyn Fn(&PassRange) -> PassStart + Send + Sync>;
 type ReadOffline = Box<dyn Fn() -> bool + Send + Sync>;
 type WakeAt = Box<dyn Fn(DateTime<Utc>) + Send + Sync>;
 
+/// Gives the slot back when the start unwinds. A pass whose start panicked
+/// never calls `finish`, so without this every later ask answers `Busy`.
+struct SlotOnUnwind<'a> {
+    inner: &'a Mutex<PassState>,
+    taken: u64,
+}
+
+impl Drop for SlotOnUnwind<'_> {
+    fn drop(&mut self) {
+        let mut inner = self.inner.lock_recover();
+        if inner
+            .running
+            .as_ref()
+            .is_some_and(|r| r.taken == self.taken)
+        {
+            inner.running = None;
+        }
+    }
+}
+
 pub(crate) struct GpsPassService {
     inner: Mutex<PassState>,
     start: StartPass,
@@ -202,7 +222,12 @@ impl GpsPassService {
     /// start returns. The run is named only against the taking it was started
     /// for, and a taking that has already ended keeps nothing.
     fn begin(&self, range: PassRange, taken: u64) -> PassStart {
+        let unwinding = SlotOnUnwind {
+            inner: &self.inner,
+            taken,
+        };
         let started = (self.start)(&range);
+        std::mem::forget(unwinding);
         let mut inner = self.inner.lock_recover();
         let ours = inner.running.as_mut().filter(|r| r.taken == taken);
         if started.outcome == FfiStartOutcome::Started {

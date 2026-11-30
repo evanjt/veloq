@@ -561,17 +561,6 @@ enum KeepAthleteRows {
     No,
 }
 
-/// Delete the rows keyed on a removed activity that the foreign key cascade
-/// does not reach. Every path that removes an activity calls this, so the
-/// list is read in one place.
-///
-/// Only four tables carry the foreign key, so the cascade reaches
-/// `gps_tracks`, `signatures`, `time_streams` and `section_activities` and no
-/// further. The rest were stranded, and `activity_bodies` is the feed, so a
-/// removed activity went on rendering on the home screen with its metrics
-/// intact. Deleted here rather than given foreign keys of their own: this runs
-/// inside the caller's transaction, and ten new keys on live tables is a
-/// migration on every install.
 /// Delete every row keyed by `id` when `id` has no row on `activities`, which
 /// is a copy that never held a track. Answers whether it deleted.
 fn drop_trackless_copy(db: &rusqlite::Connection, id: &str) -> SqlResult<bool> {
@@ -587,6 +576,18 @@ fn drop_trackless_copy(db: &rusqlite::Connection, id: &str) -> SqlResult<bool> {
     Ok(true)
 }
 
+/// Delete the rows keyed on a removed activity that the foreign key cascade
+/// does not reach. Every path that removes an activity calls this, so the
+/// list is read in one place.
+///
+/// Only seven tables carry the foreign key, so the cascade reaches
+/// `gps_tracks`, `signatures`, `time_streams`, `section_activities`,
+/// `activity_new_ground`, `activity_curves` and `activity_climb_bests` and no
+/// further. The rest were stranded, and `activity_bodies` is the feed, so a
+/// removed activity went on rendering on the home screen with its metrics
+/// intact. Deleted here rather than given foreign keys of their own: this runs
+/// inside the caller's transaction, and ten new keys on live tables is a
+/// migration on every install.
 fn delete_activity_keyed_rows(
     db: &rusqlite::Connection,
     id: &str,
@@ -1493,7 +1494,7 @@ pub(crate) mod pooled {
         conn: &Connection,
         query: &crate::FfiActivityBodiesQuery,
     ) -> rusqlite::Result<Vec<(crate::FfiSportFamily, u32)>> {
-        let needle = query.needle.trim().to_lowercase();
+        let needle = crate::persistence::name_fold::fold_name(query.needle.trim());
         let mut stmt = conn.prepare_cached(
             "SELECT m.name, m.sport_type, b.raw, m.distance, m.moving_time
              FROM activity_bodies b
@@ -1530,8 +1531,8 @@ pub(crate) mod pooled {
                 continue;
             }
             if !needle.is_empty()
-                && !name.to_lowercase().contains(&needle)
-                && !sport.to_lowercase().contains(&needle)
+                && !crate::persistence::name_fold::fold_name(&name).contains(&needle)
+                && !crate::persistence::name_fold::fold_name(&sport).contains(&needle)
             {
                 continue;
             }
@@ -1547,7 +1548,9 @@ pub(crate) mod pooled {
             .collect())
     }
 
-    /// The `ORDER BY` terms of the feed read. The sorted value is the metrics
+    /// The `ORDER BY` terms of the feed read. The Name order is not here: it
+    /// folds accents, which SQL cannot, so [`page_bodies`] orders it after the
+    /// match. The sorted value is the metrics
     /// column, with the stored body read where the metrics row is missing, so
     /// a row keeps its place; a row with no value comes last in either
     /// direction. Ties fall back to newest first.
@@ -1573,7 +1576,7 @@ pub(crate) mod pooled {
             Key::TrainingLoad => {
                 format!("COALESCE(m.training_load, {})", body("icu_training_load"))
             }
-            Key::Name => format!("lower(COALESCE(m.name, {}))", body("name")),
+            Key::Name => return "b.date DESC, b.activity_id DESC".into(),
         };
         format!("({value}) IS NULL, {value} {direction}, b.date DESC, b.activity_id DESC")
     }
@@ -1594,7 +1597,7 @@ pub(crate) mod pooled {
         query: &crate::FfiActivityBodiesQuery,
         mut take: impl FnMut(String, String, Option<String>),
     ) -> rusqlite::Result<(u32, bool)> {
-        let needle = query.needle.trim().to_lowercase();
+        let needle = crate::persistence::name_fold::fold_name(query.needle.trim());
         let filtered =
             !needle.is_empty() || !query.sport_families.is_empty() || query.has_size_bounds();
         let matches = |name: &str, sport: &str, distance: Option<f64>, moving_time: Option<f64>| {
@@ -1604,8 +1607,8 @@ pub(crate) mod pooled {
                         .sport_families
                         .contains(&crate::FfiSportFamily::of(sport)))
                 && (needle.is_empty()
-                    || name.to_lowercase().contains(&needle)
-                    || sport.to_lowercase().contains(&needle))
+                    || crate::persistence::name_fold::fold_name(name).contains(&needle)
+                    || crate::persistence::name_fold::fold_name(sport).contains(&needle))
         };
         let first = query.offset as usize;
         let last = query
@@ -1614,18 +1617,26 @@ pub(crate) mod pooled {
 
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT b.raw, m.name, m.sport_type, b.activity_id,
-                    COALESCE(a.intervals_id, b.intervals_id), m.distance, m.moving_time
+                    COALESCE(a.intervals_id, b.intervals_id), m.distance, m.moving_time,
+                    COALESCE(m.name, {name_body})
              FROM activity_bodies b
              LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
              LEFT JOIN activities a ON a.id = b.activity_id
              WHERE b.date >= ?1 AND b.date <= ?2
-             ORDER BY {}",
-            order_clause(query.sort)
+             ORDER BY {order}",
+            name_body = "CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.name') END",
+            order = order_clause(query.sort),
         ))?;
         let mut rows = stmt.query(params![
             query.oldest_ts.map_or(i64::MIN, |ts| ts as i64),
             query.newest_ts.map_or(i64::MAX, |ts| ts as i64)
         ])?;
+        let by_name = query
+            .sort
+            .filter(|sort| matches!(sort.key, crate::FfiFeedSortKey::Name));
+        // Under the Name order a match is kept as its folded name and key, in
+        // the newest-first order the read gave, and ordered after the scan.
+        let mut named: Vec<(Option<String>, String, Option<String>)> = Vec::new();
         let mut matched = 0usize;
         while let Some(row) = rows.next()? {
             let hit = !filtered
@@ -1653,13 +1664,42 @@ pub(crate) mod pooled {
             if !hit {
                 continue;
             }
-            if (first..last).contains(&matched) {
+            if by_name.is_some() {
+                named.push((
+                    row.get::<_, Option<String>>(7)?
+                        .map(|n| crate::persistence::name_fold::fold_name(&n)),
+                    row.get(3)?,
+                    row.get(4)?,
+                ));
+            } else if (first..last).contains(&matched) {
                 let key = row.get::<_, String>(3)?;
                 let web_id =
                     super::intervals_web_id(&key, row.get::<_, Option<String>>(4)?.as_deref());
                 take(row.get(0)?, key, web_id);
             }
             matched += 1;
+        }
+        if let Some(sort) = by_name {
+            // A row with no name comes last in either direction, and equal
+            // names keep their newest-first order.
+            named.sort_by(|a, b| match (&a.0, &b.0) {
+                (Some(x), Some(y)) if sort.descending => y.cmp(x),
+                (Some(x), Some(y)) => x.cmp(y),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            });
+            let mut raw =
+                conn.prepare_cached("SELECT raw FROM activity_bodies WHERE activity_id = ?1")?;
+            for (_, key, web_id) in named
+                .into_iter()
+                .skip(first)
+                .take(last.saturating_sub(first))
+            {
+                let body: String = raw.query_row(params![key], |r| r.get(0))?;
+                let web_id = super::intervals_web_id(&key, web_id.as_deref());
+                take(body, key, web_id);
+            }
         }
         Ok((matched as u32, matched > last))
     }
@@ -2103,8 +2143,22 @@ fn carries_elevation(points: &[GpsPoint]) -> bool {
     points.iter().any(|p| p.elevation.is_some())
 }
 
+/// The `fetched_sync_date` a download writes for a row whose upstream version
+/// is `version`: the version itself, or `''` when upstream names none. Every
+/// writer of the mark builds it here, and `CENSUS_ROW_CHANGED` compares against
+/// the same form. NULL stays the never-marked test that the readers make first,
+/// so a row whose version is NULL cannot be marked with NULL.
+pub(crate) fn census_fetch_mark(version: &str) -> String {
+    format!("COALESCE({version}, '')")
+}
+
 // Both fragments refer to the activity_census alias `c`.
-const CENSUS_ROW_CHANGED: &str = "c.fetched_sync_date IS NOT c.icu_sync_date";
+static CENSUS_ROW_CHANGED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "c.fetched_sync_date IS NOT {}",
+        census_fetch_mark("c.icu_sync_date")
+    )
+});
 
 /// The version of the activity upstream now names for a `gps_tracks` row
 /// under the alias `gps_tracks`, read from the census under either of the
@@ -2249,13 +2303,14 @@ impl TrackRefusalKind {
 static CENSUS_ROW_OWED: LazyLock<String> = LazyLock::new(|| {
     format!(
         "c.fetched_sync_date IS NULL
-     OR {CENSUS_ROW_CHANGED}
+     OR {changed}
      OR NOT EXISTS (
           SELECT 1 FROM activity_bodies b
           WHERE b.activity_id = c.intervals_id
              OR b.intervals_id = c.intervals_id
              OR b.activity_id = (SELECT a.id FROM activities a
-                                 WHERE a.intervals_id = c.intervals_id))"
+                                 WHERE a.intervals_id = c.intervals_id))",
+        changed = CENSUS_ROW_CHANGED.as_str()
     )
 });
 
@@ -3036,7 +3091,10 @@ impl PersistentEngine {
             .execute("DELETE FROM activities WHERE id = ?", params![id])?
             > 0;
         match scope {
-            Removal::Ride => delete_activity_keyed_rows(&self.db, id, KeepAthleteRows::No)?,
+            Removal::Ride => {
+                super::strength_sessions::erase_finished_sessions_under(&self.db, id)?;
+                delete_activity_keyed_rows(&self.db, id, KeepAthleteRows::No)?
+            }
             Removal::Track => {
                 for table in ["activity_streams", "activity_stream_backfill"] {
                     self.db.execute(
@@ -3103,7 +3161,7 @@ impl PersistentEngine {
     /// Clear all data. Every table the declaration does not call
     /// `TableClass::Meta` empties, because this is the logout path and
     /// anything left behind is one athlete's data shown to the next. Nothing
-    /// cascades here: only four tables carry an activity foreign key, so a
+    /// cascades here: only seven tables carry an activity foreign key, so a
     /// table missing from this list survives indefinitely.
     ///
     /// The list stays hand-ordered because the order is a foreign-key order,
@@ -3600,6 +3658,8 @@ impl PersistentEngine {
 
     pub(super) fn store_gps_track(&self, id: &str, coords: &[GpsPoint]) -> SqlResult<()> {
         let track_data = codec::serialize_track_points(coords);
+        // What was measured from the track being replaced no longer stands.
+        super::sections::measures::clear_for_replaced_track(&self.db, id, &track_data)?;
         self.db.execute(
             "INSERT OR REPLACE INTO gps_tracks (activity_id, track_data, point_count)
              VALUES (?, ?, ?)",
@@ -3639,7 +3699,7 @@ impl PersistentEngine {
         let Some((spliced, source)) = self.spliced_track(id, elevations, series) else {
             return Ok(false);
         };
-        super::climb_bests::in_write_txn(&self.db, |conn| {
+        super::climb_bests::in_connection_write_txn(&self.db, |conn| {
             write_spliced_track(conn, id, &spliced, source)?;
             super::climb_bests::refresh(conn, id)
         })?;
@@ -4167,11 +4227,12 @@ impl PersistentEngine {
         let mut stmt = self
             .db
             .prepare(&format!(
-                "SELECT date(c.start_date_local), c.intervals_id, ({CENSUS_ROW_CHANGED})
+                "SELECT date(c.start_date_local), c.intervals_id, ({changed})
              FROM activity_census c
              WHERE c.athlete_id = ?1 AND c.start_date_local IS NOT NULL
                AND c.fetched_sync_date IS NOT NULL
-             ORDER BY 1"
+             ORDER BY 1",
+                changed = CENSUS_ROW_CHANGED.as_str()
             ))
             .map_err(|e| log::warn!("veloqrs: [census] fetched days prepare failed: {e}"))
             .ok()?;
@@ -4646,7 +4707,7 @@ impl PersistentEngine {
                     self.db.execute_batch("COMMIT")?;
                     return Ok(false);
                 }
-                self.remove_uploaded_duplicate(activity_id, &synced)?;
+                self.remove_uploaded_duplicate(activity_id, &synced, intervals_id)?;
                 return Ok(true);
             }
             let changed = if tracked {
@@ -4690,12 +4751,18 @@ impl PersistentEngine {
     }
 
     /// Remove a duplicate inside the caller's transaction, then publish its memory tiers.
-    fn remove_uploaded_duplicate(&mut self, activity_id: &str, synced_id: &str) -> SqlResult<()> {
+    fn remove_uploaded_duplicate(
+        &mut self,
+        activity_id: &str,
+        synced_id: &str,
+        intervals_id: &str,
+    ) -> SqlResult<()> {
         let result: SqlResult<()> = (|| {
             self.db.execute(
                 "UPDATE recordings SET engine_activity_id = ? WHERE engine_activity_id = ?",
                 params![synced_id, activity_id],
             )?;
+            self.rehome_sessions_held_by(activity_id, synced_id, intervals_id)?;
             let memory = self.remove_activity_rows(activity_id)?;
             self.commit_activity_removal(memory)
         })();
@@ -4740,6 +4807,7 @@ impl PersistentEngine {
                 "UPDATE recordings SET engine_activity_id = ? WHERE engine_activity_id = ?",
                 params![kept, copy],
             )?;
+            self.rehome_sessions_held_by(copy, kept, intervals_id)?;
             let memory = self.remove_activity_rows(copy)?;
             let tracked: bool = self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?)",
@@ -5199,10 +5267,22 @@ impl PersistentEngine {
             }
         }
 
+        // A repeated id is cloned for each earlier occurrence and moved out of
+        // `decoded` on its last, so each decoded track is held once.
+        let mut pending: HashMap<&str, usize> = HashMap::with_capacity(ids.len());
+        for id in ids {
+            *pending.entry(id.as_str()).or_insert(0) += 1;
+        }
         ids.iter()
             .map(|id| {
-                let read = decoded.get(id).cloned().unwrap_or(TrackRead::Missing);
-                (id.clone(), read)
+                let left = pending.entry(id.as_str()).or_insert(0);
+                *left = left.saturating_sub(1);
+                let read = if *left == 0 {
+                    decoded.remove(id)
+                } else {
+                    decoded.get(id).cloned()
+                };
+                (id.clone(), read.unwrap_or(TrackRead::Missing))
             })
             .collect()
     }
@@ -5542,21 +5622,24 @@ impl PersistentEngine {
                          AND EXISTS (SELECT 1 FROM activity_census c
                                      WHERE c.athlete_id = ?4 AND c.intervals_id = ?5
                                        AND c.fetched_sync_date IS NOT NULL
-                                       AND NOT ({CENSUS_ROW_CHANGED}))
+                                       AND NOT ({changed}))
                          THEN activity_bodies.raw ELSE excluded.raw END,
-                    updated_at = excluded.updated_at"
+                    updated_at = excluded.updated_at",
+                changed = CENSUS_ROW_CHANGED.as_str()
             ))?;
             let mut invalidate = self.db.prepare(&format!(
                 "DELETE FROM interval_bodies WHERE activity_id = ?3
                  AND EXISTS (SELECT 1 FROM activity_census c
                              WHERE c.athlete_id = ?1 AND c.intervals_id = ?2
                                AND c.fetched_sync_date IS NOT NULL
-                               AND ({CENSUS_ROW_CHANGED}))"
+                               AND ({changed}))",
+                changed = CENSUS_ROW_CHANGED.as_str()
             ))?;
-            let mut mark = self.db.prepare(
-                "UPDATE activity_census SET fetched_sync_date = icu_sync_date
+            let mut mark = self.db.prepare(&format!(
+                "UPDATE activity_census SET fetched_sync_date = {version_mark}
                  WHERE athlete_id = ?1 AND intervals_id = ?2",
-            )?;
+                version_mark = census_fetch_mark("icu_sync_date")
+            ))?;
             let mut newly_held_back = 0u32;
             for (((local_id, date, raw), upstream_id), keeps) in
                 rows.iter().zip(upstream_ids).zip(&keeps_original)

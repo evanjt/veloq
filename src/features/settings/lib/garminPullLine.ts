@@ -2,54 +2,54 @@ import type { FfiGarminPull } from 'veloqrs';
 import { FfiGarminHalt, FfiGarminPullPhase } from 'veloqrs';
 
 import { formatClockAt } from '@/shared/format/format';
+import {
+  type GarminHaltName,
+  type GarminPullKey,
+  type GarminPullPhaseName,
+  garminPullKey,
+} from '@/shared/net/garminPullKey';
 
 /** The pull's status as a catalogue key and the time it names. */
 interface GarminPullLine {
-  key:
-    | 'garmin.pullRunning'
-    | 'garmin.pullPaused'
-    | 'garmin.pullDone'
-    | 'garmin.pullIdle'
-    | 'garmin.pullStoppedKey'
-    | 'garmin.pullStoppedUnreachable'
-    | 'garmin.pullStoppedStorage';
+  key: GarminPullKey;
   time: string;
 }
 
-/** The month `YYYY-MM` as the locale writes it, or the text itself when it does not parse. */
-export function formatPullMonth(month: string, locale: string): string {
-  const match = /^(\d{4})-(\d{2})$/.exec(month);
-  if (!match) return month;
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, 1);
-  return date.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-}
+const PHASE_NAME: Record<FfiGarminPullPhase, GarminPullPhaseName> = {
+  [FfiGarminPullPhase.Idle]: 'idle',
+  [FfiGarminPullPhase.Running]: 'running',
+  [FfiGarminPullPhase.Paused]: 'paused',
+  [FfiGarminPullPhase.Done]: 'done',
+  [FfiGarminPullPhase.Stopped]: 'stopped',
+};
+
+const HALT_NAME: Record<FfiGarminHalt, GarminHaltName> = {
+  [FfiGarminHalt.KeyRejected]: 'keyRejected',
+  [FfiGarminHalt.Unreachable]: 'unreachable',
+  [FfiGarminHalt.Unstorable]: 'unstorable',
+};
 
 /** What the row says about the pass, in the connector's words. */
 export function garminPullLine(pull: FfiGarminPull, locale: string): GarminPullLine {
-  switch (pull.phase) {
-    case FfiGarminPullPhase.Running:
-      return { key: 'garmin.pullRunning', time: '' };
-    case FfiGarminPullPhase.Paused: {
-      const until = pull.resumeAt === undefined ? null : new Date(pull.resumeAt);
-      return {
-        key: 'garmin.pullPaused',
-        time: until ? formatClockAt(until, locale) : '',
-      };
-    }
-    case FfiGarminPullPhase.Done:
-      return { key: 'garmin.pullDone', time: '' };
-    case FfiGarminPullPhase.Stopped:
-      return { key: STOPPED_KEY[pull.halt ?? FfiGarminHalt.Unreachable], time: '' };
-    default:
-      return { key: pull.backfillDone ? 'garmin.pullDone' : 'garmin.pullIdle', time: '' };
+  const key = garminPullKey(
+    PHASE_NAME[pull.phase],
+    pull.halt === undefined ? null : HALT_NAME[pull.halt],
+    pull.backfillDone
+  );
+  if (pull.phase !== FfiGarminPullPhase.Paused || pull.resumeAt === undefined) {
+    return { key, time: '' };
   }
+  return { key, time: formatClockAt(new Date(pull.resumeAt), locale) };
 }
 
-const STOPPED_KEY = {
-  [FfiGarminHalt.KeyRejected]: 'garmin.pullStoppedKey',
-  [FfiGarminHalt.Unreachable]: 'garmin.pullStoppedUnreachable',
-  [FfiGarminHalt.Unstorable]: 'garmin.pullStoppedStorage',
-} as const;
+/** Whether the retry of given-up rides is offered: some are given up and no pass is running or paused. */
+export function offersRetryGivenUp(pull: FfiGarminPull): boolean {
+  return (
+    pull.givenUp > 0 &&
+    pull.phase !== FfiGarminPullPhase.Running &&
+    pull.phase !== FfiGarminPullPhase.Paused
+  );
+}
 
 /** Whether Pull now is offered: a paused or stopped pass, or an idle one with history still to walk. */
 export function offersPullNow(pull: FfiGarminPull): boolean {

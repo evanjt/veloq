@@ -10,6 +10,8 @@ paths-ignore:
   - modules/*/android/src/androidTest
   # Debug-variant sources, which only the development build contains.
   - modules/*/android/src/debug
+  # Device measurement scratch, its own Gradle project that no build of the app contains.
+  - scripts/measure/block-store-probe/app/src/main/java
   # iOS headers, included only by Swift and Objective-C, which no analysis
   # here compiles.
   - '**/ios/**/*.h'

@@ -6,10 +6,21 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Chart } from '../charts/Chart';
 import { refusalText } from '../link';
 import { ReadNotice } from '../shell/StatePanes';
 import { useQueries, useRead } from '../useRead';
-import { Button, Card, DataTable, EmptyState, ErrorState, SplitPane, TextField } from '../ui';
+import {
+  Button,
+  Card,
+  CardHeader,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+  SplitPane,
+  TextField,
+} from '../ui';
 import type { Column } from '../ui';
 import {
   clock,
@@ -182,6 +193,13 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     },
   ];
 
+  // What each exercise has moved so far: the weight of its finished sets times their reps.
+  const volumes = (live?.exercises ?? []).map((exercise) => ({
+    name: exercise.displayName,
+    kg: exercise.sets
+      .filter((set) => set.done)
+      .reduce((sum, set) => sum + (set.weightKg ?? 0) * (set.reps ?? 0), 0),
+  }));
   const liveExercise = here && live ? live.exercises[here.exercise] : null;
 
   return (
@@ -192,100 +210,129 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
       {failed && liveRead.error?.kind !== 'unsupported' ? (
         <ErrorState title={t('connectPage.live.failed')} />
       ) : null}
+      {!answer && !failed && liveRead.loading ? (
+        <Skeleton lines={6} label={t('connectPage.read.loading')} />
+      ) : null}
       {answer && !live ? <EmptyState title={t('connectPage.live.none')} /> : null}
       {refused ? <p id="live-refused">{refused}</p> : null}
       {live && focus ? (
-        <SplitPane
-          label={t('connectPage.live.divider')}
-          storageKey="live-split"
-          defaultWidth={760}
-          minWidth={480}
-          maxWidth={1400}
-          first={
-            <div id="live-sets">
-              <DataTable
-                label={t('connectPage.live.all')}
-                tableId="live-sets-table"
-                columns={columns}
-                rows={rows}
-                rowKey={(row) => row.key}
-                rowProps={(row) => ({
-                  'data-done': row.set.done,
-                  'data-live': here?.exercise === row.at && here?.set === row.index,
-                  'data-group-start': row.first,
-                })}
-              />
-            </div>
-          }
-          second={
-            <Card label={t('connectPage.live.now')}>
-              {current && here ? (
-                <div id="live-current">
-                  <h2 id="live-exercise">{liveExercise?.displayName}</h2>
-                  <p id="live-set">
-                    {t('connectPage.live.setOf', { set: current.setNumber, of: current.setCount })}
+        <>
+          <SplitPane
+            label={t('connectPage.live.divider')}
+            storageKey="live-split"
+            defaultWidth={760}
+            minWidth={480}
+            maxWidth={1400}
+            first={
+              <div id="live-sets">
+                <DataTable
+                  label={t('connectPage.live.all')}
+                  tableId="live-sets-table"
+                  columns={columns}
+                  rows={rows}
+                  rowKey={(row) => row.key}
+                  rowProps={(row) => ({
+                    'data-done': row.set.done,
+                    'data-live': here?.exercise === row.at && here?.set === row.index,
+                    'data-group-start': row.first,
+                  })}
+                />
+              </div>
+            }
+            second={
+              <Card label={t('connectPage.live.now')}>
+                {current && here ? (
+                  <div id="live-current">
+                    <h2 id="live-exercise">{liveExercise?.displayName}</h2>
+                    <p id="live-set">
+                      {t('connectPage.live.setOf', {
+                        set: current.setNumber,
+                        of: current.setCount,
+                      })}
+                    </p>
+                    <p id="live-values">
+                      {current.reps ?? '–'} × {current.displayWeight ?? '–'} {current.weightUnit}
+                    </p>
+                    <Button
+                      id="live-tick"
+                      onClick={() => void edit(completeSet(here.exercise, here.set))}
+                    >
+                      {t('connectPage.live.tick')}
+                    </Button>
+                  </div>
+                ) : (
+                  <p id="live-finished">{t('connectPage.live.finished')}</p>
+                )}
+                {left !== null ? (
+                  <p id="live-rest">
+                    {t('connectPage.live.rest', { time: clock(left) })}{' '}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void edit(liveEdit('endRest'))}
+                    >
+                      {t('connectPage.live.endRest')}
+                    </Button>
                   </p>
-                  <p id="live-values">
-                    {current.reps ?? '–'} × {current.displayWeight ?? '–'} {current.weightUnit}
-                  </p>
-                  <Button
-                    id="live-tick"
-                    onClick={() => void edit(completeSet(here.exercise, here.set))}
-                  >
-                    {t('connectPage.live.tick')}
-                  </Button>
-                </div>
-              ) : (
-                <p id="live-finished">{t('connectPage.live.finished')}</p>
-              )}
-              {left !== null ? (
-                <p id="live-rest">
-                  {t('connectPage.live.rest', { time: clock(left) })}{' '}
+                ) : (
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => void edit(liveEdit('endRest'))}
+                    onClick={() => void edit(liveEdit('startRest'))}
                   >
-                    {t('connectPage.live.endRest')}
+                    {t('connectPage.live.startRest')}
                   </Button>
+                )}
+                <p id="live-neighbours">
+                  {focus.previous
+                    ? t('connectPage.live.previous', {
+                        done: focus.previous.setsDone,
+                        of: focus.previous.setCount,
+                      })
+                    : null}{' '}
+                  {focus.next
+                    ? t('connectPage.live.next', {
+                        done: focus.next.setsDone,
+                        of: focus.next.setCount,
+                      })
+                    : null}
                 </p>
-              ) : (
                 <Button
                   size="sm"
-                  variant="secondary"
-                  onClick={() => void edit(liveEdit('startRest'))}
+                  variant="ghost"
+                  onClick={() =>
+                    void edit(
+                      liveEdit('addSet', { exercise: here?.exercise ?? rows.at(-1)?.at ?? 0 })
+                    )
+                  }
                 >
-                  {t('connectPage.live.startRest')}
+                  {t('connectPage.workouts.addSet')}
                 </Button>
-              )}
-              <p id="live-neighbours">
-                {focus.previous
-                  ? t('connectPage.live.previous', {
-                      done: focus.previous.setsDone,
-                      of: focus.previous.setCount,
-                    })
-                  : null}{' '}
-                {focus.next
-                  ? t('connectPage.live.next', {
-                      done: focus.next.setsDone,
-                      of: focus.next.setCount,
-                    })
-                  : null}
-              </p>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void edit(
-                    liveEdit('addSet', { exercise: here?.exercise ?? rows.at(-1)?.at ?? 0 })
-                  )
-                }
-              >
-                {t('connectPage.workouts.addSet')}
-              </Button>
-            </Card>
-          }
-        />
+              </Card>
+            }
+          />
+          <Card label={t('connectPage.live.all')}>
+            <CardHeader title={t('connectPage.live.all')} />
+            <div id="live-chart">
+              <Chart
+                kind="bar"
+                categories={volumes.map((entry) => entry.name)}
+                series={[
+                  {
+                    name: t('connectPage.strength.colVolume'),
+                    colour: 'var(--colour-chart-series)',
+                    values: volumes.map((entry) => entry.kg),
+                  },
+                ]}
+                format={(value) => `${Math.round(value)} kg`}
+                yTitle="kg"
+                label={t('connectPage.live.all')}
+                empty={t('connectPage.live.none')}
+                none="–"
+              />
+            </div>
+          </Card>
+        </>
       ) : null}
     </section>
   );

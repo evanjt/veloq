@@ -10,6 +10,7 @@ export type Tab = (typeof TABS)[number];
 /** Paths that take no identifier, and the tab each belongs to. */
 const PLAIN: Record<string, Tab> = {
   activities: 'feed',
+  compare: 'feed',
   map: 'map',
   routes: 'map',
   sections: 'map',

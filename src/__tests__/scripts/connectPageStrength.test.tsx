@@ -23,10 +23,15 @@ import {
   namesOf,
   withExercise,
 } from '../../../web/connect/workoutBuilder';
-import { muscleSplit } from '../../../web/connect/strengthView';
+import { createInstance } from 'i18next';
+
+import { mostWorkedMuscle, muscleSplit, splitText } from '../../../web/connect/strengthView';
+import en from '../../i18n/locales/en-GB.json';
 import { Button } from '../../../web/connect/ui';
 import { demoResults } from '../__shared__/connectDemoLibrary';
 import { fakePhone } from '../__shared__/connectPhone';
+
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
 const results = demoResults() as unknown as Record<string, unknown>;
 
@@ -250,5 +255,37 @@ describe('a muscle over the period', () => {
     expect(root.root.findAllByProps({ role: 'search' }).length).toBeGreaterThan(0);
     expect(root.root.findAllByType('input').some((input) => input.props.value === name)).toBe(true);
     root.unmount();
+  });
+});
+
+describe('a week’s most-worked muscle', () => {
+  it('is the muscle with the largest weighted sets, and none for an untrained week', () => {
+    const week = {
+      muscleVolumes: [
+        { slug: 'chest', weightedSets: 6 },
+        { slug: 'quads', weightedSets: 9.5 },
+        { slug: 'lats', weightedSets: 9 },
+      ],
+    } as never;
+    expect(mostWorkedMuscle(week)).toEqual({ slug: 'quads', weightedSets: 9.5 });
+    expect(mostWorkedMuscle({ muscleVolumes: [] } as never)).toBeNull();
+  });
+});
+
+describe('the split of a chosen muscle in words', () => {
+  const i18n = createInstance();
+  void i18n.init({
+    lng: 'en-GB',
+    resources: { 'en-GB': { translation: en } },
+    initAsync: false,
+  });
+
+  it('agrees each count with its noun', () => {
+    expect(splitText(i18n.t, { primary: 1, secondary: 1 })).toBe(
+      '1 exercise targets it first, 1 assists it'
+    );
+    expect(splitText(i18n.t, { primary: 3, secondary: 0 })).toBe(
+      '3 exercises target it first, 0 assist it'
+    );
   });
 });

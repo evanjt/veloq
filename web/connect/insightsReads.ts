@@ -41,9 +41,9 @@ export function useInsights(): InsightsRead {
 export const PLANNED_DAYS = 14;
 
 /** The planned events of the coming fortnight, asked for the day the page is on. */
-export function usePlannedEvents(): { events: PlannedEvent[] | undefined; today: string } {
+export function usePlannedEvents(): { events: PlannedEvent[] | undefined } {
   const today = localDay(new Date());
   const ask = useMemo(() => plannedWindow(new Date(`${today}T12:00:00`), PLANNED_DAYS), [today]);
   const read = useRead('insights.plannedEvents', ask);
-  return { events: read.data?.events, today };
+  return { events: read.data?.events };
 }

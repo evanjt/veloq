@@ -164,6 +164,8 @@ function useEngineSignals(): { settled: number; wellnessStored: number } {
  */
 export function useStartupData(previewActivityIds: string[]): {
   data: StartupResult | null;
+  /** Whether a read failed and none has answered yet. */
+  failed: boolean;
   refresh: () => void;
 } {
   const trigger = useEngineSubscription(['activities', 'sections']);
@@ -193,8 +195,10 @@ export function useStartupData(previewActivityIds: string[]): {
   const answered = useRef(false);
 
   const [data, setData] = useState<StartupResult | null>(null);
+  const [failed, setFailed] = useState(false);
   const publish = useCallback((next: StartupResult) => {
     answered.current = true;
+    setFailed(false);
     setData((previous) => ({
       ...next,
       previewTracks: retainUnchangedPreviewTracks(previous?.previewTracks, next.previewTracks),
@@ -207,6 +211,7 @@ export function useStartupData(previewActivityIds: string[]): {
     return runWhenIdle(() => {
       const next = fetchStartupData(idsRef.current);
       if (next) publish(next);
+      else if (!answered.current) setFailed(true);
     });
   }, [publish]);
 
@@ -227,7 +232,10 @@ export function useStartupData(previewActivityIds: string[]): {
 
     return runWhenIdle(() => {
       const next = fetchStartupData(idsRef.current);
-      if (!next) return;
+      if (!next) {
+        if (!answered.current) setFailed(true);
+        return;
+      }
       publish(next);
       // The sync's one read is spent on a bundle that saw the library. The
       // profile and wellness land before any activity, so a read ahead of the
@@ -252,6 +260,7 @@ export function useStartupData(previewActivityIds: string[]): {
     return runWhenIdle(() => {
       const next = fetchStartupData(idsRef.current);
       if (next) publish(next);
+      else if (!answered.current) setFailed(true);
     });
   }, [settled, publish]);
 
@@ -282,5 +291,5 @@ export function useStartupData(previewActivityIds: string[]): {
     readSoon();
   }, [readSoon]);
 
-  return { data, refresh };
+  return { data, failed, refresh };
 }

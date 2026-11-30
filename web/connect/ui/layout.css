@@ -1,0 +1,290 @@
+
+
+[data-kit='card-header'] h2 {
+  margin: 0;
+  font-size: var(--web-type-title-size);
+  line-height: var(--web-type-title-line);
+  font-weight: var(--web-type-title-weight);
+}
+
+/* A panel's own name beside its content. The top bar names the page, so a page never uses this for
+   its name. */
+.panel-title {
+  margin: 0;
+  font-size: var(--web-type-title-size);
+  line-height: var(--web-type-title-line);
+  font-weight: var(--web-type-title-weight);
+}
+
+[data-kit='state'] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl);
+  color: var(--colour-text-secondary);
+  text-align: center;
+}
+
+[data-kit='state'] p {
+  margin: 0;
+}
+
+[data-kit='state'] strong {
+  color: var(--colour-text-primary);
+}
+
+[data-kit='state'][data-tone='error'] strong {
+  color: var(--colour-error-text);
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: var(--opacity-disabled);
+  }
+}
+
+[data-kit='skeleton'] > * {
+  animation: skeleton-pulse var(--duration-pulse) var(--easing-pulse) 3 alternate;
+}
+
+[data-kit='skeleton'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+}
+
+[data-kit='manage-title'] {
+  margin: 0;
+  font-size: var(--web-type-title-size);
+  line-height: var(--web-type-title-line);
+  font-weight: var(--web-type-title-weight);
+}
+
+[data-kit='manage-hint'] {
+  margin: 0;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+}
+
+[data-kit='manage-group-title'] {
+  margin: 0;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  font-weight: var(--web-type-title-weight);
+}
+
+[data-kit='manage'] .rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-sm);
+}
+
+[data-kit='manage-refusal'] {
+  margin: 0;
+  color: var(--colour-error-text);
+}
+
+/* The page grid: tracks of at least 480 px share the width, so the last card of a row ends at
+   the grid's right edge. The grid is its own container, which lets a card span two tracks only
+   where two tracks fill a row: at two tracks and at four, never at three. */
+[data-kit='page-grid'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr));
+  gap: var(--space-md);
+  align-items: start;
+  max-width: 125rem;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+[data-kit='grid-cell'] {
+  min-width: 0;
+}
+
+/* The stat strip and its tiles. A tile is as tall as its label, figure and delta need. */
+[data-kit='stat-strip'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11.25rem, 1fr));
+  gap: var(--space-md);
+  max-width: 125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-kit='stat-strip'] > li {
+  min-width: 0;
+}
+
+[data-kit='stat-tile'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxs);
+  height: 100%;
+  padding: var(--space-sm-plus) var(--space-md);
+  border: var(--stroke-1) solid var(--colour-card-edge);
+  border-radius: var(--web-radius-lg);
+  background: var(--colour-surface-raised);
+  color: var(--colour-text-primary);
+}
+
+[data-kit='stat-tile'] > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-kit='stat-label'],
+[data-kit='stat-note'],
+[data-kit='stat-delta'] {
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+}
+
+[data-kit='stat-label'] {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+[data-kit='stat-value'] {
+  font-size: var(--web-type-display-size);
+  line-height: var(--web-type-display-line);
+  font-weight: var(--web-type-display-weight);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-kit='stat-delta'] {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-kit='stat-spark'] {
+  width: 100%;
+  height: var(--web-size-row);
+  color: var(--primary);
+}
+
+[data-kit='detail-header'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm-plus);
+  min-height: var(--web-size-control);
+}
+
+[data-kit='detail-glyph'] {
+  display: inline-flex;
+  color: var(--colour-text-secondary);
+}
+
+[data-kit='detail-meta'] {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm-plus);
+  min-width: 0;
+}
+
+[data-kit='detail-meta'] p {
+  margin: 0;
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-kit='detail-meta'] [data-kit='detail-note'] {
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+}
+
+/* A strip of one-line tiles: label, figure and note side by side. */
+[data-kit='stat-strip'][data-line] {
+  height: 3rem;
+}
+
+[data-kit='stat-strip'][data-line] [data-kit='stat-tile'] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm-plus);
+  overflow: hidden;
+}
+
+[data-kit='stat-strip'][data-line] [data-kit='stat-value'] {
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-kit='stat-strip'][data-line] :is([data-kit='stat-label'], [data-kit='stat-note']) {
+  white-space: nowrap;
+}
+
+/* The page a route or a section shares: the header, a hero row of the map beside the primary
+   chart, then the tables. The hero's height follows the window, so the tables start in view. */
+[data-kit='detail-page'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin-top: 0;
+  min-width: 0;
+}
+
+[data-kit='detail-hero'] {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-md);
+  height: clamp(22.5rem, 42vh, 32.5rem);
+}
+
+[data-kit='detail-map'],
+[data-kit='detail-chart'] {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+[data-kit='detail-map'] .map-pane {
+  height: 100%;
+}
+
+[data-kit='detail-chart'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm-plus) var(--space-md);
+  overflow: auto;
+}
+
+[data-kit='detail-body'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+/* The link to the comparison of the selected attempts, over the corner of the hero's map. */
+[data-kit='detail-map'] {
+  position: relative;
+}
+
+[data-kit='detail-map'] .open-compare {
+  position: absolute;
+  top: var(--space-sm);
+  right: var(--space-sm);
+  z-index: var(--layer-raised);
+  padding: var(--space-xs) var(--space-sm-plus);
+  border-radius: var(--web-radius-md);
+  background: var(--colour-action-primary);
+  color: var(--colour-text-on-fill);
+  text-decoration: none;
+}

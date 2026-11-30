@@ -1,0 +1,206 @@
+//! Requests a linked browser makes that only the phone's own app can answer.
+//!
+//! The Garmin key is kept in the phone's keychain, which the engine cannot
+//! reach. A request waits here, in memory, while the app polls for it, asks
+//! the athlete where the request needs consent, does the work and answers.
+//! The key a request carries is held until the app takes it once, is never
+//! logged, and no answer that repeats it is sent to the browser.
+
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::poison::Recover;
+
+/// How long a request that needs the athlete's consent waits for the phone.
+pub const CONSENT_WAIT: Duration = Duration::from_secs(28);
+/// How long a request the app answers by itself waits for the phone.
+pub const QUICK_WAIT: Duration = Duration::from_secs(10);
+
+/// What the browser asked of the connector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Keep a pasted key, after the athlete allows it.
+    ConnectKey,
+    /// Forget the key.
+    Disconnect,
+    /// Say where the connector stands.
+    State,
+}
+
+impl Kind {
+    fn word(self) -> &'static str {
+        match self {
+            Kind::ConnectKey => "connectKey",
+            Kind::Disconnect => "disconnect",
+            Kind::State => "state",
+        }
+    }
+}
+
+/// A request waiting for the app, without the key it may carry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPhoneAsk {
+    pub id: u32,
+    /// `connectKey`, `disconnect` or `state`.
+    pub kind: String,
+    /// The name of the linked browser that asked.
+    pub browser: String,
+}
+
+/// What the app answers, and what the browser is told.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGarminAnswer {
+    /// `connected`, `keyNeeded` or `off` for where the connector stands;
+    /// `rejected`, `malformed`, `unreachable` or `noActivityAccess` for a key
+    /// Garmin did not take; `notKept` for a key Garmin took that the phone's
+    /// keychain would not keep; `refused` when the athlete declined on the phone.
+    pub status: String,
+    /// The Garmin account behind the key, when one was read.
+    pub account: Option<String>,
+    /// The Garmin pull the phone reads, for the browser's status line. `None`
+    /// while no Garmin key is held.
+    pub pull: Option<crate::FfiGarminPull>,
+}
+
+const STATUSES: [&str; 9] = [
+    "connected",
+    "keyNeeded",
+    "off",
+    "rejected",
+    "malformed",
+    "unreachable",
+    "noActivityAccess",
+    "notKept",
+    "refused",
+];
+
+struct Slot {
+    id: u32,
+    kind: Kind,
+    browser: String,
+    /// The key, until the app takes it.
+    secret: Option<String>,
+    shown: bool,
+    answer: Option<FfiLinkGarminAnswer>,
+}
+
+#[derive(Default)]
+struct Board {
+    next: u32,
+    slots: Vec<Slot>,
+}
+
+static BOARD: Mutex<Board> = Mutex::new(Board {
+    next: 0,
+    slots: Vec::new(),
+});
+static ANSWERED: Condvar = Condvar::new();
+
+/// Hold a request until the app answers it or `wait` passes, and give the
+/// browser's reply. `secret` never appears in the reply: an answer that
+/// repeats it is replaced by an error.
+pub fn ask(
+    kind: Kind,
+    browser: &str,
+    secret: Option<String>,
+    wait: Duration,
+) -> Result<Value, String> {
+    let guard = secret.clone();
+    let deadline = Instant::now() + wait;
+    let id = {
+        let mut board = BOARD.lock_recover();
+        board.next += 1;
+        let id = board.next;
+        board.slots.push(Slot {
+            id,
+            kind,
+            browser: browser.to_owned(),
+            secret,
+            shown: false,
+            answer: None,
+        });
+        id
+    };
+    let mut board = BOARD.lock_recover();
+    let answer = loop {
+        let at = board.slots.iter().position(|slot| slot.id == id);
+        let Some(at) = at else {
+            break None;
+        };
+        if let Some(answer) = board.slots[at].answer.take() {
+            board.slots.remove(at);
+            break Some(answer);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            board.slots.remove(at);
+            break None;
+        }
+        board = ANSWERED
+            .wait_timeout(board, deadline - now)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0;
+    };
+    drop(board);
+    let answer = answer.ok_or_else(|| "the phone did not answer".to_owned())?;
+    let value = serde_json::to_value(&answer).map_err(|error| error.to_string())?;
+    if let Some(secret) = guard.as_deref()
+        && !secret.trim().is_empty()
+        && value.to_string().contains(secret.trim())
+    {
+        return Err("the phone's answer was refused".to_owned());
+    }
+    Ok(value)
+}
+
+/// The next request nobody has been shown, or none.
+pub fn request() -> Option<FfiPhoneAsk> {
+    let mut board = BOARD.lock_recover();
+    let slot = board
+        .slots
+        .iter_mut()
+        .find(|slot| !slot.shown && slot.answer.is_none())?;
+    slot.shown = true;
+    Some(FfiPhoneAsk {
+        id: slot.id,
+        kind: slot.kind.word().to_owned(),
+        browser: slot.browser.clone(),
+    })
+}
+
+/// The key a request carries, once. None when it has none, was taken, or has
+/// ended.
+pub fn take_secret(id: u32) -> Option<String> {
+    BOARD
+        .lock_recover()
+        .slots
+        .iter_mut()
+        .find(|slot| slot.id == id)
+        .and_then(|slot| slot.secret.take())
+}
+
+/// The app's answer to request `id`. False when the request has ended or the
+/// status is not one the protocol names.
+pub fn answer(id: u32, answer: FfiLinkGarminAnswer) -> bool {
+    if !STATUSES.contains(&answer.status.as_str()) {
+        return false;
+    }
+    let mut board = BOARD.lock_recover();
+    let Some(slot) = board.slots.iter_mut().find(|slot| slot.id == id) else {
+        return false;
+    };
+    slot.secret = None;
+    slot.answer = Some(answer);
+    drop(board);
+    ANSWERED.notify_all();
+    true
+}
+
+#[cfg(test)]
+#[path = "tests/phone_ask.rs"]
+mod tests;

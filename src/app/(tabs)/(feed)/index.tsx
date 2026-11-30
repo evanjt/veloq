@@ -60,6 +60,7 @@ import {
   useStartupData,
   feedEmptyState,
   summaryCardTarget,
+  summaryCardPhase,
 } from '@/features/home';
 import { RecordFAB, PendingUploadsCard } from '@/features/recording';
 import {
@@ -215,7 +216,11 @@ function FeedScreenContent() {
   ) {
     setPreviewIds(nextPreviewIds);
   }
-  const { data: startupData, refresh: refreshStartupData } = useStartupData(previewIds);
+  const {
+    data: startupData,
+    failed: startupFailed,
+    refresh: refreshStartupData,
+  } = useStartupData(previewIds);
   // The same ids the GPS download puts at the front of its first pass, so the
   // previews on screen paint before the ones hundreds of cards down.
   useEffect(() => {
@@ -326,6 +331,12 @@ function FeedScreenContent() {
     engine: engineState,
   });
   const standingBy = emptyState === 'standby';
+  const summaryPhase = summaryCardPhase({
+    enabled: summaryCard.enabled,
+    emptyState,
+    bundleLoading: summaryLoading,
+    firstReadFailed: startupFailed && engineState === 'ready',
+  });
   // The first-sync view carries the sync's progress, so the floating pill steps
   // aside while it is in front and comes back once the first cards land.
   useSyncPillYield(standingBy && isFeedFocused);
@@ -367,7 +378,6 @@ function FeedScreenContent() {
         queryClient.invalidateQueries({ queryKey: queryKeys.activities.range.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.activities.search.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.wellness.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.athleteSummary.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.charts.powerCurve.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.charts.paceCurve.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.charts.bestEfforts.all }),
@@ -680,13 +690,13 @@ function FeedScreenContent() {
         <GarminOfferCard />
         <SupportCard />
         <PendingUploadsCard />
-        {summaryCard.enabled && !standingBy && summaryLoading ? (
+        {summaryPhase === 'skeleton' ? (
           <SummaryCardSkeleton
             heroMetric={heroMetric}
             showSparkline={showSparkline}
             supportingCount={supportingMetrics.length}
           />
-        ) : summaryCard.enabled && !standingBy ? (
+        ) : summaryPhase === 'card' ? (
           <SummaryCard
             heroMetric={heroMetric}
             heroValue={heroValue}

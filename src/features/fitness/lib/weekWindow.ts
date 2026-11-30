@@ -1,37 +1,6 @@
-/**
- * The week windows the fitness screens read over, as wall-clock stamps.
- *
- * `activity_metrics.date` is `start_date_local` stamped as UTC, a zoneless wall
- * clock rather than an instant. A bound built with `Date.getTime()` is a true
- * instant, so comparing the two slides the window by the device's UTC offset:
- * east of Greenwich a Monday 00:30 ride falls into the previous week, west of
- * it a Sunday evening ride falls into the next.
- *
- * Both bounds here go through `localWallClockToEpochSeconds`, which is what the
- * widget snapshot, the strength volume and the insights parameters already use.
- */
+/** The ISO week number the week label shows. */
 
-import { addLocalDays } from '@/shared/time/localDay';
 import { TIME } from '@/shared/app/time';
-import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-
-/**
- * The Monday anchors for a run of weeks back from `currentMonday`, oldest
- * first, as the stamps the engine compares against.
- */
-export function mondayAnchors(currentMonday: Date, weeksBack: number): Date[] {
-  const mondays: Date[] = [];
-  for (let i = weeksBack; i >= 0; i--) {
-    const monday = addLocalDays(currentMonday, -i * 7);
-    mondays.push(monday);
-  }
-  return mondays;
-}
-
-/** One Monday as the stamp the engine's week comparison is in. */
-export function weekAnchorSeconds(monday: Date): number {
-  return localWallClockToEpochSeconds(monday);
-}
 
 /**
  * The ISO week number of a date. Week 1 is the week holding the year's first

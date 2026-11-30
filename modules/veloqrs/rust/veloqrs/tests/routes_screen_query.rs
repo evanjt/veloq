@@ -149,6 +149,8 @@ fn query() -> FfiRoutesScreenQuery {
             hide_auto: false,
             hide_disabled: false,
             hide_unaccepted: false,
+            recent_record_days: 0,
+            recent_record_min_outings: 0,
         },
         group_sport_type: None,
         section_sport_type: None,
@@ -596,6 +598,8 @@ fn a_hidden_filter_narrows_the_page_and_its_total() {
             hide_auto: true,
             hide_disabled: true,
             hide_unaccepted: true,
+            recent_record_days: 0,
+            recent_record_min_outings: 0,
         },
         ..query()
     });

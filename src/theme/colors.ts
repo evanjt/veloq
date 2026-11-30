@@ -598,50 +598,6 @@ export const opacity = {
 } as const;
 
 // =============================================================================
-// ACTIVITY TYPE COLOR MAP
-// =============================================================================
-
-export const activityTypeColors: Record<string, string> = {
-  Ride: '#3B82F6', // Blue-500
-  VirtualRide: '#3B82F6',
-  MountainBikeRide: '#2563EB', // Blue-600
-  GravelRide: '#1D4ED8', // Blue-700
-  EBikeRide: '#60A5FA', // Blue-400
-
-  Run: '#10B981', // Emerald-500
-  VirtualRun: '#10B981',
-  TrailRun: '#059669', // Emerald-600
-
-  Swim: '#06B6D4', // Cyan-500
-  OpenWaterSwim: '#0891B2', // Cyan-600
-
-  Walk: '#8B5CF6', // Violet-500
-  Hike: '#A78BFA', // Violet-400
-
-  Workout: '#6366F1', // Indigo-500
-  WeightTraining: '#4F46E5', // Indigo-600
-
-  Yoga: '#EC4899', // Pink-500
-  Rowing: '#14B8A6', // Teal-500
-  Kayaking: '#14B8A6',
-  Canoeing: '#14B8A6',
-
-  Tennis: '#C2410C', // Orange-700 - the racket family, 5.18:1 on white
-  Badminton: '#C2410C',
-  Pickleball: '#C2410C',
-  Racquetball: '#C2410C',
-  Squash: '#C2410C',
-  TableTennis: '#C2410C',
-
-  Snowboard: '#38BDF8', // Sky-400
-  AlpineSki: '#0EA5E9', // Sky-500
-  NordicSki: '#0284C7', // Sky-600
-  BackcountrySki: '#0EA5E9',
-
-  Other: '#71717A', // Zinc-500
-};
-
-// =============================================================================
 // TRAINING ZONE COLORS
 // =============================================================================
 

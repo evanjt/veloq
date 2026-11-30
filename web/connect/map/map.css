@@ -1,16 +1,26 @@
 /* The global map page: the map fills the page and its controls float over it
    on the surface-raised tokens. Sizes come from the `--web-*` desktop scale. */
 
-#map-screen {
-  --map-inset: 10px;
-  --map-button: 34px;
-  /* What the legend and the timeline hold along the bottom, which the panel stays above. */
-  --map-bottom-reserve: 190px;
+/* Every page that draws a map over a pane shares these: the inset of what floats on it, the height of
+   its buttons and the surface it floats on. */
+#map-screen,
+.map-host {
+  --map-inset: 0.625rem;
+  --map-button: 2.125rem;
   --map-surface: color-mix(in srgb, var(--colour-surface-raised) 90%, transparent);
+}
+
+.map-host {
+  position: relative;
+}
+
+#map-screen {
+  /* What the legend and the timeline hold along the bottom, which the panel stays above. */
+  --map-bottom-reserve: 11.875rem;
   position: relative;
   margin-top: 0;
   height: 100%;
-  min-height: 480px;
+  min-height: 30rem;
   overflow: hidden;
   font-size: var(--web-type-body-size);
   line-height: var(--web-type-body-line);
@@ -34,6 +44,7 @@
   border-radius: var(--web-radius-lg);
 }
 
+/* The selection panel opens over the map, beside the list pane. */
 #map-selection {
   gap: var(--space-sm);
   padding: var(--space-sm-plus);
@@ -55,9 +66,11 @@
   font-weight: var(--web-type-title-weight);
 }
 
-.map-panel .ui-button,
-.map-float .ui-button {
-  min-height: var(--map-button);
+.map-panel,
+.map-float {
+  --ui-button-min-height: var(--map-button);
+  --ui-segment-min-height: var(--map-button);
+  --ui-chip-min-height: var(--map-button);
 }
 
 #map-panel-fold,
@@ -74,7 +87,7 @@
   padding: 0;
 }
 
-.map-chip .ui-button {
+.map-chip button {
   gap: var(--space-xs);
   padding-inline: var(--space-sm);
 }
@@ -87,22 +100,17 @@
   border-bottom: var(--stroke-1) solid var(--colour-border);
 }
 
-#map-list .ui-segmented {
-  display: flex;
-}
-
-#map-list .ui-segmented button {
-  flex: 1;
-  min-height: var(--map-button);
-  padding-inline: var(--space-xs);
-  white-space: nowrap;
-}
-
-#map-list .ui-chip {
-  min-height: var(--map-button);
-  padding-block: 0;
-  font-size: var(--web-type-small-size);
-  line-height: var(--web-type-small-line);
+/* The list is the first pane of the split, not a panel floating over the map. */
+#map-list {
+  --ui-segment-padding: var(--space-xs);
+  position: static;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  background: var(--colour-surface-raised);
+  border-width: 0;
+  border-radius: 0;
 }
 
 .map-chip-count {
@@ -132,16 +140,16 @@
   scroll-padding-top: var(--web-size-row);
 }
 
-.map-list-table .ui-table tbody tr[data-lit] {
+.map-list-table tbody tr[data-lit] {
   background: var(--colour-state-hover);
-  box-shadow: inset 3px 0 0 var(--colour-control-on);
+  box-shadow: inset 0.1875rem 0 0 var(--colour-control-on);
 }
 
-.map-list-table .ui-table :is(th, td) {
+.map-list-table :is(th, td) {
   padding-inline: var(--space-xs-plus);
 }
 
-.map-list-table .ui-table td {
+.map-list-table td {
   vertical-align: middle;
 }
 
@@ -159,8 +167,8 @@
 }
 
 #map-stage {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  height: 100%;
   min-width: 0;
   overflow: hidden;
 }
@@ -181,25 +189,11 @@
 #map-layers {
   top: var(--map-inset);
   right: var(--map-inset);
-  max-width: 300px;
+  max-width: 18.75rem;
 }
 
-#map-layers .ui-segmented {
-  display: flex;
-}
-
-#map-layers .ui-segmented button {
-  flex: 1;
-  min-height: var(--map-button);
-  padding-inline: var(--space-sm);
-  white-space: nowrap;
-}
-
-#map-layers .ui-chip {
-  min-height: var(--map-button);
-  padding-block: 0;
-  font-size: var(--web-type-small-size);
-  line-height: var(--web-type-small-line);
+#map-layers {
+  --ui-segment-padding: var(--space-sm);
 }
 
 #map-screen .map-actions {
@@ -234,7 +228,7 @@
   line-height: var(--web-type-small-line);
 }
 
-#map-legend .ui-button {
+#map-legend button {
   justify-content: flex-start;
   min-height: var(--map-button);
   padding-inline: var(--space-xs);
@@ -242,14 +236,14 @@
   color: var(--colour-text-primary);
 }
 
-#map-legend .ui-button[aria-pressed='false'] {
+#map-legend button[aria-pressed='false'] {
   color: var(--colour-text-disabled);
   text-decoration: line-through;
 }
 
 .map-swatch {
-  width: 20px;
-  height: 8px;
+  width: 1.25rem;
+  height: 0.5rem;
   border-radius: var(--web-radius-sm);
 }
 
@@ -272,12 +266,12 @@
 }
 
 .map-dot {
-  width: 10px;
-  height: 10px;
+  width: 0.625rem;
+  height: 0.625rem;
   border-radius: var(--web-radius-full);
 }
 
-.map-ramp {
+#map-key .map-ramp {
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-xxs);
@@ -285,7 +279,7 @@
 
 .map-ramp-bar {
   display: block;
-  height: 8px;
+  height: 0.5rem;
   border-radius: var(--web-radius-sm);
 }
 
@@ -297,7 +291,7 @@
 }
 
 #map-timeline {
-  --map-timeline-height: 56px;
+  --map-timeline-height: 3.5rem;
   position: absolute;
   left: var(--map-inset);
   right: var(--map-inset);
@@ -310,42 +304,22 @@
 }
 
 #map-screen {
-  --map-timeline-height: 56px;
+  --map-timeline-height: 3.5rem;
 }
 
 .map-timeline-track {
   position: relative;
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
   height: var(--map-button);
 }
 
-/* Both handles sit on one track: the inputs let the pointer through but their thumbs. */
-.map-timeline-track .ui-field {
-  position: absolute;
-  inset: 0;
-  min-width: 0;
-  pointer-events: none;
-}
-
-.map-timeline-track input[type='range'] {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  accent-color: var(--colour-brand-blue);
-  pointer-events: none;
-}
-
-.map-timeline-track input[type='range']::-webkit-slider-thumb {
-  pointer-events: auto;
-}
-
-.map-timeline-track input[type='range']::-moz-range-thumb {
-  pointer-events: auto;
+.map-timeline-slider {
+  position: relative;
+  flex: 1;
+  z-index: var(--layer-raised);
 }
 
 .map-months {
@@ -359,9 +333,9 @@
 .map-months li {
   position: absolute;
   top: 50%;
-  width: 2px;
-  height: 14px;
-  margin-top: -7px;
+  width: 0.125rem;
+  height: 0.875rem;
+  margin-top: -0.4375rem;
   background: var(--colour-border);
 }
 
@@ -410,7 +384,7 @@
   top: var(--map-inset);
   left: 50%;
   transform: translateX(-50%);
-  max-width: 360px;
+  max-width: 22.5rem;
 }
 
 /* A blocking state covers the map in a veil and says so in the middle; the map stays under it. */
@@ -461,24 +435,15 @@
   overflow-wrap: anywhere;
 }
 
-#map-selection-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-xs) var(--space-md);
-  margin: 0;
-}
-
-#map-selection-facts dt {
-  color: var(--colour-text-secondary);
-}
-
-#map-selection-facts dd {
-  margin: 0;
-  font-variant-numeric: var(--web-numerals);
-}
-
-.map-open {
-  color: var(--colour-action-link);
+/* The light card a hover shows: it never takes the pointer, so it cannot cover what it names. */
+#map-hover-card {
+  position: absolute;
+  left: var(--map-inset);
+  top: auto;
+  bottom: var(--map-inset);
+  max-width: 20rem;
+  padding: var(--space-sm-plus);
+  pointer-events: none;
 }
 
 .map-box {
@@ -520,7 +485,7 @@
   border: var(--stroke-2) solid var(--colour-surface-raised);
   border-radius: var(--web-radius-full);
   background: var(--colour-action-primary);
-  box-shadow: 0 0 0 var(--stroke-1) var(--colour-action-primary);
+  outline: var(--stroke-1) solid var(--colour-action-primary);
   cursor: grab;
 }
 
@@ -529,30 +494,25 @@
 }
 
 .map-handle:focus-visible {
-  outline: var(--stroke-2) solid var(--colour-focus-ring);
-  outline-offset: var(--stroke-2);
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
-/* In a narrow pane the list sits above the map instead of floating over it, so neither hides the other. */
+/* In a narrow pane the split stacks: the list sits above the map, so neither hides the other. */
 @container content (max-width: 1100px) {
   #map-screen {
-    display: flex;
-    flex-direction: column;
+    height: auto;
+    overflow: visible;
   }
 
   #map-list {
-    position: static;
-    flex: none;
-    width: auto;
-    max-width: none;
-    max-height: 45%;
+    height: auto;
+    max-height: 45vh;
     border-width: 0 0 var(--stroke-1);
-    border-radius: 0;
   }
 
   #map-stage {
-    position: relative;
-    inset: auto;
-    flex: 1 1 0;
+    height: 70vh;
+    min-height: 30rem;
   }
 }

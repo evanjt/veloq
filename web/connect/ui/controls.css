@@ -1,0 +1,167 @@
+/* The kit's small controls: fields, the title button, menus, tabs, segments and chips. */
+
+[data-kit='field'] {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+[data-kit='field'][data-beside] {
+  display: grid;
+  grid-template-columns: minmax(var(--web-layout-label-min), var(--web-layout-label-max)) minmax(
+      0,
+      var(--web-layout-control-max)
+    );
+  column-gap: var(--space-md);
+  align-items: center;
+}
+
+[data-kit='field'][data-beside] > label {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+[data-kit='field'][data-beside] > :not(label) {
+  grid-column: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-kit='skeleton'] > * {
+    animation: none;
+  }
+}
+
+/* A heading's button reads as the heading's text; its focus ring is the kit's. */
+[data-kit='title-button'] {
+  margin: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: start;
+}
+
+[data-kit='title-button']:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+[data-kit='title-button'][data-stretched]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Wraps a table, which takes the width of its pane. */
+[data-kit='context-wrap'] {
+  position: relative;
+  display: block;
+}
+
+[data-kit='context-wrap'][data-bare] {
+  display: contents;
+}
+
+[data-kit='context-anchor'] {
+  position: fixed;
+  width: 0;
+  height: 0;
+}
+
+[data-kit='popover'] {
+  padding: var(--space-md);
+  background: var(--colour-surface-raised);
+  border: var(--stroke-1) solid var(--colour-border-strong);
+  border-radius: var(--web-radius-md);
+  box-shadow: var(--shadow-elevated);
+  color: var(--colour-text-primary);
+}
+
+[data-kit='range-slider'] {
+  min-width: 10rem;
+}
+
+[data-kit='tabs'][data-nowrap] [role='tab'] {
+  white-space: nowrap;
+}
+
+@container content (max-width: 900px) {
+  [data-kit='split'][data-stack] {
+    grid-template-columns: minmax(0, 1fr) !important;
+    height: auto;
+  }
+
+  [data-kit='split'][data-stack] > [data-kit='split-divider'] {
+    display: none;
+  }
+}
+
+@container content (max-width: 1100px) {
+  [data-kit='split'][data-stack='1100'] {
+    grid-template-columns: minmax(0, 1fr) !important;
+    height: auto;
+  }
+
+  [data-kit='split'][data-stack='1100'] > [data-kit='split-divider'] {
+    display: none;
+  }
+}
+
+@container (min-width: 976px) and (max-width: 1471px) {
+  [data-kit='grid-cell'][data-span='2'] {
+    grid-column: span 2;
+  }
+}
+
+@container (min-width: 1968px) {
+  [data-kit='grid-cell'][data-span='2'] {
+    grid-column: span 2;
+  }
+}
+
+/* A button's least height, which a panel of dense controls sets with `--ui-button-min-height`. */
+[data-kit='button'] {
+  min-height: var(--ui-button-min-height, 0);
+}
+
+/* A segmented control that fills its row: each segment takes an equal share. A dense panel sets
+   `--ui-segment-min-height` and `--ui-segment-padding`. */
+[data-kit='segmented'][data-fill] {
+  display: flex;
+}
+
+[data-kit='segmented'][data-fill] button {
+  flex: 1;
+  min-height: var(--ui-segment-min-height, 0);
+  padding-inline: var(--ui-segment-padding, var(--space-xs));
+  white-space: nowrap;
+}
+
+/* A short chip: the height comes from `--ui-chip-min-height`. */
+[data-kit='chip'][data-compact] {
+  min-height: var(--ui-chip-min-height, 0);
+  padding-block: 0;
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+/* The good-tone badge draws in the success text and background roles. The kit's tinted variant
+   mixes the fill shade into the ground, which falls under the contrast floor on the dark surface. */
+[data-kit='badge'][data-tone='good'][data-variant='light'] {
+  color: var(--colour-success-text);
+  background: var(--colour-success-bg);
+}
+
+/* In a narrow pane the map sits over the chart, each at the hero's height. */
+@container content (max-width: 900px) {
+  [data-kit='detail-hero'] {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  [data-kit='detail-map'] {
+    height: clamp(22.5rem, 42vh, 32.5rem);
+  }
+}

@@ -16,6 +16,7 @@ import { useTableLabels } from '../tableLabels';
 import { filterCount, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import { useBatch } from '../useBatch';
+import { useLeaveGuard } from '../useLeaveGuard';
 import { useQueries, useRead, useWrite } from '../useRead';
 import type { Methods } from '../schema';
 import { settledNow, wallSeconds } from '../fitness';
@@ -28,6 +29,7 @@ import {
   EmptyState,
   ErrorState,
   Select,
+  Skeleton,
   SplitPane,
   TextField,
   type Column,
@@ -39,11 +41,13 @@ import {
   exerciseKey,
   fromGroup,
   fromWorkout,
+  isChanged,
   movedExercise,
   movedTo,
   namesOf,
   openingPicker,
   pickerAsk,
+  reorderStep,
   restoreAsk,
   saveAsk,
   setsOfSame,
@@ -80,6 +84,7 @@ const SET_FIELDS = [
 
 type SetKey = (typeof SET_FIELDS)[number][0];
 
+const cardId = (exercise: number) => `workout-card-${exercise}`;
 const fieldId = (exercise: number, set: number, key: SetKey) => `set-${exercise}-${set}-${key}`;
 
 /** One read of the query layer: the value, or null until it arrives or when it fails, and why. */
@@ -159,6 +164,8 @@ export function WorkoutsPage({ route }: { route: Route }) {
   // Held for the visit, so the picker's key does not move on every render.
   const now = useMemo(() => Math.floor(wallSeconds(settledNow())), []);
   const [draft, setDraft] = useState<Draft>(blankDraft);
+  // What the draft started as: the workout opened, or nothing. Leaving with a different draft asks first.
+  const [started, setStarted] = useState<Draft>(blankDraft);
   const [picker, setPicker] = useState<PickerState>(openingPicker);
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -210,6 +217,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
   if (openedWorkout && openedWorkout !== startedFrom) {
     setStartedFrom(openedWorkout);
     setDraft(fromWorkout(openedWorkout));
+    setStarted(fromWorkout(openedWorkout));
   }
 
   // The last-time sets of the exercise being added: the read lands in the draft once.
@@ -223,6 +231,9 @@ export function WorkoutsPage({ route }: { route: Route }) {
     );
     setAdding(null);
   }
+
+  const changed = isChanged(draft, started);
+  useLeaveGuard(route, changed, t('connectPage.workouts.leaveUnsaved'));
 
   // A set added by Enter takes the keyboard once it is on the page.
   useEffect(() => {
@@ -248,6 +259,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
       const { result } = await sendWrite('strength.saveWorkout', saveAsk(draft), {
         invalidates: ['strength.workouts', 'strength.workout'],
       });
+      setStarted(draft);
       go({ screen: 'workout', id: result.id, query: [] });
     } catch (error) {
       setRefused(refusalText(error, t));
@@ -265,9 +277,18 @@ export function WorkoutsPage({ route }: { route: Route }) {
         { id: draft.id, name: draft.name.trim() },
         { invalidates: ['strength.workouts', 'strength.workout'] }
       );
+      setStarted((held) => ({ ...held, name: draft.name.trim() }));
     } catch (error) {
       setRefused(refusalText(error, t));
     }
+  };
+
+  // A move keeps the keyboard on the card that moved, so the next key press moves it again.
+  const move = (at: number, by: -1 | 1) => {
+    const next = movedExercise(draft, at, by);
+    if (next === draft) return;
+    focusAfter.current = cardId(at + by);
+    setDraft(next);
   };
 
   const remove = async (rows: readonly Workout[]) => {
@@ -297,6 +318,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
       t('connectPage.workouts.undo')
     );
     if (deleted && editing !== null && rows.some((row) => row.id === editing)) {
+      setStarted(draft);
       go({ screen: 'workouts', id: null, query: [] });
     }
   };
@@ -371,7 +393,9 @@ export function WorkoutsPage({ route }: { route: Route }) {
               </Button>
             </div>
             {workouts.failed ? <Failed error={workouts.error} /> : null}
-            {workouts.value?.length === 0 ? (
+            {workouts.value === null && !workouts.failed ? (
+              <Skeleton lines={4} label={t('connectPage.read.loading')} />
+            ) : workouts.value?.length === 0 ? (
               <EmptyState title={t('connectPage.workouts.noneSaved')} />
             ) : (
               <DataTable
@@ -450,18 +474,20 @@ export function WorkoutsPage({ route }: { route: Route }) {
                 {draft.exercises.map((exercise, at) => (
                   <li
                     key={`${at}-${exercise.category}-${exercise.name}`}
+                    id={cardId(at)}
                     className="workout-exercise"
-                    draggable
+                    tabIndex={0}
                     data-over={over === at && dragging !== at ? true : undefined}
                     data-dragging={dragging === at || undefined}
-                    onDragStart={() => setDragging(at)}
+                    onKeyDown={(event) => {
+                      const step = reorderStep(event);
+                      if (step === null) return;
+                      event.preventDefault();
+                      move(at, step);
+                    }}
                     onDragOver={(event) => {
                       event.preventDefault();
                       setOver(at);
-                    }}
-                    onDragEnd={() => {
-                      setDragging(null);
-                      setOver(null);
                     }}
                     onDrop={(event) => {
                       event.preventDefault();
@@ -471,21 +497,47 @@ export function WorkoutsPage({ route }: { route: Route }) {
                     }}
                   >
                     <header className="workout-exercise-head">
+                      <span
+                        className="workout-exercise-handle"
+                        role="img"
+                        aria-label={t('connectPage.workouts.dragHandle')}
+                        title={t('connectPage.workouts.dragHandle')}
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move';
+                          event.dataTransfer.setData('text/plain', String(at));
+                          const card = event.currentTarget.closest('li');
+                          if (card) event.dataTransfer.setDragImage(card, 0, 0);
+                          setDragging(at);
+                        }}
+                        onDragEnd={() => {
+                          setDragging(null);
+                          setOver(null);
+                        }}
+                      >
+                        {'\u2807'}
+                      </span>
                       <h3>{nameFor(exercise.category, exercise.name)}</h3>
                       <div className="workout-exercise-actions">
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => setDraft(movedExercise(draft, at, -1))}
+                          aria-label={t('connectPage.workouts.up')}
+                          title={t('connectPage.workouts.up')}
+                          disabled={at === 0}
+                          onClick={() => move(at, -1)}
                         >
-                          {t('connectPage.workouts.up')}
+                          {'\u2191'}
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => setDraft(movedExercise(draft, at, 1))}
+                          aria-label={t('connectPage.workouts.down')}
+                          title={t('connectPage.workouts.down')}
+                          disabled={at === draft.exercises.length - 1}
+                          onClick={() => move(at, 1)}
                         >
-                          {t('connectPage.workouts.down')}
+                          {'\u2193'}
                         </Button>
                         <Button
                           size="sm"
@@ -593,6 +645,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
               </ChipGroup>
               {list.failed ? <Failed error={list.error} /> : null}
               <DataTable
+                className="workouts-picker-frame"
                 label={t('connectPage.workouts.picker')}
                 tableId="workout-picker"
                 labels={labels}

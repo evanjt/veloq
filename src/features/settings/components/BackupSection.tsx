@@ -36,16 +36,12 @@ import {
   getBackupFailures,
   failureMessageKey,
   performBackup,
-  localBackend,
-  webdavBackend,
-  folderBackend,
   pickBackupFolder,
   getBackupFolderName,
   forgetBackupFolder,
   isSharedBackupFolder,
   stopBackupFolder,
   getWebdavConfig,
-  icloudBackend,
   icloudBackupState,
   isIcloudBackupOn,
   isIcloudSupported,
@@ -53,8 +49,6 @@ import {
   type BackupDestination,
   type BackupFailure,
   type BackupRunResult,
-  type BackupBackend,
-  type BackupEntry,
   type IcloudBackupState,
 } from '@/features/settings/lib/autobackup';
 import {
@@ -67,20 +61,17 @@ import { engineErrorTag } from '@/shared/native/engineError';
 import {
   forgetGoogleDrive,
   getGoogleDriveAccount,
-  googleDriveBackend,
   isGoogleDriveSupported,
   loadGoogleDriveAccount,
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
 import { onBackupCarrierSignedIn } from '@/features/settings/lib/autobackup/autoBackup';
-import { restoreBackendEntry } from '@/features/settings/lib/restoreBackendEntry';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 import { InfoButton } from './InfoButton';
 import { BulkExportProgress } from './BulkExportProgress';
 import { BULK_EXPORT_FORMAT_NAME } from '@/features/settings/lib/bulkExportFormat';
 import { ExportPrivacyRow } from './ExportPrivacyRow';
-import { BackupEntryRow } from './BackupEntryRow';
 import {
   WebdavConfigForm,
   type WebdavCommit,
@@ -90,32 +81,11 @@ import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
 import { formatFullDate } from '@/shared/format/format';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { restoreDropLines, showRestoreNotice } from '@/features/settings/lib/restoreNotice';
+import { carrierName } from '@/features/settings/lib/restorePoints';
+import { router } from 'expo-router';
 
 /** Back Up Now: every carrier, whatever the schedule says. */
 const forcedBackup = () => performBackup(true);
-
-/** The entries one carrier listed, restored through that carrier. */
-interface CarrierEntries {
-  backend: BackupBackend;
-  entries: BackupEntry[];
-}
-
-function carrierName(t: TFunction, id: string): string {
-  switch (id) {
-    case 'webdav':
-      return t('backup.backendWebdav');
-    case 'folder':
-      return t('backup.carrierFolder');
-    case 'googleDrive':
-      return t('backup.carrierGoogleDrive');
-    case 'icloud':
-      return t('backup.carrierIcloud');
-    case 'local':
-      return t('backup.carrierOlderOnDevice');
-    default:
-      return id;
-  }
-}
 
 /** Every failure line in this section, in the error tone of the active theme. */
 function errorStyle(isDark: boolean) {
@@ -236,10 +206,6 @@ export function BackupSection() {
   const [backupError, setBackupError] = useState<string | null>(null);
   // The athlete stopped the last Back Up Now. Kept until the next one starts.
   const [backupCancelled, setBackupCancelled] = useState(false);
-  const [backendBackups, setBackendBackups] = useState<CarrierEntries[] | null>(null);
-  // Whether the last listing read a destination the athlete set up, rather
-  // than only the older backups on this device.
-  const [listedSetUpDestination, setListedSetUpDestination] = useState(false);
   const [webdavSet, setWebdavSet] = useState(() => getWebdavConfig() !== null);
   const [folderName, setFolderName] = useState(() => getBackupFolderName());
   const [sharedFolder, setSharedFolder] = useState(() => isSharedBackupFolder());
@@ -255,8 +221,6 @@ export function BackupSection() {
   // which no backup on this screen did.
   const [carrierGeneration, setCarrierGeneration] = useState(0);
   const [runResult, setRunResult] = useState<BackupRunResult | null>(null);
-  const [loadingBackups, setLoadingBackups] = useState(false);
-  const [restoringEntry, setRestoringEntry] = useState<string | null>(null);
   const restoreRunning = useRef(false);
   // A backup on this screen, or a sign-in that clears a failure or pays an owed
   // copy, is the only thing that moves either value, so those are the keys
@@ -428,72 +392,16 @@ export function BackupSection() {
     await runBackup();
   }, [backingUp, runBackup]);
 
-  const handleListBackups = useCallback(async () => {
-    setLoadingBackups(true);
-    try {
-      const committed = await commitWebdav();
-      if (committed.kind === 'refused') {
-        inform({ title: t('backup.notListedTitle'), message: committed.message });
-        return;
-      }
-      const candidates: BackupBackend[] = [
-        ...(getWebdavConfig() !== null ? [webdavBackend] : []),
-        ...(folderName ? [folderBackend] : []),
-        ...(driveAccount ? [googleDriveBackend] : []),
-        ...(icloudSupported ? [icloudBackend] : []),
-        localBackend,
-      ];
-      const groups: CarrierEntries[] = [];
-      let firstError: unknown = null;
-      for (const backend of candidates) {
-        // iCloud is listed even while turned off, since the backups an earlier
-        // install wrote are still there, and only a destination that is on
-        // reports that it cannot be reached.
-        const listedWhenOff = backend.id === icloudBackend.id;
-        try {
-          if (!listedWhenOff && !(await backend.isAvailable())) {
-            if (backend.id !== 'local') throw new Error(t('backup.destinationUnavailable'));
-            continue;
-          }
-          const entries = await backend.listBackups();
-          // Older backups on this device are listed only when there are any.
-          if (entries.length > 0 || backend.id !== 'local') groups.push({ backend, entries });
-        } catch (error) {
-          if (!listedWhenOff || icloudOn) firstError ??= error;
-        }
-      }
-      setBackendBackups(groups);
-      setListedSetUpDestination(candidates.some((backend) => backend.id !== 'local'));
-      if (firstError)
-        inform({ title: t('backup.notListedTitle'), message: describeBackupError(firstError) });
-    } finally {
-      setLoadingBackups(false);
+  // The history screen lists what each destination holds, so the WebDAV details
+  // the form shows are stored first. A refusal keeps the athlete on this screen.
+  const handleOpenHistory = useCallback(async () => {
+    const committed = await commitWebdav();
+    if (committed.kind === 'refused') {
+      inform({ title: t('backup.notListedTitle'), message: committed.message });
+      return;
     }
-  }, [commitWebdav, folderName, driveAccount, icloudSupported, icloudOn, describeBackupError, t]);
-
-  const handleRestoreEntry = useCallback(
-    async (backend: BackupBackend, entry: BackupEntry) => {
-      if (restoreRunning.current) return;
-      restoreRunning.current = true;
-      setRestoringEntry(entry.id);
-      try {
-        const outcome = await restoreBackendEntry(backend, entry, t);
-        if (outcome !== 'declined') {
-          showRestoreNotice(outcome, t);
-          setBackendBackups(null);
-        }
-      } catch (error) {
-        inform({ title: t('backup.notRestoredTitle'), message: describeBackupError(error) });
-      } finally {
-        restoreRunning.current = false;
-        setRestoringEntry(null);
-        // A restore that failed part way leaves its import paused, and the
-        // list is where that shows.
-        setRestoreGeneration((generation) => generation + 1);
-      }
-    },
-    [describeBackupError, t]
-  );
+    router.push('/backup-history');
+  }, [commitWebdav, t]);
 
   const handleResumeImport = useCallback(async () => {
     if (restoreRunning.current) return;
@@ -566,7 +474,6 @@ export function BackupSection() {
   // Removing one carrier leaves the switch and the other carriers as they were.
   const handleWebdavChanged = useCallback(() => {
     setWebdavSet(getWebdavConfig() !== null);
-    setBackendBackups(null);
   }, []);
 
   const handleChooseFolder = useCallback(async () => {
@@ -575,7 +482,6 @@ export function BackupSection() {
       if (picked !== null) {
         setFolderName(picked);
         setSharedFolder(false);
-        setBackendBackups(null);
       }
     } catch (error) {
       inform({ title: t('backup.folderNotChosenTitle'), message: describeBackupError(error) });
@@ -597,7 +503,6 @@ export function BackupSection() {
       }
       if (account === null) return;
       setDriveAccount(account);
-      setBackendBackups(null);
       const paid = onBackupCarrierSignedIn('googleDrive');
       setCarrierGeneration((generation) => generation + 1);
       await paid;
@@ -612,14 +517,12 @@ export function BackupSection() {
   const handleGoogleDriveSignOut = useCallback(() => {
     forgetGoogleDrive().catch(() => {});
     setDriveAccount(null);
-    setBackendBackups(null);
   }, []);
 
   // Turning iCloud off leaves its backups where they are.
   const handleToggleIcloud = useCallback((value: boolean) => {
     setIcloudBackupOn(value);
     setIcloudOn(value);
-    setBackendBackups(null);
   }, []);
 
   // On Android the folder row stops the device copy outright, since forgetting
@@ -629,7 +532,6 @@ export function BackupSection() {
     else forgetBackupFolder();
     setFolderName(null);
     setSharedFolder(false);
-    setBackendBackups(null);
   }, []);
 
   const exportAnchor = useRef<ViewInstance>(null);
@@ -675,7 +577,6 @@ export function BackupSection() {
   const detailStyle = [styles.detail, isDark && settingsStyles.textSecondary];
   const errorLine = errorStyle(isDark);
   const divider = <RowDivider />;
-  const anyBusy = restoringEntry !== null;
 
   const runStatus = describeBackupRun(t, backupResult, backupError, runResult, {
     webdav: getWebdavConfig()?.url ?? '',
@@ -754,11 +655,10 @@ export function BackupSection() {
       <ListSectionHeader>{t('backup.sectionRestore')}</ListSectionHeader>
       <Card variant="flat" padding="none">
         <Row
-          testID="backup-list-button"
+          testID="backup-history-button"
           behaviour="act"
-          onPress={handleListBackups}
-          accessibilityLabel={t('backup.restoreFromDestination')}
-          disabled={loadingBackups || anyBusy}
+          onPress={handleOpenHistory}
+          accessibilityLabel={t('backup.history')}
           accessory={
             <InfoButton
               testID="backup-info-restore"
@@ -768,64 +668,8 @@ export function BackupSection() {
           }
         >
           <Icon name="cloud-download-outline" size={iconSize.lg} color={iconColor} />
-          <Text style={labelStyle}>{t('backup.restoreFromDestination')}</Text>
+          <Text style={labelStyle}>{t('backup.history')}</Text>
         </Row>
-        {backendBackups?.every((group) => group.entries.length === 0) ? (
-          <Row>
-            {/* The iPhone's device backup cannot be read from here: the platform
-                hands it back only while a new phone is set up. */}
-            <Text testID="backup-none-found" style={detailStyle}>
-              {listedSetUpDestination
-                ? t('backup.noBackupsAtDestination')
-                : Platform.OS === 'ios'
-                  ? t('backup.noBrowsableDestination')
-                  : t('backup.noDestinationSetUp')}
-            </Text>
-          </Row>
-        ) : null}
-        {backendBackups?.map(({ backend, entries }) =>
-          entries.length === 0 ? null : (
-            <View key={backend.id} testID={`backup-group-${backend.id}`}>
-              {divider}
-              <View style={styles.groupLabel}>
-                <Text style={detailStyle}>{carrierName(t, backend.id)}</Text>
-              </View>
-              {entries.map((entry) => (
-                <BackupEntryRow
-                  key={entry.id}
-                  entry={entry}
-                  testID={`backup-entry-${backend.id}-${entry.id}`}
-                  onPress={() => handleRestoreEntry(backend, entry)}
-                  busy={restoringEntry === entry.id}
-                  disabled={anyBusy}
-                />
-              ))}
-            </View>
-          )
-        )}
-        {sharedFolder && backendBackups?.some((group) => group.backend.id === 'folder') ? (
-          <>
-            {divider}
-            {/* The media store lists only this install's own files, so the zips
-                an earlier install left there are reached through the picker. */}
-            <Row testID="backup-shared-folder-hint">
-              <Icon name="information-outline" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                <Text style={detailStyle}>{t('backup.sharedFolderRestoreHint')}</Text>
-                <View style={styles.actions}>
-                  <Button
-                    testID="backup-shared-folder-import"
-                    label={t('backup.importBackup')}
-                    variant="secondary"
-                    size="sm"
-                    onPress={handleImportBackup}
-                    disabled={dbImporting}
-                  />
-                </View>
-              </View>
-            </Row>
-          </>
-        ) : null}
         {divider}
         <Row
           testID="backup-import-button"
@@ -858,7 +702,6 @@ export function BackupSection() {
                       size: 'sm',
                       onPress: handleResumeImport,
                       loading: resumingImport,
-                      disabled: anyBusy,
                     },
                     {
                       testID: 'backup-import-discard-button',
@@ -866,7 +709,7 @@ export function BackupSection() {
                       variant: 'ghost',
                       size: 'sm',
                       onPress: handleDiscardImport,
-                      disabled: resumingImport || anyBusy,
+                      disabled: resumingImport,
                     },
                   ]}
                 />
@@ -908,7 +751,6 @@ export function BackupSection() {
                     variant="ghost"
                     size="sm"
                     onPress={handleDiscardWaiting}
-                    disabled={anyBusy}
                   />
                 </View>
               </View>
@@ -1223,10 +1065,6 @@ const styles = StyleSheet.create({
   detail: {
     ...typography.caption,
     color: colors.textSecondary,
-  },
-  groupLabel: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
   },
   actions: {
     flexDirection: 'row',

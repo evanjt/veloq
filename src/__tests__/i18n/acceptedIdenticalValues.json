@@ -326,7 +326,6 @@
     "connectPage.routes.sortName": "Word or phrase spelled the same in German.",
     "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.columns.name": "Word or phrase spelled the same in German.",
-    "connectPage.insights.colRoute": "Word or phrase spelled the same in German.",
     "connectPage.settings.options.system": "German word or phrase with the same spelling.",
     "connectPage.settings.options.auto": "Abbreviation of the German label with the same spelling.",
     "connectPage.settings.options.imperial": "German word or phrase with the same spelling.",
@@ -348,7 +347,6 @@
     "connectPage.fitness.tabTrends": "Established loanword with the same spelling.",
     "connectPage.fitness.wellnessLanes": "Established loanword with the same spelling.",
     "connectPage.insights.category.fitness_milestone": "Same word in this language.",
-    "connectPage.insights.fitnessCtl": "Established German loanword or technical term.",
     "connectPage.routes.lift": "German word, spelled as in English.",
     "connectPage.routes.name": "Word or phrase spelled the same in German.",
     "connectPage.routes.version": "German word or phrase with the same spelling.",
@@ -367,7 +365,8 @@
     "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "German word or phrase with the same spelling.",
-    "remoteLink.renameLabel": "German word or phrase with the same spelling."
+    "remoteLink.renameLabel": "German word or phrase with the same spelling.",
+    "connectPage.preview.renameLabel": "German word or phrase with the same spelling."
   },
   "de-DE": {
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
@@ -513,7 +512,6 @@
     "connectPage.routes.pr": "Conventional training or recording abbreviation.",
     "connectPage.settings.rows.backup": "Word or phrase spelled the same in German.",
     "connectPage.columns.name": "Word or phrase spelled the same in German.",
-    "connectPage.insights.colRoute": "Word or phrase spelled the same in German.",
     "connectPage.settings.options.system": "German word or phrase with the same spelling.",
     "connectPage.settings.options.auto": "Abbreviation of the German label with the same spelling.",
     "connectPage.settings.options.imperial": "German word or phrase with the same spelling.",
@@ -535,7 +533,6 @@
     "connectPage.fitness.tabTrends": "Established loanword with the same spelling.",
     "connectPage.fitness.wellnessLanes": "Established loanword with the same spelling.",
     "connectPage.insights.category.fitness_milestone": "Same word in this language.",
-    "connectPage.insights.fitnessCtl": "Established German loanword or technical term.",
     "connectPage.routes.lift": "German word, spelled as in English.",
     "connectPage.routes.name": "Word or phrase spelled the same in German.",
     "connectPage.routes.version": "German word or phrase with the same spelling.",
@@ -554,7 +551,8 @@
     "strength.recorder.restSeconds": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.groupTimes": "Placeholders and a unit symbol only; no translatable words.",
     "remoteLink.internet": "German word or phrase with the same spelling.",
-    "remoteLink.renameLabel": "German word or phrase with the same spelling."
+    "remoteLink.renameLabel": "German word or phrase with the same spelling.",
+    "connectPage.preview.renameLabel": "German word or phrase with the same spelling."
   },
   "es-419": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -660,7 +658,9 @@
     "exerciseLabels.muscle_up": "Gym exercise name used as written in English.",
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
-    "exerciseLabels.man_makers": "Gym exercise name used as written in English."
+    "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
+    "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
+    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling."
   },
   "es-ES": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -771,7 +771,9 @@
     "exerciseLabels.muscle_up": "Gym exercise name used as written in English.",
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
-    "exerciseLabels.man_makers": "Gym exercise name used as written in English."
+    "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
+    "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
+    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling."
   },
   "es": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -874,7 +876,9 @@
     "exerciseLabels.muscle_up": "Gym exercise name used as written in English.",
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
-    "exerciseLabels.man_makers": "Gym exercise name used as written in English."
+    "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
+    "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
+    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling."
   },
   "fr": {
     "feed.filter.distance": "French word or phrase with the same spelling.",
@@ -1053,7 +1057,6 @@
     "connectPage.columns.sport": "Word or phrase spelled the same in French.",
     "connectPage.columns.distance": "Word or phrase spelled the same in French.",
     "connectPage.fitness.sport": "Word or phrase spelled the same in French.",
-    "connectPage.insights.colSection": "Word or phrase spelled the same in French.",
     "connectPage.settings.options.auto": "Abbreviation of the French label with the same spelling.",
     "exerciseLabels.inchworm": "Gym exercise name used as written in English.",
     "exerciseLabels.rowing_1": "Gym exercise name used as written in English.",
@@ -1069,7 +1072,6 @@
     "connectPage.fitness.axisDate": "Word or phrase spelled the same in French.",
     "connectPage.fitness.axisZone": "Word or phrase spelled the same in French.",
     "connectPage.fitness.tabPerformance": "Word or phrase spelled the same in French.",
-    "connectPage.insights.fatigueAtl": "Word with the same spelling in French, followed by a technical abbreviation.",
     "connectPage.keys.control": "Keyboard key label.",
     "connectPage.palette.groups.action": "Word or phrase spelled the same in French.",
     "connectPage.palette.groups.page": "Word or phrase spelled the same in French.",
@@ -1109,7 +1111,9 @@
     "exerciseLabels.squat_thrusts": "Gym exercise name used as written in English.",
     "exerciseLabels.donkey_kick": "Gym exercise name used as written in English.",
     "exerciseLabels.pull_apart": "Gym exercise name used as written in English.",
-    "exerciseLabels.hip_drop": "Gym exercise name used as written in English."
+    "exerciseLabels.hip_drop": "Gym exercise name used as written in English.",
+    "connectPage.compare.byDistance": "French word or phrase with the same spelling.",
+    "connectPage.compare.series.cadence": "French word or phrase with the same spelling."
   },
   "it": {
     "activity.stats.maxLabel": "Abbreviation of the Italian label with the same spelling.",
@@ -1545,7 +1549,6 @@
     "connectPage.settings.values.routes": "Word or phrase spelled the same in Dutch.",
     "connectPage.columns.sport": "Word or phrase spelled the same in Dutch.",
     "connectPage.fitness.sport": "Word or phrase spelled the same in Dutch.",
-    "connectPage.insights.colRoute": "Word or phrase spelled the same in Dutch.",
     "connectPage.settings.options.auto": "Abbreviation of the Dutch label with the same spelling.",
     "exerciseLabels.inchworm": "Gym exercise name used as written in English.",
     "exerciseLabels.roll_over": "Gym exercise name used as written in English.",
@@ -1738,7 +1741,8 @@
     "exerciseLabels.lat_pullover": "Gym exercise name used as written in English.",
     "exerciseLabels.reverse_mountain_climber": "Gym exercise name used as written in English.",
     "exerciseLabels.reverse_plank": "Gym exercise name used as written in English.",
-    "exerciseLabels.squat_jump": "Gym exercise name used as written in English."
+    "exerciseLabels.squat_jump": "Gym exercise name used as written in English.",
+    "connectPage.compare.map": "Dutch word or phrase with the same spelling."
   },
   "pl": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",

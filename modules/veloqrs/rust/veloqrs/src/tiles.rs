@@ -525,6 +525,7 @@ pub fn tile_y_to_lat(y: f64, zoom: u8) -> f64 {
 }
 
 /// Get the WGS84 bounds of a tile
+#[cfg(test)]
 pub fn tile_bounds(z: u8, x: u32, y: u32) -> TileBounds {
     TileBounds {
         min_lon: tile_x_to_lon(x as f64, z),
@@ -684,7 +685,7 @@ fn walk_track_tiles(
             // ground. A segment past the cap draws nothing, so scheduling the
             // tiles under it would only write empty markers along a line
             // nobody rode.
-            let span = MAX_DRAWN_SEGMENT_TILES as f64;
+            let span = f64::from(max_drawn_segment_tiles(zoom));
             if (gx - px).abs() <= span && (gy - py).abs() <= span {
                 sweep_line_tiles(&mut tiles, &mut add, px, py, gx, gy);
             }
@@ -976,7 +977,8 @@ fn stroke_reach(width: f32) -> f32 {
     (width * 0.5).max(0.75) + 1.0
 }
 
-/// Longest segment, in tiles, that is drawn as covered ground.
+/// Longest segment, in tiles at the highest zoom, that is drawn as covered
+/// ground.
 ///
 /// Two reasons and they point the same way. A straight line across a gap this
 /// wide is invented rather than recorded: at the highest zoom a tile is around
@@ -986,6 +988,26 @@ fn stroke_reach(width: f32) -> f32 {
 /// distance pass into every one of the hundred thousand tiles the sweep walks.
 const MAX_DRAWN_SEGMENT_TILES: f32 = 32.0;
 
+/// The highest zoom, where [`MAX_DRAWN_SEGMENT_TILES`] is measured.
+const CAP_ZOOM: u8 = 17;
+
+/// The shortest cap, in tiles, at any zoom: sixteen pixels. Below the zoom
+/// where the ground cap falls under this, a pixel is wider than the cap and
+/// every stroke would be refused.
+const MIN_DRAWN_SEGMENT_TILES: f32 = 16.0 / TILE_SIZE as f32;
+
+/// The cap on a drawn segment at `zoom`, in tiles.
+///
+/// The cap is a ground distance, so a jump is drawn at every zoom or at none.
+/// A tile is a power of two of the world, so the same distance is
+/// `MAX_DRAWN_SEGMENT_TILES * 2^(zoom - 17)` tiles at this zoom, whatever the
+/// latitude. The walk and the rasteriser both read it, so the tiles a pass
+/// schedules are the tiles that draw.
+fn max_drawn_segment_tiles(zoom: u8) -> f32 {
+    let ground = MAX_DRAWN_SEGMENT_TILES * 2.0_f32.powi(i32::from(zoom) - i32::from(CAP_ZOOM));
+    ground.max(MIN_DRAWN_SEGMENT_TILES)
+}
+
 /// Whether a segment's ink can land inside this tile at all.
 ///
 /// The bounding box is the cheap half of what `draw_line_intensity` would
@@ -993,8 +1015,8 @@ const MAX_DRAWN_SEGMENT_TILES: f32 = 32.0;
 /// really are instead of only when both of them sit near this tile. A tile the
 /// track crosses in the middle of a long segment is heat the athlete earned,
 /// and dropping it leaves a hole that reads as ground never covered.
-fn segment_reaches_tile(x0: f32, y0: f32, x1: f32, y1: f32, reach: f32) -> bool {
-    let span = MAX_DRAWN_SEGMENT_TILES * TILE_SIZE as f32;
+fn segment_reaches_tile(zoom: u8, (x0, y0, x1, y1): (f32, f32, f32, f32), reach: f32) -> bool {
+    let span = max_drawn_segment_tiles(zoom) * TILE_SIZE as f32;
     if (x1 - x0).abs() > span || (y1 - y0).abs() > span {
         return false;
     }
@@ -1138,6 +1160,7 @@ const MIN_STROKE_PIXELS: f32 = 1.0;
 /// stroke, if any, and clear the run. Returns the strokes drawn.
 fn close_run(
     buf: &mut IntensityBuffer,
+    zoom: u8,
     kept: &mut Option<(f32, f32)>,
     dropped: &mut Option<(f32, f32)>,
     reach: f32,
@@ -1145,7 +1168,7 @@ fn close_run(
 ) -> usize {
     let mut drawn = 0;
     if let (Some((kx, ky)), Some((px, py))) = (*kept, *dropped)
-        && segment_reaches_tile(kx, ky, px, py, reach)
+        && segment_reaches_tile(zoom, (kx, ky, px, py), reach)
     {
         draw_line_intensity(buf, kx, ky, px, py, width, intensity);
         drawn = 1;
@@ -1177,7 +1200,7 @@ fn stroke_tracks(
 
         for point in track.tile_coords(z) {
             let Some(point) = point else {
-                strokes += close_run(buf, &mut kept, &mut dropped, reach, width_intensity);
+                strokes += close_run(buf, z, &mut kept, &mut dropped, reach, width_intensity);
                 continue;
             };
 
@@ -1192,14 +1215,14 @@ fn stroke_tracks(
                 continue;
             }
             dropped = None;
-            if segment_reaches_tile(kx, ky, px, py, reach) {
+            if segment_reaches_tile(z, (kx, ky, px, py), reach) {
                 let (width, intensity) = width_intensity;
                 draw_line_intensity(buf, kx, ky, px, py, width, intensity);
                 strokes += 1;
             }
             kept = Some((px, py));
         }
-        strokes += close_run(buf, &mut kept, &mut dropped, reach, width_intensity);
+        strokes += close_run(buf, z, &mut kept, &mut dropped, reach, width_intensity);
     }
     strokes
 }
@@ -1794,6 +1817,48 @@ mod tests {
             }
         }
         assert!(read > 50, "only {read} sets were read off bounds");
+    }
+
+    /// Scenario: a fix 20 km from the one before it, at 47 degrees.
+    ///
+    /// Expected behaviour: the walk schedules the tiles between the two fixes
+    /// at every street zoom or at none, and the rasteriser draws the segment
+    /// at the same zooms.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_jump_is_refused_at_every_street_zoom_alike() {
+        let jump = [GpsPoint::new(47.0, 7.0), GpsPoint::new(47.0, 7.2635)];
+        let track = ProjectedTrack::new(&jump);
+        let mut drawn_at = Vec::new();
+        for z in [12u8, 14, 15, 16, 17] {
+            let walked = walk_track_tiles(&track, z, false);
+            let between = walked.len() > 2;
+            let (tx, ty) = {
+                let (gx, gy) = track.tile_coords(z).flatten().next().unwrap();
+                (gx.floor() as u32, gy.floor() as u32)
+            };
+            let mut buf = IntensityBuffer::new(TILE_SIZE, TILE_SIZE);
+            let strokes = stroke_tracks(&mut buf, z, tx, ty, &[&track]);
+            drawn_at.push((z, between, strokes > 0));
+        }
+        let street: Vec<_> = drawn_at.iter().filter(|(z, _, _)| *z >= 14).collect();
+        assert!(
+            street
+                .iter()
+                .all(|e| (e.1, e.2) == (street[0].1, street[0].2)),
+            "{drawn_at:?}"
+        );
+        assert!(street.iter().all(|e| !e.1 && !e.2), "{drawn_at:?}");
+    }
+
+    /// Expected behaviour: the cap is one ground distance, halving with each zoom out
+    /// until a sixteen-pixel floor takes over.
+    #[test]
+    fn the_drawn_segment_cap_scales_with_zoom() {
+        assert_eq!(max_drawn_segment_tiles(17), 32.0);
+        assert_eq!(max_drawn_segment_tiles(14), 4.0);
+        assert_eq!(max_drawn_segment_tiles(9), 0.125);
+        assert_eq!(max_drawn_segment_tiles(0), 16.0 / TILE_SIZE as f32);
     }
 
     fn line_track(lat0: f64, lon0: f64, lat1: f64, lon1: f64, points: u32) -> Vec<GpsPoint> {

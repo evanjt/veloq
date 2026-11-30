@@ -12,7 +12,6 @@
  */
 
 import {
-  activityTypeColors,
   brand,
   colors,
   colourTokens,
@@ -338,10 +337,6 @@ describe('a mark that carries its own meaning clears AA for a graphical object',
     for (const ground of Object.values(DARK_SURFACES)) {
       expect(contrastRatio(tone, ground)).toBeGreaterThanOrEqual(AA_MARK);
     }
-  });
-
-  it('is a lift of the chart tones, which are the ones that fail', () => {
-    expect(contrastRatio(activityTypeColors.Run, colors.surface)).toBeLessThan(AA_MARK);
   });
 });
 

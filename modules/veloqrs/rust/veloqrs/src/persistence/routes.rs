@@ -1053,10 +1053,18 @@ impl PersistentEngine {
     // Loading
     // ========================================================================
 
-    /// Load route groups from database.
+    /// Load route groups from database. A load that fails leaves the list
+    /// the engine already holds.
     pub(super) fn load_groups(&mut self) -> SqlResult<()> {
-        self.groups.clear();
+        let held = std::mem::take(&mut self.groups);
+        let loaded = self.read_groups();
+        if loaded.is_err() {
+            self.groups = held;
+        }
+        loaded
+    }
 
+    fn read_groups(&mut self) -> SqlResult<()> {
         // Before the rows: a commit landing between the two reads then leaves
         // this engine on newer groups under an older generation, which costs a
         // background regroup its write, never the other way about.
@@ -1767,13 +1775,6 @@ impl PersistentEngine {
     // ========================================================================
     // Group Queries
     // ========================================================================
-
-    /// Get group count from database.
-    pub fn get_group_count(&self) -> u32 {
-        self.db
-            .query_row("SELECT COUNT(*) FROM route_groups", [], |row| row.get(0))
-            .unwrap_or(0)
-    }
 
     /// Get group summaries for the routes screen, from the one assembly the
     /// pooled read uses. A group's sports come from `activities` and fall back
@@ -2789,6 +2790,31 @@ mod tests {
         let mut rows: Vec<(String, String)> = engine.get_all_route_names().into_iter().collect();
         rows.sort();
         rows
+    }
+
+    /// Scenario: the groups table cannot be read when the groups are loaded again.
+    /// Expected behaviour: the load reports the failure and the engine keeps the
+    /// groups it already held, so the route list does not empty.
+    #[test]
+    fn a_failed_group_load_keeps_the_groups_already_held() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
+                 VALUES ('r_1', 'rep_r_1', '[\"a\"]', 'Walk')",
+                [],
+            )
+            .unwrap();
+        engine.load_groups().unwrap();
+        assert_eq!(engine.groups.len(), 1);
+
+        engine
+            .db
+            .execute("ALTER TABLE route_groups RENAME TO route_groups_away", [])
+            .unwrap();
+        assert!(engine.load_groups().is_err());
+        assert_eq!(engine.groups.len(), 1);
     }
 
     /// Scenario: the athlete typed "Walk Route 2" on one loop while another

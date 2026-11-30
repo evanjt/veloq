@@ -1,4 +1,4 @@
-// Comparing two to four rows of a table: the selection a shift-click or a
+// Comparing two to ten rows of a table: the selection a shift-click or a
 // ctrl-click builds, its place in the hash, and the rows of the compare table.
 // Pure, so a test drives it without a browser.
 
@@ -9,7 +9,7 @@ import { fitLines, type Box, type LatLng } from './fit';
 import { clock, km, kmh } from './format';
 import type { Card, Detail } from './feedReads';
 
-export const MAX_COMPARED = 4;
+export const MAX_COMPARED = 10;
 
 export type Selection = { ids: readonly string[]; anchor?: string | null };
 export type Mode = 'single' | 'range' | 'toggle';
@@ -51,7 +51,7 @@ export function writeIds(ids: readonly string[]): string | null {
   return ids.length < 2 ? null : ids.map(encodeURIComponent).join(',');
 }
 
-/** The ids a query value names: no repeats, none empty, at most four. */
+/** The ids a query value names: no repeats, none empty, at most ten. */
 export function readIds(value: string | null): string[] {
   if (!value) return [];
   const ids: string[] = [];
@@ -68,15 +68,42 @@ export function readIds(value: string | null): string[] {
 }
 
 /** The chart and map colour class of the n-th compared activity, from the page's palette. */
-export const compareColour = (at: number) => `line-${at % 4}`;
+export const compareColour = (at: number) => `line-${at % MAX_COMPARED}`;
 
 /** One compared id and the colour class its row, chart line and map track share. */
 export type Compared = { id: string; colour: string };
 
-/** The compared set a selection names: nothing below two, at most four, colours by place. */
+/** The ids past the tenth, which a set leaves out and the page names. */
+export const compareOverflow = (ids: readonly string[]): string[] => ids.slice(MAX_COMPARED);
+
+/** The compared set a selection names: nothing below two, at most ten, colours by place. */
 export function compareSet(ids: readonly string[]): Compared[] {
   if (ids.length < 2) return [];
   return ids.slice(0, MAX_COMPARED).map((id, at) => ({ id, colour: compareColour(at) }));
+}
+
+/** An attempt on a route as the route's attempts answer lists it: its activity and its date in epoch seconds. */
+export type AttemptDate = { activityId: string; date: number };
+
+/**
+ * The ids an attempt is compared with: the activity itself first, then the
+ * `count` most recent attempts on the route before it, newest first. Attempts
+ * after it are left out. Empty when the route holds no attempt for the
+ * activity, or when no attempt comes before it.
+ */
+export function lastAttemptIds(
+  attempts: readonly AttemptDate[],
+  activityId: string,
+  count = 3
+): string[] {
+  const current = attempts.find((attempt) => attempt.activityId === activityId);
+  if (!current) return [];
+  const before = attempts
+    .filter((attempt) => attempt.activityId !== activityId && attempt.date < current.date)
+    .sort((a, b) => b.date - a.date)
+    .slice(0, count)
+    .map((attempt) => attempt.activityId);
+  return before.length === 0 ? [] : [activityId, ...before];
 }
 
 /** A row of a section's pass table or a route's attempt table. */
@@ -262,4 +289,131 @@ export function compareRows(
     );
   }
   return rows.filter((row) => row.cells.some((cell) => cell.text !== null));
+}
+
+/** The address of the compare view for a set of ids, with the elapsed seconds of each when they are passes. */
+export function compareHref(
+  ids: readonly string[],
+  elapsed?: readonly (number | null)[]
+): string | null {
+  const written = writeIds(ids.slice(0, MAX_COMPARED));
+  if (written === null) return null;
+  const times =
+    elapsed && elapsed.some((value) => value != null)
+      ? `&elapsed=${elapsed
+          .slice(0, MAX_COMPARED)
+          .map((value) => (value == null || !Number.isFinite(value) ? '' : String(value)))
+          .join(',')}`
+      : '';
+  return `#/compare?ids=${written}${times}`;
+}
+
+/** The elapsed seconds the address gives each of `count` ids, null where none is given. */
+export function readElapsed(value: string | null, count: number): (number | null)[] {
+  const parts = value ? value.split(',') : [];
+  return Array.from({ length: count }, (_, at) => {
+    const part = parts[at];
+    if (part === undefined || part === '') return null;
+    const number = Number(part);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  });
+}
+
+/** The fields of a stored activity record the compare table reads. */
+export type RecordFacts = {
+  id: string;
+  name: string | null;
+  sportType?: string | null;
+  distance: number | null;
+  movingTime: number | null;
+  elevationGain: number | null;
+  avgHr: number | null;
+  avgPower: number | null;
+  trainingLoad: number | null;
+};
+
+/** The compare table's card for a stored record; an unnamed activity is called by its id. */
+export function cardOfRecord(record: RecordFacts): Card {
+  return {
+    id: record.id,
+    name: record.name?.trim() || record.id,
+    ...(record.sportType ? { sportType: record.sportType } : {}),
+    distance: record.distance,
+    movingTime: record.movingTime,
+    elevationGain: record.elevationGain,
+    avgHr: record.avgHr,
+    avgPower: record.avgPower,
+    trainingLoad: record.trainingLoad,
+  };
+}
+
+/** One compared line of the shared chart as an SVG path in a `width` by `height` plot. */
+export type ComparePath = { id: string; colour: string; d: string };
+
+/**
+ * The compared lines of one series drawn on one pair of axes: the x range runs
+ * from the smallest start to the largest end of the compared activities and the
+ * y range spans every finite value of every line, so a line's height and length
+ * mean the same thing against another's. A gap breaks the line.
+ */
+export function compareLinePaths(
+  lines: readonly (Compared & { data: ChartData })[],
+  axis: 'distance' | 'time',
+  key: string,
+  width: number,
+  height: number
+): ComparePath[] {
+  let xLow = Infinity;
+  let xHigh = -Infinity;
+  let yLow = Infinity;
+  let yHigh = -Infinity;
+  for (const line of lines) {
+    const xs = line.data[axis];
+    const first = xs[0];
+    const last = xs[xs.length - 1];
+    if (first !== undefined && Number.isFinite(first)) xLow = Math.min(xLow, first);
+    if (last !== undefined && Number.isFinite(last)) xHigh = Math.max(xHigh, last);
+    for (const value of line.data.series[key] ?? []) {
+      if (!Number.isFinite(value)) continue;
+      yLow = Math.min(yLow, value);
+      yHigh = Math.max(yHigh, value);
+    }
+  }
+  if (!(xLow <= xHigh) || !(yLow <= yHigh)) return [];
+  const xSpan = xHigh - xLow || 1;
+  const ySpan = yHigh - yLow || 1;
+  const at = (x: number, y: number) =>
+    `${(((x - xLow) / xSpan) * width).toFixed(1)} ${(height - ((y - yLow) / ySpan) * height).toFixed(1)}`;
+  return lines.map((line) => {
+    const values = line.data.series[key] ?? [];
+    const xs = line.data[axis];
+    const parts: string[] = [];
+    let drawing = false;
+    values.forEach((value, index) => {
+      const x = xs[index];
+      if (!Number.isFinite(value) || x === undefined || !Number.isFinite(x)) {
+        drawing = false;
+        return;
+      }
+      const point = at(x, value);
+      const next = values[index + 1];
+      const alone = !drawing && !(next !== undefined && Number.isFinite(next));
+      parts.push(`${drawing ? 'L' : 'M'}${point}`);
+      if (alone) parts.push(`L${point}`);
+      drawing = true;
+    });
+    return { id: line.id, colour: line.colour, d: parts.join('') };
+  });
+}
+
+/** The series the shared chart can draw, in the order its picker lists them. */
+export const COMPARE_SERIES = ['velocity', 'heartrate', 'watts', 'cadence', 'altitude'] as const;
+
+/** The first of `COMPARE_SERIES` that some compared activity holds, or null. */
+export function firstSeries(
+  streams: Readonly<Record<string, ChartData | null | undefined>>
+): (typeof COMPARE_SERIES)[number] | null {
+  return (
+    COMPARE_SERIES.find((key) => Object.values(streams).some((data) => data?.series[key])) ?? null
+  );
 }

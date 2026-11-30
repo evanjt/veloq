@@ -31,12 +31,6 @@ export const VELOQ_WEBVIEW_COMPONENT_NAME = 'VeloqWebView';
 type NativeWebViewComponent = NonNullable<WebViewNativeConfig['component']>;
 
 /**
- * Agreed with `VeloqMap3DWebViewManager.NAME` on Android, a manager no screen mounts now. iOS has
- * no such manager.
- */
-export const VELOQ_MAP3D_WEBVIEW_COMPONENT_NAME = 'VeloqMap3DWebView';
-
-/**
  * Empty on the web, where no component is named, so the library mounts its own
  * and the page keeps its existing tile transport.
  */

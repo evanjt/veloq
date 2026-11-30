@@ -8,7 +8,7 @@
  * field sits in a `search` landmark inside the table's toolbar and reports each keystroke.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { parse, write } from '../../../web/connect/router';
 import { FILTER_PAUSE_MS, useFilterDraft } from '../../../web/connect/useFilterDraft';
@@ -19,6 +19,7 @@ import {
   readFilterText,
   withFilterText,
 } from '../../../web/connect/ui/filterText';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 describe('the filter text in the address', () => {
   it('reads q from the hash and nothing from a hash without it', () => {
@@ -128,7 +129,7 @@ describe('the filter in a table toolbar', () => {
 
   it('sits in the toolbar above the table, not beside the page', () => {
     const root = mount(() => undefined);
-    const bar = root.root.findByProps({ className: 'ui-table-bar' });
+    const bar = root.root.findByProps({ 'data-kit': 'table-bar' });
     expect(bar.findAllByProps({ role: 'search' }).length).toBeGreaterThan(0);
   });
 

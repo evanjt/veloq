@@ -355,8 +355,18 @@ fn a_tile_fetched_under_the_old_segment_is_not_kept_after_the_refresh() {
         Ok(NEXT_PLANET_TILEJSON.to_string())
     });
 
-    veloqrs::basemap::store_fetched(&store, "openfreemap", &old, 12, 2148, 1436, "pbf", &[1; 64])
-        .expect("store");
+    veloqrs::basemap::store_fetched(
+        &store,
+        store.generation(),
+        "openfreemap",
+        &old,
+        12,
+        2148,
+        1436,
+        "pbf",
+        &[1; 64],
+    )
+    .expect("store");
     assert_eq!(
         store.get("openfreemap", 12, 2148, 1436),
         None,
@@ -366,6 +376,7 @@ fn a_tile_fetched_under_the_old_segment_is_not_kept_after_the_refresh() {
     let current = tile_template_for("openfreemap").expect("new template");
     veloqrs::basemap::store_fetched(
         &store,
+        store.generation(),
         "openfreemap",
         &current,
         12,
@@ -440,4 +451,34 @@ fn a_tilejson_naming_a_cleartext_template_is_refused() {
         "a cleartext refresh replaced the held template"
     );
     assert_eq!(tile_template_for("openfreemap").as_deref(), Some(SEPTEMBER));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_fetch_begun_before_a_refresh_is_not_kept_under_the_new_template() {
+    let dir = TempDir::new().expect("tempdir");
+    let _serial = store_at(&dir);
+    planet();
+    resolve_template_at("openfreemap", T0, |_url| Ok(PLANET_TILEJSON.to_string()));
+    let store = veloqrs::basemap::store().expect("store");
+    let began = store.generation();
+
+    resolve_template_at("openfreemap", after_the_interval(), |_url| {
+        Ok(NEXT_PLANET_TILEJSON.to_string())
+    });
+    let current = tile_template_for("openfreemap").expect("new template");
+
+    veloqrs::basemap::store_fetched(
+        &store,
+        began,
+        "openfreemap",
+        &current,
+        12,
+        2148,
+        1438,
+        "pbf",
+        &[3; 64],
+    )
+    .expect("store");
+    assert_eq!(store.get("openfreemap", 12, 2148, 1438), None);
 }

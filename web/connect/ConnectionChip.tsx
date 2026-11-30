@@ -2,9 +2,9 @@
 // The popover asks the session for the browser's stats once a second while it
 // is open, and never asks the phone.
 
-import { ChipButton } from './ui';
+import { ChipButton, PopoverFrame } from './ui';
 import type { ParseKeys } from 'i18next';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -43,49 +43,33 @@ export function ConnectionChip({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const { tone, label } = chipOf(state, failed);
   const live = state.name === 'connected' && !failed && since !== null;
   const phone =
     state.name === 'connected' && state.device ? state.device : t('connectPage.yourPhone');
   const showing = open && live;
 
-  useEffect(() => {
-    if (!showing) return undefined;
-    function outside(event: PointerEvent) {
-      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [showing]);
-
-  function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !showing) return;
-    // The page's own Escape closes the activity, which this one must not do too.
-    event.stopPropagation();
-    setOpen(false);
-    button.current?.focus();
-  }
-
   return (
-    <div id="connection" ref={wrap} className="connection" onKeyDown={onKeyDown}>
-      <ChipButton
-        buttonRef={button}
-        aria-expanded={showing}
-        aria-haspopup="dialog"
-        aria-controls={showing ? 'connection-details' : undefined}
-        disabled={!live}
-        onClick={() => setOpen(!showing)}
+    <div id="connection" className="connection">
+      <PopoverFrame
+        open={showing}
+        onOpenChange={setOpen}
+        label={t('connectPage.connection.heading')}
+        align="end"
+        className="details"
+        trigger={
+          <ChipButton disabled={!live} onClick={() => setOpen(!showing)}>
+            <span className={`dot ${tone}`} aria-hidden="true" />
+            <span id="status" role="status" aria-live="polite" data-state={state.name}>
+              {t(label)}
+            </span>
+          </ChipButton>
+        }
       >
-        <span className={`dot ${tone}`} aria-hidden="true" />
-        <span id="status" role="status" aria-live="polite" data-state={state.name}>
-          {t(label)}
-        </span>
-      </ChipButton>
-      {showing && since !== null ? (
-        <ConnectionDetails session={session} since={since} phone={phone} />
-      ) : null}
+        {since !== null ? (
+          <ConnectionDetails session={session} since={since} phone={phone} />
+        ) : null}
+      </PopoverFrame>
     </div>
   );
 }
@@ -103,12 +87,6 @@ function ConnectionDetails({
   const [facts, setFacts] = useState<Facts | null>(null);
   const [rates, setRates] = useState<Rate[]>([]);
   const [now, setNow] = useState(() => Date.now());
-  const panel = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    panel.current?.focus();
-  }, []);
-
   useEffect(() => {
     let series: Traffic[] = [];
     let alive = true;
@@ -139,14 +117,7 @@ function ConnectionDetails({
 
   const latest = rates[rates.length - 1];
   return (
-    <div
-      id="connection-details"
-      ref={panel}
-      role="dialog"
-      aria-labelledby="connection-title"
-      tabIndex={-1}
-      className="details"
-    >
+    <div id="connection-details">
       <h2 id="connection-title">{t('connectPage.connection.heading')}</h2>
       <h3 id="connection-phone">{phone}</h3>
       <dl>

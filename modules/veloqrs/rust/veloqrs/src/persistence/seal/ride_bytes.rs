@@ -27,6 +27,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::pack::{ENTRY_LIMIT, EntryKind};
+use crate::persistence::activities::census_fetch_mark;
 use crate::persistence::originals::{deflate, original_of};
 
 /// The version of the rows body this build writes.
@@ -368,8 +369,9 @@ pub fn packed_rows(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, Rows
 }
 
 /// What a ride puts in its pack: the original under `original.fit` when one is
-/// kept, then the decoded rows under `streams.bin`. Empty for a key the
-/// library holds nothing for.
+/// kept, then the decoded rows under `streams.bin`, then, for a ride with no
+/// original, a standard file built from those rows under `activity.fit`. Empty
+/// for a key the library holds nothing for.
 ///
 /// # Errors
 ///
@@ -378,15 +380,37 @@ pub fn packed_entries(
     conn: &Connection,
     key: &str,
 ) -> Result<Vec<(EntryKind, Vec<u8>)>, RowsError> {
-    let Some(rows) = packed_rows(conn, key)? else {
+    let Some(ride) = collect_ride(conn, key)? else {
         return Ok(Vec::new());
     };
-    let mut entries = Vec::with_capacity(2);
-    if let Some(original) = original_of(conn, key)? {
-        entries.push((EntryKind::OriginalFit, original));
+    let mut entries = Vec::with_capacity(3);
+    let original = original_of(conn, key)?;
+    if let Some(original) = &original {
+        entries.push((EntryKind::OriginalFit, original.clone()));
     }
-    entries.push((EntryKind::StreamsBin, rows));
+    entries.push((EntryKind::StreamsBin, pack_rows(&ride)?));
+    if original.is_none()
+        && let Some(fit) = super::ride_fit::activity_fit(&ride)
+    {
+        entries.push((EntryKind::ActivityFit, fit));
+    }
     Ok(entries)
+}
+
+/// The recording the library's rows for `key` make, the one the standard file
+/// of a pack is written from. `None` for a key the library holds nothing for,
+/// or whose rows hold no start or no samples.
+///
+/// # Errors
+///
+/// Fails when a table cannot be read.
+pub fn activity_recording_of(
+    conn: &Connection,
+    key: &str,
+) -> Result<Option<crate::fit_recording::FfiRecordingFit>, RowsError> {
+    Ok(collect_ride(conn, key)?
+        .as_ref()
+        .and_then(super::ride_fit::activity_recording))
 }
 
 /// Read a rows entry back into the ride it was packed from.
@@ -509,19 +533,23 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
         )?;
     }
     if let Some(c) = &ride.census {
-        // `fetched_sync_date` is the version this device came away with, so the
-        // next census pull owes the ride only when that version moves. A row a
-        // pull wrote first is marked fetched only when it names the same
-        // version.
+        // `fetched_sync_date` is the version this device came away with, or
+        // `''` when the ride names none, built by the same mark the page
+        // download writes. The next census pull owes the ride only when that
+        // version moves. A row a pull wrote first is marked fetched only when
+        // it names the same version.
         conn.execute(
-            "INSERT INTO activity_census
-                (athlete_id, intervals_id, start_date_local, created, icu_sync_date,
-                 fetched_sync_date, has_latlng, has_series)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)
-             ON CONFLICT(athlete_id, intervals_id) DO UPDATE SET
-                 fetched_sync_date = excluded.fetched_sync_date
-             WHERE activity_census.fetched_sync_date IS NULL
-               AND activity_census.icu_sync_date IS excluded.icu_sync_date",
+            &format!(
+                "INSERT INTO activity_census
+                    (athlete_id, intervals_id, start_date_local, created, icu_sync_date,
+                     fetched_sync_date, has_latlng, has_series)
+                 VALUES (?1, ?2, ?3, ?4, ?5, {mark}, ?6, ?7)
+                 ON CONFLICT(athlete_id, intervals_id) DO UPDATE SET
+                     fetched_sync_date = excluded.fetched_sync_date
+                 WHERE activity_census.fetched_sync_date IS NULL
+                   AND activity_census.icu_sync_date IS excluded.icu_sync_date",
+                mark = census_fetch_mark("?5")
+            ),
             params![
                 c.athlete_id,
                 c.intervals_id,

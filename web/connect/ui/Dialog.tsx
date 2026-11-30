@@ -1,14 +1,11 @@
-// A modal dialog: Tab stays inside it, Escape closes it and focus returns to
-// the control that opened it. A confirm names what it changes through its
+// A modal dialog drawn by the component kit: Tab stays inside it, Escape closes it and focus
+// returns to the control that opened it. A confirm names what it changes through its
 // title and description and offers the change as its action.
 
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Group, Modal } from '@mantine/core';
+import type { KeyboardEvent, ReactNode } from 'react';
 
-import { dialogKey } from './behaviour';
 import { Button, type ButtonVariant } from './Button';
-
-const FOCUSABLE =
-  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export function Dialog(props: {
   open: boolean;
@@ -20,50 +17,28 @@ export function Dialog(props: {
   children?: ReactNode;
   actions?: ReactNode;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const titleId = useId();
-  const descriptionId = useId();
-
-  useEffect(() => {
-    if (!props.open) return undefined;
-    opener.current = document.activeElement as HTMLElement | null;
-    const first = panel.current?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? panel.current)?.focus();
-    return () => opener.current?.focus();
-  }, [props.open]);
-
-  if (!props.open) return null;
-
-  function onKeyDown(event: KeyboardEvent) {
-    const controls = [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
-    if (dialogKey(event, controls, document.activeElement, props.onClose)) event.stopPropagation();
-  }
-
+  // The page's own Escape closes the activity behind, which a dialog's Escape must not do too.
+  const keep = (event: KeyboardEvent) => event.key === 'Escape' && event.stopPropagation();
   return (
-    <div
-      className="ui-dialog-backdrop"
+    <Modal
+      opened={props.open}
+      onClose={props.onClose}
+      title={props.title}
+      centered={props.anchor !== 'top'}
+      yOffset="var(--space-xl)"
+      trapFocus
+      returnFocus
+      closeOnEscape
+      withCloseButton={false}
+      onKeyDown={keep}
       data-anchor={props.anchor}
-      onMouseDown={(event) => event.target === event.currentTarget && props.onClose()}
     >
-      <div
-        ref={panel}
-        className="ui-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={props.description ? descriptionId : undefined}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
-        <h2 id={titleId} className="ui-dialog-title">
-          {props.title}
-        </h2>
-        {props.description ? <p id={descriptionId}>{props.description}</p> : null}
-        {props.children}
-        <div className="ui-dialog-actions">{props.actions}</div>
-      </div>
-    </div>
+      {props.description ? <p>{props.description}</p> : null}
+      {props.children}
+      <Group justify="flex-end" gap="var(--space-sm)" mt="var(--space-md)">
+        {props.actions}
+      </Group>
+    </Modal>
   );
 }
 

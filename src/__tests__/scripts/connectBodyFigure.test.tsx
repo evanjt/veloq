@@ -91,6 +91,20 @@ describe('the body figure', () => {
   });
 });
 
+describe('a chosen muscle', () => {
+  it('marks every shape of it, and no other, with the chosen attribute the stylesheet reads', () => {
+    const root = render({ volumes: [{ slug: 'chest', shade: 3 }], chosen: 'chest' });
+    const marked = shapes(root, 'front').filter((node) => node.props['data-chosen'] !== undefined);
+    expect(marked.length).toBeGreaterThan(0);
+    expect(marked.every((node) => node.props['data-muscle'] === 'chest')).toBe(true);
+    expect(marked.every((node) => String(node.props['data-chosen']) === 'true')).toBe(true);
+    const none = render({ volumes: [{ slug: 'chest', shade: 3 }], chosen: null });
+    expect(shapes(none, 'front').some((node) => node.props['data-chosen'] !== undefined)).toBe(
+      false
+    );
+  });
+});
+
 describe('the legend', () => {
   it('lists untrained, then each step with the most sets it covers', () => {
     expect(shadeLegend([2, 4, 6, 8, 10]).map((step) => step.label)).toEqual([

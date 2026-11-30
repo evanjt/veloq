@@ -18,7 +18,8 @@ import { chooseAction, inform } from '@/shared/ui/dialog';
 import { useTheme } from '@/shared/app';
 import { MapSheetCardCloseSpace } from '@/shared/app/MapSheetCards';
 import { formatDateTime } from '@/shared/format/format';
-import { getActivityColor, getActivityIcon } from '@/shared/activity/activityUtils';
+import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type { ActivityType } from '@/types';
 import { colors, darkColors } from '@/theme';
 import type { activityHeroStats } from '../lib/activityHeroStats';
@@ -47,7 +48,7 @@ export function ActivityPeek({
       name={name}
       nameTestID="activity-detail-name"
       accessory={<MapSheetCardCloseSpace />}
-      icon={{ name: getActivityIcon(activityType), color: getActivityColor(activityType) }}
+      icon={{ name: getActivityIcon(activityType), color: sportMarkColour(activityType, isDark) }}
     />
   );
   return (

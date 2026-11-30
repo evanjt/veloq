@@ -115,6 +115,7 @@ function section(streams: ActivityStreams) {
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
       onExportGpx={() => {}}
+      onExportFit={() => {}}
       heatmapHidden={false}
       onToggleHeatmapHidden={() => {}}
     />

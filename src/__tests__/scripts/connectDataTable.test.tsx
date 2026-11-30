@@ -7,14 +7,19 @@
  * browser hid stays hidden on the next mount.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DataTable, type Column, type TableLabels } from '../../../web/connect/ui/DataTable';
+import { ConnectProvider } from '../../../web/connect/ui/Provider';
 import {
   clickMode,
   keepPresent,
+  MAX_COLUMN_WIDTH,
+  menuTargets,
+  MIN_COLUMN_WIDTH,
   moveActive,
   readHidden,
+  readWidths,
   rowIntent,
   scrollToRow,
   selectRow,
@@ -22,6 +27,7 @@ import {
   toggleColumn,
   visibleWindow,
   writeHidden,
+  writeWidths,
   type TableStorage,
 } from '../../../web/connect/ui/tableModel';
 
@@ -71,14 +77,16 @@ function mount(props: Partial<Parameters<typeof DataTable<Item>>[0]> = {}) {
   let root!: ReactTestRenderer;
   act(() => {
     root = create(
-      <DataTable
-        label="Items"
-        columns={columns}
-        rows={items(10)}
-        rowKey={(row) => row.id}
-        storage={null}
-        {...props}
-      />
+      <ConnectProvider env="test">
+        <DataTable
+          label="Items"
+          columns={columns}
+          rows={items(10)}
+          rowKey={(row) => row.id}
+          storage={null}
+          {...props}
+        />
+      </ConnectProvider>
     );
   });
   return root;
@@ -232,9 +240,9 @@ describe('the data table', () => {
     const bar = root.root.findByProps({ role: 'toolbar' });
     expect(bar.props['aria-label']).toBe('4 selected');
     expect(dataRows(root).filter((row) => row.props['aria-selected']).length).toBe(4);
-    const button = root.root.findAll(
-      (node) => node.type === 'button' && node.children.includes('Export')
-    )[0];
+    const labelOf = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === 'string' ? child : labelOf(child))).join('');
+    const button = bar.findAll((node) => node.type === 'button' && labelOf(node) === 'Export')[0];
     act(() => button.props.onClick());
     expect(run.mock.calls[0][0].map((row: Item) => row.id)).toEqual(['r2', 'r3', 'r4', 'r5']);
     act(() => scroller(root).props.onKeyDown(key('Escape')));
@@ -252,7 +260,7 @@ describe('the data table', () => {
     const root = mount({ rows: items(5000), labels });
     expect(dataRows(root).length).toBeLessThan(100);
     expect(dataRows(root).length).toBeGreaterThan(0);
-    expect(root.root.findByProps({ className: 'ui-table-count' }).children).toEqual(['5000 rows']);
+    expect(root.root.findByProps({ 'data-kit': 'table-count' }).children).toEqual(['5000 rows']);
   });
 
   it('mounts every row of a table at or under the cap', () => {
@@ -390,7 +398,7 @@ describe('the data table', () => {
       )[0];
     act(() => button().props.onClick());
     expect(button().props['aria-expanded']).toBe(true);
-    const chooser = root.root.findByProps({ className: 'ui-table-chooser' });
+    const chooser = root.root.findByProps({ 'data-kit': 'table-chooser' });
     act(() =>
       chooser.props.onKeyDown({
         key: 'Escape',
@@ -460,5 +468,82 @@ describe('the data table cells', () => {
     writeHidden(storage, 'laps', []);
     expect(storedHidden(storage, 'laps')).toEqual([]);
     expect(storedHidden(null, 'laps')).toBeNull();
+  });
+});
+
+describe('the kept column widths', () => {
+  it('keeps the widths of one table, clamped, and ignores a corrupt or foreign store', () => {
+    const storage = memory();
+    expect(readWidths(storage, 'feed')).toEqual({});
+    writeWidths(storage, 'feed', { name: 220, metres: 90 });
+    expect(readWidths(storage, 'feed')).toEqual({ name: 220, metres: 90 });
+    expect(readWidths(storage, 'other')).toEqual({});
+    writeWidths(storage, 'feed', { name: 1, metres: 99999 });
+    expect(readWidths(storage, 'feed')).toEqual({
+      name: MIN_COLUMN_WIDTH,
+      metres: MAX_COLUMN_WIDTH,
+    });
+    storage.data.set('veloq-connect-column-widths:bad', '{not json');
+    expect(readWidths(storage, 'bad')).toEqual({});
+    storage.data.set('veloq-connect-column-widths:odd', '{"name":"wide","metres":null,"x":120}');
+    expect(readWidths(storage, 'odd')).toEqual({ x: 120 });
+    storage.data.set('veloq-connect-column-widths:list', '[120]');
+    expect(readWidths(storage, 'list')).toEqual({});
+    expect(readWidths(null, 'feed')).toEqual({});
+  });
+
+  it('keeps no widths and does not fail when the store refuses a write', () => {
+    expect(() => writeWidths(null, 'feed', { name: 100 })).not.toThrow();
+    const full: TableStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+    };
+    expect(() => writeWidths(full, 'feed', { name: 100 })).not.toThrow();
+  });
+});
+
+describe('which rows a right-click acts on', () => {
+  const order = ['a', 'b', 'c', 'd'];
+
+  it('acts on the row alone when it is not in the selection', () => {
+    expect(menuTargets(['a', 'c'], order, 'b')).toEqual(['b']);
+    expect(menuTargets([], order, 'd')).toEqual(['d']);
+  });
+
+  it('acts on the whole selection, in table order, when the row is in it', () => {
+    expect(menuTargets(['c', 'a'], order, 'c')).toEqual(['a', 'c']);
+    expect(menuTargets(['b'], order, 'b')).toEqual(['b']);
+  });
+});
+
+describe('the resize handles under a renderer with no DOM', () => {
+  it('gives each handle a numeric width from React before any resize', () => {
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <ConnectProvider env="test">
+          <DataTable
+            label="Items"
+            tableId="laps"
+            labels={labels}
+            columns={columns}
+            rows={items(10)}
+            rowKey={(row) => row.id}
+            storage={null}
+          />
+        </ConnectProvider>,
+        { createNodeMock: () => ({}) }
+      );
+    });
+    const handles = root.root.findAll((node) => node.props.role === 'separator');
+    expect(handles).toHaveLength(2);
+    for (const handle of handles) {
+      const now = handle.props['aria-valuenow'];
+      expect(typeof now).toBe('number');
+      expect(now).toBeGreaterThanOrEqual(MIN_COLUMN_WIDTH);
+      expect(now).toBeLessThanOrEqual(MAX_COLUMN_WIDTH);
+    }
   });
 });

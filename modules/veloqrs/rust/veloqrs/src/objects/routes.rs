@@ -205,18 +205,12 @@ impl RouteManager {
         group_ids: Vec<String>,
         coordinates: Vec<f64>,
     ) -> Result<Vec<LiveRouteOverlap>, VeloqError> {
+        let track = recorded_fixes(&coordinates)?;
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 with_reader(|conn| {
                     let config =
                         crate::persistence::settings::match_config_from(conn).unwrap_or_default();
-                    let track: Vec<crate::GpsPoint> = coordinates
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .filter(|&&[lat, lng]| crate::net::types::is_recorded_fix(lat, lng))
-                        .map(|&[lat, lng]| crate::GpsPoint::new(lat, lng))
-                        .collect();
                     group_ids
                         .into_iter()
                         .map(|group_id| {
@@ -348,6 +342,43 @@ impl RouteManager {
             slot,
         )
         .await
+    }
+}
+
+/// The recorded fixes of a flat `[lat, lng, lat, lng, ...]` line. An odd length
+/// is a caller that lost a value, so it is refused rather than measured with
+/// its last coordinate dropped.
+fn recorded_fixes(coordinates: &[f64]) -> Result<Vec<crate::GpsPoint>, VeloqError> {
+    let (pairs, rest) = coordinates.as_chunks::<2>();
+    if !rest.is_empty() {
+        return Err(VeloqError::ParseError {
+            msg: format!(
+                "the live line has {} values, which is not whole lat/lng pairs",
+                coordinates.len()
+            ),
+        });
+    }
+    Ok(pairs
+        .iter()
+        .filter(|&&[lat, lng]| crate::net::types::is_recorded_fix(lat, lng))
+        .map(|&[lat, lng]| crate::GpsPoint::new(lat, lng))
+        .collect())
+}
+
+#[cfg(test)]
+mod recorded_fixes_tests {
+    use super::*;
+
+    #[test]
+    fn an_odd_trailing_value_is_refused_not_dropped() {
+        assert!(recorded_fixes(&[46.5, 6.6, 46.6]).is_err());
+    }
+
+    #[test]
+    fn placeholder_and_whole_pairs_are_handled() {
+        assert!(recorded_fixes(&[]).unwrap().is_empty());
+        let fixes = recorded_fixes(&[0.0, 0.0, 46.5, 6.6]).unwrap();
+        assert_eq!(fixes.len(), 1);
     }
 }
 

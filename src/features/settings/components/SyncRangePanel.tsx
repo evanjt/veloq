@@ -13,7 +13,6 @@ import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { isExtendedFetchRunning } from '@/shared/app/extendedFetch';
 import { useTrackStage } from '@/shared/native/useSyncStatus';
 import { useLibraryCoverage } from '@/shared/native/useLibraryCoverage';
-import { useBackfillDayShare } from '../hooks/useBackfillDayShare';
 import { historyConfirmCopy } from '../lib/historyGate';
 import { committedStart } from '../lib/committedStart';
 import { rangeProgress } from '../lib/rangeProgress';
@@ -41,7 +40,6 @@ export function SyncRangePanel() {
   // --- Data range state ---
   const { cacheStats, syncDateRange } = useActivityBoundsCache();
   const { data: apiOldestDate } = useOldestActivityDate();
-  const dayShare = useBackfillDayShare();
 
   const syncOldest = useSyncDateRange((s) => s.oldest);
   const isFetchingExtended = useSyncDateRange((s) => isExtendedFetchRunning(s.extendedFetch));
@@ -100,8 +98,8 @@ export function SyncRangePanel() {
   // athlete is never held behind a number the app cannot produce.
   const estimate = useHistoryRangeEstimate(proposedStart, cachedStartDate);
   const cost = useMemo(
-    () => (estimate ? historyConfirmCopy(estimate.count, dayShare) : null),
-    [estimate, dayShare]
+    () => (estimate ? historyConfirmCopy(estimate.count, estimate.days) : null),
+    [estimate]
   );
 
   const confirm = useCallback(() => {

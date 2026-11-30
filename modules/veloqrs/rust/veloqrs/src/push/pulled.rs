@@ -372,6 +372,35 @@ mod tests {
         assert_eq!(posted_runs(KEY), 0);
     }
 
+    /// Scenario: on a platform whose extension delivers every entry it is
+    /// handed, a webhook run answers with repeat false.
+    ///
+    /// Expected behaviour: the entry is still recorded as posted, so the pull
+    /// that follows does not announce the ride a second time.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_webhook_whose_platform_always_delivers_is_recorded_as_posted() {
+        let _guard = serial_global_state();
+        let _tmp = engine_with(r#"{"enabled":true}"#);
+        let install = crate::persistence::engine_install();
+        store_stub("i900", "7001");
+
+        let json = super::super::settle_with(
+            false,
+            install,
+            "i900",
+            crate::push::runs::PushRunOutcome::Posted,
+            None,
+            super::super::Entry {
+                title: "Route PR".into(),
+                body: "Hill".into(),
+            },
+        );
+        assert!(!json.contains("repeat"), "{json}");
+
+        assert!(!announce_pulled_ride(install, KEY, "Morning Ride"));
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn another_garmin_ride_is_announced_on_its_own() {

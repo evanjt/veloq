@@ -16,6 +16,7 @@
       "supportsTablet": true,
       "requireFullScreen": true,
       "bundleIdentifier": "com.veloq.app",
+      "associatedDomains": ["webcredentials:veloq.fit"],
       "buildNumber": "31",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "en-AU",

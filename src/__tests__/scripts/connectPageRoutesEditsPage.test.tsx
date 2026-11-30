@@ -7,13 +7,21 @@
  * shows the engine's text with no further read.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ManageActivity } from '../../../web/connect/pages/ActivityPage';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
 import type { Route } from '../../../web/connect/router';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
+import { createWithKit as create } from '../__shared__/connectKit';
+
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
+
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 
 const SECTION = {
   id: 's1',
@@ -69,13 +77,16 @@ const WRITES = new Set([
   'route.excludeActivity',
   'route.includeActivity',
   'heatmap.setHidden',
+  'section.merge',
+  'section.restore',
+  'section.editBounds',
 ]);
 
 /**
  * A held write stays out until `release` answers it: `null` for an ok, a text
  * for the engine's refusal.
  */
-function fakeSession(refuse?: string, hold = false) {
+function fakeSession(refuse?: string, hold = false, candidates: unknown[] = []) {
   const reads: string[] = [];
   const writes: [string, unknown][] = [];
   const named = { name: SECTION.name };
@@ -90,6 +101,7 @@ function fakeSession(refuse?: string, hold = false) {
       if (refuse) throw new Error(refuse);
       writes.push([method, params]);
       if (method === 'section.rename') named.name = (params as { name: string }).name;
+      if (method === 'section.merge') return { sectionId: 's1', departed: [] };
       return { ok: true };
     }
     reads.push(method);
@@ -104,7 +116,13 @@ function fakeSession(refuse?: string, hold = false) {
           hasMoreSections: false,
         };
       case 'section.detail':
-        return { ...SECTION_DETAIL, section: { ...SECTION, name: named.name } };
+        return {
+          ...SECTION_DETAIL,
+          section: { ...SECTION, name: named.name },
+          mergeCandidates: candidates,
+        };
+      case 'section.mergePreview':
+        return { dropped: [], lapsRemeasured: 0 };
       case 'route.detail':
         return ROUTE_DETAIL;
       case 'route.attempts':
@@ -160,7 +178,6 @@ async function mount(element: React.ReactElement) {
   return root;
 }
 
-const sectionRoute: Route = { screen: 'section', id: 's1', query: [] };
 const routeRoute: Route = { screen: 'route', id: 'r1', query: [] };
 
 /** The button whose label is the translation key, as no catalogue is loaded here. */
@@ -179,7 +196,23 @@ async function press(root: ReactTestRenderer, key: string) {
   await settle();
 }
 
+async function openManage(root: ReactTestRenderer) {
+  const trigger = root.root
+    .findByProps({ id: 'route-header' })
+    .findAll((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')[0]!;
+  await act(async () => trigger.props.onClick());
+  const manage = root.root.findAll(
+    (node) =>
+      node.type === 'button' &&
+      node.props.role === 'menuitem' &&
+      node.findAll((n) => n.children.includes('connectPage.activity.manage')).length > 0
+  )[0]!;
+  await act(async () => manage.props.onClick());
+  await settle();
+}
+
 async function rename(root: ReactTestRenderer, name: string) {
+  await openManage(root);
   const input = root.root.findByProps({ className: 'rename' }).findByType('input');
   await act(async () => {
     input.props.onChange({ currentTarget: { value: name } });
@@ -204,82 +237,6 @@ async function selectRow(root: ReactTestRenderer, id: string) {
 }
 
 const count = (reads: string[], method: string) => reads.filter((r) => r === method).length;
-
-describe('the section pane edits', () => {
-  it('sends each edit and reads the detail again after each ok', async () => {
-    const { phone, reads, writes } = fakeSession();
-    const root = await mount(phone.wrap(<RoutesPage route={sectionRoute} />));
-    expect(count(reads, 'section.detail')).toBe(1);
-
-    await rename(root, 'Climb');
-    await press(root, 'connectPage.routes.lift');
-    await press(root, 'connectPage.routes.enabled');
-    await press(root, 'connectPage.routes.actionAccept');
-    await press(root, 'connectPage.routes.actionExcludePass');
-    await press(root, 'connectPage.routes.actionInclude');
-
-    expect(writes).toEqual([
-      ['section.rename', { id: 's1', name: 'Climb' }],
-      ['section.setLift', { id: 's1', isLift: true }],
-      ['section.disable', { id: 's1' }],
-      ['section.accept', { id: 's1' }],
-      ['section.excludeActivity', { id: 's1', activityId: 'p1' }],
-      ['section.includeActivity', { id: 's1', activityId: 'gone1' }],
-    ]);
-    expect(count(reads, 'section.detail')).toBe(1 + writes.length);
-    root.unmount();
-  });
-
-  it('shows the engine refusal and does not read again', async () => {
-    const { phone, reads } = fakeSession('that name is already used');
-    const root = await mount(phone.wrap(<RoutesPage route={sectionRoute} />));
-    await rename(root, 'Climb');
-    const alerts = root.root.findAll((node) => node.props.role === 'alert');
-    expect(alerts.map((node) => node.children)).toContainEqual(['that name is already used']);
-    expect(count(reads, 'section.detail')).toBe(1);
-    root.unmount();
-  });
-});
-
-describe('the optimistic section rename', () => {
-  const heading = (root: ReactTestRenderer) =>
-    root.root
-      .findAll((node) => node.type === 'h3' && node.props.className === 'panel-title')[0]
-      .children.join('');
-
-  it('shows the new name while the write is out, and the old one again when the phone refuses', async () => {
-    const { phone, reads, held } = fakeSession(undefined, true);
-    const root = await mount(phone.wrap(<RoutesPage route={sectionRoute} />));
-    expect(heading(root)).toBe('Col');
-
-    await rename(root, 'Climb');
-    expect(heading(root)).toBe('Climb');
-
-    await act(async () => {
-      held.release('that name is already used');
-    });
-    await settle();
-    expect(heading(root)).toBe('Col');
-    expect(
-      root.root.findAll((node) => node.props.role === 'alert').map((node) => node.children)
-    ).toContainEqual(['that name is already used']);
-    expect(count(reads, 'section.detail')).toBe(1);
-    root.unmount();
-  });
-
-  it('keeps the new name once the phone answers, and reads the detail again', async () => {
-    const { phone, reads, held } = fakeSession(undefined, true);
-    const root = await mount(phone.wrap(<RoutesPage route={sectionRoute} />));
-    await rename(root, 'Climb');
-    await act(async () => {
-      held.release(null);
-    });
-    await settle();
-    expect(heading(root)).toBe('Climb');
-    expect(count(reads, 'section.detail')).toBe(2);
-    root.unmount();
-  });
-});
 
 describe('the route pane edits', () => {
   beforeAll(() => {

@@ -540,6 +540,10 @@ const RECORD_INTERNAL_SETTINGS: &[&str] = &[
     "__export_privacy_radius_m",
     "__stream_retention_days",
     "__auto_backup_enabled",
+    // An absent key reads as on, so a restore that dropped a switch the
+    // athlete turned off would write the library to that destination again.
+    "__backup_icloud_enabled",
+    "__backup_folder_off",
     super::settings_keys::GARMIN_CONNECTOR_ENABLED,
     super::settings_keys::THRESHOLD_OVERRIDES,
 ];
@@ -1048,6 +1052,17 @@ mod tests {
             .chain(crate::net::garmin_auto_swap::SETTING_KEYS)
         {
             assert!(!super::is_record_setting(key), "{key} travelled");
+        }
+    }
+
+    /// Scenario: the athlete switched off the iCloud destination and the
+    /// device copy, then restores onto a new install, where an absent key
+    /// reads as on.
+    /// Expected behaviour: both switches travel in a record.
+    #[test]
+    fn the_backup_destination_switches_travel() {
+        for key in ["__backup_icloud_enabled", "__backup_folder_off"] {
+            assert!(super::is_record_setting(key), "{key} stayed behind");
         }
     }
 

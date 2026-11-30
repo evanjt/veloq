@@ -97,12 +97,17 @@ impl PersistentEngine {
         decisions.forced.sort();
         decisions.forced.dedup();
 
-        // Both rows become user-owned by the merge: land resolved names on
-        // the rows before the transaction borrows the connection.
-        self.adopt_corridor_name(primary_id);
-        self.adopt_corridor_name(secondary_id);
+        // Both rows become user-owned by the merge: resolved names land on
+        // the rows inside the transaction, so a failed merge keeps the intents.
+        let adoptions: Vec<_> = [primary_id, secondary_id]
+            .into_iter()
+            .filter_map(|id| self.resolved_corridor_adoption(id).map(|a| (id, a)))
+            .collect();
 
         let tx = self.db.unchecked_transaction()?;
+        for (id, adoption) in &adoptions {
+            self.write_corridor_adoption(id, adoption)?;
+        }
 
         // Inherit name from secondary if primary has no user-set name
         let primary_name: Option<String> = tx
@@ -252,20 +257,22 @@ impl PersistentEngine {
 
         let distance = tracematch::matching::calculate_route_distance(&points);
 
-        let (mut min_lat, mut max_lat, mut min_lng, mut max_lng) =
-            (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-        for p in &points {
-            min_lat = min_lat.min(p.latitude);
-            max_lat = max_lat.max(p.latitude);
-            min_lng = min_lng.min(p.longitude);
-            max_lng = max_lng.max(p.longitude);
-        }
+        let Some(bounds) = tracematch::Bounds::from_points(&points) else {
+            return;
+        };
 
         let _ = self.db.execute(
             "UPDATE sections SET distance_meters = ?,
              bounds_min_lat = ?, bounds_max_lat = ?, bounds_min_lng = ?, bounds_max_lng = ?
              WHERE id = ?",
-            rusqlite::params![distance, min_lat, max_lat, min_lng, max_lng, section_id],
+            rusqlite::params![
+                distance,
+                bounds.min_lat,
+                bounds.max_lat,
+                bounds.min_lng,
+                bounds.max_lng,
+                section_id
+            ],
         );
     }
 }

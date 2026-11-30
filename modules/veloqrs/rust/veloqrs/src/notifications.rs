@@ -556,6 +556,36 @@ pub fn pick_highlight(
 /// The smallest FTP step, in watts, that is a milestone.
 const MIN_FTP_STEP_WATTS: i32 = 5;
 
+/// Whether this activity is the earliest of its sport family on its day, by
+/// start time and then id. A step is judged per day, so only that activity can
+/// carry it; the day's other rides or runs would announce the same step again.
+fn is_first_of_family_on_day(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    sport: &str,
+    day_start: i64,
+) -> bool {
+    let same_family = |other: &str| {
+        (crate::sport::is_cycling(sport) && crate::sport::is_cycling(other))
+            || (crate::sport::is_running(sport) && crate::sport::is_running(other))
+            || (crate::sport::is_swimming(sport) && crate::sport::is_swimming(other))
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT activity_id, sport_type FROM activity_metrics \
+         WHERE date >= ? AND date < ? ORDER BY date, activity_id",
+    ) else {
+        return true;
+    };
+    let Ok(rows) = stmt.query_map([day_start, day_start + 86_400], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) else {
+        return true;
+    };
+    rows.flatten()
+        .find(|(_, other)| same_family(other))
+        .is_none_or(|(first, _)| first == activity_id)
+}
+
 /// The fitness step an activity caused, read from committed rows.
 ///
 /// A step is the activity's own: FTP counts only on the ride whose day first
@@ -564,6 +594,8 @@ const MIN_FTP_STEP_WATTS: i32 = 5;
 /// ride whose day holds the snapshot that improved it. A later ride sees the
 /// same standing step and finds no crossing, so one step is announced once.
 /// FTP is judged for cycling, running pace for runs and swim pace for swims.
+/// Of several activities of one sport family on the crossing day, the earliest
+/// carries the step.
 pub fn fitness_milestone_pooled(
     conn: &rusqlite::Connection,
     activity_id: &str,
@@ -577,6 +609,10 @@ pub fn fitness_milestone_pooled(
         )
         .ok()?;
     let day = chrono::DateTime::from_timestamp(date, 0)?.date_naive();
+    let day_start = day.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
+    if !is_first_of_family_on_day(conn, activity_id, &sport, day_start) {
+        return None;
+    }
 
     if crate::sport::is_cycling(&sport) {
         let on = fitness::ftp_trend_to(conn, &day.format("%Y-%m-%d").to_string());
@@ -621,15 +657,16 @@ pub fn fitness_milestone_pooled(
     } else {
         return None;
     };
-    let day_start = day.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
     let trend = fitness::pace_trend_through(conn, family, day_start + 86_399);
     let snapshot = trend.latest_date? as i64;
     if snapshot < day_start {
         return None;
     }
     let seconds = (trend.delta_seconds? * factor).round() as i64;
-    let percent = trend.gain_percent?.round() as i64;
-    (seconds > 0 && percent > 0).then(|| Highlight::PaceMilestone {
+    // The arrow is the engine's one judgement of whether pace moved: a gain
+    // inside the trend table's deadband reads flat and is not announced.
+    let improved = trend.glyph.as_deref() == Some("↑");
+    (seconds > 0 && improved).then(|| Highlight::PaceMilestone {
         delta: format!("{seconds}{unit}"),
     })
 }
@@ -722,7 +759,7 @@ pub fn resolve_highlight_pooled(
         activity_id,
         &names,
     );
-    let sport = crate::persistence::sections::queries::pooled::sport_of_activity(conn, activity_id);
+    let sport = crate::persistence::activities::pooled::activity_sport(conn, activity_id);
     let prs = section_prs_from(&sections, activity_id, |id| {
         crate::persistence::fitness::performances::pooled::section_performances(
             conn,

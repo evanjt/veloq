@@ -12,8 +12,9 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { colors, darkColors, spacing, typography } from '@/theme';
+import { formatPullMonth } from '@/shared/net/garminPullKey';
 
-import { formatPullMonth, garminPullLine, offersPullNow } from '../lib/garminPullLine';
+import { garminPullLine, offersPullNow, offersRetryGivenUp } from '../lib/garminPullLine';
 import { useGarminPull } from '../hooks/useGarminPull';
 import { Button, Row } from '@/shared/ui';
 import { ExperimentalOnly } from './ExperimentalOnly';
@@ -32,7 +33,7 @@ export function GarminPullRow({ isDark }: GarminPullRowProps) {
 
 function GarminPullRowBody({ isDark }: GarminPullRowProps) {
   const { t, i18n } = useTranslation();
-  const { pull, pullNow } = useGarminPull();
+  const { pull, pullNow, retryGivenUp } = useGarminPull();
   if (!pull) return null;
 
   const line = garminPullLine(pull, i18n.language);
@@ -41,6 +42,7 @@ function GarminPullRowBody({ isDark }: GarminPullRowProps) {
     pull.reachedMonth
       ? t('garmin.pullReached', { month: formatPullMonth(pull.reachedMonth, i18n.language) })
       : null,
+    pull.givenUp > 0 ? t('garmin.pullGivenUp', { count: pull.givenUp }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -76,6 +78,15 @@ function GarminPullRowBody({ isDark }: GarminPullRowProps) {
         >
           {detail}
         </Text>
+        {offersRetryGivenUp(pull) ? (
+          <Button
+            testID="settings-garmin-pull-retry"
+            label={t('garmin.pullRetry')}
+            onPress={retryGivenUp}
+            variant="ghost"
+            size="sm"
+          />
+        ) : null}
       </View>
     </Row>
   );

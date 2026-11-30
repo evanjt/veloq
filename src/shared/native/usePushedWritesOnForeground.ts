@@ -34,7 +34,6 @@ export function usePushedWritesOnForeground(): void {
     queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.sections.all });
-    queryClient.invalidateQueries({ queryKey: queryKeys.athleteSummary.all });
   }, [queryClient]);
 
   useForeground(take);

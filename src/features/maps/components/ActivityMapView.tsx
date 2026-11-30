@@ -148,8 +148,6 @@ interface ActivityMapViewProps {
   onStyleChange?: ((style: MapStyleType) => void) | undefined;
   /** Called when attribution text changes (due to style or viewport change) */
   onAttributionChange?: ((attribution: string) => void) | undefined;
-  /** Buttons the control column draws, so a parent drawing text beside it reserves only their width. */
-  onControlCountChange?: ((count: number) => void) | undefined;
   /** Enable section creation mode */
   creationMode?: boolean | undefined;
   /** Current section creation state (parent-controlled) */
@@ -214,7 +212,6 @@ export const ActivityMapView = memo(function ActivityMapView({
   on3DModeChange,
   onStyleChange,
   onAttributionChange,
-  onControlCountChange,
   creationMode = false,
   creationState: externalCreationState,
   creationError,
@@ -591,9 +588,6 @@ export const ActivityMapView = memo(function ActivityMapView({
     hasRoute,
     enableFullscreen,
   });
-  useEffect(() => {
-    onControlCountChange?.(controlCount);
-  }, [controlCount, onControlCountChange]);
   // The key sits opposite the control column, at the same height.
   const { top: keyTop, footprint: controlFootprint } = useMapControlColumn(height, controlCount);
   // The track is fitted to what the header, the column and the hero's overlay leave visible.

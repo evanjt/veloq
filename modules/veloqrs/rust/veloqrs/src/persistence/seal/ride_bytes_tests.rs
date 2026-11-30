@@ -49,7 +49,7 @@ fn seed_synced_ride(engine: &PersistentEngine, key: &str, sync_date: &str) {
             (activity_id, track_data, point_count, elevation_source,
              elevation_settled_version, elevation_state, elevation_attempts)
          VALUES (?1, ?2, 50, 2, 'v7', 1, 3)",
-        params![key, codec::encode_polyline(&points)],
+        params![key, codec::serialize_track_points(&points)],
     )
     .unwrap();
     db.execute(
@@ -159,7 +159,10 @@ fn a_ride_with_no_original_packs_its_rows_and_a_ride_with_one_packs_both() {
     let fit = seed_imported_ride(&engine, "src-imp-1");
 
     let synced = packed_entries(&engine.db, "i100").unwrap();
-    assert_eq!(kinds(&synced), vec![EntryKind::StreamsBin]);
+    assert_eq!(
+        kinds(&synced),
+        vec![EntryKind::StreamsBin, EntryKind::ActivityFit]
+    );
 
     let imported = packed_entries(&engine.db, "src-imp-1").unwrap();
     assert_eq!(
@@ -169,6 +172,46 @@ fn a_ride_with_no_original_packs_its_rows_and_a_ride_with_one_packs_both() {
     assert_eq!(imported[0].1, fit);
 
     assert_eq!(packed_entries(&engine.db, "i-unknown").unwrap().len(), 0);
+}
+
+fn fit_entry(entries: &[(EntryKind, Vec<u8>)]) -> &[u8] {
+    &entries
+        .iter()
+        .find(|(kind, _)| *kind == EntryKind::ActivityFit)
+        .expect("a standard file entry")
+        .1
+}
+
+#[test]
+fn the_standard_file_decodes_to_the_rides_points_and_start() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let entries = packed_entries(&engine.db, "i100").unwrap();
+
+    let activity = crate::fit::parse_fit_activity(fit_entry(&entries)).unwrap();
+
+    assert_eq!(activity.samples.len(), 50);
+    assert_eq!(activity.start_unix, 1_699_950_000);
+    let first = activity.samples[0].position.expect("a fix");
+    assert!((first.0 - 46.2).abs() < 1e-5 && (first.1 - 7.35).abs() < 1e-5);
+    assert_eq!(activity.samples[1].heart_rate, Some(101.0));
+    assert_eq!(activity.samples[49].timestamp - activity.start_unix, 49);
+}
+
+#[test]
+fn a_ride_with_no_points_and_no_time_packs_no_standard_file() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    for table in ["gps_tracks", "time_streams", "activity_streams"] {
+        engine
+            .db
+            .execute(&format!("DELETE FROM {table}"), [])
+            .unwrap();
+    }
+
+    let entries = packed_entries(&engine.db, "i100").unwrap();
+
+    assert_eq!(kinds(&entries), vec![EntryKind::StreamsBin]);
 }
 
 #[test]
@@ -254,6 +297,29 @@ fn a_restored_ride_is_owed_by_a_census_pull_only_when_its_version_moved() {
     assert_eq!(census_owed(&target), 0);
 
     census_pull(&mut target, "i100", "2023-11-14T10:05:00Z");
+    assert_eq!(census_owed(&target), 0);
+
+    census_pull(&mut target, "i100", "2023-11-15T09:00:00Z");
+    assert_eq!(census_owed(&target), 1);
+}
+
+#[test]
+fn a_restored_ride_that_names_no_version_is_not_owed_until_one_appears() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    source
+        .db
+        .execute(
+            "UPDATE activity_census SET icu_sync_date = NULL, fetched_sync_date = NULL
+             WHERE intervals_id = 'i100'",
+            [],
+        )
+        .unwrap();
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let mut target = engine();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
     assert_eq!(census_owed(&target), 0);
 
     census_pull(&mut target, "i100", "2023-11-15T09:00:00Z");
@@ -377,5 +443,94 @@ fn bytes_this_build_cannot_read_are_refused_by_name() {
     assert!(matches!(
         unpack_rows(&deflate_rows(&trailing).unwrap()),
         Err(RowsError::Damaged(_))
+    ));
+}
+
+fn export_privacy(engine: &PersistentEngine, lat: f64, lng: f64, radius_m: f64) {
+    use crate::persistence::settings_keys as keys;
+    for (key, value) in [
+        (keys::EXPORT_HOME_LAT, lat),
+        (keys::EXPORT_HOME_LNG, lng),
+        (keys::EXPORT_PRIVACY_RADIUS_M, radius_m),
+    ] {
+        engine.set_setting(key, &value.to_string()).unwrap();
+    }
+}
+
+fn exported_fit(engine: &PersistentEngine, key: &str) -> crate::persistence::export::ActivityFit {
+    crate::persistence::export::activity_fit_file_from(&engine.db, key).unwrap()
+}
+
+#[test]
+fn the_exported_file_is_the_one_the_seal_packs_when_no_trim_is_set() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let packed = packed_entries(&engine.db, "i100").unwrap();
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("a ride with rows exports");
+    };
+
+    assert_eq!(file.content, fit_entry(&packed));
+    assert_eq!(file.filename, "Lake_loop.fit");
+}
+
+#[test]
+fn the_exported_file_is_cut_where_the_gpx_is_cut_by_the_privacy_trim() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("the trim leaves a track");
+    };
+    let gpx = crate::persistence::export::activity_gpx_file_from(&engine.db, "i100").unwrap();
+    let crate::persistence::export::ActivityGpx::Ready(gpx) = gpx else {
+        panic!("the trim leaves a track");
+    };
+
+    let activity = crate::fit::parse_fit_activity(&file.content).unwrap();
+    assert_eq!(
+        activity.samples.len(),
+        gpx.content.matches("<trkpt").count()
+    );
+    assert_eq!(activity.samples.len(), 48);
+    assert_eq!(activity.start_unix, 1_699_950_002);
+    assert_eq!(activity.samples[0].timestamp, activity.start_unix);
+    let first = activity.samples[0].position.expect("a fix");
+    assert!((first.0 - 46.202).abs() < 1e-5);
+    assert_eq!(activity.samples[47].timestamp - activity.start_unix, 47);
+}
+
+#[test]
+fn a_trim_that_covers_the_whole_track_leaves_no_file() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    export_privacy(&engine, 46.225, 7.35, 50_000.0);
+
+    assert!(matches!(
+        exported_fit(&engine, "i100"),
+        crate::persistence::export::ActivityFit::TrimmedAway
+    ));
+}
+
+#[test]
+fn a_ride_with_no_rows_exports_no_file() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    for table in ["gps_tracks", "time_streams", "activity_streams"] {
+        engine
+            .db
+            .execute(&format!("DELETE FROM {table}"), [])
+            .unwrap();
+    }
+
+    assert!(matches!(
+        exported_fit(&engine, "i100"),
+        crate::persistence::export::ActivityFit::NoRows
+    ));
+    assert!(matches!(
+        exported_fit(&engine, "i-unknown"),
+        crate::persistence::export::ActivityFit::NoRows
     ));
 }

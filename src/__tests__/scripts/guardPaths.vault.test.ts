@@ -255,10 +255,51 @@ describe('the guard list', () => {
         'lint:connect-contrast',
         'lint:connect-css',
         'lint:connect-css-elements',
+        'lint:connect-mantine',
         'lint:engine-surface',
         ...SCOPED_STYLE_GUARDS,
       ].sort()
     );
+  });
+
+  it('names only path prefixes that match a tracked file', () => {
+    const listed = spawnSync(process.execPath, [RUNNER, '--json', '--set', 'all'], {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    });
+    const tracked = spawnSync('git', ['ls-files'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+      maxBuffer: 64 * 1024 * 1024,
+    }).stdout.split('\n');
+    const dead = (JSON.parse(listed.stdout) as Guard[]).flatMap((g) =>
+      (g.paths ?? [])
+        .filter((prefix) => !tracked.some((file) => file.startsWith(prefix)))
+        .map((prefix) => `${g.name}: ${prefix}`)
+    );
+    expect(dead).toEqual([]);
+  });
+
+  it('runs the engine-facing guards for a landing that touches only a feature file', async () => {
+    const r = spawnSync(process.execPath, [RUNNER, '--json', '--set', 'land'], {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    });
+    const { planGuards } = await loadPlanner();
+    const { run } = planGuards(JSON.parse(r.stdout) as Guard[], ['src/features/routes/x.ts']);
+    const names = run.map((g) => g.name);
+    for (const name of [
+      'check:bindings-fresh',
+      'ffi:reach',
+      'ffi:client-reach',
+      'ffi:orphans:check',
+      'lint:engine-surface',
+    ]) {
+      expect(names).toContain(name);
+    }
   });
 
   it('leaves only whole-tree style, build and environment guards running on a documentation landing', async () => {

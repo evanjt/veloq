@@ -315,6 +315,25 @@ describe('on iPhone', () => {
     expect(mockFiles.get('file:///cache/restore.zip')).toEqual(MOCK_ZIP_BYTES);
   });
 
+  it('keeps waiting for iCloud when the clock jumps past the wait in one tick, as a suspension does', async () => {
+    jest.useFakeTimers();
+    try {
+      const name = 'veloq-2026-06-10T08-00-00-000Z.zip';
+      mockCloud.dirs.add('/Veloq');
+      mockCloud.files.set(`/Veloq/${name}`, MOCK_ZIP_BYTES);
+      mockCloud.availability = [false, false];
+
+      const listed = icloudBackend.listBackups();
+      await jest.advanceTimersByTimeAsync(0);
+      jest.setSystemTime(Date.now() + 60 * 60 * 1_000);
+      await jest.advanceTimersByTimeAsync(1_000);
+
+      await expect(listed).resolves.toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   describe('sealed pack objects beside the record', () => {
     const PACK_BYTES = new Uint8Array([9, 8, 7, 6, 5]);
     const PACK = 'veloq-pack-abcd-2024-05.sealed';

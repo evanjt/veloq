@@ -77,7 +77,8 @@ export const TASKS: Task[] = [
     id: 'sections-to-review',
     question: 'Which sections are waiting for my review?',
     steps: [{ click: link('#/sections') }],
-    answer: '#sections-page button.ui-button-primary, #sections-list button[disabled]',
+    answer:
+      '#sections-page button[data-kit=button][data-variant=primary], #sections-list button[disabled]',
     answerName: 'the "Accept all (N to review)" button',
   },
   {
@@ -87,9 +88,9 @@ export const TASKS: Task[] = [
       { click: link('#/sections') },
       { click: row('#sections') },
       { click: '#sections-selection a.section-open' },
-      { click: '#section-body [role="tab"]', text: 'Merge' },
+      { click: '#detail-body [role="tab"]', text: 'Merge' },
     ],
-    answer: '#section-body table',
+    answer: '#detail-body table',
     answerName: 'the Merge tab of one section; no page lists candidates across sections',
   },
   {
@@ -127,7 +128,7 @@ export const TASKS: Task[] = [
       { click: row('#sections') },
       { click: '#sections-selection a.section-open' },
     ],
-    answer: '#section-body #panel-time figure',
+    answer: '#detail-chart figure',
     answerName: 'the section page: facts, stats and the Over time chart',
   },
   {
@@ -163,8 +164,8 @@ export const TASKS: Task[] = [
     id: 'recent-records',
     question: 'Did I set any records recently?',
     steps: [{ click: link('#/insights') }],
-    answer: '#recent-records',
-    answerName: 'the Recent records table (the Section records card is above it)',
+    answer: '#insight-cards [data-group="section_pr"]',
+    answerName: 'the Section records cards on the Insights page',
   },
   {
     id: 'update-ftp',
@@ -201,7 +202,7 @@ export const TASKS: Task[] = [
     id: 'route-progress',
     question: 'Am I improving on my most ridden route?',
     steps: [{ click: link('#/routes') }, { click: row('#routes-list') }],
-    answer: '#routes-detail #panel-time figure',
+    answer: '#detail-chart figure',
     answerName: 'the route page: Over time chart and attempts',
   },
 ];

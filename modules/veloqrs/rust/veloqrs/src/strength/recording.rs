@@ -68,9 +68,9 @@ impl From<rusqlite::Error> for FinishError {
 
 impl PersistentEngine {
     /// Finish the live session as the recording `input.recording_id`: write the
-    /// FIT of its done sets under `files_root`, finish the session under the
+    /// FIT of its done working sets under `files_root`, finish the session under the
     /// recording's key and insert the `fit` row, in one transaction. A
-    /// session with no done set answers [`StrengthFinish::NoSets`] and
+    /// session with no done working set answers [`StrengthFinish::NoSets`] and
     /// changes nothing. A failure after the file was written removes it.
     pub fn finish_strength_recording(
         &self,
@@ -91,14 +91,14 @@ impl PersistentEngine {
         input: &FinishRecording<'_>,
         written: &mut Option<std::path::PathBuf>,
     ) -> Result<StrengthFinish, FinishError> {
-        crate::persistence::climb_bests::in_write_txn(&self.db, |_| {
+        crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
             let Some(mut session) = self.live_strength_session()? else {
                 return Ok(Err(FinishError::NoLiveSession));
             };
             if !session
                 .exercises
                 .iter()
-                .any(|e| e.sets.iter().any(|s| s.done))
+                .any(|e| e.sets.iter().any(|s| s.done && !s.warm_up))
             {
                 return Ok(Ok(StrengthFinish::NoSets));
             }

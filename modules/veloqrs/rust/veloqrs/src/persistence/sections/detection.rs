@@ -401,6 +401,8 @@ pub enum DetectionRefusal {
     Suspended,
     /// The detector cutover has not run yet, and every detect waits for it.
     CutoverOwed,
+    /// A write of the settings rows failed, so nothing was saved or changed.
+    NotSaved,
 }
 
 /// Which thread applies a finished run.
@@ -483,6 +485,10 @@ fn settle_on_worker(
         (sections, update, encoded, prepared)
     });
     let applies = batch.is_some();
+    // Before the lock is asked for: a checkpoint write that already holds it
+    // finishes first and the final row replaces it, and one that arrives after
+    // sees the seal and writes nothing.
+    progress.seal_checkpoints();
     // Stamped with the install the run started against. A cancel is
     // cooperative, so a worker past its last check still arrives here after a
     // restore, and the catalogue it computed from the old library would
@@ -703,9 +709,10 @@ pub(crate) fn rank_off_lock(install: u64) {
 /// [`PersistentEngine::evidence_cache_copies`].
 static EVIDENCE_CACHE_COPIES: AtomicU64 = AtomicU64::new(0);
 
-/// The worker's own evidence cache to fold into. The engine keeps its shared
-/// handle until the apply replaces it, so this is a copy, made on the worker
-/// and never on the thread that asked for the run.
+/// The worker's own evidence cache to fold into. When the stored row holds the
+/// cache, the spawn released the engine's handle, so the worker moves it out.
+/// Otherwise the engine still shares the handle and the worker copies it, on
+/// its own thread and never on the thread that asked for the run.
 fn owned_evidence_cache(shared: Arc<SectionEvidenceCache>) -> SectionEvidenceCache {
     Arc::try_unwrap(shared).unwrap_or_else(|shared| {
         EVIDENCE_CACHE_COPIES.fetch_add(1, Ordering::Relaxed);
@@ -1112,6 +1119,13 @@ impl PersistentEngine {
         )
         .unwrap_or_else(|| activity_ids.clone());
         let narrowed_pool = ids_to_load.len() < activity_ids.len();
+        // A run that will fold takes the engine's handle to the cache, so the
+        // worker holds the only one and moves it rather than copying it. The
+        // stored row holds this cache, so a run that aborts before its fold
+        // leaves the engine to restore from the row on its next read.
+        if !ids_to_load.is_empty() && self.evidence_row_current {
+            self.mark_evidence_cache_unrestored();
+        }
         // Every track is held back for its elevation, so the pool is empty by
         // choice and not because the store lost a row. `detect_pool_ids` only
         // returns nothing from a library with metadata when every track is owed.

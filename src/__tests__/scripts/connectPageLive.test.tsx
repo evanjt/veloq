@@ -238,7 +238,7 @@ describe('the live session table', () => {
     const { root } = await mount({ value: twoExercises() });
     const tables = root.root.findAll((node) => node.type === 'table');
     expect(tables).toHaveLength(1);
-    expect(tables[0].props.className).toBe('ui-table');
+    expect(tables[0].props['data-kit']).toBe('table');
     const rows = tables[0].findAllByType('tr').filter((row) => row.props['data-row']);
     expect(rows).toHaveLength(5);
     root.unmount();

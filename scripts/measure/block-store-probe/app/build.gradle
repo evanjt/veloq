@@ -1,0 +1,28 @@
+plugins {
+  id 'com.android.application'
+}
+
+android {
+  namespace 'com.veloq.probe.blockstore'
+  compileSdk 36
+  buildToolsVersion '36.0.0'
+
+  defaultConfig {
+    // Scratch package: distinct from com.veloq.app and com.veloq.app.dev.
+    applicationId 'com.veloq.probe.blockstore'
+    minSdk 28
+    targetSdk 36
+    versionCode 1
+    versionName '1'
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+dependencies {
+  implementation 'com.google.android.gms:play-services-auth-blockstore:16.4.0'
+  implementation 'com.google.android.gms:play-services-tasks:18.2.0'
+}

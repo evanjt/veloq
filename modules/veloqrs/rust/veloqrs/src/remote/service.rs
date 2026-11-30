@@ -109,6 +109,41 @@ pub fn set_in_front(in_front: bool) {
     IN_FRONT.store(in_front, Ordering::Release);
 }
 
+/// Answer a request the phone's app has to answer: it waits for the app, which
+/// asks the athlete where the request needs consent.
+fn phone_answer(
+    presented: &str,
+    parsed: &serde_json::Value,
+    kind: super::phone_ask::Kind,
+) -> String {
+    use super::phone_ask::{CONSENT_WAIT, Kind, QUICK_WAIT, ask};
+    let id = parsed["id"].as_u64();
+    let fail = |error: &str| serde_json::json!({ "id": parsed["id"], "error": error }).to_string();
+    let Some(id) = id else {
+        return fail("malformed request");
+    };
+    if !IN_FRONT.load(Ordering::Acquire) {
+        return fail(PHONE_LOCKED);
+    }
+    let secret = match kind {
+        Kind::ConnectKey => match super::protocol::garmin_key_of(parsed["params"].clone()) {
+            Ok(key) => Some(key),
+            Err(error) => return super::protocol::reply(id, Err(error)),
+        },
+        Kind::Disconnect | Kind::State => None,
+    };
+    let wait = if secret.is_some() {
+        CONSENT_WAIT
+    } else {
+        QUICK_WAIT
+    };
+    let name = settings_conn::with_settings_conn(|conn| linked_devices::name_of(conn, presented))
+        .and_then(Result::ok)
+        .flatten()
+        .unwrap_or_default();
+    super::protocol::reply(id, ask(kind, &name, secret, wait))
+}
+
 struct EngineGate;
 
 impl Gate for EngineGate {
@@ -128,6 +163,9 @@ impl Gate for EngineGate {
         }
         if !linked(presented) {
             return serde_json::json!({ "id": parsed["id"], "error": "not linked" }).to_string();
+        }
+        if let Some(kind) = super::protocol::phone_kind(method) {
+            return phone_answer(presented, &parsed, kind);
         }
         if super::protocol::is_write(method) {
             if !IN_FRONT.load(Ordering::Acquire) {
@@ -610,6 +648,89 @@ mod tests {
         );
         assert_eq!(end_reason(Some(DisconnectReason::Removed)), "removed");
         assert_eq!(end_reason(Some(DisconnectReason::Declined)), "refused");
+    }
+
+    #[test]
+    fn a_pasted_key_waits_for_the_phone_and_the_page_hears_only_the_status() {
+        let _serial = crate::test_globals::serial_global_state();
+        let key = "tkn-9876543210-zyxwvu";
+        let request = serde_json::json!({
+            "id": 4, "method": "garmin.connectKey", "params": { "key": key }
+        });
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        let page = std::thread::spawn(move || {
+            phone_answer(
+                "sha-256 AA:AA",
+                &request,
+                crate::remote::phone_ask::Kind::ConnectKey,
+            )
+        });
+        let shown = loop {
+            if let Some(shown) = crate::remote::phone_ask::request() {
+                break shown;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(shown.kind, "connectKey");
+        assert_eq!(
+            crate::remote::phone_ask::take_secret(shown.id).as_deref(),
+            Some(key)
+        );
+        crate::remote::phone_ask::answer(
+            shown.id,
+            crate::remote::phone_ask::FfiLinkGarminAnswer {
+                status: "connected".to_owned(),
+                account: Some("Sam R".to_owned()),
+                pull: None,
+            },
+        );
+        let reply = page.join().expect("the page's ask ends");
+        set_in_front(was_in_front);
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["id"], 4);
+        assert_eq!(reply["result"]["status"], "connected");
+        assert!(!reply.to_string().contains(key));
+    }
+
+    #[test]
+    fn a_key_sent_while_the_phone_is_locked_waits_for_nothing_and_is_not_kept() {
+        let _serial = crate::test_globals::serial_global_state();
+        let key = "tkn-1111111111-aaaaaa";
+        let request = serde_json::json!({
+            "id": 5, "method": "garmin.connectKey", "params": { "key": key }
+        });
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(false);
+        let reply = phone_answer(
+            "sha-256 AA:AA",
+            &request,
+            crate::remote::phone_ask::Kind::ConnectKey,
+        );
+        set_in_front(was_in_front);
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["error"], PHONE_LOCKED);
+        assert_eq!(crate::remote::phone_ask::request(), None);
+        assert!(!reply.to_string().contains(key));
+    }
+
+    #[test]
+    fn a_malformed_key_ask_fails_without_repeating_what_was_sent() {
+        let _serial = crate::test_globals::serial_global_state();
+        let request = serde_json::json!({
+            "id": 6, "method": "garmin.connectKey", "params": { "key": 7, "extra": "tkn-2222" }
+        });
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        let reply = phone_answer(
+            "sha-256 AA:AA",
+            &request,
+            crate::remote::phone_ask::Kind::ConnectKey,
+        );
+        set_in_front(was_in_front);
+        assert!(reply.contains("bad params"));
+        assert!(!reply.contains("tkn-2222"));
+        assert_eq!(crate::remote::phone_ask::request(), None);
     }
 
     #[test]

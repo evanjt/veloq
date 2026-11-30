@@ -174,16 +174,6 @@ impl PersistentEngine {
     pub fn has_original_bounds(&self, section_id: &str) -> bool {
         pooled::has_original_bounds(&self.db, section_id)
     }
-
-    /// Get the representative activity's full GPS track for section expansion.
-    /// Returns the track + the indices where the current section starts/ends within it.
-    /// Used by the UI to let users extend section bounds beyond the current polyline.
-    pub fn get_section_extension_track(
-        &self,
-        section_id: &str,
-    ) -> Result<(Vec<GpsPoint>, u32, u32), String> {
-        pooled::section_extension_track(&self.db, section_id, &self.section_config)
-    }
 }
 
 /// Catalogue reads that need no engine, only its database.
@@ -249,22 +239,6 @@ pub(crate) mod pooled {
             })
             .map(|(id, _, _, _)| id)
             .collect()
-    }
-
-    /// The sport an activity was recorded as, from the row rather than the
-    /// memory tier the engine reads first.
-    pub(crate) fn sport_of_activity(conn: &Connection, activity_id: &str) -> Option<String> {
-        let sport = crate::persistence::records::activity_sport_sql();
-        conn.query_row(
-            &format!(
-                "SELECT {sport}
-                 FROM activities a LEFT JOIN activity_metrics am ON am.activity_id = a.id
-                 WHERE a.id = ?"
-            ),
-            params![activity_id],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()
     }
 
     /// Column list for full section queries.

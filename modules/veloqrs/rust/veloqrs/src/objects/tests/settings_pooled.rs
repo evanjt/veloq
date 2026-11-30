@@ -165,14 +165,18 @@ fn a_shared_track_loses_the_points_inside_the_configured_radius() {
         near_home(3.0),
     ];
 
-    let build = |points: Vec<GpsPoint>| {
-        settings
-            .build_gpx_file("Morning ride".into(), None, None, points)
-            .unwrap()
+    let build = |id: &str, points: Vec<GpsPoint>| {
+        crate::with_persistent_engine(|engine| {
+            engine
+                .add_activity(id.into(), points, "Ride".into())
+                .expect("add");
+        })
+        .expect("engine");
+        settings.build_activity_gpx_file(id.into()).unwrap()
     };
-    let untrimmed = build(track.clone()).unwrap();
+    let untrimmed = build("whole", track.clone()).unwrap();
     assert_eq!(untrimmed.content.matches("<trkpt").count(), track.len());
-    assert_eq!(untrimmed.filename, "Morning_ride.gpx");
+    assert_eq!(untrimmed.filename, "whole.gpx");
 
     for (key, value) in [
         ("__export_home_lat", HOME_LAT.to_string()),
@@ -181,7 +185,7 @@ fn a_shared_track_loses_the_points_inside_the_configured_radius() {
     ] {
         settings.set_setting(key.into(), value).unwrap();
     }
-    let trimmed = build(track).expect("a track that leaves the radius survives");
+    let trimmed = build("trimmed", track).expect("a track that leaves the radius survives");
     assert_eq!(trimmed.content.matches("<trkpt").count(), 2);
     assert!(
         !trimmed
@@ -190,12 +194,12 @@ fn a_shared_track_loses_the_points_inside_the_configured_radius() {
     );
 
     let backyard: Vec<GpsPoint> = [5.0, 30.0, 10.0].iter().map(|m| near_home(*m)).collect();
-    assert!(build(backyard).is_none());
+    assert!(build("backyard", backyard).is_none());
 
-    let no_fix: Vec<GpsPoint> = vec![GpsPoint {
-        latitude: f64::NAN,
-        longitude: 7.36,
-        elevation: None,
-    }];
-    assert!(build(no_fix).is_none());
+    assert!(
+        settings
+            .build_activity_gpx_file("never-synced".into())
+            .unwrap()
+            .is_none()
+    );
 }

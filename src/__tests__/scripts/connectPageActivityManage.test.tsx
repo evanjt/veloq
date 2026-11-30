@@ -4,7 +4,7 @@
  * panel, against a stand-in phone.
  *
  * Expected behaviour: the header holds at most two primary actions and one
- * menu button; the menu lists the export and Manage; the Manage panel holds the
+ * menu button; the menu lists the GPX and FIT exports and Manage; the Manage panel holds the
  * heatmap switch and one switch for each route and section the activity matched,
  * each write goes through the shared editor and names the reads it changes, and
  * Undo on the toast puts back what the switch changed.
@@ -17,6 +17,11 @@ import type { DetailData } from '../../../web/connect/activity';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
+
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 
 jest.mock('../../../web/connect/map/ActivityMap', () => ({ ActivityMap: () => null }));
 
@@ -39,8 +44,13 @@ const WRITES = new Set([
   'section.includeActivity',
 ]);
 
+/** A phone listing every method but the GPX export, as one that has not yet had the method. */
+const WITHOUT_GPX = {
+  includes: (method: string) => method !== 'export.activityGpx',
+} as unknown as readonly string[];
+
 /** A phone whose activity detail answers with the state its writes have left. */
-function session(refuse?: string) {
+function session(refuse?: string, methods?: readonly string[]) {
   const state = {
     hidden: false,
     memberships: [
@@ -67,7 +77,7 @@ function session(refuse?: string) {
       return { hasGpsTrack: true, intervalsId: 'i42', heatmapHidden: state.hidden, ...state };
     }
     return { text: '', ok: true };
-  });
+  }, methods);
   return { phone, writes };
 }
 
@@ -160,7 +170,7 @@ async function undo(root: ReactTestRenderer) {
 }
 
 describe('the activity header', () => {
-  it('holds at most two primary actions and one menu, with the export and Manage in the menu', async () => {
+  it('holds at most two primary actions and one menu, with the exports and Manage in the menu', async () => {
     const { phone } = session();
     const root = await mount(phone);
     const buttons = hosts(header(root), 'button');
@@ -174,7 +184,21 @@ describe('the activity header', () => {
     const items = hosts(root, 'button')
       .filter((b) => b.props.role === 'menuitem')
       .map(textOf);
-    expect(items).toEqual(['connectPage.activity.exportGpx', 'connectPage.activity.manage']);
+    expect(items).toEqual([
+      'connectPage.activity.exportGpx',
+      'connectPage.activity.exportFit',
+      'connectPage.activity.manage',
+    ]);
+  });
+
+  it('leaves the export out of its menu on a phone that does not list the GPX method', async () => {
+    const { phone } = session(undefined, WITHOUT_GPX);
+    const root = await mount(phone);
+    await act(async () => menuButton(root).props.onClick());
+    const items = hosts(root, 'button')
+      .filter((b) => b.props.role === 'menuitem')
+      .map(textOf);
+    expect(items).toEqual(['connectPage.activity.exportFit', 'connectPage.activity.manage']);
   });
 });
 

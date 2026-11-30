@@ -44,6 +44,11 @@ const BUNDLED = new Set([
   'react-dom/client',
   'i18next',
   'react-i18next',
+  '@mantine/core',
+  '@mantine/dates',
+  '@mantine/hooks',
+  '@mantine/notifications',
+  'dayjs',
 ]);
 
 /** The app's source, which the build resolves `@/` to and bundles into the page's own files. */
@@ -63,7 +68,7 @@ const ELEVATION = 'https://s3.amazonaws.com/elevation-tiles-prod/';
 const ALLOWED_SOURCES = {
   'default-src': [],
   'script-src': ["'self'"],
-  'style-src': ["'self'"],
+  'style-src': ["'self'", "'unsafe-inline'"],
   'font-src': ["'self'"],
   'worker-src': ['blob:'],
   'img-src': ["'self'", 'data:', 'blob:'],
@@ -93,7 +98,8 @@ function htmlProblems(path, text) {
   }
   for (const name of ['script-src', 'style-src', 'font-src']) {
     const sources = directive(content, name) ?? directive(content, 'default-src');
-    if (!sources || sources.some((source) => source !== "'self'")) {
+    const allowed = name === 'style-src' ? ["'self'", "'unsafe-inline'"] : ["'self'"];
+    if (!sources || sources.some((source) => !allowed.includes(source))) {
       problems.push(`${path}: ${name} allows more than 'self'`);
     }
   }

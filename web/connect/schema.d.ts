@@ -1806,6 +1806,7 @@ export type FfiExerciseDetailData = {
   exerciseCategory: number;
   exerciseName: string;
   sessions: FfiExerciseHistorySession[];
+  records: FfiExerciseRecords;
 };
 
 /**
@@ -1879,6 +1880,34 @@ export type FfiExercisePickerRow = {
    * It has followed the exercise just done in the athlete's sessions.
    */
   usuallyNext: boolean;
+};
+
+/**
+ * A best value of one exercise and the session it came from.
+ */
+export type FfiExerciseRecord = {
+  activityId: string;
+  /**
+   * Unit: epoch_second.
+   */
+  date: number;
+  /**
+   * Unit: kilogram.
+   */
+  value: number;
+};
+
+/**
+ * The records of one exercise: the heaviest set, the highest one-rep estimate and the
+ * session with the most volume (weight times repetitions, summed over its sets).
+ */
+export type FfiExerciseRecords = {
+  /**
+   * The session whose best set is the heaviest, ties going to the latest.
+   */
+  bestSet: FfiExerciseHistorySession | null;
+  oneRepMax: FfiExerciseRecord | null;
+  bestVolume: FfiExerciseRecord | null;
 };
 
 /**
@@ -2568,6 +2597,12 @@ export type FfiGarminPull = {
    * Whether the history pull has passed the oldest ride.
    */
   backfillDone: boolean;
+  /**
+   * Rides whose original failed on every pass tried, which no pass lists
+   * again until the athlete retries them.
+   * Unit: count.
+   */
+  givenUp: number;
 };
 
 /**
@@ -3157,11 +3192,92 @@ export type FfiLinkActivityAsk = {
 };
 
 /**
+ * One activity's FIT file, with the export privacy trim applied.
+ */
+export type FfiLinkActivityFit = {
+  /**
+   * `ready`, `noRows` when the library holds no samples for the activity, or
+   * `trimmedAway` when the trim leaves too little of its track.
+   */
+  outcome: string;
+  /**
+   * The file to save, set when the outcome is `ready`.
+   */
+  file: FitCourseFile | null;
+};
+
+/**
+ * One activity's GPX file, with the export privacy trim applied.
+ */
+export type FfiLinkActivityGpx = {
+  /**
+   * `ready`, `noTrack` when the activity has no stored track, or `trimmedAway`
+   * when the trim leaves too little of it to be a track.
+   */
+  outcome: string;
+  /**
+   * The file to save, set when the outcome is `ready`.
+   */
+  file: GpxFile | null;
+};
+
+/**
  * What `activity.intervals` answers: the laps, or none when the body was
  * never fetched or will not parse.
  */
 export type FfiLinkActivityIntervals = {
   intervals: FfiActivityIntervals | null;
+};
+
+/**
+ * What `activity.preview` answers: enough of one activity to draw a hover
+ * card, in one read.
+ */
+export type FfiLinkActivityPreview = {
+  id: string;
+  name: string;
+  sportType: string;
+  /**
+   * Unix seconds.
+   */
+  date: WholeNumber;
+  /**
+   * Unit: metre.
+   */
+  distanceMeters: number;
+  /**
+   * Unit: second.
+   */
+  movingTimeSecs: number;
+  /**
+   * Unit: metre.
+   */
+  elevationGainM: number;
+  /**
+   * Unit: beat_per_minute.
+   */
+  avgHr: number | null;
+  /**
+   * Unit: watt.
+   */
+  avgPower: number | null;
+  /**
+   * Unit: tss.
+   */
+  trainingLoad: number | null;
+  /**
+   * The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in
+   * the engine's track encoding. Empty without a track.
+   */
+  track: Base64;
+  /**
+   * Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.
+   * Empty when the track carries none.
+   * Unit: metre.
+   */
+  profile: number[];
+  sections: FfiLinkPreviewSection[];
+  route: FfiLinkPreviewRoute | null;
 };
 
 /**
@@ -3230,6 +3346,15 @@ export type FfiLinkClient = {
   userAgent: string | null;
   tool: string | null;
   toolVersion: string | null;
+};
+
+/**
+ * What the route and section export methods are asked: the route or section, and the sport its
+ * line is written under, as the phone's own screen passes it.
+ */
+export type FfiLinkCourseAsk = {
+  id: string;
+  sport: string | null;
 };
 
 /**
@@ -3539,6 +3664,14 @@ export type FfiLinkFeedPageAsk = {
 };
 
 /**
+ * One route's or section's FIT course, with the export privacy trim applied. `file` is null when
+ * the trim leaves too little of the line to be a course.
+ */
+export type FfiLinkFitFile = {
+  file: FitCourseFile | null;
+};
+
+/**
  * What `fitness.screen` is asked: the spans the decoupling ride and the
  * strip's activities are read for, and the windows the calendar, the weekly
  * card and the year comparison are read over.
@@ -3549,6 +3682,36 @@ export type FfiLinkFitnessScreenAsk = {
    */
   spanDays: number[];
   windows: FfiFitnessScreenWindows;
+};
+
+/**
+ * What the app answers, and what the browser is told.
+ */
+export type FfiLinkGarminAnswer = {
+  /**
+   * `connected`, `keyNeeded` or `off` for where the connector stands;
+   * `rejected`, `malformed`, `unreachable` or `noActivityAccess` for a key
+   * Garmin did not take; `notKept` for a key Garmin took that the phone's
+   * keychain would not keep; `refused` when the athlete declined on the phone.
+   */
+  status: string;
+  /**
+   * The Garmin account behind the key, when one was read.
+   */
+  account: string | null;
+  /**
+   * The Garmin pull the phone reads, for the browser's status line. `None`
+   * while no Garmin key is held.
+   */
+  pull: FfiGarminPull | null;
+};
+
+/**
+ * What `garmin.connectKey` is asked. The key is a credential, so the record
+ * has no `Debug` that prints it.
+ */
+export type FfiLinkGarminKeyAsk = {
+  key: string;
 };
 
 /**
@@ -3606,6 +3769,14 @@ export type FfiLinkGeoText = {
    * Unit: varies.
    */
   packedLine: number[] | null;
+};
+
+/**
+ * One route's or section's GPX file, with the export privacy trim applied. `file` is null when
+ * the line has no finite point or the trim leaves too little of it to be a track.
+ */
+export type FfiLinkGpxFile = {
+  file: GpxFile | null;
 };
 
 /**
@@ -4176,6 +4347,44 @@ export type FfiLinkPowerCurveAsk = {
 };
 
 /**
+ * The route an activity belongs to and where it ranks by moving time among
+ * the route's outings, 1 the quickest.
+ */
+export type FfiLinkPreviewRoute = {
+  id: string;
+  name: string | null;
+  /**
+   * Unit: index.
+   */
+  rank: number;
+  /**
+   * Unit: count.
+   */
+  attempts: number;
+};
+
+/**
+ * A section an activity ran, with its time and whether it is the record.
+ */
+export type FfiLinkPreviewSection = {
+  id: string;
+  name: string;
+  /**
+   * "same" or "reverse".
+   */
+  direction: string;
+  /**
+   * Unit: metre.
+   */
+  distanceMeters: number;
+  /**
+   * Unit: second.
+   */
+  lapTimeSecs: number;
+  isRecord: boolean;
+};
+
+/**
  * What `recordings.get` answers: the row, or `None` when it is absent or held by
  * another athlete, as the phone's own read answers `null`.
  */
@@ -4246,6 +4455,36 @@ export type FfiLinkRouteAttemptsAsk = {
 export type FfiLinkRouteRenameAsk = {
   id: string;
   name: string;
+};
+
+/**
+ * What `route.standing` answers: where one route stands, in a few kilobytes.
+ * `attempts` counts the outings the best and the trend are read over; `recent`
+ * holds the newest of them, one by default.
+ */
+export type FfiLinkRouteStanding = {
+  id: string;
+  name: string | null;
+  /**
+   * The sport the answer is for.
+   */
+  sportType: string | null;
+  /**
+   * The representative activity's distance.
+   * Unit: metre.
+   */
+  distanceMeters: number | null;
+  /**
+   * Outings over the window.
+   * Unit: count.
+   */
+  attempts: number;
+  best: FfiLinkSectionBests;
+  /**
+   * Attempts inside the window, newest first, at most `recent_limit`.
+   */
+  recent: FfiLinkSectionAttempt[];
+  trend: FfiLinkSectionTrend;
 };
 
 /**
@@ -7272,6 +7511,12 @@ export type FfiSectionChartData = {
    */
   bestTimeEstimated: boolean;
   /**
+   * `best_time_secs` is the lap the section's record stands on, judged over
+   * every included traversal. A range's best that is not that lap is only
+   * the best of the range.
+   */
+  bestTimeIsRecord: boolean;
+  /**
    * The oldest point's date, unix seconds.
    * Unit: epoch_second.
    */
@@ -7662,14 +7907,19 @@ export type FfiSectionEventDetails = {
 };
 
 /**
- * The four kinds the sections list can hide. Each is true when that kind is
- * hidden, which is how the screen holds them.
+ * The four kinds the sections list can hide, and the recent-record narrowing.
+ * Each kind is true when it is hidden, which is how the screen holds them.
+ * `recent_record_days` above zero keeps only the sections that hold a record
+ * set inside that many days, judged as the insights read judges its recent
+ * records with `recent_record_min_outings`; zero keeps every section.
  */
 export type FfiSectionFilters = {
   hideCustom: boolean;
   hideAuto: boolean;
   hideDisabled: boolean;
   hideUnaccepted: boolean;
+  recentRecordDays: number;
+  recentRecordMinOutings: number;
 };
 
 /**
@@ -9609,6 +9859,22 @@ export type FfiZoneDistribution = {
 export type FfiZoneSource = 'sportSettings' | 'default';
 
 /**
+ * A FIT course file ready to share.
+ */
+export type FitCourseFile = {
+  filename: string;
+  content: Base64;
+};
+
+/**
+ * A GPX file ready to share: the name to save it under and its XML.
+ */
+export type GpxFile = {
+  filename: string;
+  content: string;
+};
+
+/**
  * The four counts the sync row reports, for the signed-in athlete.
  *
  * Two pairs rather than one: the activity pages arrive with the window syncs
@@ -9758,6 +10024,7 @@ export type Methods = {
   'feed.highlights': { params: FfiLinkHighlightsAsk; result: FfiActivityHighlightsBundle };
   'feed.filterBounds': { params: FfiLinkNoAsk; result: FfiFeedFilterBounds };
   'activity.summary': { params: FfiLinkActivityAsk; result: FfiActivitySummary };
+  'activity.preview': { params: FfiLinkActivityAsk; result: FfiLinkActivityPreview };
   'activity.detail': { params: FfiLinkActivityAsk; result: FfiActivityDetailData };
   'activity.record': { params: FfiLinkActivityAsk; result: FfiLinkActivityRecord };
   'activity.streams': { params: FfiLinkStreamsAsk; result: FfiActivityStreams };
@@ -9771,6 +10038,7 @@ export type Methods = {
   'route.detail': { params: FfiLinkActivityAsk; result: FfiRouteDetailData };
   'route.performance': { params: FfiLinkPerformanceAsk; result: FfiSectionPerformanceData };
   'route.attempts': { params: FfiLinkRouteAttemptsAsk; result: FfiRoutePerformanceResult };
+  'route.standing': { params: FfiLinkSectionStandingAsk; result: FfiLinkRouteStanding };
   'section.detail': { params: FfiLinkActivityAsk; result: FfiSectionDetailData };
   'section.performance': { params: FfiLinkPerformanceAsk; result: FfiSectionPerformanceData };
   'section.standing': { params: FfiLinkSectionStandingAsk; result: FfiLinkSectionStanding };
@@ -9799,6 +10067,12 @@ export type Methods = {
   'map.screen': { params: FfiLinkMapAsk; result: FfiLinkMapScreen };
   'geo.routeLines': { params: FfiLinkNoAsk; result: FfiLinkGeoText };
   'geo.track': { params: FfiLinkActivityAsk; result: FfiLinkGeoText };
+  'export.activityGpx': { params: FfiLinkActivityAsk; result: FfiLinkActivityGpx };
+  'export.activityFit': { params: FfiLinkActivityAsk; result: FfiLinkActivityFit };
+  'export.routeGpx': { params: FfiLinkCourseAsk; result: FfiLinkGpxFile };
+  'export.routeFit': { params: FfiLinkCourseAsk; result: FfiLinkFitFile };
+  'export.sectionGpx': { params: FfiLinkCourseAsk; result: FfiLinkGpxFile };
+  'export.sectionFit': { params: FfiLinkCourseAsk; result: FfiLinkFitFile };
   'geo.activityOverlay': { params: FfiLinkActivityAsk; result: FfiLinkGeoText };
   'geo.sections': { params: FfiLinkNoAsk; result: FfiLinkGeoText };
   'geo.route': { params: FfiLinkGeoGroupAsk; result: FfiLinkGeoText };
@@ -9866,4 +10140,7 @@ export type Methods = {
   'export.read': { params: FfiLinkExportReadAsk; result: FfiLinkExportBytes };
   'export.done': { params: FfiLinkExportRef; result: FfiLinkWriteDone };
   'import.status': { params: FfiLinkNoAsk; result: FfiLinkImportStatus };
+  'garmin.connectKey': { params: FfiLinkGarminKeyAsk; result: FfiLinkGarminAnswer };
+  'garmin.disconnect': { params: FfiLinkNoAsk; result: FfiLinkGarminAnswer };
+  'garmin.state': { params: FfiLinkNoAsk; result: FfiLinkGarminAnswer };
 };

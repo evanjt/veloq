@@ -259,6 +259,7 @@ static ABANDONED_ANNOUNCERS: AtomicU32 = AtomicU32::new(0);
 
 /// How many delivery threads this process has given up on because a teardown
 /// found them inside a call into a runtime that was going away.
+#[cfg(test)]
 pub fn abandoned_announce_threads() -> u32 {
     ABANDONED_ANNOUNCERS.load(Ordering::Relaxed)
 }
@@ -426,6 +427,7 @@ static OBSERVER_PANICS: AtomicU32 = AtomicU32::new(0);
 ///
 /// The device log is otherwise the only record, and it says nothing about
 /// which announcement or how many the caller lost.
+#[cfg(test)]
 pub fn observer_panics() -> u32 {
     OBSERVER_PANICS.load(Ordering::Relaxed)
 }

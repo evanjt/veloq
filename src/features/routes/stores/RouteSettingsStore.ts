@@ -48,6 +48,31 @@ function pickSettings(parsed: Partial<RouteSettings>): RouteSettings {
   };
 }
 
+/** The engine's held value for the switch, or undefined when it holds none. */
+function engineSwitch(): boolean | undefined {
+  const held = settings.getSetting(DETECTION_ENABLED_KEY);
+  return held === '0' || held === '1' ? held === '1' : undefined;
+}
+
+/** The one writer of the stored copy, so every path leaves it as the engine has it. */
+function persistStored(routeSettings: RouteSettings): void {
+  setSetting(ROUTE_SETTINGS_KEY, JSON.stringify(routeSettings)).catch((error) => {
+    log.error('Failed to save settings:', error);
+  });
+}
+
+/**
+ * Hand the stored copy of the switch to the engine, which owns it. A restore
+ * from a backup that carries only the stored copy would otherwise lose to the
+ * value the engine held before the restore.
+ */
+export async function adoptStoredDetectionSwitch(): Promise<void> {
+  const stored = await getSetting(ROUTE_SETTINGS_KEY);
+  if (!stored) return;
+  const parsed = pickSettings(safeJsonParseWithSchema(stored, isRouteSettings, DEFAULT_SETTINGS));
+  settings.setSetting(DETECTION_ENABLED_KEY, parsed.enabled ? '1' : '0');
+}
+
 interface RouteSettingsState {
   settings: RouteSettings;
   isLoaded: boolean;
@@ -77,10 +102,19 @@ export const useRouteSettings = create<RouteSettingsState>((set, get) => ({
       }
       const { getEngine } = require('@/shared/native/engine');
       const engine = getEngine();
-      const detectionEnabled = get().settings.enabled ? '1' : '0';
-      if (engine && settings.getSetting(DETECTION_ENABLED_KEY) !== detectionEnabled) {
-        // The delegate holds this write until the engine opens on a cold start.
-        settings.setSetting(DETECTION_ENABLED_KEY, detectionEnabled);
+      if (engine) {
+        // The engine owns the switch: a linked browser writes it there alone,
+        // so a held value wins and the stored copy follows it. Only an engine
+        // holding nothing is seeded from the stored copy.
+        const held = engineSwitch();
+        if (held === undefined) {
+          // The delegate holds this write until the engine opens on a cold start.
+          settings.setSetting(DETECTION_ENABLED_KEY, get().settings.enabled ? '1' : '0');
+        } else if (held !== get().settings.enabled) {
+          const adopted = { ...get().settings, enabled: held };
+          set({ settings: adopted });
+          persistStored(adopted);
+        }
       }
     } catch {
       set({ isLoaded: true });
@@ -98,8 +132,11 @@ export const useRouteSettings = create<RouteSettingsState>((set, get) => ({
       // alone, so the engine's value wins over the stored copy.
       const { getEngine } = require('@/shared/native/engine');
       const engine = getEngine();
-      const held = settings.getSetting(DETECTION_ENABLED_KEY);
-      if (held === '0' || held === '1') routeSettings.enabled = held === '1';
+      const held = engineSwitch();
+      if (held !== undefined && held !== routeSettings.enabled) {
+        routeSettings.enabled = held;
+        persistStored(routeSettings);
+      }
       const changed = routeSettings.enabled !== get().settings.enabled;
       set({ settings: routeSettings, isLoaded: true });
       // Section counts and highlights read on these channels, and a settings
@@ -116,9 +153,7 @@ export const useRouteSettings = create<RouteSettingsState>((set, get) => ({
   setEnabled: async (enabled: boolean) => {
     set((state) => {
       const newSettings = { ...state.settings, enabled };
-      setSetting(ROUTE_SETTINGS_KEY, JSON.stringify(newSettings)).catch((error) => {
-        log.error('Failed to save settings:', error);
-      });
+      persistStored(newSettings);
       return { settings: newSettings };
     });
 

@@ -12,7 +12,6 @@ import type {
   AthleteProfile,
   SettingPair,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
-  FfiGpsPoint,
   GpxFile as FfiGpxFile,
   FitCourseFile as FfiFitCourseFile,
   FfiBackupScreenData,
@@ -151,21 +150,34 @@ export function exportPrivacyPreview(
 }
 
 /**
- * The GPX file for one shared track with the export privacy trim applied, or
- * null when the trim leaves too little to be a track. Throws when the engine
- * cannot answer, because a file shared without the trim would carry the door.
+ * The GPX file for one stored activity, read by its id so the engine writes
+ * each point's elevation, the name, the sport and the start, through the
+ * export privacy trim. Null when the activity has no stored track or the trim
+ * leaves too little to be a track. Throws when the engine cannot answer.
  */
-export function buildGpxFile(
-  host: DelegateHost,
-  name: string,
-  sport: string | undefined,
-  time: string | undefined,
-  points: FfiGpsPoint[]
-): FfiGpxFile | null {
+export function buildActivityGpxFile(host: DelegateHost, activityId: string): FfiGpxFile | null {
   if (!host.ready) throw new Error('Engine not ready');
   return (
-    host.timed('buildGpxFile', () =>
-      host.engine.settings().buildGpxFile(name, sport, time, points)
+    host.timed('buildActivityGpxFile', () =>
+      host.engine.settings().buildActivityGpxFile(activityId)
+    ) ?? null
+  );
+}
+
+/**
+ * The FIT file for one stored activity, written by the engine from its stored
+ * samples through the export privacy trim. Null when the library holds no
+ * samples for it or the trim leaves too little of its track. Throws when the
+ * engine cannot answer.
+ */
+export function buildActivityFitFile(
+  host: DelegateHost,
+  activityId: string
+): FfiFitCourseFile | null {
+  if (!host.ready) throw new Error('Engine not ready');
+  return (
+    host.timed('buildActivityFitFile', () =>
+      host.engine.settings().buildActivityFitFile(activityId)
     ) ?? null
   );
 }

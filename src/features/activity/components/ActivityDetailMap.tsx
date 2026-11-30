@@ -26,6 +26,7 @@ import {
 } from '@/features/maps';
 import { useCustomSections, useRouteSettings, useSectionMatches } from '@/features/routes';
 import { useMapPreferences } from '@/features/settings';
+
 import { mapSheetHostKey, useHostCardCount } from '@/shared/app/mapSheetHost';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
 import {
@@ -43,6 +44,7 @@ import { useActivity, useActivityDetailStreams, useSectionOverlays } from '../ho
 import { useActivityMapChoices } from '../hooks/useActivityMapChoices';
 import { groupSectionEncounters, sectionRowLabels } from '../lib/groupSectionEncounters';
 import { routeOverlayLine } from '../lib/routeOverlayLine';
+import { terrain3DModeFor } from '../lib/terrain3DModeFor';
 import {
   activityCardWriter,
   useCardActiveTab,
@@ -146,9 +148,7 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
     },
     [activity?.id, onCameraCapture, undoCameraCapture, t]
   );
-  const terrain3DMode = activity?.sportType
-    ? getTerrain3DMode(toActivityType(activity.sportType), activity.id)
-    : 'off';
+  const terrain3DMode = activity ? terrain3DModeFor(getTerrain3DMode, activity) : 'off';
   const { camera: saved3DCamera, pinned: saved3DCameraPinned } = useMemo(() => {
     if (!activity?.id || terrain3DMode === 'off') return { camera: null, pinned: false };
     const verdict = resolveTerrain3D({

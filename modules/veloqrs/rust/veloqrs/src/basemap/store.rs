@@ -25,6 +25,10 @@ const INDEX_VERSION: u32 = 1;
 /// Writing the whole sidecar per tile would cost a JSON encode on every pan.
 const FLUSH_EVERY: u32 = 32;
 
+/// A put over the ceiling evicts down to this fraction below it (1/10), so
+/// the next dozens of puts find room and none of them sorts the tree.
+const LOW_WATER_DIVISOR: u64 = 10;
+
 /// What the index remembers about one tile. `stamp` is a logical clock rather
 /// than a wall time: it only ever has to order reads, and a device whose clock
 /// moves backwards would otherwise pin the wrong tiles at the front of the
@@ -59,6 +63,9 @@ struct SourceIndex {
     sidecar: Sidecar,
     dirty: bool,
     since_flush: u32,
+    /// Pins taken since the last whole-index write other than a batch
+    /// boundary. Only the first is written at once, the rest ride the batch.
+    pins_unwritten: u32,
 }
 
 /// How often one source was asked for a tile and how it was answered.
@@ -106,13 +113,16 @@ pub struct TileStore {
     /// The ceiling the athlete set, in bytes. `NO_BUDGET` until one is handed
     /// over, which leaves the tree unbounded.
     budget: AtomicU64,
-    /// Raised by every [`clear`](Self::clear), so a writer that began before
-    /// one can tell its tiles are the ones the clear was meant to take.
+    /// Raised by every [`clear`](Self::clear) and [`supersede`](Self::supersede),
+    /// so a writer that began before one can tell its tiles are the ones that
+    /// change meant to take.
     generation: AtomicU64,
     /// Reads and fetch-throughs since start or the last reset, per source.
     counts: Mutex<HashMap<String, TileCounts>>,
     /// Satellite rasters served this session, in memory only.
     satellite: Mutex<SatelliteCache>,
+    /// Sidecars written since start. A batch of pins should cost a handful.
+    sidecar_writes: AtomicU64,
 }
 
 /// The bytes the satellite cache may hold before it evicts.
@@ -235,7 +245,18 @@ impl TileStore {
             generation: AtomicU64::new(0),
             counts: Mutex::new(HashMap::new()),
             satellite: Mutex::new(SatelliteCache::new(SATELLITE_CACHE_CAP)),
+            sidecar_writes: AtomicU64::new(0),
         }
+    }
+
+    /// Sidecars written since start.
+    pub fn sidecar_writes(&self) -> u64 {
+        self.sidecar_writes.load(Ordering::Relaxed)
+    }
+
+    fn persist(&self, source: &str, sidecar: &Sidecar) -> io::Result<()> {
+        self.sidecar_writes.fetch_add(1, Ordering::Relaxed);
+        write_sidecar(&self.root, source, sidecar)
     }
 
     /// Set the byte cap of the in-memory satellite cache.
@@ -303,9 +324,10 @@ impl TileStore {
         self.counts.lock_recover().clear();
     }
 
-    /// The count of clears so far. A long write pass reads it before it starts
-    /// and stores through [`put_in_generation`](Self::put_in_generation), so a
-    /// clear that lands mid-pass is not followed by tiles it took.
+    /// The count of clears and supersedes so far. A long write pass reads it
+    /// before it starts and stores through
+    /// [`put_in_generation`](Self::put_in_generation), so a clear or a segment
+    /// change that lands mid-pass is not followed by tiles it took.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }
@@ -388,7 +410,7 @@ impl TileStore {
                 index.dirty = true;
                 index.since_flush += 1;
                 if index.since_flush >= FLUSH_EVERY {
-                    let _ = write_sidecar(&self.root, source, &index.sidecar);
+                    let _ = self.persist(source, &index.sidecar);
                     index.dirty = false;
                     index.since_flush = 0;
                 }
@@ -439,7 +461,7 @@ impl TileStore {
     }
 
     /// [`put`](Self::put) for a writer that began at `generation`. Stores
-    /// nothing, and answers `false`, when a clear has run since, and leaves no
+    /// nothing, and answers `false`, when a clear or supersede has run since, and leaves no
     /// directory of the tile behind.
     #[allow(clippy::too_many_arguments)]
     pub fn put_in_generation(
@@ -518,11 +540,17 @@ impl TileStore {
         );
         index.dirty = true;
         index.since_flush += 1;
-        // A pinned tile goes back to disk at once. Nothing in a plain tree
-        // says a tile is pinned, so a sidecar lost before the next flush would
-        // demote the pre-seed to opportunistic and evict it first.
-        if pinned || index.since_flush >= FLUSH_EVERY {
-            write_sidecar(&self.root, source, &index.sidecar)?;
+        // The first pin of a batch goes back at once, since nothing in a plain
+        // tree says a tile is pinned. The rest ride the read batch and the
+        // pre-seed flushes when its pass ends, so a kill mid-pass loses at
+        // most one batch of pins to ordinary eviction, and a pass over the whole plan costs a handful of
+        // sidecar writes and not one per tile.
+        if pinned {
+            index.pins_unwritten += 1;
+        }
+        let first_pin = pinned && index.pins_unwritten == 1;
+        if first_pin || index.since_flush >= FLUSH_EVERY {
+            self.persist(source, &index.sidecar)?;
             index.dirty = false;
             index.since_flush = 0;
         }
@@ -585,17 +613,24 @@ impl TileStore {
             return None;
         }
         let entry = index.sidecar.entries.get_mut(&key)?;
+        // A supersede may have demoted the entry while the lock was down.
+        if entry.superseded {
+            return None;
+        }
         let bytes = entry.bytes;
         if entry.pinned {
             return Some(bytes);
         }
         entry.pinned = true;
-        // Straight back to disk, for the reason `put` writes a pinned tile at
-        // once: nothing in a plain tree says a tile is pinned, so a sidecar
-        // lost before the next flush would demote the whole pre-seed.
-        let _ = write_sidecar(&self.root, source, &index.sidecar);
-        index.dirty = false;
-        index.since_flush = 0;
+        index.dirty = true;
+        index.since_flush += 1;
+        index.pins_unwritten += 1;
+        let first_pin = index.pins_unwritten == 1;
+        if first_pin || index.since_flush >= FLUSH_EVERY {
+            let _ = self.persist(source, &index.sidecar);
+            index.dirty = false;
+            index.since_flush = 0;
+        }
         Some(bytes)
     }
 
@@ -700,6 +735,9 @@ impl TileStore {
     /// which also demotes the pinned tiles.
     pub fn clear_opportunistic(&self, source: &str) -> io::Result<u32> {
         let mut sources = self.sources.lock_recover();
+        // Raised under the lock a put checks it beneath, so a put either lands
+        // before the supersede and is taken by it, or sees the new generation.
+        self.generation.fetch_add(1, Ordering::SeqCst);
         let index = self.index_for(&mut sources, source);
         let going: Vec<(String, String)> = index
             .sidecar
@@ -715,9 +753,10 @@ impl TileStore {
             }
         }
         if !going.is_empty() {
-            write_sidecar(&self.root, source, &index.sidecar)?;
+            self.persist(source, &index.sidecar)?;
             index.dirty = false;
             index.since_flush = 0;
+            index.pins_unwritten = 0;
         }
         Ok(going.len() as u32)
     }
@@ -730,6 +769,9 @@ impl TileStore {
     /// ones. Answers how many tiles were dropped and how many demoted.
     pub fn supersede(&self, source: &str) -> io::Result<(u32, u32)> {
         let mut sources = self.sources.lock_recover();
+        // Raised under the lock a put checks it beneath, so a put either lands
+        // before the supersede and is taken by it, or sees the new generation.
+        self.generation.fetch_add(1, Ordering::SeqCst);
         let index = self.index_for(&mut sources, source);
         let going: Vec<(String, String)> = index
             .sidecar
@@ -751,9 +793,10 @@ impl TileStore {
             demoted += 1;
         }
         if !going.is_empty() || demoted > 0 {
-            write_sidecar(&self.root, source, &index.sidecar)?;
+            self.persist(source, &index.sidecar)?;
             index.dirty = false;
             index.since_flush = 0;
+            index.pins_unwritten = 0;
         }
         Ok((going.len() as u32, demoted))
     }
@@ -791,7 +834,7 @@ impl TileStore {
     /// is over it. Answers how many tiles went.
     pub fn enforce_budget(&self) -> io::Result<u32> {
         match self.budget() {
-            Some(budget) => self.evict_to(budget),
+            Some(budget) => self.evict_down(budget, budget - budget / LOW_WATER_DIVISOR),
             None => Ok(0),
         }
     }
@@ -808,6 +851,14 @@ impl TileStore {
     /// go too, because the store must never be the reason a device runs out
     /// of storage.
     pub fn evict_to(&self, budget: u64) -> io::Result<u32> {
+        self.evict_down(budget, budget)
+    }
+
+    /// Do nothing while the tree is within `trigger`, otherwise evict until it
+    /// is within `target`. A target under the trigger leaves headroom, so the
+    /// tiles a pan fetches next fit without another sort of the whole tree.
+    fn evict_down(&self, trigger: u64, target: u64) -> io::Result<u32> {
+        let budget = target;
         let sources_on_disk = self.sources_on_disk();
         let mut sources = self.sources.lock_recover();
 
@@ -818,7 +869,7 @@ impl TileStore {
             let index = self.index_for(&mut sources, source);
             total += index.sidecar.entries.values().map(|e| e.bytes).sum::<u64>();
         }
-        if total <= budget {
+        if total <= trigger {
             return Ok(0);
         }
 
@@ -862,9 +913,10 @@ impl TileStore {
 
         for source in touched {
             let index = self.index_for(&mut sources, &source);
-            write_sidecar(&self.root, &source, &index.sidecar)?;
+            self.persist(&source, &index.sidecar)?;
             index.dirty = false;
             index.since_flush = 0;
+            index.pins_unwritten = 0;
         }
         Ok(removed)
     }
@@ -876,9 +928,10 @@ impl TileStore {
             if !index.dirty {
                 continue;
             }
-            write_sidecar(&self.root, source, &index.sidecar)?;
+            self.persist(source, &index.sidecar)?;
             index.dirty = false;
             index.since_flush = 0;
+            index.pins_unwritten = 0;
         }
         Ok(())
     }
@@ -997,6 +1050,7 @@ fn load_or_rebuild(root: &Path, source: &str) -> SourceIndex {
                     sidecar,
                     dirty: false,
                     since_flush: 0,
+                    pins_unwritten: 0,
                 };
             }
             Ok(_) => log::warn!(
@@ -1074,6 +1128,7 @@ fn rebuild_from_tree(root: &Path, source: &str) -> SourceIndex {
         sidecar,
         dirty: true,
         since_flush: 0,
+        pins_unwritten: 0,
     }
 }
 

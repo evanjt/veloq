@@ -1,6 +1,5 @@
 import {
   sortByDateId,
-  getActivityColor,
   getActivityIcon,
   isPaceSport,
   readsAsPace,
@@ -10,7 +9,6 @@ import {
   countsCadenceInSteps,
 } from '@/shared/activity/activityUtils';
 import { ACTIVITY_TYPES, SPORT_FAMILIES } from '@/shared/native/sportTaxonomy.generated';
-import { activityTypeColors } from '@/theme/colors';
 import type { ActivityType } from '@/types';
 
 describe('sortByDateId', () => {
@@ -37,10 +35,6 @@ describe('sortByDateId', () => {
 });
 
 describe('icon & color lookup', () => {
-  vaultIt('falls back to the Other colour for an unmapped activity type', () => {
-    expect(getActivityColor('SomeUnknownActivity' as ActivityType)).toBe(activityTypeColors.Other);
-  });
-
   vaultIt('falls back to heart-pulse for an unmapped activity type', () => {
     expect(getActivityIcon('SomeUnknownActivity')).toBe('heart-pulse');
   });

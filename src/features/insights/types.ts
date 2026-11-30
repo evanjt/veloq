@@ -398,6 +398,8 @@ export interface PaceTrend {
   latestPaceImperialText?: string | undefined;
   previousPaceMetricText?: string | undefined;
   previousPaceImperialText?: string | undefined;
+  /** The engine's arrow for the move: `→` is inside the trend table's deadband. */
+  glyph?: string | undefined;
   /** Snapshots the trend was read from. */
   sampleCount?: number;
   /** Those snapshots, oldest first, for the insight's history. */

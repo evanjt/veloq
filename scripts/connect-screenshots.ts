@@ -123,7 +123,7 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('#fitness-page figure.chart'),
   },
   'fitness-trends': { hash: '#/fitness?tab=trends', ready: has('#fitness-page figure.chart') },
-  insights: { hash: '#/insights', ready: has('#ranked-sections tbody tr') },
+  insights: { hash: '#/insights', ready: has('#insight-cards article') },
   map: {
     hash: '#/map',
     ready: has('canvas.maplibregl-canvas'),
@@ -164,21 +164,21 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('#settings-backup dd'),
   },
   route: { hash: '#/route/route-0', ready: has('#route-attempts tbody tr[data-row]') },
-  // A view of the route's attempts chosen by its tab, and an attempt chosen in the table.
+  // A view of the route's attempts chosen by the chart's view switch, and an attempt chosen in the table.
   'route-spread': {
     hash: '#/route/route-0',
     ready: has('#route-attempts tbody tr[data-row]'),
     then: {
-      do: `document.querySelector('#routes-detail [role="tab"]:nth-child(2)')?.click()`,
-      until: has('#routes-detail figure.chart .mark-bar'),
+      do: `document.querySelector('#detail-chart [data-kit=segmented] button:nth-child(2)')?.click()`,
+      until: has('#detail-chart figure.chart .mark-bar'),
     },
   },
   'route-delta': {
     hash: '#/route/route-0',
     ready: has('#route-attempts tbody tr[data-row]'),
     then: {
-      do: `document.querySelector('#route-attempts tbody tr[data-row]')?.click(); document.querySelector('#routes-detail [role="tab"]:nth-child(3)')?.click()`,
-      until: has('#routes-detail figure.chart .mark-line'),
+      do: `document.querySelector('#route-attempts tbody tr[data-row]')?.click(); document.querySelector('#detail-chart [data-kit=segmented] button:nth-child(3)')?.click()`,
+      until: has('#detail-chart figure.chart .mark-line'),
     },
   },
   'route-selected': {
@@ -200,11 +200,11 @@ export const ROUTES: Record<string, Capture> = {
     hash: '#/sections',
     ready: `[...document.querySelectorAll('.filter-bar button')].some((b) => /to review/.test(b.textContent) && !b.disabled) && ${has('#sections-list tbody tr[data-row="section-5"]')}`,
   },
-  section: { hash: '#/section/section-0', ready: has('#section-body .section-name') },
+  section: { hash: '#/section/section-0', ready: has('#detail-header .section-name') },
   // The ends of the section's line as two grips on the map, with the length and grade between them.
   'section-edit-bounds': {
     hash: '#/section/section-0',
-    ready: has('#section-body .section-name'),
+    ready: has('#detail-header .section-name'),
     then: {
       do: `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click()`,
       until: has('#section-editor'),
@@ -213,7 +213,7 @@ export const ROUTES: Record<string, Capture> = {
   // The same editor with the ride's own track shown beyond the ends.
   'section-edit-beyond': {
     hash: '#/section/section-0',
-    ready: has('#section-body .section-name'),
+    ready: has('#detail-header .section-name'),
     then: {
       do: `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click();
         setTimeout(() => [...document.querySelectorAll('#section-editor button')].find((b) => b.textContent === 'Beyond the ends')?.click(), 400)`,
@@ -223,27 +223,27 @@ export const ROUTES: Record<string, Capture> = {
   // A neighbour chosen to merge, drawn beside the section in its own colour.
   'section-merge-chosen': {
     hash: '#/section/section-0?tab=merge&candidate=section-1',
-    ready: has('#section-body tbody tr'),
+    ready: has('#detail-body tbody tr'),
   },
   'section-spread': {
-    hash: '#/section/section-0?tab=spread',
-    ready: has('#section-body svg'),
+    hash: '#/section/section-0?view=spread',
+    ready: has('#detail-chart svg'),
   },
   'section-delta': {
-    hash: '#/section/section-0?tab=delta',
-    ready: has('#section-body svg'),
+    hash: '#/section/section-0?view=delta',
+    ready: has('#detail-chart svg'),
   },
   'section-laps': {
-    hash: '#/section/section-0?tab=laps',
-    ready: has('#section-body tbody tr'),
+    hash: '#/section/section-0',
+    ready: has('#section-laps tbody tr'),
   },
   'section-history': {
     hash: '#/section/section-0?tab=history',
-    ready: has('#section-body .history li'),
+    ready: has('#detail-body .history li'),
   },
   'section-merge': {
     hash: '#/section/section-0?tab=merge',
-    ready: has('#section-body tbody tr'),
+    ready: has('#detail-body tbody tr'),
   },
   strength: {
     hash: '#/strength?period=3m',
@@ -315,7 +315,7 @@ const AXE_RUN = `axe.run(document).then((result) => result.violations.map((viola
 })))`;
 
 /** Runs axe-core over the page as it is now, and returns its violations. */
-async function audit(page: ConnectPage): Promise<Violation[]> {
+export async function audit(page: ConnectPage): Promise<Violation[]> {
   await page.evaluate(`${AXE_SOURCE}\n;true`);
   return page.evaluate<Violation[]>(AXE_RUN);
 }
@@ -366,7 +366,7 @@ export interface Options {
   timeoutMs?: number;
 }
 
-/** One capture that did not produce its PNG. */
+/** One capture that did not produce its PNG, or whose page logged an error. */
 export interface Failure {
   name: string;
   size: Size;
@@ -432,6 +432,15 @@ export async function captureScreenshots(options: Options): Promise<Report> {
               resolve(options.out, `${stem}.axe.json`),
               JSON.stringify(violations, null, 2)
             );
+            const logged = [
+              ...page.errors(),
+              ...(await page.evaluate<string[]>(
+                `(window.__fake && window.__fake.violations || []).map((v) => 'content security policy: ' + v)`
+              )),
+            ];
+            if (logged.length > 0) {
+              report.failed.push({ name, size, scheme, message: logged.join('\n') });
+            }
             const blocking = violations.filter((violation) =>
               BLOCKING_IMPACTS.has(violation.impact ?? '')
             );

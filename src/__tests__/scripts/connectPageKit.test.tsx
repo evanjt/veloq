@@ -1,108 +1,24 @@
 /**
- * Scenario: the connect page's kit gains dialogs, toasts with undo, tabs and
- * resizable split panes that a keyboard reaches.
+ * Scenario: the connect page's kit has resizable split panes, tabs and lists that a keyboard
+ * reaches.
  *
- * Expected behaviour: Tab wraps inside a dialog and Escape closes it; a
- * toast's undo runs its handler once and removes the toast; a drag changes the
- * stored pane width within its bounds and a double-click clears it; a tab's
- * choice is written to and read from the hash; arrow keys step menus and tabs.
+ * Expected behaviour: a drag changes the stored pane width within its bounds and a double-click
+ * clears it; a tab's choice is written to and read from the hash; arrow keys step a list.
  */
 
-import { act, create } from 'react-test-renderer';
+import { act } from 'react-test-renderer';
 
 import {
   clampWidth,
-  dialogKey,
-  dismissToast,
   dividerKey,
   draggedWidth,
   loadWidth,
-  pushToast,
   stepIndex,
-  trapTarget,
-  undoToast,
   type PaneStorage,
 } from '../../../web/connect/ui/behaviour';
 import { SplitPane } from '../../../web/connect/ui/SplitPane';
 import { hashWithTab, tabFromHash } from '../../../web/connect/ui/Tabs';
-import { ToastRegion } from '../../../web/connect/ui/Toast';
-
-const control = () => ({ focus: jest.fn() });
-const key = (name: string, shiftKey = false) => ({
-  key: name,
-  shiftKey,
-  preventDefault: jest.fn(),
-});
-
-describe('dialog focus', () => {
-  it('wraps Tab from the last control to the first and Shift+Tab the other way', () => {
-    const [a, b, c] = [control(), control(), control()];
-    expect(trapTarget([a, b, c], c, false)).toBe(a);
-    expect(trapTarget([a, b, c], a, true)).toBe(c);
-    expect(trapTarget([a, b, c], b, false)).toBeNull();
-  });
-
-  it('pulls focus in when it sits outside and holds it when nothing can take it', () => {
-    const [a, b] = [control(), control()];
-    expect(trapTarget([a, b], {}, false)).toBe(a);
-    expect(trapTarget([a, b], {}, true)).toBe(b);
-    expect(trapTarget([], {}, false)).toBeNull();
-    const tab = key('Tab');
-    expect(dialogKey(tab, [], null, jest.fn())).toBe(true);
-    expect(tab.preventDefault).toHaveBeenCalled();
-  });
-
-  it('moves focus and stops the browser on a wrapping Tab, and closes on Escape', () => {
-    const [a, b] = [control(), control()];
-    const tab = key('Tab');
-    dialogKey(tab, [a, b], b, jest.fn());
-    expect(a.focus).toHaveBeenCalled();
-    expect(tab.preventDefault).toHaveBeenCalled();
-    const close = jest.fn();
-    expect(dialogKey(key('Escape'), [a, b], a, close)).toBe(true);
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(dialogKey(key('x'), [a, b], a, close)).toBe(false);
-  });
-});
-
-describe('toasts', () => {
-  const entry = (run: () => void) => ({ id: 1, message: 'Moved', undo: { label: 'Undo', run } });
-
-  it('runs undo once and removes the toast', () => {
-    const run = jest.fn();
-    const after = undoToast([entry(run)], 1);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(after).toEqual([]);
-    expect(undoToast(after, 1)).toEqual([]);
-    expect(run).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps other toasts when one is dismissed and replaces one with the same id', () => {
-    const list = pushToast(pushToast([], { id: 1, message: 'a' }), { id: 2, message: 'b' });
-    expect(dismissToast(list, 1).map((t) => t.id)).toEqual([2]);
-    expect(pushToast(list, { id: 2, message: 'c' }).map((t) => t.message)).toEqual(['a', 'c']);
-  });
-
-  it('draws an undo button that calls its handler', () => {
-    const onUndo = jest.fn();
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(
-        <ToastRegion
-          toasts={[entry(jest.fn())]}
-          dismissLabel="Dismiss"
-          onDismiss={jest.fn()}
-          onUndo={onUndo}
-        />
-      );
-    });
-    const undo = tree.root.findAll(
-      (n) => n.props.children === 'Undo' && typeof n.props.onClick === 'function'
-    )[0];
-    act(() => undo.props.onClick());
-    expect(onUndo).toHaveBeenCalledWith(1);
-  });
-});
+import { createWithKit as create } from '../__shared__/connectKit';
 
 describe('split pane width', () => {
   const memory = (initial: Record<string, string> = {}) => {

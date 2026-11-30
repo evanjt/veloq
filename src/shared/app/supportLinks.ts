@@ -23,6 +23,8 @@ export const GITHUB_SPONSORS_URL = 'https://github.com/sponsors/evanjt';
 export const VELOQ_PRIVACY_URL = 'https://veloq.fit/privacy';
 /** Terms of use and sale for the sign-in and notification service, linked from About. */
 export const VELOQ_TERMS_URL = 'https://veloq.fit/terms';
+/** How to open an exported backup on a computer: with Connect, or the command-line unsealer. */
+export const VELOQ_OPEN_EXPORT_URL = 'https://veloq.fit/open-export';
 export const REPOSITORY_URL = 'https://github.com/evanjt/veloq';
 export const LICENCE_URL = 'https://github.com/evanjt/veloq/blob/main/LICENSE';
 export const TRACEMATCH_URL = 'https://github.com/evanjt/tracematch';

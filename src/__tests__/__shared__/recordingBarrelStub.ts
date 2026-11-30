@@ -49,6 +49,7 @@ const SOURCES: Record<string, string> = {
   screenRecordingMode: 'lib/recordingModes',
   ALL_DATA_FIELDS: 'lib/dataFields',
   fieldsForMode: 'lib/dataFields',
+  movingSecondsAtIndex: 'lib/pausedTime',
   MAX_DATA_FIELDS: 'lib/dataFields',
   recordingActions: 'lib/recordingActions',
   recordingStats: 'lib/recordingStats',

@@ -4,12 +4,17 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { MapPane } from './MapPane';
+import { MapPane, type MapHandle } from './MapPane';
+import type { BoundsEditor } from './SectionMap';
+import { boundsOf } from './activityLayers';
+import { boundsEditorSpec } from './sectionLayers';
+import type { Handle } from '../sectionBounds';
 import type { QueryClient } from '../query';
 import {
   boundsOfGeoText,
   type PickedAttempt,
   listSpec,
+  otherLineOpens,
   routeDetailSpec,
   rowOfFeature,
   sectionDetailSpec,
@@ -34,6 +39,38 @@ function fitRead(target: RoutesMapTarget): [string, object] {
   }
 }
 
+/** The layers the target draws, before any bounds editor is laid over them. */
+function drawnSpec(
+  base: PageBase,
+  target: RoutesMapTarget,
+  props: {
+    askedTracks: readonly string[];
+    hoveredRow: string | null;
+    selected: readonly string[];
+    withOther?: boolean;
+    picked?: PickedAttempt | null;
+    brushed?: readonly string[];
+  }
+) {
+  switch (target.kind) {
+    case 'routes':
+    case 'sections':
+      return listSpec(base, target.kind, 0, props.hoveredRow !== null, props.withOther ?? false);
+    case 'route':
+      return routeDetailSpec(
+        base,
+        target.id,
+        props.askedTracks,
+        props.hoveredRow,
+        props.picked ?? null,
+        props.selected,
+        props.brushed ?? []
+      );
+    default:
+      return sectionDetailSpec(base, target.id, props.hoveredRow, props.selected);
+  }
+}
+
 export function RoutesMap(props: {
   queries: QueryClient;
   target: RoutesMapTarget;
@@ -43,17 +80,29 @@ export function RoutesMap(props: {
   onHoverRow: (id: string | null) => void;
   /** Attempts whose full tracks have been asked for, and the one shown. */
   askedTracks: readonly string[];
-  /** The selected passes, in selection order. */
+  /** The selected passes or attempts, in selection order; two or more are drawn in their compare colours. */
   selected: readonly string[];
   /** On a route, the attempt drawn in its side's colour; its track is among `askedTracks`. */
   picked?: PickedAttempt | null;
+  /** On a route, the attempts a brush on the chart covers, drawn in full beside the others. */
+  brushed?: readonly string[];
   /** A list line was clicked: open its detail. */
   onOpen: (id: string) => void;
+  /** Draw the other list's lines beneath this one's. */
+  withOther?: boolean;
+  /** A line of the other list was clicked: open it on its own page. */
+  onOpenOther?: (id: string) => void;
   /** A pass line was clicked: select its row. */
   onPickPass: (id: string) => void;
+  /** Present while the open section's ends are being edited. */
+  editor?: BoundsEditor | null;
+  /** The base map and terrain the page chose; without them the map follows the colour scheme. */
+  base?: PageBase;
+  terrain?: boolean;
 }) {
   const { queries, target } = props;
-  const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
+  const [schemeBase] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
+  const base = props.base ?? schemeBase;
   const key = target.kind + ('id' in target ? `:${target.id}` : '');
   const [fit, setFit] = useState<{ key: string; bounds: maplibregl.Bounds } | null>(null);
 
@@ -77,40 +126,62 @@ export function RoutesMap(props: {
 
   const lists = target.kind === 'routes' || target.kind === 'sections';
   const selectedKey = props.selected.join('\n');
+  const brushedKey = (props.brushed ?? []).join('\n');
   const pickedKey = props.picked ? `${props.picked.id}:${props.picked.side}` : '';
-  const spec = useMemo(() => {
-    switch (target.kind) {
-      case 'routes':
-      case 'sections':
-        return listSpec(base, target.kind, 0);
-      case 'route':
-        return routeDetailSpec(
-          base,
-          target.id,
-          props.askedTracks,
-          props.hoveredRow,
-          props.picked ?? null
-        );
-      default:
-        return sectionDetailSpec(base, target.id, props.hoveredRow, props.selected);
-    }
+  const editorView = props.editor?.view ?? null;
+  const spec = useMemo(
+    () => {
+      const drawn = drawnSpec(base, target, props);
+      return editorView && target.kind === 'section'
+        ? boundsEditorSpec(drawn, editorView, base)
+        : drawn;
+    },
+    // `target`, `selected` and `picked` are rebuilt each render; their keys say what they hold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, key, props.askedTracks, props.hoveredRow, selectedKey, pickedKey]);
+    [base, key, props.withOther, props.askedTracks, props.hoveredRow, selectedKey, pickedKey, brushedKey, editorView]
+  );
+  const editor = target.kind === 'section' ? (props.editor ?? null) : null;
+  const handles: MapHandle[] = editor
+    ? (['start', 'end'] as const).flatMap((handle) => {
+        const at = editor.view.path[editor.view.span[handle]];
+        return at ? [{ id: handle, at, label: editor.labels[handle] }] : [];
+      })
+    : [];
+  // The camera frames what the ends can reach while they are edited.
+  const windowKey = editorView ? `${editorView.window.start}:${editorView.window.end}` : '';
+  const framed = useMemo(() => {
+    if (!editorView) return null;
+    const box = boundsOf([
+      editorView.path.slice(editorView.window.start, editorView.window.end + 1),
+    ]);
+    return box ? ([box[0][0], box[0][1], box[1][0], box[1][1]] as maplibregl.Bounds) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windowKey, editorView?.path]);
 
   return (
     <MapPane
       base={base}
+      terrain={props.terrain ?? false}
       spec={spec}
-      camera={fit?.key === key ? { bounds: fit.bounds } : {}}
+      camera={framed ? { bounds: framed } : fit?.key === key ? { bounds: fit.bounds } : {}}
       queries={queries}
       highlightedIds={lists && props.hoveredRow ? [props.hoveredRow] : []}
+      handles={handles}
+      onHandleMove={(handle, at) => editor?.onMove(handle as Handle, at)}
+      onHandleStep={(handle, delta) => editor?.onStep(handle as Handle, delta)}
       onHover={(id) => {
-        if (lists || target.kind === 'section') props.onHoverRow(id);
+        if (target.kind === 'section') props.onHoverRow(id);
       }}
       onMove={(found) => {
         if (target.kind === 'section') props.onHoverRow(rowOfFeature(found));
+        else if (lists) props.onHoverRow(found && !otherLineOpens(found) ? found.id : null);
       }}
       onClick={(feature) => {
+        const opened = otherLineOpens(feature);
+        if (opened) {
+          props.onOpenOther?.(opened);
+          return;
+        }
         const id = rowOfFeature(feature);
         if (!id) return;
         if (target.kind === 'routes' || target.kind === 'sections') props.onOpen(id);

@@ -577,7 +577,6 @@ export const settings = {
   getCacheScreenData: jest.fn(),
   getBackgroundJobsData: jest.fn(),
   exportPrivacyPreview: jest.fn(),
-  buildGpxFile: jest.fn(),
   engineInstall: jest.fn(),
   getSetting: jest.fn(() => undefined),
   setSetting: jest.fn(),
@@ -589,6 +588,8 @@ export const settings = {
   getThresholdsScreenData: jest.fn(() => undefined),
   setThresholdOverride: jest.fn(),
   getExperimentalExamples: jest.fn(() => undefined),
+  buildActivityGpxFile: jest.fn(),
+  buildActivityFitFile: jest.fn(),
   buildRouteGpxFile: jest.fn(),
   buildSectionGpxFile: jest.fn(),
   buildRouteFitCourse: jest.fn(),
@@ -729,7 +730,6 @@ export const fitness = {
   getBestEffortsData: jest.fn(),
   getActivityIntervals: jest.fn(),
   getPlannedEvents: jest.fn(() => []),
-  getWeeklySummaries: jest.fn(() => []),
   getWellnessSparklines: jest.fn(),
 };
 
@@ -781,6 +781,9 @@ export const remote = {
   connectedCount: jest.fn(() => 0),
   beginPairing: jest.fn(),
   pairingRequest: jest.fn(() => null),
+  phoneRequest: jest.fn(() => null),
+  phoneSecret: jest.fn(() => null),
+  phoneAnswer: jest.fn(() => true),
   confirmPairing: jest.fn(() => false),
   cancelPairing: jest.fn(),
 };

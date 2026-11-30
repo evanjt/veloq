@@ -193,6 +193,22 @@ describe('a picked file', () => {
     expect(restoreRecordBackup).not.toHaveBeenCalled();
   });
 
+  it('a sealed record is checked by the record path, never converted as a database', async () => {
+    await importBackupFile(
+      'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed',
+      'veloq-backup-2026-03-14-073005.sealed',
+      t
+    );
+
+    expect(mockChecks.checkRecordBackup).toHaveBeenCalledWith(
+      'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed'
+    );
+    expect(convertLegacyDatabaseFile).not.toHaveBeenCalled();
+    expect(restoreRecordBackup).toHaveBeenCalledWith(
+      'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed'
+    );
+  });
+
   it('an empty file is refused without reaching the engine', async () => {
     const FileSystem = jest.requireMock('expo-file-system/legacy');
     FileSystem.getInfoAsync.mockResolvedValueOnce({ exists: true, size: 0 });

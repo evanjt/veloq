@@ -72,6 +72,8 @@ declare namespace maplibregl {
   interface PointerEvent {
     point: { x: number; y: number };
     lngLat: { lng: number; lat: number };
+    /** Stops the renderer's own handling of the event, such as the zoom of a double click. */
+    preventDefault(): void;
   }
 
   interface MarkerOptions {

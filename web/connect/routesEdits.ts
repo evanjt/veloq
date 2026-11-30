@@ -96,7 +96,7 @@ const ROUTE_READS = [
 ] as const;
 
 /** The reads that carry a section: its list row, detail, history, lines, and the activities and insights that name it. */
-const SECTION_READS = [
+export const SECTION_READS = [
   'routes.screen',
   'section.detail',
   'section.performance',

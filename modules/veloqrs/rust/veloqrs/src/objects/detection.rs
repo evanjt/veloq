@@ -44,17 +44,24 @@ pub(crate) fn record_started_run(slot: &crate::persistence::CheckpointSlot) {
 
 /// `pool` is what the run's load found, read off its progress before the
 /// handle is cleared: the pool size and the unreadable count.
-fn record_run_outcome(slot: &crate::persistence::CheckpointSlot, outcome: u8, pool: (u32, u32)) {
+///
+/// In memory only, so a caller holding the slot lock can publish it before the
+/// slot is free. The failed run's row is an engine write: `write_failed_run`
+/// files it once the lock is released.
+fn record_run_outcome(slot: &crate::persistence::CheckpointSlot, outcome: u8) {
     record_outcome(outcome);
-    if outcome == OUTCOME_ERROR {
-        crate::persistence::sections::detection::record_failed_run(slot.install(), pool.0, pool.1);
-    }
     let run_id = slot.run_id();
     if run_id != 0 {
         let mut outcomes = RUN_OUTCOMES.lock_recover();
         outcomes.latest = run_id;
         outcomes.terminal.insert(run_id, outcome);
     }
+}
+
+/// File the run row of a run that ended in error. Takes the engine write lock,
+/// so it is called with the slot lock released.
+fn write_failed_run(slot: &crate::persistence::CheckpointSlot, pool: (u32, u32)) {
+    crate::persistence::sections::detection::record_failed_run(slot.install(), pool.0, pool.1);
 }
 
 /// Put the record back to "nothing has finished here".
@@ -394,26 +401,35 @@ impl Drop for StartWindow {
 
 /// Settle only the self-applying run that still owns this slot.
 pub(crate) fn settle_finished_worker(slot: &Arc<crate::persistence::CheckpointSlot>) {
-    let mut guard = SECTION_DETECTION_HANDLE.lock_recover();
-    let Some(handle) = guard.as_ref() else {
-        return;
+    let (cancelled, applied, pool) = {
+        let mut guard = SECTION_DETECTION_HANDLE.lock_recover();
+        let Some(handle) = guard.as_ref() else {
+            return;
+        };
+        if !Arc::ptr_eq(&handle.checkpoint_slot(), slot) {
+            return;
+        }
+        let cancelled =
+            handle.get_progress().0 == crate::persistence::sections::detection::PHASE_CANCELLED;
+        let applied = handle.worker_apply() == crate::persistence::WorkerApply::Landed;
+        let pool = handle.progress.pool();
+        *guard = None;
+        record_run_outcome(
+            slot,
+            if cancelled {
+                OUTCOME_IDLE
+            } else if applied {
+                OUTCOME_COMPLETE
+            } else {
+                OUTCOME_ERROR
+            },
+        );
+        (cancelled, applied, pool)
     };
-    if !Arc::ptr_eq(&handle.checkpoint_slot(), slot) {
-        return;
-    }
-    let cancelled =
-        handle.get_progress().0 == crate::persistence::sections::detection::PHASE_CANCELLED;
-    let applied = handle.worker_apply() == crate::persistence::WorkerApply::Landed;
-    let pool = handle.progress.pool();
-    *guard = None;
-    if cancelled {
-        record_run_outcome(slot, OUTCOME_IDLE, pool);
-        settle_claimed_detect(slot, Release::Done);
-    } else if applied {
-        record_run_outcome(slot, OUTCOME_COMPLETE, pool);
+    if cancelled || applied {
         settle_claimed_detect(slot, Release::Done);
     } else {
-        record_run_outcome(slot, OUTCOME_ERROR, pool);
+        write_failed_run(slot, pool);
         settle_claimed_detect(
             slot,
             Release::failed(
@@ -552,16 +568,24 @@ fn poll_detection_once_inner(
             // otherwise detection is blocked for the rest of the session.
             let pool = handle_guard.as_ref().map_or((0, 0), |h| h.progress.pool());
             *handle_guard = None;
+            record_run_outcome(
+                &slot,
+                if cancelled {
+                    OUTCOME_IDLE
+                } else {
+                    OUTCOME_ERROR
+                },
+            );
+            drop(handle_guard);
             if cancelled {
                 info!("veloqrs: [DetectionManager] Detection cancelled, the slot is free");
-                record_run_outcome(&slot, OUTCOME_IDLE, pool);
                 // A run that was asked to stop did what it was told, so the
                 // key starts clean: backing it off would hold the next detect
                 // back for a cancel the athlete made.
                 settle_claimed_detect(&slot, Release::Done);
             } else {
                 log::error!("veloqrs: [DetectionManager] Detection thread died without a result");
-                record_run_outcome(&slot, OUTCOME_ERROR, pool);
+                write_failed_run(&slot, pool);
                 settle_claimed_detect(
                     &slot,
                     Release::failed(
@@ -588,10 +612,12 @@ fn poll_detection_once_inner(
                 } else {
                     OUTCOME_ERROR
                 },
-                pool,
             );
             drop(handle_guard);
             after_slot_clear();
+            if worker_apply != crate::persistence::WorkerApply::Landed {
+                write_failed_run(&slot, pool);
+            }
             match worker_apply {
                 crate::persistence::WorkerApply::Landed => {
                     info!("veloqrs: [DetectionManager] Section detection complete");
@@ -617,12 +643,17 @@ fn poll_detection_once_inner(
             }
         }
         crate::persistence::WorkerPoll::Running => {
-            if let Some((install, checkpoint)) = handle_guard.as_ref().and_then(|h| {
-                h.take_checkpoint()
-                    .map(|checkpoint| (h.checkpoint_slot().install(), checkpoint))
+            if let Some((install, progress, checkpoint)) = handle_guard.as_ref().and_then(|h| {
+                h.take_checkpoint().map(|checkpoint| {
+                    (
+                        h.checkpoint_slot().install(),
+                        h.progress.clone(),
+                        checkpoint,
+                    )
+                })
             }) {
                 drop(handle_guard);
-                persist_checkpoint(install, checkpoint);
+                persist_checkpoint(install, &progress, checkpoint);
             }
             Ok(DetectionPoll::Running)
         }
@@ -647,10 +678,10 @@ fn poll_detection_once_inner(
 fn spawn_checkpoint_driver(install: u64) {
     const DRIVER_POLL: Duration = Duration::from_millis(250);
 
-    let Some(slot) = SECTION_DETECTION_HANDLE
+    let Some((slot, progress)) = SECTION_DETECTION_HANDLE
         .lock_recover()
         .as_ref()
-        .map(|h| h.checkpoint_slot())
+        .map(|h| (h.checkpoint_slot(), h.progress.clone()))
     else {
         return;
     };
@@ -666,7 +697,7 @@ fn spawn_checkpoint_driver(install: u64) {
             DRIVER_POLL,
             SLOT_WAIT_LIMIT,
             || still_running(&slot),
-            |checkpoint| persist_checkpoint(install, checkpoint),
+            |checkpoint| persist_checkpoint(install, &progress, checkpoint),
             std::thread::sleep,
             || started.elapsed(),
         );
@@ -735,12 +766,20 @@ fn still_running(slot: &Arc<crate::persistence::CheckpointSlot>) -> bool {
 /// the lock it was that long a hold every two seconds for the length of the
 /// detect, and every screen read arriving inside one waited it out. So the lock
 /// is taken twice and briefly instead: once for the digest, once for the write.
-pub(crate) fn persist_checkpoint(install: u64, checkpoint: crate::persistence::CacheUpdate) {
-    persist_checkpoint_with(install, checkpoint, || {});
+///
+/// A checkpoint that reaches the write after the run's final apply has begun is
+/// dropped, since the final row describes a fold at least as far on.
+pub(crate) fn persist_checkpoint(
+    install: u64,
+    progress: &crate::persistence::SectionDetectionProgress,
+    checkpoint: crate::persistence::CacheUpdate,
+) {
+    persist_checkpoint_with(install, progress, checkpoint, || {});
 }
 
 fn persist_checkpoint_with(
     install: u64,
+    progress: &crate::persistence::SectionDetectionProgress,
     checkpoint: crate::persistence::CacheUpdate,
     after_digest: impl FnOnce(),
 ) {
@@ -760,6 +799,9 @@ fn persist_checkpoint_with(
     );
     if let Some(row) = row {
         let _ = crate::persistence::with_persistent_engine_for(install, |e| {
+            if progress.checkpoints_are_sealed() {
+                return;
+            }
             e.write_evidence_row(&row);
         });
     }
@@ -795,6 +837,7 @@ fn refusal_outcome(refusal: DetectionRefusal) -> FfiStartOutcome {
     match refusal {
         DetectionRefusal::SwitchedOff => FfiStartOutcome::NotConfigured,
         DetectionRefusal::Suspended | DetectionRefusal::CutoverOwed => FfiStartOutcome::Held,
+        DetectionRefusal::NotSaved => FfiStartOutcome::NotConfigured,
     }
 }
 
@@ -809,6 +852,7 @@ pub(crate) fn refusal_reason(refusal: DetectionRefusal) -> &'static str {
         DetectionRefusal::SwitchedOff => "route matching is switched off",
         DetectionRefusal::Suspended => "an elevation backfill holds the engine",
         DetectionRefusal::CutoverOwed => "a detector cutover is owed",
+        DetectionRefusal::NotSaved => "the settings could not be saved",
     }
 }
 
@@ -834,7 +878,8 @@ fn start_with(after_claim: impl FnOnce()) -> Result<FfiStartResult, VeloqError> 
     // inside its backoff is not going to happen, so it must not cost a
     // running preview its answer either. Every return from here on gives the
     // key back, a refusal and a `?` included, unless the run is installed.
-    let claim = match claim_detect_guarded(crate::persistence::engine_install()) {
+    let install = crate::persistence::engine_install();
+    let claim = match claim_detect_guarded(install) {
         Ok(claim) => claim,
         Err(refusal) => return Ok(refusal),
     };
@@ -859,14 +904,20 @@ fn start_with(after_claim: impl FnOnce()) -> Result<FfiStartResult, VeloqError> 
         return Ok(FfiStartOutcome::Busy.into());
     };
 
-    let (install, handle) = with_engine(|e| {
-        (
-            crate::persistence::engine_install(),
-            e.detect_sections_background_applying(
-                crate::persistence::sections::detection::ApplyOn::Worker,
-            ),
+    // Built against the engine that owns the claim: a restore between the
+    // claim and here must not run the old claim's run on the new library.
+    let Some(handle) = crate::persistence::with_persistent_engine_for(install, |e| {
+        e.detect_sections_background_applying(
+            crate::persistence::sections::detection::ApplyOn::Worker,
         )
-    })?;
+    }) else {
+        drop(claim);
+        // A suspended engine gives no engine too, and keeps its own answer.
+        if crate::persistence::suspension::is_suspended() {
+            return Err(VeloqError::Suspended);
+        }
+        return Ok(FfiStartOutcome::NotReady.into());
+    };
     // The funnel refuses with a dead handle when a backfill takes the
     // suspension, or the detector cutover is still owed. Installing it
     // would occupy the slot with a run that never happened.
@@ -1788,7 +1839,7 @@ mod tests {
         let first = crate::persistence::SectionDetectionHandle::finished_after_worker_apply();
         let first_slot = first.checkpoint_slot();
         record_started_run(&first_slot);
-        record_run_outcome(&first_slot, OUTCOME_COMPLETE, (0, 0));
+        record_run_outcome(&first_slot, OUTCOME_COMPLETE);
         first_slot.mark_installed(install);
         let finished_id = first_slot.run_id();
 
@@ -2293,6 +2344,59 @@ mod tests {
     }
 
     #[test]
+    fn a_checkpoint_in_flight_when_the_final_apply_begins_writes_no_row() {
+        let _serial = serial_global_state();
+        let _tmp = init_global_engine();
+        clear_detection_handle();
+        let install = crate::persistence::engine_install();
+        let progress = crate::persistence::SectionDetectionProgress::new();
+        let checkpoint = crate::persistence::CacheUpdate {
+            cache: crate::SectionEvidenceCache::new(),
+            folded_ids: std::collections::HashSet::from(["early-activity".to_string()]),
+            checkpoint: true,
+            boundaries: Vec::new(),
+        };
+
+        persist_checkpoint_with(install, &progress, checkpoint, || {
+            progress.seal_checkpoints();
+        });
+
+        let rows: i64 = with_engine(|e| {
+            e.db.query_row("SELECT COUNT(*) FROM evidence_cache", [], |r| r.get(0))
+        })
+        .expect("engine")
+        .expect("count");
+        assert_eq!(
+            rows, 0,
+            "a sealed run's checkpoint leaves the final row alone"
+        );
+    }
+
+    #[test]
+    fn a_checkpoint_before_the_final_apply_writes_its_row() {
+        let _serial = serial_global_state();
+        let _tmp = init_global_engine();
+        clear_detection_handle();
+        let install = crate::persistence::engine_install();
+        let progress = crate::persistence::SectionDetectionProgress::new();
+        let checkpoint = crate::persistence::CacheUpdate {
+            cache: crate::SectionEvidenceCache::new(),
+            folded_ids: std::collections::HashSet::from(["early-activity".to_string()]),
+            checkpoint: true,
+            boundaries: Vec::new(),
+        };
+
+        persist_checkpoint(install, &progress, checkpoint);
+
+        let rows: i64 = with_engine(|e| {
+            e.db.query_row("SELECT COUNT(*) FROM evidence_cache", [], |r| r.get(0))
+        })
+        .expect("engine")
+        .expect("count");
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
     fn a_replacement_between_checkpoint_reads_receives_no_old_row() {
         let _serial = serial_global_state();
         let tmp = init_global_engine();
@@ -2305,7 +2409,8 @@ mod tests {
             boundaries: Vec::new(),
         };
 
-        persist_checkpoint_with(old_install, checkpoint, || {
+        let progress = crate::persistence::SectionDetectionProgress::new();
+        persist_checkpoint_with(old_install, &progress, checkpoint, || {
             crate::persistence::clear_persistent_engine();
             assert!(
                 crate::persistence::persistent_engine_ffi::persistent_engine_init(
@@ -2738,6 +2843,43 @@ mod tests {
         clear_detection_handle();
         assert!(manager.start().expect("next start").started());
         drain_detection();
+    }
+
+    /// Scenario: the engine is cleared and re-opened between the claim and the
+    /// build.
+    /// Expected behaviour: the start is refused as not ready, the slot is left
+    /// empty, and the run is never built on the replacement library.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_start_whose_engine_was_replaced_after_the_claim_is_not_ready() {
+        let _serial = serial_global_state();
+        let tmp = seeded_global_engine();
+        clear_detection_handle();
+        let workers_before = detection_workers_started();
+
+        let result = start_with(|| {
+            crate::persistence::clear_persistent_engine();
+            assert!(
+                crate::persistence::persistent_engine_ffi::persistent_engine_init(
+                    tmp.path()
+                        .join("replacement.db")
+                        .to_string_lossy()
+                        .into_owned()
+                )
+            );
+        })
+        .expect("start");
+
+        assert!(!result.started(), "a replaced engine starts nothing");
+        assert!(matches!(result.outcome, FfiStartOutcome::NotReady));
+        assert!(!detection_running(), "the slot is left empty");
+        assert_eq!(detection_workers_started(), workers_before);
+        let install = crate::persistence::engine_install();
+        assert!(
+            claim_detect_for(install).is_ok(),
+            "the replacement engine holds no claim"
+        );
+        settle_detect_for(install, Release::Done);
     }
 
     /// Scenario: the athlete cancels while the run is still being built.

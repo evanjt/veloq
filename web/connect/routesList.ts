@@ -39,8 +39,10 @@ export type ListState = {
   ids: string[];
 };
 
-/** Rows asked of each list at a time. */
-export const PAGE_SIZE = 50;
+/** Rows asked of each list in one read: the engine's cap, which it clamps any larger ask to. */
+export const MAX_PAGE = 100;
+
+export type Screen = Methods['routes.screen']['result'];
 
 const defaultSort = (kind: Kind) => (kind === 'routes' ? ROUTE_SORTS[0] : SECTION_SORTS[0]);
 
@@ -69,15 +71,16 @@ export function pageOpening(): PageState {
 /**
  * The ask for the lists screen read. Both lists come in one read, so each
  * list's own sort, search and chips go in it. `nearby` needs a place, which
- * the page does not have, so it is asked of the engine without one.
+ * the page does not have, so it is asked of the engine without one. `at` is the
+ * page of the collection, each `MAX_PAGE` rows after the last.
  */
-export function queryFor(page: PageState): Query {
+export function queryFor(page: PageState, at = 0): Query {
   const { routes, sections } = page;
   return {
-    groupLimit: PAGE_SIZE,
-    groupOffset: 0,
-    sectionLimit: PAGE_SIZE,
-    sectionOffset: 0,
+    groupLimit: MAX_PAGE,
+    groupOffset: at * MAX_PAGE,
+    sectionLimit: MAX_PAGE,
+    sectionOffset: at * MAX_PAGE,
     minGroupActivityCount: 0,
     groupSort: routes.sort as RouteSort,
     groupSearch: routes.search,
@@ -88,9 +91,32 @@ export function queryFor(page: PageState): Query {
       hideAuto: sections.chips.includes('custom'),
       hideDisabled: !sections.chips.includes('removed'),
       hideUnaccepted: sections.chips.includes('accepted'),
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
     },
     groupSportType: null,
     sectionSportType: null,
+  };
+}
+
+/** Whether the list in view has rows past this page: the engine says so and this page held some. */
+export function moreAfter(page: Screen, kind: Kind): boolean {
+  return kind === 'sections'
+    ? page.hasMoreSections && page.sections.length > 0
+    : page.hasMoreGroups && page.groups.length > 0;
+}
+
+/** The pages read so far as one answer: the first page's counts, every page's rows in order, the last page's `hasMore`. */
+export function joined(pages: readonly Screen[]): Screen {
+  const [first] = pages;
+  const last = pages[pages.length - 1];
+  if (!first || !last) throw new Error('joined needs at least one page');
+  return {
+    ...first,
+    groups: pages.flatMap((page) => page.groups),
+    sections: pages.flatMap((page) => page.sections),
+    hasMoreGroups: last.hasMoreGroups,
+    hasMoreSections: last.hasMoreSections,
   };
 }
 

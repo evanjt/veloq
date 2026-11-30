@@ -5,9 +5,8 @@
 import type { ReactNode } from 'react';
 
 export function PageGrid(props: { children: ReactNode; id?: string; className?: string }) {
-  const className = props.className ? `ui-page-grid ${props.className}` : 'ui-page-grid';
   return (
-    <div id={props.id} className={className}>
+    <div id={props.id} className={props.className} data-kit="page-grid">
       {props.children}
     </div>
   );
@@ -15,7 +14,7 @@ export function PageGrid(props: { children: ReactNode; id?: string; className?: 
 
 export function GridCell(props: { children: ReactNode; span?: 1 | 2 }) {
   return (
-    <div className="ui-grid-cell" data-span={props.span === 2 ? 2 : undefined}>
+    <div data-kit="grid-cell" data-span={props.span === 2 ? 2 : undefined}>
       {props.children}
     </div>
   );

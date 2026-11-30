@@ -110,6 +110,8 @@ function readRoutes(): RoutesRead {
         hideAuto: false,
         hideDisabled: false,
         hideUnaccepted: false,
+        recentRecordDays: 0,
+        recentRecordMinOutings: 0,
       },
       userLat: Number.NaN,
       userLng: Number.NaN,

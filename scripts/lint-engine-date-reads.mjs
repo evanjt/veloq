@@ -31,8 +31,11 @@ const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
 const BASELINE_FILE = resolve(flag('--baseline') ?? join(HERE, 'engine-date-reads-baseline.json'));
 
 const OWNERS = new Set(['src/shared/time/startDate.ts', 'src/shared/format/format.ts']);
-const SECONDS_READ = /new Date\([^)]*\*\s*1000\s*\)/;
-const WALL_CLOCK_PARSE = /new Date\([^)]*start_date_local[^)]*\)\.getTime\(\)\s*\/\s*1000/;
+const CALL_ARGS = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*`;
+const SECONDS_READ = new RegExp(String.raw`new Date\(${CALL_ARGS}\*\s*1000\s*\)`);
+const WALL_CLOCK_PARSE = new RegExp(
+  String.raw`new Date\(${CALL_ARGS}start_date_local${CALL_ARGS}\)\.getTime\(\)\s*\/\s*1000`
+);
 const INSTANT_SECONDS = /\.getTime\(\)\s*\/\s*1000/;
 const MARKER = /\/\/\s*true-instant:\s*(\S.*)?$/;
 

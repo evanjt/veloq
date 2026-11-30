@@ -28,13 +28,23 @@ const STREAM_PROPERTIES: Record<ChartStream, string> = {
 /** The colour of an activity stream. */
 export const streamColour = (stream: ChartStream) => `var(${STREAM_PROPERTIES[stream]})`;
 
-/** The token each compare class (`line-0` to `line-3`) is drawn in, by the table, the chart and the map. */
+/** The token each compare class (`line-0` to `line-9`) is drawn in, by the table, the chart and the map. */
 export const COMPARE_TOKENS: Readonly<Record<string, string>> = {
   'line-0': 'chart-series',
   'line-1': 'stream-speed',
   'line-2': 'sport-foot',
   'line-3': 'sport-ride',
+  'line-4': 'fatigue-atl',
+  'line-5': 'stream-power',
+  'line-6': 'sport-run',
+  'line-7': 'sport-strength',
+  'line-8': 'stream-heartrate',
+  'line-9': 'zone-3',
 };
+
+/** The chart colour of a compare class, the custom property its table row and map track share. */
+export const compareLineColour = (line: string) =>
+  `var(--colour-${COMPARE_TOKENS[line] ?? COMPARE_TOKENS['line-0']})`;
 
 /** The compare classes' colours for one scheme, resolved from the token file, for a map paint. */
 export function compareColours(tone: 'light' | 'dark'): Readonly<Record<string, string>> {

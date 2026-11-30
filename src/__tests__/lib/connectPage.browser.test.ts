@@ -40,6 +40,7 @@ import {
   launchConnectBrowser,
   type ConnectBrowser,
   type ConnectPage,
+  type Point,
   type Script,
   type Viewport,
 } from '../__shared__/headlessConnectPage';
@@ -149,6 +150,28 @@ async function scriptFor(overrides: Partial<Script> = {}): Promise<Script> {
     ...overrides,
   };
 }
+
+/** One recording's track, as the phone's track read answers it. */
+const RECORDING_TRACK = JSON.stringify({
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [144.96, -37.81],
+          [144.97, -37.82],
+          [144.99, -37.8],
+          [145.0, -37.79],
+        ],
+      },
+    },
+  ],
+});
+
+const EMPTY_OVERLAY = JSON.stringify({ type: 'FeatureCollection', features: [] });
 
 /** One route across the equator, as the phone writes a route-line layer. */
 const ROUTE_LINES = JSON.stringify({
@@ -302,19 +325,22 @@ describeWithChromium('the connect page in a headless Chromium', () => {
           `[...document.querySelectorAll('#feed-scroll tbody tr')].map((tr) => { const thumb = tr.querySelector('.thumb'); return thumb.tagName.toLowerCase() + ':' + thumb.dataset.sport + ':' + (thumb.querySelector('path')?.getAttribute('d')?.charAt(0) ?? thumb.textContent); })`
         )
       ).toEqual(['svg:ride:M', 'span:run:U']);
-      expect(await connect.evaluate(text('#detail-pane .ui-state strong'))).toBe(
-        'Pick an activity'
+      // Before any row is pointed at, the pane previews the newest activity.
+      await connect.until(`document.querySelector('#detail-pane .preview .facts dt') !== null`);
+      expect(await connect.evaluate(text('#detail-pane .preview .panel-title'))).toBe(
+        'Ridgeline loop'
       );
 
       await connect.evaluate(FEED_ACTIVATE_FIRST_ROW);
-      await connect.until(`document.querySelector('#detail dt') !== null`);
-      expect(await connect.evaluate(text('#detail-title'))).toBe('Ridgeline loop');
+      await connect.until(`document.querySelector('#detail-pane .preview .facts dt') !== null`);
+      expect(await connect.evaluate(text('#detail-pane .preview .panel-title'))).toBe(
+        'Ridgeline loop'
+      );
       const facts = await connect.evaluate<string[][]>(
-        `[...document.querySelectorAll('#detail dt')].map((dt) => [dt.textContent, dt.nextSibling.textContent])`
+        `[...document.querySelectorAll('#detail-pane .preview .facts dt')].map((dt) => [dt.textContent, dt.nextSibling.textContent])`
       );
       expect(facts).toContainEqual(['Distance', '42.3 km']);
-      expect(facts).toContainEqual(['Moving time', '1 h 30 min']);
-      expect(facts).toContainEqual(['Average speed', '28.2 km/h']);
+      expect(facts).toContainEqual(['Moving time', '1:30:00']);
       expect(facts).toContainEqual(['Climbing', '640 m']);
       expect(
         await connect.evaluate(
@@ -347,7 +373,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(await connect.evaluate(`document.activeElement.matches('#connection .chip')`)).toBe(
         true
       );
-      expect(await connect.evaluate(text('#detail-title'))).toBe('Ridgeline loop');
+      expect(await connect.evaluate(text('#detail-pane .preview .panel-title'))).toBe(
+        'Ridgeline loop'
+      );
       await connect.evaluate(`location.hash = '#/settings/display-settings'`);
       await connect.until(`document.getElementById('settings-title') !== null`);
       expect(await connect.evaluate(text('#settings-title'))).toBe('Display');
@@ -394,6 +422,79 @@ describeWithChromium('the connect page in a headless Chromium', () => {
   );
 
   it(
+    'lays the activity page out in two columns at 1920 wide, the framed map staying in view while the charts scroll, and stacks them at 1280',
+    async () => {
+      const ride = ACTIVITIES.find((a) => a.sport.gps) as DemoActivity;
+      const geometry = `(() => {
+        const box = (selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        return { map: box('#activity-map'), lanes: box('#activity-lanes'), tiles: box('#activity-tiles'), tileCount: document.querySelectorAll('#activity-tiles [data-kit=stat-tile]').length, width: window.innerWidth, height: window.innerHeight };
+      })()`;
+      type Box = {
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+        width: number;
+        height: number;
+      };
+      type Geometry = {
+        map: Box | null;
+        lanes: Box | null;
+        tiles: Box | null;
+        tileCount: number;
+        width: number;
+        height: number;
+      };
+
+      const wide = await visit(await phoneScript('demo'), undefined, { width: 1920, height: 1080 });
+      await wide.until(CONNECTED);
+      await wide.evaluate(`location.hash = '#/activity/${ride.id}'`);
+      await wide.until(
+        `document.querySelector('#activity-map') !== null && document.querySelector('#activity-lanes') !== null`
+      );
+      const before = await wide.evaluate<Geometry>(geometry);
+      const map = before.map as Box;
+      const lanes = before.lanes as Box;
+      expect(map.right).toBeLessThanOrEqual(lanes.left);
+      expect(map.width / map.height).toBeGreaterThan(0.7);
+      expect(map.width / map.height).toBeLessThanOrEqual(1.0);
+      expect(map.width / (lanes.right - map.left)).toBeGreaterThan(0.3);
+      expect(map.width / (lanes.right - map.left)).toBeLessThan(0.4);
+      expect(lanes.right).toBeLessThanOrEqual(before.width);
+      expect(before.tileCount).toBeGreaterThanOrEqual(3);
+      expect(before.tileCount).toBeLessThanOrEqual(6);
+      expect((before.tiles as Box).top).toBeGreaterThanOrEqual(map.bottom);
+
+      await wide.evaluate(
+        `document.querySelector('#activity-tabs, #activity-main > :last-child').scrollIntoView({ block: 'end' })`
+      );
+      const after = await wide.evaluate<Geometry>(geometry);
+      expect((after.lanes as Box).top).toBeLessThan(lanes.top);
+      const scrolled = after.map as Box;
+      expect(scrolled.top).toBeGreaterThanOrEqual(0);
+      expect(scrolled.bottom).toBeLessThanOrEqual(after.height);
+
+      const narrow = await visit(await phoneScript('demo'), undefined, {
+        width: 1280,
+        height: 800,
+      });
+      await narrow.until(CONNECTED);
+      await narrow.evaluate(`location.hash = '#/activity/${ride.id}'`);
+      await narrow.until(
+        `document.querySelector('#activity-map') !== null && document.querySelector('#activity-lanes') !== null`
+      );
+      const stacked = await narrow.evaluate<Geometry>(geometry);
+      expect((stacked.map as Box).bottom).toBeLessThanOrEqual((stacked.lanes as Box).top);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
     'opens an activity with no track with the empty state in the map’s place and the figures beside the header',
     async () => {
       const swim = ACTIVITIES.find(
@@ -411,9 +512,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.until(`document.querySelector('#map-empty') !== null`);
       expect(await connect.evaluate(`document.querySelector('#activity-map')`)).toBeNull();
       expect(await connect.evaluate(text('#map-empty'))).toBe('This activity has no GPS track.');
-      expect(await connect.evaluate(`document.querySelector('#activity-top').dataset.map`)).toBe(
-        'none'
-      );
+      expect(
+        await connect.evaluate(`document.querySelector('#activity-columns').dataset.map`)
+      ).toBe('none');
       await connect.until(
         `document.querySelector('#activity-header a[href^="https://intervals.icu/activities/"]') !== null`
       );
@@ -564,13 +665,96 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.evaluate(`document.querySelector('#recordings-list a').click()`);
       await connect.until(`${text('#topbar h1')} === 'Morning spin'`);
       const facts = await connect.evaluate<string[][]>(
-        `[...document.querySelectorAll('#recording-stats dt')].map((dt) => [dt.textContent, dt.nextSibling.textContent])`
+        `[...document.querySelectorAll('#recording-stats [data-kit=stat-tile]')].map((tile) => [tile.querySelector('[data-part="label"]').textContent, tile.querySelector('[data-part="value"]').textContent])`
       );
       expect(facts).toContainEqual(['Distance', '30.0 km']);
       const status = await connect.evaluate<string>(
         `document.querySelector('#recording-status').textContent`
       );
       expect(status).toContain('Waiting to upload');
+    },
+    TIMEOUT_MS
+  );
+
+  vaultIt(
+    'draws the recording track on a framed map beside its figures, both in view at 1920',
+    async () => {
+      const [ride] = demoResults()['recordings.list'].recordings;
+      const geometry = `(() => {
+        const box = (selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const page = document.getElementById('recording').getBoundingClientRect();
+        const top = Math.max(page.top, 0);
+        const bottom = Math.min(page.bottom, innerHeight);
+        let sampled = 0;
+        let blank = 0;
+        for (let y = top + 2; y < bottom; y += 8) {
+          for (let x = page.left + 2; x < page.right; x += 8) {
+            sampled += 1;
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !hit.closest('#detail-header, #detail-hero, #detail-body')) blank += 1;
+          }
+        }
+        return {
+          map: box('#detail-map'),
+          canvas: box('#detail-map .maplibregl-canvas'),
+          chart: box('#detail-chart'),
+          hero: box('#detail-hero'),
+          tiles: document.querySelectorAll('#recording-stats [data-kit=stat-tile]').length,
+          height: innerHeight,
+          blankShare: sampled === 0 ? 1 : blank / sampled,
+        };
+      })()`;
+      type Box = {
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+        width: number;
+        height: number;
+      };
+      type Layout = {
+        map: Box;
+        canvas: Box | null;
+        chart: Box;
+        hero: Box;
+        tiles: number;
+        height: number;
+        blankShare: number;
+      };
+
+      const connect = await visit(
+        await scriptFor({
+          results: {
+            ...demoResults(),
+            'recordings.get': {
+              recording: { ...ride, engineActivityId: 'engine-ride-1' },
+            },
+            'geo.track': { text: RECORDING_TRACK },
+            'geo.activityOverlay': { text: EMPTY_OVERLAY },
+          },
+        }),
+        undefined,
+        { width: 1920, height: 1080 }
+      );
+      await connect.until(CONNECTED);
+      await connect.evaluate(`location.hash = '#/recording/recording-1'`);
+      await connect.until(`document.querySelector('#detail-map .maplibregl-canvas') !== null`);
+      const layout = await connect.evaluate<Layout>(geometry);
+
+      expect(layout.canvas).not.toBeNull();
+      const canvas = layout.canvas as Box;
+      expect(canvas.width).toBeGreaterThan(0);
+      expect(canvas.height).toBeGreaterThan(0);
+      expect(layout.map.right).toBeLessThanOrEqual(layout.chart.left);
+      expect(Math.abs(layout.map.top - layout.chart.top)).toBeLessThan(1);
+      expect(layout.hero.bottom).toBeLessThanOrEqual(layout.height);
+      expect(layout.tiles).toBe(4);
+      expect(layout.blankShare).toBeLessThanOrEqual(0.15);
     },
     TIMEOUT_MS
   );
@@ -829,11 +1013,15 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       const rows = () =>
         connect.evaluate<number>(`document.querySelectorAll('#map-list tbody tr').length`);
       const before = await rows();
+      const thumb = (name: string) =>
+        `document.querySelector('#map-timeline [role=slider][aria-label="${name}"]')`;
       await connect.evaluate(`(() => {
-        const handle = document.getElementById('map-since');
-        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-        set.call(handle, String(Math.ceil(Number(handle.max) / 2)));
-        handle.dispatchEvent(new Event('input', { bubbles: true }));
+        const handle = ${thumb('From')};
+        handle.focus();
+        const half = Math.ceil(Number(handle.getAttribute('aria-valuemax')) / 2);
+        for (let at = Number(handle.getAttribute('aria-valuenow')); at < half; at += 1) {
+          handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        }
       })()`);
       await connect.until(`location.hash.includes('since=')`);
       await connect.until(`document.querySelectorAll('#map-list tbody tr').length < ${before}`);
@@ -862,6 +1050,34 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.until(`document.getElementById('map-selection') !== null`);
       await connect.evaluate(`document.getElementById('map-selection-back').click()`);
       await connect.until(`document.querySelectorAll('#map-list tbody tr').length === ${after}`);
+
+      // The thumbs share one track and are the kit's. Each is the pointer's target at its
+      // centre, and where the two share a day the pointer on either side reaches the thumb on
+      // that side, and a drag from there moves that thumb.
+      const centre = (name: string) =>
+        connect.evaluate<Point>(`(() => {
+          const r = ${thumb(name)}.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+      const under = (at: Point) =>
+        connect.evaluate<string | null>(
+          `document.elementFromPoint(${at.x}, ${at.y})?.getAttribute('aria-label') ?? null`
+        );
+      const valueOf = (name: string) =>
+        connect.evaluate<number>(`Number(${thumb(name)}.getAttribute('aria-valuenow'))`);
+      const sameDay = `${thumb('From')}.getAttribute('aria-valuenow') === ${thumb('To')}.getAttribute('aria-valuenow')`;
+
+      for (const name of ['From', 'To']) {
+        expect(await under(await centre(name))).toBe(name);
+      }
+
+      await connect.drag(await centre('To'), await centre('From'));
+      await connect.until(sameDay);
+      const shared = await centre('From');
+      const sharedDay = await valueOf('From');
+      await connect.drag(shared, { x: shared.x - 40, y: shared.y });
+      await connect.until(`Number(${thumb('From')}.getAttribute('aria-valuenow')) < ${sharedDay}`);
+      expect(await valueOf('To')).toBe(sharedDay);
     },
     TIMEOUT_MS
   );
@@ -876,9 +1092,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         );
       await connect.until(`document.querySelectorAll('#feed-scroll tbody tr').length === 2`);
       await connect.evaluate(FEED_ACTIVATE_FIRST_ROW);
-      await connect.until(`document.querySelector('#detail dt') !== null`);
+      await connect.until(`document.querySelector('#detail-pane .preview .facts dt') !== null`);
       expect(await asks('feed.page')).toBe(1);
-      expect(await asks('activity.summary')).toBe(1);
+      expect(await asks('activity.preview')).toBe(1);
 
       await connect.evaluate(`(() => {
         const body = new TextEncoder().encode(JSON.stringify({ event: 'changed', generation: 2 }));
@@ -895,7 +1111,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         `window.__fake.channel.sent.filter((ask) => ask.method === 'feed.page').length === 2`
       );
       await connect.until(
-        `window.__fake.channel.sent.filter((ask) => ask.method === 'activity.summary').length === 2`
+        `window.__fake.channel.sent.filter((ask) => ask.method === 'activity.preview').length === 2`
       );
       expect(await connect.evaluate(text('#status'))).toBe('Connected to your phone');
       await connect.until(`document.querySelectorAll('#feed-scroll tbody tr').length === 2`);

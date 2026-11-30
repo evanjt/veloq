@@ -1,0 +1,317 @@
+/* The data table's frame, toolbar, header, rows and column handles. A kit part is found by its data-kit attribute, which no page stylesheet names. */
+
+[data-kit='table'] [data-kit='sort'] {
+  font-family: var(--font-sans);
+  color: var(--colour-text-primary);
+}
+
+[data-kit='table'] [data-kit='sort'] {
+  cursor: pointer;
+  transition:
+    background-color var(--duration-instant) var(--easing-standard),
+    border-color var(--duration-instant) var(--easing-standard);
+}
+
+[data-kit='table-frame'] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Not virtualised: the table grows to its rows and the header sticks to whichever
+   ancestor scrolls. An overflow other than visible here would make this box the
+   sticky container even though it never scrolls. */
+[data-kit='table-scroll'] {
+  overflow: visible;
+}
+
+[data-kit='table-scroll'][data-virtual] {
+  overflow: auto;
+  max-height: 70vh;
+  scroll-padding-top: var(--web-size-row);
+}
+
+[data-kit='table-scroll']:focus-visible,
+[data-kit='table']:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset));
+}
+
+[data-kit='table-bar'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--web-size-row);
+  padding: 0 var(--space-sm-plus);
+  font-size: var(--web-type-small-size);
+  color: var(--colour-text-secondary);
+}
+
+/* A button or chip in the toolbar keeps its label's width rather than shrinking to nothing in a
+   one-line bar, and a chip there sits tighter than the kit's stand-alone pill. */
+[data-kit='table-bar'] :is([data-kit='button'], [data-kit='chip']) {
+  flex: none;
+}
+
+[data-kit='table-bar'] [data-kit='button'] {
+  padding-inline: var(--space-sm);
+}
+
+[data-kit='table-bar'] [data-kit='chip'] {
+  padding-inline: var(--space-sm);
+  border-radius: var(--web-radius-sm);
+}
+
+[data-kit='table-bulk'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--colour-text-primary);
+}
+
+[data-kit='list-filter'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+[data-kit='filter-count'] {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-kit='table-chooser'] {
+  position: relative;
+  margin-left: auto;
+}
+
+[data-kit='table-chooser'] ul {
+  position: absolute;
+  right: 0;
+  z-index: var(--layer-floating);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: max-content;
+  margin: 0;
+  padding: var(--space-sm);
+  list-style: none;
+  border: var(--stroke-1) solid var(--colour-border-strong);
+  border-radius: var(--web-radius-sm);
+  background: var(--colour-surface);
+  color: var(--colour-text-primary);
+}
+
+[data-kit='table-chooser'] label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-kit='table-bulk'] strong {
+  white-space: nowrap;
+}
+
+[data-kit='table'] {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+  color: var(--colour-text-primary);
+}
+
+[data-kit='table'] th {
+  position: sticky;
+  top: var(--ui-table-sticky-top, 0);
+  z-index: var(--layer-sticky);
+  height: var(--web-size-row);
+  padding: var(--space-xs-plus) var(--space-sm-plus);
+  border-bottom: var(--stroke-1) solid var(--colour-border-strong);
+  background: var(--colour-surface);
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-micro-size);
+  line-height: var(--web-type-micro-line);
+  font-weight: var(--web-type-micro-weight);
+  text-align: left;
+  text-transform: uppercase;
+}
+
+[data-kit='table'] th:has(> [data-kit='sort']) {
+  padding: 0;
+}
+
+/* The sort button fills its header cell, so the pointer target is the column, not the text. */
+[data-kit='table'] [data-kit='sort'] {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: var(--web-size-control-small);
+  gap: var(--space-xs);
+  padding: var(--space-xs-plus) var(--space-sm-plus);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+
+[data-kit='table'] th[data-numeric] [data-kit='sort'] {
+  justify-content: flex-end;
+}
+
+[data-kit='table'] :is(th, td) {
+  white-space: nowrap;
+}
+
+[data-kit='table'] td {
+  padding: 0 var(--space-sm-plus);
+  border-bottom: var(--stroke-1) solid var(--colour-border);
+}
+
+/* A clipped cell takes the width the other columns leave it, so its text ends in an
+   ellipsis rather than widening the table past its pane. */
+[data-kit='table'] :is(th, td)[data-clip] {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-kit='table'] tbody tr {
+  height: var(--web-size-row);
+}
+
+/* A row that opens its page shows a pointer, and its primary link is stretched over the
+   whole row so a click anywhere, a ctrl-click and a middle click all reach the browser. */
+[data-kit='table'][data-open] tbody tr {
+  position: relative;
+  cursor: pointer;
+}
+
+[data-kit='table'][data-open] td[data-primary] a {
+  color: inherit;
+  text-decoration: none;
+}
+
+[data-kit='table'][data-open] td[data-primary] a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+[data-kit='table'] :is(th, td)[data-box] {
+  width: 1px;
+  padding-right: 0;
+}
+
+[data-kit='table'] td[data-box] input {
+  position: relative;
+  z-index: var(--layer-raised);
+}
+
+[data-kit='table'] tbody tr[data-active] {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset));
+}
+
+[data-kit='table'] tbody tr[data-lit] {
+  background: var(--colour-state-hover);
+}
+
+[data-kit='table'] :is(th, td)[data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-kit='table'] tbody tr:hover {
+  background: var(--colour-state-hover);
+}
+
+[data-kit='table'] tbody tr[aria-selected='true'] {
+  background: var(--colour-state-pressed);
+  box-shadow: inset 0.1875rem 0 0 var(--colour-control-on);
+}
+
+/* A row the page marks excluded reads as struck through, except its last cell, which holds the
+   control that brings it back. */
+[data-kit='table'] tr[data-excluded] td {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+[data-kit='table'] tr[data-excluded] td:last-child {
+  text-decoration: none;
+}
+
+/* A column the browser resized takes exactly that width, and a long value ends in an ellipsis. */
+[data-kit='table'] :is(th, td)[data-sized] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-kit='col-resize'] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--space-xs-plus);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+[data-kit='col-resize']:hover,
+[data-kit='col-resize'][data-dragging],
+[data-kit='col-resize']:focus-visible {
+  background: var(--colour-focus-ring);
+}
+
+/* A table with a preview slot: the table takes what the preview leaves, and both scroll apart. */
+[data-kit='table-split'] {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-md);
+  min-height: 0;
+}
+
+[data-kit='table-preview'] {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* A dense table: a one-line toolbar and a shorter header row. */
+[data-kit='table-frame'][data-dense] [data-kit='table-bar'] {
+  flex-wrap: nowrap;
+  min-height: 2rem;
+}
+
+[data-kit='table-frame'][data-dense] [data-kit='table-bar'] [data-kit='filter-box'] input {
+  height: 1.75rem;
+  min-height: 0;
+}
+
+[data-kit='table-frame'][data-dense] [data-kit='table-bar'] [data-kit='chips'] {
+  flex-wrap: nowrap;
+}
+
+[data-kit='table-frame'][data-dense] [data-kit='list-filter'] {
+  flex: 0 1 15rem;
+  min-width: 0;
+}
+
+[data-kit='table-frame'][data-dense] [data-kit='table'] th,
+[data-kit='table-frame'][data-dense] [data-kit='table'] [data-kit='sort'] {
+  height: 1.875rem;
+  min-height: 0;
+  padding-block: 0;
+}

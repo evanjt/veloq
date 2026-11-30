@@ -255,3 +255,24 @@ export function namesOf(rows: PickerRow[]): Map<string, string> {
     names.set(exerciseKey(category, null), displayName);
   return names;
 }
+
+/** Which way a key press moves the focused exercise card: Alt with Up or Down, and nothing else. */
+export function reorderStep(press: { key: string; altKey: boolean }): -1 | 1 | null {
+  if (!press.altKey) return null;
+  if (press.key === 'ArrowUp') return -1;
+  if (press.key === 'ArrowDown') return 1;
+  return null;
+}
+
+/** Whether the draft differs from the workout it started as, compared by content. */
+export function isChanged(draft: Draft, started: Draft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(started);
+}
+
+/**
+ * Whether going from one address to another leaves the workout being edited. A change of the
+ * filter text in the query keeps the same screen and workout, so it leaves nothing behind.
+ */
+export function leavesWorkout(from: Route, to: Route): boolean {
+  return from.screen !== to.screen || from.id !== to.id;
+}

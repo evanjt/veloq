@@ -15,10 +15,8 @@ import React from 'react';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { usePowerCurve } from '@/features/stats/hooks/usePowerCurve';
 import { usePaceCurve } from '@/features/stats/hooks/usePaceCurve';
-import { useAthleteSummary } from '@/features/fitness/hooks/useAthleteSummary';
 import { getEngine } from '@/shared/native/engine';
 import type { PaceCurveRow, PowerCurveRow } from 'veloqrs';
-import { CLOCK_EDGES, localDay } from '../__shared__/clockEdges';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides(
@@ -37,7 +35,6 @@ const engine = {
   getPaceCurve: jest.fn(),
   syncPowerCurve: jest.fn(),
   syncPaceCurve: jest.fn(),
-  getWeeklySummaries: jest.fn(),
   subscribe: jest.fn(() => () => {}),
   getBodiesStored: jest.fn(() => 0),
   triggerRefresh: jest.fn(),
@@ -57,7 +54,6 @@ beforeEach(() => {
   mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
   engine.getPowerCurve.mockReturnValue(null);
   engine.getPaceCurve.mockReturnValue(null);
-  engine.getWeeklySummaries.mockReturnValue([]);
   useAuthStore.setState({ isAuthenticated: true });
 });
 
@@ -176,63 +172,5 @@ describe('usePaceCurve', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-  });
-});
-
-describe('useAthleteSummary', () => {
-  it('derives weeks from the engine rather than fetching them', async () => {
-    const monday = new Date();
-    monday.setHours(0, 0, 0, 0);
-    engine.getWeeklySummaries.mockReturnValue([
-      {
-        weekStart: Math.floor(monday.getTime() / 1000),
-        count: 0,
-        movingTime: 0,
-        distance: 0,
-        trainingLoad: 0,
-      },
-      {
-        weekStart: Math.floor(monday.getTime() / 1000),
-        count: 3,
-        movingTime: 7200,
-        distance: 60000,
-        trainingLoad: 210,
-      },
-    ]);
-
-    const { result } = await renderHook(() => useAthleteSummary(1), { wrapper });
-
-    await waitFor(() => expect(result.current.data.allWeeks.length).toBe(1));
-    // Weeks with no activities are dropped, matching what the endpoint returned.
-    expect(result.current.data.allWeeks[0].count).toBe(3);
-    expect(result.current.data.allWeeks[0].moving_time).toBe(7200);
-    expect(result.current.data.allWeeks[0].training_load).toBe(210);
-  });
-
-  it('asks for one week per requested Monday plus the current one', async () => {
-    await renderHook(() => useAthleteSummary(4), { wrapper });
-
-    await waitFor(() => expect(engine.getWeeklySummaries).toHaveBeenCalled());
-    const [weekStarts, weekLength] = engine.getWeeklySummaries.mock.calls[0];
-    expect(weekStarts).toHaveLength(5);
-    expect(weekLength).toBe(7 * 24 * 60 * 60);
-  });
-});
-
-describe.each(CLOCK_EDGES)('useAthleteSummary on %s', (_name, at) => {
-  beforeEach(() => jest.setSystemTime(at));
-
-  it('anchors each week on a local Monday at midnight, seven days apart', async () => {
-    await renderHook(() => useAthleteSummary(4), { wrapper });
-
-    await waitFor(() => expect(engine.getWeeklySummaries).toHaveBeenCalled());
-    const [weekStarts] = engine.getWeeklySummaries.mock.calls[0] as unknown as [number[]];
-    const daysSinceMonday = (at.getDay() + 6) % 7;
-    const mondays = [4, 3, 2, 1, 0].map((weeksAgo) =>
-      localDay(at, -daysSinceMonday - weeksAgo * 7)
-    );
-    expect(weekStarts.map((ts) => new Date(ts * 1000).toISOString())).toEqual(
-      mondays.map((day) => `${day}T00:00:00.000Z`)
-    );
   });
 });

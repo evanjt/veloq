@@ -593,6 +593,25 @@ mod tests {
         recording("Ride", s)
     }
 
+    /// Scenario: a recorded ride is imported again through the engine's reader.
+    ///
+    /// Expected behaviour: heart rate, cadence and their lap and session
+    /// averages survive, because the writer types them as bytes the reader takes.
+    #[test]
+    fn the_engine_reader_gets_heart_rate_and_cadence_back() {
+        let mut fit = ride(5);
+        fit.laps = vec![lap(0.0, 4.0, 4.0)];
+        let activity = crate::fit::parse_fit_activity(&fit.to_fit()).expect("the file decodes");
+        assert_eq!(activity.samples.len(), 5);
+        for sample in &activity.samples {
+            assert_eq!(sample.heart_rate, Some(140.0));
+            assert_eq!(sample.cadence, Some(90.0));
+        }
+        assert_eq!(activity.totals.avg_heart_rate, Some(140.0));
+        assert_eq!(activity.totals.max_heart_rate, Some(140.0));
+        assert_eq!(activity.totals.avg_cadence, Some(90.0));
+    }
+
     /// Scenario: a recording is written and read back by the reader the
     /// engine and the upload target use.
     ///

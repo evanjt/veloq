@@ -1,6 +1,7 @@
-// A filter chip: a toggle that is on or off. The on state carries a check mark
-// and `aria-pressed` besides the ground colour.
+// A filter chip: a toggle that is on or off, drawn by the component kit. The on state carries a
+// check mark and `aria-pressed` besides the ground colour.
 
+import { Button as KitButton, Group } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 export function Chip(props: {
@@ -8,25 +9,33 @@ export function Chip(props: {
   onToggle: () => void;
   children: ReactNode;
   disabled?: boolean;
+  /** A class the page names for its own layout rules. */
+  className?: string;
+  /** A short chip for a dense panel: the height comes from `--ui-chip-min-height`. */
+  compact?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className="ui-chip"
+    <KitButton
+      className={props.className}
+      data-kit="chip"
+      variant={props.selected ? 'light' : 'default'}
+      size="xs"
+      radius="xl"
       aria-pressed={props.selected}
-      disabled={props.disabled}
+      data-compact={props.compact || undefined}
+      {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
       onClick={props.onToggle}
+      leftSection={props.selected ? <span aria-hidden="true">✓</span> : undefined}
     >
-      {props.selected ? <span aria-hidden="true">✓</span> : null}
       {props.children}
-    </button>
+    </KitButton>
   );
 }
 
 export function ChipGroup(props: { label: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={props.label} className="ui-chips">
+    <Group role="group" aria-label={props.label} data-kit="chips" gap="var(--space-xs-plus)">
       {props.children}
-    </div>
+    </Group>
   );
 }

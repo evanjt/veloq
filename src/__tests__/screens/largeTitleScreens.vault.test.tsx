@@ -75,6 +75,7 @@ jest.mock('@/features/settings/components', () => {
 const ROUTES = [
   'about',
   'account',
+  'backup-history',
   'backup-settings',
   'cache-settings',
   'display-settings',

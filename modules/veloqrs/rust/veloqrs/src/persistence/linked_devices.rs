@@ -97,6 +97,13 @@ pub fn fingerprint_of(conn: &Connection, id: &str) -> SqlResult<Option<String>> 
         .optional()
 }
 
+/// The name of the device pinned by a fingerprint.
+pub fn name_of(conn: &Connection, fingerprint: &str) -> SqlResult<Option<String>> {
+    conn.prepare_cached("SELECT name FROM linked_devices WHERE fingerprint = ?1")?
+        .query_row(params![fingerprint], |row| row.get(0))
+        .optional()
+}
+
 /// The id of the device pinned by a fingerprint.
 pub fn id_of(conn: &Connection, fingerprint: &str) -> SqlResult<Option<String>> {
     conn.prepare_cached("SELECT id FROM linked_devices WHERE fingerprint = ?1")?

@@ -59,7 +59,7 @@ export function button(
 ): HTMLElement {
   return h(
     'button',
-    { type: 'button', class: 'ui-button', 'data-variant': variant, 'data-size': size },
+    { type: 'button', 'data-kit': 'button', 'data-variant': variant, 'data-size': size },
     label
   );
 }
@@ -68,12 +68,12 @@ export function button(
 export function menu(items: string[], open = false): HTMLElement {
   return h(
     'span',
-    { class: 'ui-menu-wrap mock-menu-wrap' },
+    { class: 'mock-menu-wrap', 'data-kit': 'menu-wrap' },
     h(
       'button',
       {
         type: 'button',
-        class: 'ui-button',
+        'data-kit': 'button',
         'data-variant': 'secondary',
         'data-size': 'sm',
         'aria-expanded': open,
@@ -84,7 +84,7 @@ export function menu(items: string[], open = false): HTMLElement {
     open
       ? h(
           'div',
-          { class: 'ui-menu mock-menu', role: 'menu' },
+          { class: 'mock-menu', 'data-kit': 'menu', role: 'menu' },
           ...items.map((item) => h('button', { type: 'button', role: 'menuitem' }, item))
         )
       : null
@@ -92,14 +92,14 @@ export function menu(items: string[], open = false): HTMLElement {
 }
 
 export function badge(label: string, tone?: 'good' | 'warning' | 'bad' | 'record'): HTMLElement {
-  return h('span', { class: 'ui-badge', 'data-tone': tone }, label);
+  return h('span', { 'data-kit': 'badge', 'data-tone': tone }, label);
 }
 
 export function card(title: string | null, ...children: Child[]): HTMLElement {
   return h(
     'section',
-    { class: 'ui-card' },
-    title ? h('header', { class: 'ui-card-header' }, h('h2', {}, title)) : null,
+    { 'data-kit': 'card' },
+    title ? h('header', { 'data-kit': 'card-header' }, h('h2', {}, title)) : null,
     ...children
   );
 }
@@ -138,10 +138,10 @@ export type Setting =
 export function manage(item: string, settings: Setting[]): HTMLElement {
   return h(
     'section',
-    { class: 'ui-card mock-manage', 'aria-label': `Manage ${item}` },
+    { class: 'mock-manage', 'data-kit': 'card', 'aria-label': `Manage ${item}` },
     h(
       'header',
-      { class: 'ui-card-header' },
+      { 'data-kit': 'card-header' },
       h('h2', {}, 'Manage'),
       h('span', { class: 'mock-quiet' }, item)
     ),
@@ -180,10 +180,10 @@ export function manage(item: string, settings: Setting[]): HTMLElement {
 export function bulkBar(count: number, noun: string, actions: string[]): HTMLElement {
   return h(
     'div',
-    { class: 'ui-table-bar mock-bulk' },
+    { class: 'mock-bulk', 'data-kit': 'table-bar' },
     h(
       'div',
-      { class: 'ui-table-bulk', role: 'toolbar' },
+      { 'data-kit': 'table-bulk', role: 'toolbar' },
       h('strong', {}, `${count} ${noun} selected`),
       ...actions.map((action) => h('button', { type: 'button' }, action)),
       h('button', { type: 'button' }, 'Clear')
@@ -210,13 +210,13 @@ export function table(
 ): HTMLElement {
   return h(
     'div',
-    { class: 'ui-table-frame' },
+    { 'data-kit': 'table-frame' },
     h(
       'div',
-      { class: 'ui-table-scroll' },
+      { 'data-kit': 'table-scroll' },
       h(
         'table',
-        { class: 'ui-table' },
+        { 'data-kit': 'table' },
         h(
           'thead',
           {},
@@ -405,7 +405,10 @@ export const STYLES = `
 .mock-switch::after { content: ''; position: absolute; top: var(--space-xxs); left: var(--space-xxs); width: calc(var(--space-lg) - 2 * var(--space-xxs)); height: calc(var(--space-lg) - 2 * var(--space-xxs)); border-radius: var(--web-radius-full); background: var(--colour-surface); }
 .mock-switch[aria-checked='true'] { background: var(--colour-control-on); }
 .mock-switch[aria-checked='true']::after { left: auto; right: var(--space-xxs); }
-.mock-manage .ui-card-header { align-items: baseline; }
+.mock-page [data-kit=card], .mock-manage[data-kit=card] { padding: var(--space-md); border: var(--stroke-1) solid var(--colour-card-edge); border-radius: var(--web-radius-lg); background: var(--colour-surface-raised); color: var(--colour-text-primary); }
+[data-kit=card-header], [data-kit=detail-actions] { display: flex; align-items: center; gap: var(--space-sm); }
+[data-kit=card-header] { justify-content: space-between; margin-bottom: var(--space-sm-plus); }
+.mock-manage [data-kit=card-header] { align-items: baseline; }
 .mock-settings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .mock-settings li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: var(--web-size-row); padding: var(--space-xs) 0; border-top: var(--stroke-1) solid var(--colour-border); color: var(--colour-text-primary); font-size: var(--web-type-body-size); line-height: var(--web-type-body-line); }
 .mock-settings li.mock-settings-group { border-top: none; padding-top: var(--space-sm); color: var(--colour-text-secondary); font-size: var(--web-type-caption-size); line-height: var(--web-type-caption-line); font-weight: var(--web-type-heading-weight); text-transform: uppercase; }

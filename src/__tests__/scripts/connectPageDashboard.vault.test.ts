@@ -13,6 +13,7 @@ import {
   calendarYears,
   dotsOnDay,
   fitnessChoices,
+  fitnessControls,
   fitnessQuery,
   fitnessTabFor,
   decouplingRows,
@@ -121,18 +122,50 @@ describe('calendarYears', () => {
 describe('the fitness address', () => {
   it('reads range and sport from the query and falls back to the defaults', () => {
     const route = parse('#/fitness?range=180&sport=Run');
-    expect(fitnessChoices(route)).toEqual({ range: 180, sport: 'Run', open: null });
+    expect(fitnessChoices(route)).toEqual({ range: 180, sport: 'Run', open: null, best: 0 });
     expect(fitnessChoices(parse('#/fitness?range=7&sport=Kayak'))).toEqual({
       range: 90,
       sport: FITNESS_SPORTS[0],
       open: null,
+      best: 0,
     });
   });
 
   it('writes a choice into the hash and drops the defaults it does not need', () => {
-    const route = fitnessQuery(parse('#/fitness'), { range: 365, sport: 'Run', open: 'i9' });
+    const route = fitnessQuery(parse('#/fitness'), {
+      range: 365,
+      sport: 'Run',
+      open: 'i9',
+      best: 0,
+    });
     expect(write(route)).toBe('#/fitness?range=365&sport=Run&open=i9');
-    expect(write(fitnessQuery(route, { range: 90, sport: 'Ride', open: null }))).toBe('#/fitness');
+    expect(write(fitnessQuery(route, { range: 90, sport: 'Ride', open: null, best: 0 }))).toBe(
+      '#/fitness'
+    );
+  });
+});
+
+describe('the best efforts period in the address', () => {
+  it('survives a reload: it is written to the hash and read back, and a default is left out', () => {
+    const base = { range: 90, sport: 'Ride' as const, open: null };
+    const route = fitnessQuery(parse('#/fitness?tab=performance'), { ...base, best: 365 });
+    expect(write(route)).toBe('#/fitness?tab=performance&best=365');
+    expect(fitnessChoices(parse(write(route))).best).toBe(365);
+    expect(write(fitnessQuery(route, { ...base, best: 0 }))).toBe('#/fitness?tab=performance');
+  });
+
+  it('falls back to all time for a period the control does not offer', () => {
+    expect(fitnessChoices(parse('#/fitness?best=7')).best).toBe(0);
+    expect(fitnessChoices(parse('#/fitness?best=90')).best).toBe(90);
+  });
+});
+
+describe('fitnessControls', () => {
+  it('shows a control only on the tabs whose panels it governs', () => {
+    expect(fitnessControls('overview')).toEqual({ range: true, sport: false });
+    expect(fitnessControls('calendar')).toEqual({ range: false, sport: false });
+    expect(fitnessControls('performance')).toEqual({ range: true, sport: true });
+    expect(fitnessControls('trends')).toEqual({ range: true, sport: true });
   });
 });
 

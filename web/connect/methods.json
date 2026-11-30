@@ -50,6 +50,13 @@
       "write": false
     },
     {
+      "doc": "A hover card's worth of one activity in one read: its figures, a thinned track, an elevation profile of at most 200 points, its sections with lap times and record flags, and its route with its rank.",
+      "name": "activity.preview",
+      "params": "FfiLinkActivityAsk",
+      "result": "FfiLinkActivityPreview",
+      "write": false
+    },
+    {
       "doc": "The activity detail screen's data for one activity.",
       "name": "activity.detail",
       "params": "FfiLinkActivityAsk",
@@ -138,6 +145,13 @@
       "name": "route.attempts",
       "params": "FfiLinkRouteAttemptsAsk",
       "result": "FfiRoutePerformanceResult",
+      "write": false
+    },
+    {
+      "doc": "Where one route stands: its best time, its outings, its trend and its newest attempt over a range of days, in a few kilobytes.",
+      "name": "route.standing",
+      "params": "FfiLinkSectionStandingAsk",
+      "result": "FfiLinkRouteStanding",
       "write": false
     },
     {
@@ -334,6 +348,48 @@
       "name": "geo.track",
       "params": "FfiLinkActivityAsk",
       "result": "FfiLinkGeoText",
+      "write": false
+    },
+    {
+      "doc": "One activity's GPX file with its elevation, shortened by the export privacy trim; the outcome tells no track from a track the trim removed.",
+      "name": "export.activityGpx",
+      "params": "FfiLinkActivityAsk",
+      "result": "FfiLinkActivityGpx",
+      "write": false
+    },
+    {
+      "doc": "One activity's FIT file written from its stored samples, shortened by the export privacy trim; the outcome tells an activity with no samples from a track the trim removed.",
+      "name": "export.activityFit",
+      "params": "FfiLinkActivityAsk",
+      "result": "FfiLinkActivityFit",
+      "write": false
+    },
+    {
+      "doc": "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "name": "export.routeGpx",
+      "params": "FfiLinkCourseAsk",
+      "result": "FfiLinkGpxFile",
+      "write": false
+    },
+    {
+      "doc": "One route's representative line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "name": "export.routeFit",
+      "params": "FfiLinkCourseAsk",
+      "result": "FfiLinkFitFile",
+      "write": false
+    },
+    {
+      "doc": "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "name": "export.sectionGpx",
+      "params": "FfiLinkCourseAsk",
+      "result": "FfiLinkGpxFile",
+      "write": false
+    },
+    {
+      "doc": "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "name": "export.sectionFit",
+      "params": "FfiLinkCourseAsk",
+      "result": "FfiLinkFitFile",
       "write": false
     },
     {
@@ -803,6 +859,27 @@
       "name": "import.status",
       "params": "FfiLinkNoAsk",
       "result": "FfiLinkImportStatus",
+      "write": false
+    },
+    {
+      "doc": "Keeps a Garmin Personal key the athlete pasted, after the athlete allows it on the phone. The answer names the status and the account, never the key.",
+      "name": "garmin.connectKey",
+      "params": "FfiLinkGarminKeyAsk",
+      "result": "FfiLinkGarminAnswer",
+      "write": true
+    },
+    {
+      "doc": "Forgets the Garmin key on the phone. Rides already fetched stay.",
+      "name": "garmin.disconnect",
+      "params": "FfiLinkNoAsk",
+      "result": "FfiLinkGarminAnswer",
+      "write": true
+    },
+    {
+      "doc": "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
+      "name": "garmin.state",
+      "params": "FfiLinkNoAsk",
+      "result": "FfiLinkGarminAnswer",
       "write": false
     }
   ],

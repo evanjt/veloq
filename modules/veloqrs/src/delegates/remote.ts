@@ -5,6 +5,8 @@
 
 import type {
   DisconnectReason,
+  FfiLinkGarminAnswer,
+  FfiPhoneAsk,
   FfiLinkedDevice,
   FfiLinkedDevicesScreen,
   FfiRemoteWrite,
@@ -124,4 +126,22 @@ export function confirmPairing(host: DelegateHost, accept: boolean): boolean {
 export function cancelPairing(host: DelegateHost): void {
   if (!host.ready) return;
   host.timed('cancelPairing', () => host.engine.remote().cancelPairing());
+}
+
+/** The next request from a linked browser that waits for this app, or null. Each is shown once. */
+export function phoneRequest(host: DelegateHost): FfiPhoneAsk | null {
+  if (!host.ready) return null;
+  return host.timed('phoneRequest', () => host.engine.remote().phoneRequest()) ?? null;
+}
+
+/** The key a waiting request carries, given once, or null. */
+export function phoneSecret(host: DelegateHost, id: number): string | null {
+  if (!host.ready) return null;
+  return host.timed('phoneSecret', () => host.engine.remote().phoneSecret(id)) ?? null;
+}
+
+/** Answer a waiting request. False when it has ended. */
+export function phoneAnswer(host: DelegateHost, id: number, answer: FfiLinkGarminAnswer): boolean {
+  if (!host.ready) return false;
+  return host.timed('phoneAnswer', () => host.engine.remote().phoneAnswer(id, answer));
 }

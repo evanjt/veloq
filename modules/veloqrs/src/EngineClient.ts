@@ -30,6 +30,7 @@ import type {
 import { FfiInitOutcome, FfiRecordSource, FfiStartOutcome } from './generated/veloqrs';
 import * as generated from './generated/veloqrs';
 
+import { createAwakeClock } from '../../../src/shared/app/awakeClock';
 import { validateId } from './conversions';
 import type { DelegateHost } from './delegates/host';
 import * as heatmapDelegates from './delegates/heatmap';
@@ -275,6 +276,7 @@ class EngineClient implements DelegateHost {
 
   initWithPath(dbPath: string): boolean {
     if (this.initialised && this.dbPath === dbPath) return true;
+    if (!this.ensureBindingInitialised()) return this.refuseOpen();
     const result = this.timed(
       'initWithPath',
       () => {
@@ -324,15 +326,13 @@ class EngineClient implements DelegateHost {
       // works and a panic per event does not.
       this.observerRegistered = false;
       this.observerError = null;
-      if (this.ensureBindingInitialised()) {
-        try {
-          const observer = this.observer();
-          this.timed('setObserver', () => this.engine.setObserver(observer));
-          this.observerRegistered = true;
-        } catch (e) {
-          this.observerError = String(e);
-          console.warn('[EngineClient] Engine refused the observer:', e);
-        }
+      try {
+        const observer = this.observer();
+        this.timed('setObserver', () => this.engine.setObserver(observer));
+        this.observerRegistered = true;
+      } catch (e) {
+        this.observerError = String(e);
+        console.warn('[EngineClient] Engine refused the observer:', e);
       }
       // Heatmap tiles path is set lazily via enableHeatmapTiles() - called from app
       // code when the heatmap setting is enabled. This avoids importing provider stores
@@ -366,6 +366,7 @@ class EngineClient implements DelegateHost {
    */
   async openWithPath(dbPath: string): Promise<boolean> {
     if (this.initialised && this.dbPath === dbPath) return true;
+    if (!this.ensureBindingInitialised()) return this.refuseOpen();
     try {
       const started = generated.startEngineOpen(dbPath);
       if (started !== FfiStartOutcome.Started && started !== FfiStartOutcome.Busy) {
@@ -375,7 +376,8 @@ class EngineClient implements DelegateHost {
       console.warn('[EngineClient] Off-thread open could not start:', e);
       return this.initWithPath(dbPath);
     }
-    const deadline = Date.now() + OPEN_DEADLINE_MS;
+    const awake = createAwakeClock(OPEN_POLL_MS);
+    const deadline = awake() + OPEN_DEADLINE_MS;
     for (;;) {
       let progress: generated.FfiOpenProgress;
       try {
@@ -392,7 +394,7 @@ class EngineClient implements DelegateHost {
         }
         return this.initWithPath(dbPath);
       }
-      if (Date.now() >= deadline) {
+      if (awake() >= deadline) {
         console.warn('[EngineClient] Off-thread open did not finish in time for', dbPath);
         this.lastInitOutcome = FfiInitOutcome.Failed;
         return false;
@@ -416,9 +418,21 @@ class EngineClient implements DelegateHost {
       return true;
     } catch (e) {
       this.bindingInitError = String(e);
-      console.warn('[EngineClient] Binding init failed, observer withheld:', e);
+      console.warn('[EngineClient] Binding init failed:', e);
       return false;
     }
+  }
+
+  /**
+   * A binding that fails its checksum check is out of step with the native
+   * library, so every call through it would run on unverified signatures. The
+   * open is refused and reported as failed so the failed-open banner shows.
+   */
+  private refuseOpen(): false {
+    this.lastInitOutcome = FfiInitOutcome.Failed;
+    this.lastStorageShortfall = null;
+    this.engine = null;
+    return false;
   }
 
   /**

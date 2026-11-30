@@ -151,6 +151,7 @@ function section() {
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
       onExportGpx={() => {}}
+      onExportFit={() => {}}
       heatmapHidden={false}
       onToggleHeatmapHidden={() => {}}
     />

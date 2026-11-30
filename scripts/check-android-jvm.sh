@@ -6,6 +6,15 @@ common=$(git rev-parse --path-format=absolute --git-common-dir)
 main=$(dirname "$common")
 cd "$root"
 
+# The JDK and the Android SDK this lane builds with come from the toolchain check, which names
+# a missing one. A job's shell exports neither, and an interactive shell exports both, so the
+# check runs first: a refusal here comes before anything is generated, and a missing variable is
+# named rather than surfacing as Gradle's configuration error.
+java_home=$(node scripts/check-toolchain.mjs --platform android --print-java-home)
+android_home=$(node scripts/check-toolchain.mjs --platform android --print-android-home)
+if [ -n "$java_home" ]; then export JAVA_HOME="$java_home"; fi
+if [ -n "$android_home" ]; then export ANDROID_HOME="$android_home"; fi
+
 if [ "$root" != "$main" ]; then
   # An input the generated project reads, untracked because it is per account.
   if [ ! -f google-services.json ] && [ -f "$main/google-services.json" ]; then

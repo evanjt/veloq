@@ -1,0 +1,124 @@
+// The sections compare view: two to four sections named by the address, one
+// tile each with its map and its speed over time on one shared range, and the
+// figures in one table below with the best of each row marked.
+
+import { useTranslation } from 'react-i18next';
+
+import { SectionMap } from '../map/SectionMap';
+import { queryValue } from '../router';
+import { ReadNotice } from '../shell/StatePanes';
+import { askOf, pointsOf, type Performance } from '../sectionDetail';
+import {
+  readSectionIds,
+  sectionChartPaths,
+  sectionFactsOf,
+  sectionFigureRows,
+} from '../sectionCompare';
+import { Card, CardHeader, EmptyState } from '../ui';
+import { useQueries, useReads } from '../useRead';
+import type { Methods } from '../schema';
+import type { PageProps } from './types';
+
+const CHART = { width: 400, height: 160 };
+const NO_NAME = 'connectPage.routes.unnamedSection' as const;
+
+export function SectionComparePage({ route }: PageProps) {
+  const { t } = useTranslation();
+  const queries = useQueries();
+  const ids = readSectionIds(queryValue(route, 'ids'));
+  const details = useReads(ids.map((id) => ({ method: 'section.detail', args: { id } })));
+  const performances = useReads(
+    ids.map((id) => ({ method: 'section.performance', args: askOf(id, 'all', null) }))
+  );
+
+  if (ids.length < 2) {
+    return (
+      <section id="compare-page">
+        <EmptyState title={t('connectPage.compare.needTwo')} />
+      </section>
+    );
+  }
+
+  const answers = ids.map((id, at) => ({
+    id,
+    detail: details[at]?.data as Methods['section.detail']['result'] | undefined,
+    performance: performances[at]?.data as Performance | undefined,
+  }));
+  const facts = answers.map((a) => sectionFactsOf(a.id, a.detail?.section, a.performance));
+  const chart = sectionChartPaths(
+    answers.map((a) => ({
+      id: a.id,
+      points: a.performance ? pointsOf(a.performance, 'forward') : [],
+    })),
+    CHART.width,
+    CHART.height
+  );
+  const failed = [...details, ...performances].find((read) => read?.error);
+  const rows = sectionFigureRows(facts);
+
+  return (
+    <section id="compare-page" data-compare-kind="sections">
+      {failed?.error ? <ReadNotice error={failed.error} /> : null}
+      <div id="section-compare-tiles">
+        {facts.map((section) => {
+          const path = chart.paths.find((p) => p.id === section.id);
+          return (
+            <Card key={section.id} label={section.name ?? section.id}>
+              <CardHeader title={section.name ?? t(NO_NAME)} />
+              <div className="section-compare-map" data-section={section.id}>
+                <SectionMap
+                  queries={queries}
+                  id={section.id}
+                  hoveredActivity={null}
+                  selected={[]}
+                  candidates={[]}
+                  versions={[]}
+                  litCandidate={null}
+                  onHoverActivity={() => undefined}
+                  onHoverCandidate={() => undefined}
+                  onPickCandidate={() => undefined}
+                />
+              </div>
+              <svg
+                className="section-compare-chart"
+                data-section={section.id}
+                data-range={chart.range ? `${chart.range.low},${chart.range.high}` : undefined}
+                viewBox={`0 0 ${CHART.width} ${CHART.height}`}
+                role="img"
+                aria-label={t('connectPage.compare.chart')}
+              >
+                {path ? <path d={path.d} fill="none" strokeLinecap="round" /> : null}
+              </svg>
+            </Card>
+          );
+        })}
+      </div>
+      <Card label={t('connectPage.compare.figures')}>
+        <table id="section-compare-figures">
+          <thead>
+            <tr>
+              <th scope="col" />
+              {facts.map((section) => (
+                <th key={section.id} scope="col">
+                  {section.name ?? t(NO_NAME)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <th scope="row">{t(row.label)}</th>
+                {row.cells.map((cell, at) => (
+                  <td key={facts[at]?.id} data-best={cell.best ? 'true' : undefined}>
+                    {cell.text}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </section>
+  );
+}

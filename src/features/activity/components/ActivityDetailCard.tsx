@@ -114,7 +114,7 @@ export function ActivityDetailCard({
     retryBody: retryStreams,
     coordinates,
   } = useActivityDetailStreams(id);
-  const { exportGpx, exporting: gpxExporting } = useGpxExport();
+  const { exportGpx, exportFit, exporting: gpxExporting } = useGpxExport();
 
   // One engine call covering route match, section matches, encounters,
   // highlights, overlays and engine counts.
@@ -252,17 +252,16 @@ export function ActivityDetailCard({
 
   const handleExportGpx = useCallback(
     (anchor: React.RefObject<ViewInstance | null>) => {
-      if (activity) {
-        exportGpx({
-          name: activity.name || 'Activity',
-          points: coordinates,
-          ...(activity.startDateLocal !== undefined && { time: activity.startDateLocal }),
-          ...(activity.sportType !== undefined && { sport: activity.sportType }),
-          anchor,
-        });
-      }
+      if (activity) exportGpx({ id, anchor });
     },
-    [activity, coordinates, exportGpx]
+    [activity, id, exportGpx]
+  );
+
+  const handleExportFit = useCallback(
+    (anchor: React.RefObject<ViewInstance | null>) => {
+      if (activity) exportFit({ id, anchor });
+    },
+    [activity, id, exportFit]
   );
 
   // In the sheet the header floats over the map and draws no title. On the plain screen it is
@@ -465,6 +464,7 @@ export function ActivityDetailCard({
           onPointSelect={handlePointSelect}
           onInteractionChange={setChartInteracting}
           onExportGpx={handleExportGpx}
+          onExportFit={handleExportFit}
           heatmapHidden={heatmapHidden}
           onToggleHeatmapHidden={handleToggleHeatmapHidden}
         />

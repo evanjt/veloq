@@ -1,5 +1,7 @@
-// A native select with a visible label, so it keeps the platform's keyboard and
-// screen reader behaviour.
+// A native select with a visible label, drawn by the component kit, so it keeps the platform's
+// keyboard and screen reader behaviour.
+
+import { NativeSelect } from '@mantine/core';
 
 export type SelectOption = { value: string; label: string };
 
@@ -11,24 +13,19 @@ export function Select(props: {
   options: readonly SelectOption[];
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** The label in a column to the left of the control, for a settings form. */
+  beside?: boolean;
 }) {
   return (
-    <label className="ui-field">
-      {props.hideLabel ? null : <span className="ui-field-label">{props.label}</span>}
-      <select
-        id={props.id}
-        aria-label={props.hideLabel ? props.label : undefined}
-        className="ui-select"
-        value={props.value}
-        disabled={props.disabled}
-        onChange={(event) => props.onChange(event.currentTarget.value)}
-      >
-        {props.options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <NativeSelect
+      id={props.id}
+      wrapperProps={{ 'data-kit': 'field', 'data-beside': props.beside || undefined }}
+      label={props.hideLabel ? undefined : props.label}
+      aria-label={props.hideLabel ? props.label : undefined}
+      data={props.options.map((option) => ({ value: option.value, label: option.label }))}
+      value={props.value}
+      {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
+      onChange={(event) => props.onChange(event.currentTarget.value)}
+    />
   );
 }

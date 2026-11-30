@@ -33,6 +33,8 @@ import {
 import { isDarkScheme } from '../appearance';
 import { clock, km } from '../format';
 import { useSportName } from '../names';
+import { Preview } from '../ObjectPreview';
+import type { PreviewKind } from '../previewReads';
 import { sportMark } from '../preview';
 import { SportGlyph } from '../SportGlyph';
 import { useTableLabels } from '../tableLabels';
@@ -47,10 +49,13 @@ import {
   DataTable,
   SearchField,
   SegmentedControl,
-  TextField,
+  SplitPane,
   type Column,
 } from '../ui';
+import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from '../ui/listPane';
+import { MapControls } from './MapControls';
 import { MapPane } from './MapPane';
+import { MapTimeline } from './MapTimeline';
 import type { PickedFeature } from './hit';
 import {
   activityRows,
@@ -66,10 +71,10 @@ import { baseForScheme, pagePalette, toneOf, type PageBase } from './style';
 import {
   ACTIVITY_LIST,
   BANDS,
-  BASES,
   COLOURINGS,
   LAYERS,
   LISTS,
+  DAY_SECONDS,
   bandLabel,
   boundsOfFeatures,
   selectionBounds,
@@ -77,6 +82,7 @@ import {
   familyName,
   inView,
   isMetricSetting,
+  isoDay,
   mapQuery,
   monthMarks,
   pointSelection,
@@ -84,6 +90,8 @@ import {
   recencyAge,
   selectionRef,
   sportFamilyOf,
+  timelineDay,
+  timelineIndex,
   toggleFamily,
   within,
   type Box,
@@ -112,7 +120,6 @@ const HEATMAP_MAX_ZOOM = 17;
 const PROGRESS_POLL_MS = 5000;
 /** How long typing pauses before the search is asked of the phone. */
 const SEARCH_PAUSE_MS = 250;
-const DAY_SECONDS = 86_400;
 /** What the marks that are not under the pointer are drawn at while one is. */
 const DIMMED_OPACITY = 0.25;
 
@@ -279,7 +286,10 @@ export function startPoints(
 }
 
 /** The window the state asks of the phone, in epoch seconds. */
-export function windowFor(state: MapState, now: Date): { startDate: number; endDate: number } {
+export function windowFor(
+  state: Pick<MapState, 'range'>,
+  now: Date
+): { startDate: number; endDate: number } {
   const { oldestTs, newestTs } = rangeBounds(state.range, now);
   return {
     startDate: oldestTs ?? 0,
@@ -295,8 +305,6 @@ function parseLines(text: string): LineFeature[] {
     return [];
   }
 }
-
-const isoDay = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 /** One read of the query layer, null until it answers and when the phone does not list it. */
 function useMapRead<T>(method: keyof Methods, params: object, listed: boolean): T | null {
@@ -342,6 +350,8 @@ export function MapScreen({
   const [opening] = useState<Viewport | null>(state.view);
   const cameraNow = useRef<Viewport | null>(state.view);
   const hoverFromMap = useRef(false);
+  // Whether the mark lit came from the map, which is what shows the hover card.
+  const [hoverIsMap, setHoverIsMap] = useState(false);
 
   const listsSettings = methods.includes('settings.get');
   const listsMapScreen = methods.includes('map.screen');
@@ -367,15 +377,20 @@ export function MapScreen({
   }, []);
   const change = (next: Partial<MapState>) => commit({ ...state, ...next });
 
+  // The read is keyed by value, and the screen is empty while a new read loads. A scrub of the
+  // timeline must not ask again, or the handles would reset under the pointer, so the window
+  // moves only with the range and not with each hash write.
+  const { range, sports, band } = state;
+  const readWindow = useMemo(() => windowFor({ range }, new Date()), [range]);
   const ask = useMemo(
     () => ({
-      ...windowFor(state, new Date()),
-      sportTypes: state.sports,
-      distanceBand: state.band,
+      ...readWindow,
+      sportTypes: sports,
+      distanceBand: band,
       isMetric: metric,
       nameNeedle: state.needle,
     }),
-    [state, metric]
+    [readWindow, sports, band, state.needle, metric]
   );
   const screen = useMapRead<Screen>('map.screen', ask, listsMapScreen);
   const routeLines = useMapRead<Methods['geo.routeLines']['result']>(
@@ -529,6 +544,7 @@ export function MapScreen({
   }, [hovered, state.list]);
   const hoverFrom = (from: 'map' | 'list') => (id: string | null) => {
     hoverFromMap.current = from === 'map';
+    setHoverIsMap(from === 'map');
     setHovered(id);
   };
 
@@ -571,15 +587,21 @@ export function MapScreen({
     setBox(next);
     setFit(next);
   };
+  const kindOf = (feature: PickedFeature): 'activity' | 'route' | 'section' =>
+    feature.layerId === 'starts' ? 'activity' : feature.layerId === 'routes' ? 'route' : 'section';
   const onClick = (feature: PickedFeature) => {
     if (feature.id === null) return;
-    const kind =
-      feature.layerId === 'starts'
-        ? 'activity'
-        : feature.layerId === 'routes'
-          ? 'route'
-          : 'section';
-    change({ selected: `${kind}:${feature.id}` });
+    change({ selected: `${kindOf(feature)}:${feature.id}` });
+  };
+  // A double click, or Enter on the pinned selection, opens the page of what it is on.
+  const onOpen = (feature: PickedFeature) => {
+    if (feature.id === null) return;
+    navigate({ screen: kindOf(feature), id: feature.id, query: [] });
+  };
+  const onEnter = () => {
+    if (selection && selection.kind !== 'point') {
+      navigate({ screen: selection.kind, id: selection.id, query: [] });
+    }
   };
   // The camera is kept in the address as it moves, without a history entry of its own.
   // It writes onto the address as it is now rather than onto the state last rendered, since a
@@ -608,6 +630,12 @@ export function MapScreen({
         : t('maps.underPointRoute', { number: String(line.properties.number ?? line.id) }),
     [t]
   );
+  const hoveredKind = useMemo<PreviewKind | null>(() => {
+    if (hovered === null) return null;
+    if (sections.some((line) => line.id === hovered)) return 'section';
+    if (routes.some((line) => line.id === hovered)) return 'route';
+    return everyActivity.some((a) => a.activityId === hovered) ? 'activity' : null;
+  }, [hovered, sections, routes, everyActivity]);
   const hoveredText = useMemo(() => {
     if (hovered === null) return '';
     const section = sections.find((line) => line.id === hovered);
@@ -704,20 +732,12 @@ export function MapScreen({
     const dates = everyActivity.map((a) => a.date);
     return { first: Math.min(...dates), last: Math.max(...dates) };
   }, [everyActivity]);
-  const dayCount = days ? Math.max(1, Math.round((days.last - days.first) / DAY_SECONDS)) : 1;
+  const dayCount = days ? Math.max(1, timelineIndex(days.first, isoDay(days.last))) : 1;
   const dayIndex = (day: string | null, otherwise: number) =>
-    days && day
-      ? Math.min(
-          dayCount,
-          Math.max(
-            0,
-            Math.round((Date.parse(`${day}T00:00:00Z`) / 1000 - days.first) / DAY_SECONDS)
-          )
-        )
-      : otherwise;
+    days && day ? Math.min(dayCount, Math.max(0, timelineIndex(days.first, day))) : otherwise;
   const sinceAt = dayIndex(state.since, 0);
   const untilAt = Math.max(sinceAt, dayIndex(state.until, dayCount));
-  const dayAt = (index: number) => (days ? isoDay(days.first + index * DAY_SECONDS) : '');
+  const dayAt = (index: number) => (days ? timelineDay(days.first, index) : '');
   const marks = useMemo(
     () =>
       days
@@ -754,379 +774,359 @@ export function MapScreen({
 
   return (
     <section id="map-screen">
-      {state.panel && !selection ? (
-        <aside id="map-list" className="map-panel" aria-label={t('maps.layerActivities')}>
-          <div className="map-panel-head">
-            <h2>{t('maps.layerActivities')}</h2>
-            {foldButton}
-          </div>
-          <div className="map-filters">
-            <SearchField
-              label={t('connectPage.library.searchLabel')}
-              clearLabel={t('connectPage.library.clearSearch')}
-              placeholder={t('connectPage.library.searchPlaceholder')}
-              value={needle}
-              onChange={setNeedle}
-            />
-            <SegmentedControl
-              label={t('connectPage.library.range')}
-              value={state.range ?? ('' as RangePreset)}
-              options={rangeOptions}
-              onChange={(range) => change({ range: state.range === range ? null : range })}
-            />
-            <ChipGroup label={t('connectPage.library.sportLabel')}>
-              {familyCounts.map(({ family, count }) => {
-                const name = familyName(family);
-                return (
-                  <Chip
-                    key={family}
-                    selected={familyChipOn(state.sports, name, available)}
-                    onToggle={() => change({ sports: toggleFamily(state.sports, name, available) })}
-                  >
-                    {t(`connectPage.families.${family}` as ParseKeys)}
-                    <span className="map-chip-count">{String(count)}</span>
-                  </Chip>
-                );
-              })}
-            </ChipGroup>
-            <SegmentedControl
-              label={t('connectPage.columns.distance')}
-              value={state.band}
-              options={bandOptions}
-              onChange={(band) => change({ band })}
-            />
-          </div>
-          <div className="map-list-head">
-            <SegmentedControl
-              label={t('maps.layers')}
-              value={state.list}
-              options={LISTS.map((list) => ({
-                value: list,
-                label: `${listLabel(list)} ${counts[list]}`,
-              }))}
-              onChange={(list) => change({ list })}
-            />
-            <p id="map-summary">
-              {t('mapScreen.activitySummary', {
-                count: screen?.screen.activityCount ?? 0,
-                mapped: held.activities.length,
-              })}
-              {unmapped && unmapped.withoutGps > 0
-                ? ` · ${t('mapScreen.unmappedWithoutGps', { count: unmapped.withoutGps })}`
-                : ''}
-              {unmapped && unmapped.downloading > 0
-                ? ` · ${t('mapScreen.unmappedDownloading', { count: unmapped.downloading })}`
-                : ''}
-            </p>
-          </div>
-          <div className="map-list-table">
-            {state.list === 'activities' ? (
-              <DataTable
-                label={t('maps.layerActivities')}
-                tableId={ACTIVITY_LIST}
-                labels={labels}
-                columns={activityColumns}
-                rows={activityRows}
-                rowKey={(a) => a.activityId}
-                sort={sortProp(order)}
-                onSort={(key) =>
-                  change({
-                    sort: formatOrder(
-                      nextOrder(order, key as ActivityColumn, key === 'date' || key === 'distance'),
-                      ACTIVITY_ORDER
-                    ),
-                  })
-                }
-                rowProps={(a) => litProps(a.activityId)}
-                selectedKey={selectedId}
-                onRowHover={(a) => hoverFrom('list')(a ? a.activityId : null)}
-                onRowClick={(a) => pick(`activity:${a.activityId}`, [a as unknown as MapActivity])}
-                onOpen={(a) => pick(`activity:${a.activityId}`, [a as unknown as MapActivity])}
-              />
-            ) : (
-              <DataTable
-                label={listLabel(state.list)}
-                tableId={`map-${state.list}`}
-                labels={labels}
-                columns={nameColumns}
-                rows={rowsOf(
-                  state.list === 'routes' ? held.routes : held.sections,
-                  state.list === 'routes' ? 'route' : 'section'
-                )}
-                rowKey={(row) => row.id}
-                rowProps={(row) => litProps(row.id)}
-                selectedKey={selectedId}
-                onRowHover={(row) => hoverFrom('list')(row ? row.id : null)}
-                onRowClick={(row) => pickLine(row.id)}
-                onOpen={(row) => pickLine(row.id)}
-              />
-            )}
-          </div>
-        </aside>
-      ) : null}
-      {!state.panel ? (
-        <div className="map-float map-chip">
-          <Button id="map-chip" size="sm" variant="ghost" onClick={() => change({ panel: true })}>
-            {t('maps.layerActivities')}
-            <Badge>{String(held.activities.length)}</Badge>
-          </Button>
-        </div>
-      ) : null}
-
-      <div id="map-stage">
-        {!listsMapScreen && !listsRouteLines && !listsSections ? (
-          <div id="map-unsupported" className="map-float">
-            <ReadNotice error={new ReadError('unsupported', 'map.screen')} />
-          </div>
-        ) : null}
-        <MapPane
-          base={base}
-          terrain={state.terrain}
-          spec={spec}
-          camera={camera}
-          overlays={overlays}
-          minZoom={MIN_ZOOM}
-          highlightedIds={highlighted}
-          queries={queries}
-          onHover={hoverFrom('map')}
-          onClick={onClick}
-          onPoint={onPoint}
-          onCamera={onCamera}
-          onView={setView}
-          onBox={onBox}
-          onEscape={clearArea}
-        />
-        <output id="map-hover" aria-live="polite">
-          {hoveredText}
-        </output>
-        {blocked ? (
-          <div id="map-overlay" role="status">
-            {blocked === 'loading' ? (
-              <p id="map-loading">{t('mapScreen.loadingHeatmap')}</p>
-            ) : reason ? (
-              <EmptyReason reason={reason} />
-            ) : null}
-          </div>
-        ) : null}
-
-        <div id="map-layers" className="map-float" role="group" aria-label={t('maps.layers')}>
-          <ChipGroup label={t('maps.layers')}>
-            {LAYERS.map((layer) => (
-              <Chip
-                key={layer}
-                selected={state.layers.includes(layer)}
-                onToggle={() => change({ layers: toggle(state.layers, layer) })}
-              >
-                {layerLabel(layer)}
-              </Chip>
-            ))}
-          </ChipGroup>
-          <SegmentedControl
-            label={t('maps.layerActivities')}
-            value={state.colour}
-            options={COLOURINGS.map((colouring) => ({
-              value: colouring,
-              label:
-                colouring === 'sport' ? t('connectPage.columns.sport') : t('maps.keyRecencyAxis'),
-            }))}
-            onChange={(colour) => change({ colour })}
-          />
-          <SegmentedControl
-            label={t('maps.toggleStyle')}
-            value={base}
-            options={BASES.map((choice) => ({
-              value: choice,
-              label:
-                choice === 'satellite'
-                  ? t('maps.baseSatellite')
-                  : t(`connectPage.settings.options.${choice}`),
-            }))}
-            onChange={(choice) => change({ base: choice })}
-          />
-          <ChipGroup label={t('maps.terrain3D')}>
-            <Chip selected={state.terrain} onToggle={() => change({ terrain: !state.terrain })}>
-              {t('maps.terrain3D')}
-            </Chip>
-          </ChipGroup>
-          <div className="map-actions">
-            <Button size="sm" onClick={fitAll}>
-              {t('maps.fitAll')}
-            </Button>
-            {box ? (
-              <Button size="sm" variant="ghost" onClick={() => setBox(null)}>
-                {t('mapScreen.emptyClearFilters')}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-
-        <div id="map-bottom">
-          <div id="map-legend" className="map-float" role="group" aria-label={t('maps.layers')}>
-            {LAYERS.map((layer) => (
-              <Button
-                key={layer}
-                size="sm"
-                variant="ghost"
-                aria-pressed={state.layers.includes(layer)}
-                onClick={() => change({ layers: toggle(state.layers, layer) })}
-              >
-                <span
-                  className="map-swatch"
-                  style={{ background: swatch(layer, pagePalette(base)) }}
-                  aria-hidden="true"
+      <SplitPane
+        label={t('maps.layerActivities')}
+        storageKey="connect.map.listWidth"
+        defaultWidth={LIST_PANE_WIDTH}
+        minWidth={LIST_PANE_MIN}
+        maxWidth={LIST_PANE_MAX}
+        fill
+        stackBelow={1100}
+        collapsed={!state.panel}
+        first={
+          state.panel ? (
+            <aside id="map-list" className="map-panel" aria-label={t('maps.layerActivities')}>
+              <div className="map-panel-head">
+                <h2>{t('maps.layerActivities')}</h2>
+                {foldButton}
+              </div>
+              <div className="map-filters">
+                <SearchField
+                  label={t('connectPage.library.searchLabel')}
+                  clearLabel={t('connectPage.library.clearSearch')}
+                  placeholder={t('connectPage.library.searchPlaceholder')}
+                  value={needle}
+                  onChange={setNeedle}
                 />
-                {layerLabel(layer)}
-              </Button>
-            ))}
-            <ul id="map-key" aria-label={t('maps.layerActivities')}>
-              {state.colour === 'sport' ? (
-                familyCounts.map(({ family }) => {
-                  const name = familyName(family);
-                  return (
-                    <li key={family}>
+                <SegmentedControl
+                  fill
+                  label={t('connectPage.library.range')}
+                  value={state.range ?? ('' as RangePreset)}
+                  options={rangeOptions}
+                  onChange={(range) => change({ range: state.range === range ? null : range })}
+                />
+                <ChipGroup label={t('connectPage.library.sportLabel')}>
+                  {familyCounts.map(({ family, count }) => {
+                    const name = familyName(family);
+                    return (
+                      <Chip
+                        compact
+                        key={family}
+                        selected={familyChipOn(state.sports, name, available)}
+                        onToggle={() =>
+                          change({ sports: toggleFamily(state.sports, name, available) })
+                        }
+                      >
+                        {t(`connectPage.families.${family}` as ParseKeys)}
+                        <span className="map-chip-count">{String(count)}</span>
+                      </Chip>
+                    );
+                  })}
+                </ChipGroup>
+                <SegmentedControl
+                  fill
+                  label={t('connectPage.columns.distance')}
+                  value={state.band}
+                  options={bandOptions}
+                  onChange={(band) => change({ band })}
+                />
+              </div>
+              <div className="map-list-head">
+                <SegmentedControl
+                  fill
+                  label={t('maps.layers')}
+                  value={state.list}
+                  options={LISTS.map((list) => ({
+                    value: list,
+                    label: `${listLabel(list)} ${counts[list]}`,
+                  }))}
+                  onChange={(list) => change({ list })}
+                />
+                <p id="map-summary">
+                  {t('mapScreen.activitySummary', {
+                    count: screen?.screen.activityCount ?? 0,
+                    mapped: held.activities.length,
+                  })}
+                  {unmapped && unmapped.withoutGps > 0
+                    ? ` · ${t('mapScreen.unmappedWithoutGps', { count: unmapped.withoutGps })}`
+                    : ''}
+                  {unmapped && unmapped.downloading > 0
+                    ? ` · ${t('mapScreen.unmappedDownloading', { count: unmapped.downloading })}`
+                    : ''}
+                </p>
+              </div>
+              <div className="map-list-table">
+                {state.list === 'activities' ? (
+                  <DataTable
+                    label={t('maps.layerActivities')}
+                    tableId={ACTIVITY_LIST}
+                    labels={labels}
+                    columns={activityColumns}
+                    rows={activityRows}
+                    rowKey={(a) => a.activityId}
+                    sort={sortProp(order)}
+                    onSort={(key) =>
+                      change({
+                        sort: formatOrder(
+                          nextOrder(
+                            order,
+                            key as ActivityColumn,
+                            key === 'date' || key === 'distance'
+                          ),
+                          ACTIVITY_ORDER
+                        ),
+                      })
+                    }
+                    rowProps={(a) => litProps(a.activityId)}
+                    selectedKey={selectedId}
+                    onRowHover={(a) => hoverFrom('list')(a ? a.activityId : null)}
+                    onRowClick={(a) =>
+                      pick(`activity:${a.activityId}`, [a as unknown as MapActivity])
+                    }
+                    onOpen={(a) => pick(`activity:${a.activityId}`, [a as unknown as MapActivity])}
+                  />
+                ) : (
+                  <DataTable
+                    label={listLabel(state.list)}
+                    tableId={`map-${state.list}`}
+                    labels={labels}
+                    columns={nameColumns}
+                    rows={rowsOf(
+                      state.list === 'routes' ? held.routes : held.sections,
+                      state.list === 'routes' ? 'route' : 'section'
+                    )}
+                    rowKey={(row) => row.id}
+                    rowProps={(row) => litProps(row.id)}
+                    selectedKey={selectedId}
+                    onRowHover={(row) => hoverFrom('list')(row ? row.id : null)}
+                    onRowClick={(row) => pickLine(row.id)}
+                    onOpen={(row) => pickLine(row.id)}
+                  />
+                )}
+              </div>
+            </aside>
+          ) : null
+        }
+        second={
+          <div id="map-stage">
+            {!state.panel ? (
+              <div className="map-float map-chip">
+                <Button
+                  id="map-chip"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => change({ panel: true })}
+                >
+                  {t('maps.layerActivities')}
+                  <Badge>{String(held.activities.length)}</Badge>
+                </Button>
+              </div>
+            ) : null}
+            {!listsMapScreen && !listsRouteLines && !listsSections ? (
+              <div id="map-unsupported" className="map-float">
+                <ReadNotice error={new ReadError('unsupported', 'map.screen')} />
+              </div>
+            ) : null}
+            <MapPane
+              base={base}
+              terrain={state.terrain}
+              spec={spec}
+              camera={camera}
+              overlays={overlays}
+              minZoom={MIN_ZOOM}
+              highlightedIds={highlighted}
+              queries={queries}
+              onHover={hoverFrom('map')}
+              onClick={onClick}
+              onOpen={onOpen}
+              onEnter={onEnter}
+              onPoint={onPoint}
+              onCamera={onCamera}
+              onView={setView}
+              onBox={onBox}
+              onEscape={clearArea}
+            />
+            <output id="map-hover" aria-live="polite">
+              {hoveredText}
+            </output>
+            {hoveredKind && hovered !== null && hoverIsMap && hovered !== selectedId ? (
+              <aside id="map-hover-card" className="map-panel" aria-label={hoveredText}>
+                <Preview kind={hoveredKind} id={hovered} compact />
+              </aside>
+            ) : null}
+            {blocked ? (
+              <div id="map-overlay" role="status">
+                {blocked === 'loading' ? (
+                  <p id="map-loading">{t('mapScreen.loadingHeatmap')}</p>
+                ) : reason ? (
+                  <EmptyReason reason={reason} />
+                ) : null}
+              </div>
+            ) : null}
+
+            <MapControls
+              base={base}
+              onBase={(choice) => change({ base: choice })}
+              terrain={state.terrain}
+              onTerrain={(terrain) => change({ terrain })}
+              before={
+                <>
+                  <ChipGroup label={t('maps.layers')}>
+                    {LAYERS.map((layer) => (
+                      <Chip
+                        compact
+                        key={layer}
+                        selected={state.layers.includes(layer)}
+                        onToggle={() => change({ layers: toggle(state.layers, layer) })}
+                      >
+                        {layerLabel(layer)}
+                      </Chip>
+                    ))}
+                  </ChipGroup>
+                  <SegmentedControl
+                    fill
+                    label={t('maps.layerActivities')}
+                    value={state.colour}
+                    options={COLOURINGS.map((colouring) => ({
+                      value: colouring,
+                      label:
+                        colouring === 'sport'
+                          ? t('connectPage.columns.sport')
+                          : t('maps.keyRecencyAxis'),
+                    }))}
+                    onChange={(colour) => change({ colour })}
+                  />
+                </>
+              }
+              after={
+                <div className="map-actions">
+                  <Button size="sm" onClick={fitAll}>
+                    {t('maps.fitAll')}
+                  </Button>
+                  {box ? (
+                    <Button size="sm" variant="ghost" onClick={() => setBox(null)}>
+                      {t('mapScreen.emptyClearFilters')}
+                    </Button>
+                  ) : null}
+                </div>
+              }
+            />
+
+            <div id="map-bottom">
+              <div id="map-legend" className="map-float" role="group" aria-label={t('maps.layers')}>
+                {LAYERS.map((layer) => (
+                  <Button
+                    key={layer}
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={state.layers.includes(layer)}
+                    onClick={() => change({ layers: toggle(state.layers, layer) })}
+                  >
+                    <span
+                      className="map-swatch"
+                      style={{ background: swatch(layer, pagePalette(base)) }}
+                      aria-hidden="true"
+                    />
+                    {layerLabel(layer)}
+                  </Button>
+                ))}
+                <ul id="map-key" aria-label={t('maps.layerActivities')}>
+                  {state.colour === 'sport' ? (
+                    familyCounts.map(({ family }) => {
+                      const name = familyName(family);
+                      return (
+                        <li key={family}>
+                          <span
+                            className="map-dot"
+                            style={{ background: sportFamilyColours[toneOf(base)][name][0] }}
+                            aria-hidden="true"
+                          />
+                          {t(`connectPage.families.${family}` as ParseKeys)}
+                        </li>
+                      );
+                    })
+                  ) : (
+                    <li className="map-ramp">
                       <span
-                        className="map-dot"
-                        style={{ background: sportFamilyColours[toneOf(base)][name][0] }}
+                        className="map-ramp-bar"
+                        style={{ background: ramp(pagePalette(base)) }}
                         aria-hidden="true"
                       />
-                      {t(`connectPage.families.${family}` as ParseKeys)}
+                      <span className="map-ramp-ends">
+                        <span>{t('maps.keyRecent')}</span>
+                        <span>{t('maps.keyYearOrMore')}</span>
+                      </span>
                     </li>
-                  );
-                })
-              ) : (
-                <li className="map-ramp">
-                  <span
-                    className="map-ramp-bar"
-                    style={{ background: ramp(pagePalette(base)) }}
-                    aria-hidden="true"
-                  />
-                  <span className="map-ramp-ends">
-                    <span>{t('maps.keyRecent')}</span>
-                    <span>{t('maps.keyYearOrMore')}</span>
-                  </span>
-                </li>
-              )}
-            </ul>
-          </div>
-        </div>
-        <div id="map-timeline" className="map-float">
-          <div className="map-timeline-track">
-            <ol className="map-months" aria-hidden="true">
-              {marks.map((mark) => (
-                <li
-                  key={mark.month}
-                  data-active={mark.active || undefined}
-                  style={{ left: `${mark.position * 100}%` }}
-                >
-                  <span>{mark.month.slice(5) === '01' ? mark.month.slice(0, 4) : ''}</span>
-                </li>
-              ))}
-            </ol>
-            <TextField
-              id="map-since"
-              type="range"
-              label={t('mapScreen.timelineFrom')}
-              hideLabel
-              min={0}
-              max={dayCount}
-              step={1}
-              value={sinceAt}
-              disabled={!days}
-              aria-valuetext={dayAt(sinceAt)}
-              onChange={(value) => scrub(Math.min(Number(value), untilAt), untilAt)}
-            />
-            <TextField
-              id="map-until"
-              type="range"
-              label={t('mapScreen.timelineTo')}
-              hideLabel
-              min={0}
-              max={dayCount}
-              step={1}
-              value={untilAt}
-              disabled={!days}
-              aria-valuetext={dayAt(untilAt)}
-              onChange={(value) => scrub(sinceAt, Math.max(Number(value), sinceAt))}
-            />
-          </div>
-          <output id="map-timeline-day">
-            {days ? `${dayAt(sinceAt)} – ${dayAt(untilAt)}` : ''}
-          </output>
-        </div>
-        {selection && state.panel ? (
-          <aside id="map-selection" className="map-panel" aria-label={t('maps.layerActivities')}>
-            <div className="map-selection-head">
-              <Button
-                id="map-selection-back"
-                size="sm"
-                variant="ghost"
-                aria-label={t('mapScreen.panelBack')}
-                onClick={() => change({ selected: null })}
-              >
-                ←
-              </Button>
-              <h2>
-                {selection.kind === 'point'
-                  ? t('maps.layerActivities')
-                  : selectedActivity
-                    ? selectedActivity.name
-                    : selectedLine
-                      ? lineName(selectedLine, selection.kind === 'section' ? 'section' : 'route')
-                      : selection.id}
-                {selection.kind === 'point' && underPoint ? (
-                  <Badge>{String(underPoint.total)}</Badge>
-                ) : null}
-              </h2>
-              {foldButton}
+                  )}
+                </ul>
+              </div>
             </div>
-            {selection.kind === 'activity' ? (
-              <dl id="map-selection-facts">
-                {selectedActivity ? (
-                  <>
-                    <dt>{t('connectPage.columns.date')}</dt>
-                    <dd>{isoDay(selectedActivity.date)}</dd>
-                    <dt>{t('connectPage.columns.sport')}</dt>
-                    <dd>{sportName(selectedActivity.sportType)}</dd>
-                    <dt>{t('connectPage.columns.distance')}</dt>
-                    <dd>{km(selectedActivity.distance)}</dd>
-                    <dt>{t('connectPage.columns.time')}</dt>
-                    <dd>{clock(selectedActivity.duration)}</dd>
-                  </>
-                ) : null}
-              </dl>
-            ) : null}
-            {selection.kind === 'section' &&
-            typeof selectedLine?.properties.visitCount === 'number' ? (
-              <p>
-                {t('maps.activitiesCount', {
-                  count: selectedLine.properties.visitCount,
-                })}
-              </p>
-            ) : null}
-            {selection.kind === 'point' ? (
-              <UnderPointList
-                answer={underPoint}
-                kind={underKind}
-                onKind={setUnderKind}
-                labels={labels}
-                onHover={(id) => hoverFrom('list')(id)}
-                onActivity={(id) => change({ selected: `activity:${id}` })}
+            <div id="map-timeline" className="map-float">
+              <MapTimeline
+                label={`${t('mapScreen.timelineFrom')} – ${t('mapScreen.timelineTo')}`}
+                thumbLabels={[t('mapScreen.timelineFrom'), t('mapScreen.timelineTo')]}
+                dayCount={dayCount}
+                since={sinceAt}
+                until={untilAt}
+                dayAt={dayAt}
+                marks={marks}
+                disabled={!days}
+                onScrub={scrub}
               />
-            ) : (
-              <a
-                className="map-open"
-                href={write({
-                  screen: selection.kind,
-                  id: selection.id,
-                  query: [],
-                })}
+              <output id="map-timeline-day">
+                {days ? `${dayAt(sinceAt)} – ${dayAt(untilAt)}` : ''}
+              </output>
+            </div>
+            {selection && state.panel ? (
+              <aside
+                id="map-selection"
+                className="map-panel"
+                aria-label={t('maps.layerActivities')}
               >
-                {t('maps.viewDetails')}
-              </a>
-            )}
-          </aside>
-        ) : null}
-      </div>
+                <div className="map-selection-head">
+                  <Button
+                    id="map-selection-back"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={t('mapScreen.panelBack')}
+                    onClick={() => change({ selected: null })}
+                  >
+                    ←
+                  </Button>
+                  <h2>
+                    {selection.kind === 'point'
+                      ? t('maps.layerActivities')
+                      : selectedActivity
+                        ? selectedActivity.name
+                        : selectedLine
+                          ? lineName(
+                              selectedLine,
+                              selection.kind === 'section' ? 'section' : 'route'
+                            )
+                          : selection.id}
+                    {selection.kind === 'point' && underPoint ? (
+                      <Badge>{String(underPoint.total)}</Badge>
+                    ) : null}
+                  </h2>
+                  {foldButton}
+                </div>
+                {selection.kind === 'point' ? (
+                  <UnderPointList
+                    answer={underPoint}
+                    kind={underKind}
+                    onKind={setUnderKind}
+                    labels={labels}
+                    onHover={(id) => hoverFrom('list')(id)}
+                    onActivity={(id) => change({ selected: `activity:${id}` })}
+                  />
+                ) : (
+                  <Preview kind={selection.kind} id={selection.id} />
+                )}
+              </aside>
+            ) : null}
+          </div>
+        }
+      />
     </section>
   );
 }

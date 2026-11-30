@@ -3,10 +3,10 @@
  * a 1600 by 1000 one.
  *
  * Expected behaviour: the list and the map are side by side and their boxes do not meet; the map
- * stays inside the window however long the list or the attempts table is, and a route's map draws
- * above the fold; a route's detail opens beside the map with three views of its attempts and a
- * table whose rows stay on one line; excluding two attempts from the table sends two writes and
- * shows one toast with an undo; nothing is logged as an error.
+ * stays inside the window however long the list is; a route's page opens its map beside the
+ * chart with three views of its attempts and a table below whose rows stay on one line; excluding
+ * two attempts from the table sends two writes and shows one toast with an undo; nothing is
+ * logged as an error.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -112,28 +112,23 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
   );
 
   it(
-    'opens a route beside its map, with three views and an attempts table whose rows stay on one line',
+    'opens a route with its map beside three views of its attempts and a table whose rows stay on one line',
     async () => {
       await open(
         '#/route/route-0',
-        `document.querySelector('#routes-detail [role="tab"]') !== null`
+        `document.querySelectorAll('#detail-chart [data-kit=segmented] button').length === 3`
       );
-      const map = await connect.evaluate<Box>(boxOf('#map-slot'));
-      const detail = await connect.evaluate<Box>(boxOf('#routes-detail'));
-      expect(apart(map, detail)).toBe(true);
-      const list = await connect.evaluate<Box | null>(boxOf('#routes-list'));
-      if (list && list.width > 0) {
-        expect(apart(list, map)).toBe(true);
-        expect(apart(list, detail)).toBe(true);
-      }
+      const map = await connect.evaluate<Box>(boxOf('#detail-map'));
+      const chart = await connect.evaluate<Box>(boxOf('#detail-chart'));
+      expect(apart(map, chart)).toBe(true);
       expect(map.top).toBeGreaterThanOrEqual(0);
       expect(map.bottom).toBeLessThanOrEqual(size.height);
-      expect(detail.width).toBeGreaterThanOrEqual(420);
+      expect(chart.width).toBeGreaterThanOrEqual(420);
 
-      const tabs = await connect.evaluate<string[]>(
-        `[...document.querySelectorAll('#routes-detail [role="tab"]')].map((tab) => tab.textContent)`
+      const views = await connect.evaluate<string[]>(
+        `[...document.querySelectorAll('#detail-chart [data-kit=segmented] button')].map((view) => view.textContent)`
       );
-      expect(tabs).toEqual(['Over time', 'Spread', 'Ahead or behind']);
+      expect(views).toEqual(['Over time', 'Spread', 'Ahead or behind']);
 
       await connect.until(
         `document.querySelectorAll('#route-attempts tbody tr[data-row]').length > 3`
@@ -143,11 +138,11 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
       );
       expect(Math.max(...rows)).toBeLessThanOrEqual(40);
       const clipped = await connect.evaluate<number>(
-        `document.querySelector('#route-attempts').closest('.ui-table-scroll').scrollWidth - document.querySelector('#route-attempts').closest('.ui-table-scroll').clientWidth`
+        `document.querySelector('#route-attempts').closest('[data-kit=table-scroll]').scrollWidth - document.querySelector('#route-attempts').closest('[data-kit=table-scroll]').clientWidth`
       );
       expect(clipped).toBeLessThanOrEqual(1);
       const [tableWidth, paneWidth] = await connect.evaluate<number[]>(`(() => {
-        const host = document.querySelector('#route-attempts').closest('.ui-context-wrap').parentElement;
+        const host = document.querySelector('#route-attempts').closest('[data-kit=context-wrap]').parentElement;
         const style = getComputedStyle(host);
         return [
           document.querySelector('#route-attempts').getBoundingClientRect().width,
@@ -157,16 +152,16 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
       expect(tableWidth).toBeGreaterThanOrEqual(paneWidth - 1);
 
       await connect.evaluate(
-        `document.querySelector('#routes-detail [role="tab"]:nth-child(2)').click()`
+        `document.querySelector('#detail-chart [data-kit=segmented] button:nth-child(2)').click()`
       );
       await connect.until(
-        `document.querySelector('#routes-detail figure.chart .mark-bar') !== null`
+        `document.querySelector('#detail-chart figure.chart .mark-bar') !== null`
       );
       await connect.evaluate(
-        `document.querySelector('#routes-detail [role="tab"]:nth-child(3)').click()`
+        `document.querySelector('#detail-chart [data-kit=segmented] button:nth-child(3)').click()`
       );
       await connect.until(
-        `document.querySelector('#routes-detail figure.chart .mark-line') !== null`
+        `document.querySelector('#detail-chart figure.chart .mark-line') !== null`
       );
     },
     TIMEOUT_MS
@@ -192,19 +187,19 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
         `document.querySelectorAll('#route-attempts tr[aria-selected="true"]').length === 2`
       );
       await connect.evaluate(
-        `[...document.querySelectorAll('.ui-table-bulk button')].find((b) => b.textContent === 'Exclude selected').click()`
+        `[...document.querySelectorAll('[data-kit=table-bulk] button')].find((b) => b.textContent === 'Exclude selected').click()`
       );
-      await connect.until(`document.querySelectorAll('.ui-toast').length === 1`);
+      await connect.until(`document.querySelectorAll('[data-kit=toast]').length === 1`);
       const writes = await connect.evaluate<number>(
         `window.__fake.channel.sent.filter((ask) => ask.method === 'route.excludeActivity').length`
       );
       expect(writes).toBe(2);
-      expect(await connect.evaluate<number>(`document.querySelectorAll('.ui-toast').length`)).toBe(
-        1
-      );
+      expect(
+        await connect.evaluate<number>(`document.querySelectorAll('[data-kit=toast]').length`)
+      ).toBe(1);
       expect(
         await connect.evaluate<boolean>(
-          `[...document.querySelectorAll('.ui-toast button')].some((b) => b.textContent === 'Undo')`
+          `[...document.querySelectorAll('[data-kit=toast] button')].some((b) => b.textContent === 'Undo')`
         )
       ).toBe(true);
     },

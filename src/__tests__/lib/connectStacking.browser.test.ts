@@ -29,12 +29,12 @@ const VIEWPORT = { width: 1920, height: 1080 };
 
 /** Whether the element painted at the centre of the first table header is in the header or in a dialog backdrop. */
 const PAINTED_AT_HEADER = `(() => {
-  const th = document.querySelector('.ui-table th');
+  const th = document.querySelector('[data-kit=table] th');
   const box = th.getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   return {
     inHeader: hit.closest('th') !== null,
-    inBackdrop: hit.closest('.ui-dialog-backdrop') !== null,
+    inBackdrop: hit.closest('[data-kit=dialog-backdrop]') !== null,
   };
 })()`;
 
@@ -75,7 +75,7 @@ describeWithChromium('the connect page paint order in a headless Chromium', () =
     'paints the dialog backdrop over the sticky table header',
     async () => {
       await connect.evaluate(`location.hash = '#/activities'`);
-      await connect.until(`document.querySelectorAll('.ui-table th').length > 0`);
+      await connect.until(`document.querySelectorAll('[data-kit=table] th').length > 0`);
       expect(await connect.evaluate(PAINTED_AT_HEADER)).toEqual({
         inHeader: true,
         inBackdrop: false,
@@ -84,7 +84,7 @@ describeWithChromium('the connect page paint order in a headless Chromium', () =
       await connect.evaluate(
         `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`
       );
-      await connect.until(`document.querySelector('.ui-dialog-backdrop') !== null`);
+      await connect.until(`document.querySelector('[data-kit=dialog-backdrop]') !== null`);
 
       expect(await connect.evaluate(PAINTED_AT_HEADER)).toEqual({
         inHeader: false,

@@ -208,3 +208,46 @@ fn a_detect_that_folds_copies_the_cache_once_and_off_the_asking_thread() {
         "the applied fold left the engine on the cache it started from"
     );
 }
+
+#[test]
+fn a_fold_over_a_stored_cache_copies_nothing() {
+    let _serial = serial();
+    let rides = library();
+    let (earlier, latest) = rides.split_at(rides.len() - 1);
+    let (mut engine, dir) = fresh_engine();
+    ingest_step(&mut engine, "earlier", &refs(earlier));
+    store(&mut engine, &latest[0]);
+
+    let stored = rusqlite::Connection::open(dir.path().join("lifecycle.db"))
+        .expect("open the store")
+        .query_row(
+            "SELECT count(*) FROM evidence_cache WHERE id = 1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .expect("count the evidence rows");
+    assert_eq!(stored, 1, "the first detect stored no evidence row");
+
+    let copies_before = PersistentEngine::evidence_cache_copies();
+
+    let handle = engine.detect_sections_background();
+    let (main, cache_update) = handle.recv_with_cache();
+    let (sections, processed) = main.expect("the fold answered");
+    assert!(
+        cache_update.is_some(),
+        "a fold over a new ride owes a cache"
+    );
+    engine
+        .apply_sections_with_cache(sections, cache_update)
+        .expect("apply_sections_with_cache");
+    engine
+        .save_processed_activity_ids(&processed)
+        .expect("save_processed_activity_ids");
+
+    assert_eq!(
+        PersistentEngine::evidence_cache_copies(),
+        copies_before,
+        "a fold over a stored cache copied it, when the store already holds it"
+    );
+    assert_eq!(engine.evidence_cache_folded_count(), rides.len());
+}

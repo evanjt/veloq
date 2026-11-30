@@ -12,6 +12,7 @@
 
 const mockGenerated = {
   initialize: jest.fn(),
+  startEngineOpen: jest.fn(),
   VeloqEngine: {
     create: jest.fn(),
   },
@@ -43,6 +44,7 @@ describe('the engine observer vtable', () => {
   beforeEach(() => {
     mockGenerated.initialize.mockReset();
     mockGenerated.VeloqEngine.create.mockReset();
+    mockGenerated.startEngineOpen.mockReset();
   });
 
   it('registers the binding before handing Rust the observer', () => {
@@ -54,15 +56,34 @@ describe('the engine observer vtable', () => {
     expect(calls).toEqual(['initialise', 'setObserver']);
   });
 
-  it('withholds the observer when the binding will not initialise', () => {
+  it('refuses to open when the binding will not initialise', () => {
     const calls: string[] = [];
+    mockGenerated.initialize.mockImplementation(() => {
+      calls.push('initialise');
+      throw new Error('checksum mismatch');
+    });
+    mockGenerated.VeloqEngine.create.mockImplementation(() => {
+      calls.push('create');
+      return engineStub(calls);
+    });
+
+    const client = freshClient();
+    expect(client.initWithPath('/tmp/b.db')).toBe(false);
+    expect(calls).toEqual(['initialise']);
+    expect(client.isInitialized()).toBe(false);
+    expect(client.initOutcome()).toBe(6);
+  });
+
+  it('refuses the off-thread open when the binding will not initialise', async () => {
     mockGenerated.initialize.mockImplementation(() => {
       throw new Error('checksum mismatch');
     });
-    mockGenerated.VeloqEngine.create.mockReturnValue(engineStub(calls));
 
-    expect(freshClient().initWithPath('/tmp/b.db')).toBe(true);
-    expect(calls).toEqual([]);
+    const client = freshClient();
+    await expect(client.openWithPath('/tmp/e.db')).resolves.toBe(false);
+    expect(mockGenerated.startEngineOpen).not.toHaveBeenCalled();
+    expect(mockGenerated.VeloqEngine.create).not.toHaveBeenCalled();
+    expect(client.initOutcome()).toBe(6);
   });
 
   it('initialises once for a client that opens two databases', () => {

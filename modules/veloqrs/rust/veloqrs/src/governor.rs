@@ -392,19 +392,26 @@ pub const UPGRADE_DAY_BACKFILL_SHARE: u32 = 1_500;
 pub const LIFTED_BACKFILL_PER_FIFTEEN_MINUTES: u32 = 2_000;
 
 /// The whole days an allowance's daily cap takes to draw `owed` requests, when
-/// that is more than one day. `None` when the queue fits in one day, or when
-/// the allowance has no daily cap to count against.
+/// that is more than one day. `None` when the queue fits in what is left of
+/// today, or when the allowance has no daily cap to count against.
 ///
-/// `first_day` is the share of the day the count starts on, which is larger
-/// than the allowance's own on the upgrade day.
-pub fn days_to_draw(owed: u64, allowance: Allowance, first_day: u32) -> Option<u32> {
+/// `left_today` is what today's share still has to draw: the day's own figure
+/// (larger on the upgrade day) less what the backfill has already drawn. Every
+/// day after today draws the allowance's `per_day`.
+pub fn days_to_draw(owed: u64, allowance: Allowance, left_today: u32) -> Option<u32> {
     let per_day = u64::from(allowance.per_day?);
-    let first_day = u64::from(first_day.max(allowance.per_day?));
-    if per_day == 0 || owed <= first_day {
+    let left_today = u64::from(left_today);
+    if per_day == 0 || owed <= left_today {
         return None;
     }
-    let after_first = owed - first_day;
-    Some(u32::try_from(1 + after_first.div_ceil(per_day)).unwrap_or(u32::MAX))
+    let after_today = owed - left_today;
+    Some(u32::try_from(1 + after_today.div_ceil(per_day)).unwrap_or(u32::MAX))
+}
+
+/// What the backfill has left to draw in a budget day whose share is `share`,
+/// after `drawn` requests. Zero once the share is spent; `None` with no share.
+pub fn share_left(share: Option<u32>, drawn: u32) -> Option<u32> {
+    share.map(|share| share.saturating_sub(drawn))
 }
 
 /// Whether the held credential is a personal key, the only sign-in the day
@@ -413,13 +420,14 @@ fn held_key_session() -> bool {
     crate::objects::sync::held_auth_kind() == Some(crate::objects::sync::AuthKind::ApiKey)
 }
 
-/// The backfill's share of the budget day the process governor is in now: the
-/// upgrade day's figure while it is that day, else the allowance's. `None`
-/// where the backfill has no daily cap.
-pub fn backfill_share_today() -> Option<u32> {
+/// The backfill's share of the budget day the process governor is in now and
+/// what it has drawn so far: the upgrade day's figure while it is that day,
+/// else the allowance's. The share is `None` where the backfill has no daily
+/// cap.
+pub fn backfill_day_today() -> (Option<u32>, u32) {
     match GOVERNOR.budget_snapshot(GOVERNOR.now()) {
-        Some(seen) => seen.backfill.per_day,
-        None => BACKFILL_ALLOWANCE.per_day,
+        Some(seen) => (seen.backfill.per_day, seen.today.backfill),
+        None => (BACKFILL_ALLOWANCE.per_day, 0),
     }
 }
 
@@ -1472,6 +1480,7 @@ impl Governor {
     }
 
     /// Space Garmin requests `gap` apart rather than [`GARMIN_MIN_GAP`].
+    #[cfg(test)]
     pub fn with_garmin_gap(mut self, gap: Duration) -> Self {
         self.garmin_gap = gap;
         self
@@ -1522,6 +1531,7 @@ impl Governor {
     }
 
     /// Garmin requests dispatched since the last refusal.
+    #[cfg(test)]
     pub fn garmin_requests(&self) -> u64 {
         self.garmin_state(|lane| lane.requests)
     }
@@ -1860,6 +1870,23 @@ mod tests {
             per_day: Some(0),
         };
         assert_eq!(days_to_draw(10, zero, 0), None);
+    }
+
+    /// Scenario: 700 of today's 800 are drawn and 800 are owed.
+    ///
+    /// Expected behaviour: today has 100 left, so the queue takes two days, and
+    /// a spent share counts the next day in full.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn what_today_has_drawn_is_not_counted_again() {
+        let left = share_left(BACKFILL_ALLOWANCE.per_day, 700).unwrap();
+        assert_eq!(left, 100);
+        assert_eq!(days_to_draw(800, BACKFILL_ALLOWANCE, left), Some(2));
+        assert_eq!(days_to_draw(100, BACKFILL_ALLOWANCE, left), None);
+        assert_eq!(days_to_draw(101, BACKFILL_ALLOWANCE, left), Some(2));
+        assert_eq!(share_left(Some(800), 900), Some(0));
+        assert_eq!(days_to_draw(800, BACKFILL_ALLOWANCE, 0), Some(2));
+        assert_eq!(share_left(None, 5), None);
     }
 
     /// Expected behaviour: the backfill's share is 800 requests in a budget

@@ -42,7 +42,7 @@ rusqlite_migration = "2.6"
 tempfile = "3.27"
 rmp-serde = "1.1"
 flate2 = "1"
-postcard = { version = "1", features = ["alloc"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 
 # HTTP client
 # `http2` is a default and `default-features = false` drops it. Without it the
@@ -267,6 +267,11 @@ required-features = ["synthetic"]
 [[test]]
 name = "page_split_memory"
 path = "tests/page_split_memory.rs"
+
+# Standalone: installs a counting global allocator, which would count every other test's allocations.
+[[test]]
+name = "coverage_backfill_memory"
+path = "tests/coverage_backfill_memory.rs"
 
 # Standalone: installs a counting global allocator, which would count every other test's allocations.
 [[test]]

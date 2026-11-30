@@ -183,3 +183,34 @@ fn test_indicators_group_a_retyped_activity_under_its_synced_sport() {
             .any(|i| i.activity_id == "steady" && i.indicator_type == "section_trend")
     );
 }
+
+#[test]
+fn test_engine_sport_read_follows_the_synced_sport_over_the_memory_tier() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let track: Vec<GpsPoint> = (0..8)
+        .map(|index| GpsPoint {
+            latitude: 46.2 + f64::from(index) * 0.001,
+            longitude: 7.3,
+            elevation: None,
+        })
+        .collect();
+    engine
+        .add_activity("outing".to_string(), track, "Ride".to_string())
+        .expect("activity");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                elapsed_time, elevation_gain, sport_type)
+             VALUES ('outing', 'Morning outing', 1700000000, 400.0, 200, 200, 0, 'Run')",
+            [],
+        )
+        .expect("synced metrics");
+
+    assert_eq!(engine.sport_of_activity("outing").as_deref(), Some("Run"));
+    assert_eq!(
+        crate::persistence::activities::pooled::activity_sport(&engine.db, "outing").as_deref(),
+        Some("Run")
+    );
+    assert_eq!(engine.sport_of_activity("missing"), None);
+}

@@ -346,9 +346,7 @@ fn apart(a: &GpsPoint, b: &GpsPoint) -> bool {
 }
 
 fn length(line: &[GpsPoint]) -> f64 {
-    line.windows(2)
-        .map(|pair| tracematch::geo_utils::haversine_distance(&pair[0], &pair[1]))
-        .sum()
+    tracematch::matching::calculate_route_distance(line)
 }
 
 /// The nearest point of `line` to `at`: its distance from `at` and how far
@@ -438,6 +436,19 @@ pub(crate) fn fold_record_moves(events: &mut [crate::FfiSectionHistoryEvent]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn length_sums_great_circle_steps() {
+        let line = [
+            GpsPoint::new(0.0, 0.0),
+            GpsPoint::new(0.0, 1.0),
+            GpsPoint::new(1.0, 1.0),
+        ];
+        let step = tracematch::geo_utils::haversine_distance(&line[0], &line[1]);
+        assert!((length(&line) - (step + 111_195.0)).abs() < 10.0);
+        assert_eq!(length(&line[..1]), 0.0);
+        assert_eq!(length(&[]), 0.0);
+    }
 
     fn read(kind: &str, raw: &str) -> Option<FfiSectionEventDetails> {
         event_details(Some(raw), kind, &mut |id| FfiSectionLink {

@@ -540,6 +540,76 @@ fn finishing_a_live_session_with_no_done_set_changes_nothing() {
 }
 
 #[test]
+fn a_live_session_whose_only_done_set_is_a_warm_up_finishes_as_no_sets() {
+    use veloqrs::persistence::strength_live::{LiveEdit, StartFrom};
+    use veloqrs::strength::recording::StrengthFinish;
+    let dir = TempDir::new().unwrap();
+    let engine = open(&dir);
+    engine
+        .start_live_strength_session(
+            &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+            5_000,
+        )
+        .unwrap();
+    engine
+        .edit_live_strength_session(&LiveEdit::Begin, 5_001)
+        .unwrap();
+    engine
+        .edit_live_strength_session(
+            &LiveEdit::SetWarmUp {
+                exercise: 0,
+                set: 0,
+                warm_up: true,
+            },
+            5_030,
+        )
+        .unwrap();
+    engine
+        .edit_live_strength_session(
+            &LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+            5_060,
+        )
+        .unwrap();
+    let before = engine.live_strength_session().unwrap();
+
+    let answer = engine
+        .finish_strength_recording(&finish_input(dir.path()))
+        .unwrap();
+
+    assert!(matches!(answer, StrengthFinish::NoSets));
+    assert_eq!(engine.live_strength_session().unwrap(), before);
+    assert!(engine.get_recording("r-1").unwrap().is_none());
+    assert!(!dir.path().join("recordings/r-1.fit").exists());
+}
+
+#[test]
+fn a_finished_sessions_file_holds_its_working_sets_and_no_warm_up() {
+    use veloqrs::strength::recording::StrengthFinish;
+    let dir = TempDir::new().unwrap();
+    let engine = open(&dir);
+    let mut session = recorded("unused");
+    session.kind = SessionKind::Live;
+    session.activity_key = None;
+    engine.save_strength_session(&session).unwrap();
+
+    let StrengthFinish::Finished(_) = engine
+        .finish_strength_recording(&finish_input(dir.path()))
+        .unwrap()
+    else {
+        panic!("a session with working sets finishes");
+    };
+
+    let file = std::fs::read(dir.path().join("recordings/r-1.fit")).unwrap();
+    let sets = veloqrs::fit::parse_fit_strength_sets(&file).unwrap();
+    let mut reps: Vec<u16> = sets.iter().filter_map(|s| s.repetitions).collect();
+    reps.sort_unstable();
+    assert_eq!(reps, vec![8, 10, 12]);
+}
+
+#[test]
 fn finishing_without_a_live_session_is_refused() {
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);

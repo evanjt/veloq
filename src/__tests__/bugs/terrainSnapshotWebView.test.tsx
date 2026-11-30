@@ -2689,3 +2689,86 @@ describe('a worker page is given each style once', () => {
     expect(registrations(last())).toBe(1);
   });
 });
+
+/**
+ * Scenario: a card asks again for a render it already has queued or in flight,
+ * after its track or camera changed.
+ *
+ * Expected behaviour: only the newest inputs are ever drawn and saved.
+ */
+describe('a request whose inputs changed replaces the older one', () => {
+  let ref: React.RefObject<TerrainSnapshotWebViewRef | null>;
+
+  const pool = () => {
+    if (!ref.current) throw new Error('the pool did not mount');
+    return ref.current;
+  };
+
+  const moved = (activityId: string): SnapshotRequest => ({
+    ...request(activityId),
+    coordinates: [
+      [9.1, 46.1],
+      [9.12, 46.12],
+    ],
+    camera: { center: [9.11, 46.11], zoom: 12, pitch: 0, bearing: 0 },
+  });
+
+  /** Scripts that drew `activityId`, each with the track it was given. */
+  const drawn = (activityId: string) =>
+    injected.filter((script) => script.includes(`"activityId":"${activityId}"`));
+
+  beforeEach(async () => {
+    jest.useFakeTimers();
+    ref = React.createRef<TerrainSnapshotWebViewRef>();
+    await render(<TerrainSnapshotWebView ref={ref} />);
+    post({ type: 'mapReady', workerId: 0 });
+    post({ type: 'mapReady', workerId: 1 });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('draws the new inputs of a request still queued, and never the old', () => {
+    pool().requestSnapshot(request('busy-0'));
+    pool().requestSnapshot(request('busy-1'));
+    pool().requestSnapshot(request('a0'));
+    pool().requestSnapshot(moved('a0'));
+
+    post({ type: 'snapshot', workerId: 0, activityId: 'busy-0', base64: 'AAAA', gen: 1 });
+
+    const scripts = drawn('a0');
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]).toContain('9.12');
+    expect(scripts[0]).not.toContain('8.72');
+  });
+
+  it('queues a repeat of identical inputs once', () => {
+    pool().requestSnapshot(request('busy-0'));
+    pool().requestSnapshot(request('busy-1'));
+    pool().requestSnapshot(request('a0'));
+    pool().requestSnapshot(request('a0'));
+
+    post({ type: 'snapshot', workerId: 0, activityId: 'busy-0', base64: 'AAAA', gen: 1 });
+
+    expect(drawn('a0')).toHaveLength(1);
+  });
+
+  it('draws the new inputs after an in-flight render, and saves only those', async () => {
+    pool().requestSnapshot(request('a0'));
+    pool().requestSnapshot(moved('a0'));
+
+    expect(drawn('a0')).toHaveLength(2);
+    expect(drawn('a0')[1]).toContain('9.12');
+
+    await act(async () => {
+      post({ type: 'snapshot', workerId: 0, activityId: 'a0', base64: 'AAAA', gen: 1 });
+    });
+    expect(savedIds()).toEqual([]);
+
+    await act(async () => {
+      post({ type: 'snapshot', workerId: 1, activityId: 'a0', base64: 'BBBB', gen: 1 });
+    });
+    expect(savedIds()).toEqual(['a0']);
+  });
+});

@@ -19,7 +19,7 @@ import { composeBaseMapLayers } from '@/features/maps/lib/baseMapLayers';
 import { buildEndpointLayers } from '@/features/maps/lib/endpointLayers';
 import { buildUserLocationLayers } from '@/features/maps/lib/userLocationLayer';
 import {
-  sectionCreation3DLayers,
+  sectionCreationLinePaint,
   sectionCreationMarkerPaint,
 } from '@/features/maps/lib/sectionCreationPaint';
 import { buildSectionLayers } from '@/features/routes/components/sectionMapLayerSpecs';
@@ -154,8 +154,7 @@ describe.each(BASES)('on the %s base', (base) => {
     const marker = sectionCreationMarkerPaint('position', palette)['circle-color'];
     expect(marker[2]).toBe(palette.start);
     expect(marker[3]).toBe(palette.ink);
-    const line = sectionCreation3DLayers(true, palette)[0].paint as Record<string, unknown>;
-    expect(line['line-color']).toBe(palette.ink);
+    expect(sectionCreationLinePaint(palette)['line-color']).toBe(palette.ink);
   });
 
   it('draws the section line in route, context in muted and attempts in ink', () => {

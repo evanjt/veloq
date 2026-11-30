@@ -1,0 +1,36 @@
+/* The two-pane split and its divider. */
+
+[data-kit='split-divider']:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+[data-kit='split'] {
+  display: grid;
+  min-width: 0;
+}
+
+[data-kit='split'][data-fill] {
+  height: 100%;
+}
+
+[data-kit='split'][data-collapsed] > :not(:last-child) {
+  display: none;
+}
+
+[data-kit='split-pane'] {
+  min-width: 0;
+  overflow: auto;
+}
+
+[data-kit='split-divider'] {
+  width: var(--space-sm);
+  cursor: col-resize;
+  background: var(--colour-border);
+  touch-action: none;
+}
+
+[data-kit='split-divider']:hover,
+[data-kit='split-divider'][data-dragging] {
+  background: var(--colour-border-strong);
+}

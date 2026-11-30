@@ -9,6 +9,8 @@ interface HistoryRangeEstimate {
   count: number;
   /** True when the engine only knew per-year counts and prorated them. */
   approximate: boolean;
+  /** Whole days the backfill takes to draw `count`, when more than one. */
+  days?: number;
 }
 
 /**

@@ -25,14 +25,6 @@ module.exports = {
     blue600: '#2F6699',
     gold: '#F59E0B',
   },
-  activityTypeColors: {
-    Ride: '#3B82F6',
-    Run: '#22C55E',
-    Swim: '#06B6D4',
-    Walk: '#8B5CF6',
-    Hike: '#F97316',
-    default: '#6B7280',
-  },
   spacing: {
     xs: 4,
     sm: 8,

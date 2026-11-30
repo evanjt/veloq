@@ -131,6 +131,7 @@ jest.mock('@/features/home', () => ({
   FeedEmptyLibrary: jest.requireActual('@/features/home/components/FeedEmptyLibrary')
     .FeedEmptyLibrary,
   summaryCardTarget: jest.requireActual('@/features/home/lib/summaryCardTargets').summaryCardTarget,
+  summaryCardPhase: jest.requireActual('@/features/home/lib/summaryCardPhase').summaryCardPhase,
   useSummaryCardData: () => ({ showSparkline: false, refetch: mockSummaryRefetch }),
   useStartupData: () => ({ data: mockStartupData, refresh: mockRefreshStartupData }),
   SummaryCard: () => null,

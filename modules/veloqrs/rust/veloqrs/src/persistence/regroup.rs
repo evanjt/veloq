@@ -749,6 +749,9 @@ impl PersistentEngine {
         self.adopt_run_groups(computed.save.owes_regroup(), computed.epoch);
         let adopt = adopt_start.elapsed();
         let indicators_start = Instant::now();
+        if committed {
+            self.backfill_section_coverage();
+        }
         if committed && let Err(e) = self.recompute_activity_indicators() {
             log::warn!("veloqrs: [regroup] Indicator recomputation failed: {}", e);
         }

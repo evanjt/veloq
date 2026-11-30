@@ -4,6 +4,7 @@ export { BackgroundJobsActivityBar } from './BackgroundJobsActivityBar';
 export { BackgroundJobsHeaderItem } from './BackgroundJobsHeaderItem';
 export { RemoteLinkHeaderItem } from './RemoteLinkHeaderItem';
 export { BackupSection } from './BackupSection';
+export { BackupHistoryScreen } from './BackupHistoryScreen';
 export { CacheManagementPanel } from './CacheManagementPanel';
 export { DataCacheSection } from './DataCacheSection';
 export { CutoverStatus, CUTOVER_STATUS_TEST_ID } from './CutoverStatus';

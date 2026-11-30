@@ -178,12 +178,6 @@ impl NetError {
         matches!(self, NetError::Transport(_))
     }
 
-    /// The request budget held the work back: it is owed, nothing is wrong
-    /// with it, and asking sooner than the deferral says sends nothing.
-    pub fn is_deferred(&self) -> bool {
-        matches!(self, NetError::Deferred { .. })
-    }
-
     /// intervals.icu or the request budget said not now: a deferral, or a
     /// 429 the retries ran out on. It speaks for every request behind it, so
     /// a walk over many stops at the first one rather than asking the rest,

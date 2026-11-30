@@ -37,11 +37,7 @@ import { VELOQ_TILE_SCHEME, tileExtension } from '@/features/maps/lib/tileTransp
 import { sectionPalette } from '@/theme/colors';
 import { underPointKey } from '@/features/maps/lib/underPoint';
 import { FfiUnderPointKind } from '../__shared__/veloqrsStub';
-import { PAGE_REVISION_META } from '@/features/maps/lib/htmlBuilders/shared';
-import {
-  VELOQ_MAP3D_WEBVIEW_COMPONENT_NAME,
-  VELOQ_WEBVIEW_COMPONENT_NAME,
-} from '@/features/maps/lib/veloqWebView';
+import { VELOQ_WEBVIEW_COMPONENT_NAME } from '@/features/maps/lib/veloqWebView';
 import { SATELLITE_SOURCES } from '@/features/maps/components/mapStyles';
 import { mapPalette } from '@/theme';
 import {
@@ -55,6 +51,7 @@ import { SPORT_FAMILY_ORDER } from '@/shared/activity/sportCategories';
 import { RECORD_PICKER_URL, WIDGET_STRING_KEYS } from '@/features/home/lib/widgetSnapshot';
 import { buildContentState } from '@/features/recording/lib/liveActivity/contentState';
 import { KEYCHAIN_ACCESS_GROUP } from '@/shared/app/credentialKeychain';
+import { VELOQ_OPEN_EXPORT_URL } from '@/shared/app/supportLinks';
 import { PANIC_LOG_NAME, ROUTE_DB_FILES } from '@/shared/storage/routeDbLocation';
 import { QUARANTINE_INFIX } from '@/features/settings/lib/databaseSidecars';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
@@ -623,36 +620,6 @@ const CONTRACTS: Contract[] = [
     agree: 'the Android package registers that view manager',
     a: { file: `${TILE_ANDROID}/VeloqrsPackage.kt`, has: 'VeloqWebViewManager()' },
     b: { file: `${TILE_ANDROID}/VeloqWebViewManager.java`, has: 'class VeloqWebViewManager' },
-  },
-  {
-    agree: 'the Android 3D view manager is named what the 3D map mounts ask for',
-    a: {
-      file: `${TILE_ANDROID}/VeloqMap3DWebViewManager.java`,
-      has: `NAME = "${VELOQ_MAP3D_WEBVIEW_COMPONENT_NAME}";`,
-    },
-    b: {
-      file: 'src/features/maps/lib/veloqWebView.ts',
-      has: `'${VELOQ_MAP3D_WEBVIEW_COMPONENT_NAME}'`,
-    },
-  },
-  {
-    agree: 'the Android package registers the 3D view manager',
-    a: { file: `${TILE_ANDROID}/VeloqrsPackage.kt`, has: 'VeloqMap3DWebViewManager()' },
-    b: {
-      file: `${TILE_ANDROID}/VeloqMap3DWebViewManager.java`,
-      has: 'class VeloqMap3DWebViewManager extends VeloqWebViewManager',
-    },
-  },
-  {
-    agree: 'the Android manager reads the revision meta the 3D page names',
-    a: {
-      file: `${TILE_ANDROID}/PageRevision.java`,
-      has: `META = "<meta name=\\"${PAGE_REVISION_META}\\" content=\\"";`,
-    },
-    b: {
-      file: 'src/features/maps/lib/htmlBuilders/shared.ts',
-      has: `PAGE_REVISION_META = '${PAGE_REVISION_META}'`,
-    },
   },
 
   // Native module functions the JavaScript bridge calls.
@@ -2456,6 +2423,14 @@ describe('the renderer every map page asks for is the one both platforms ship', 
   });
 });
 
+describe('the app links the open-export page at the path the site publishes it', () => {
+  it('names the page the site serves under veloq.fit', () => {
+    const pageDir = 'docs/open-export';
+    expect(fs.existsSync(path.join(__dirname, '../../..', pageDir, 'index.html'))).toBe(true);
+    expect(VELOQ_OPEN_EXPORT_URL).toBe(`https://veloq.fit/${pageDir.slice('docs/'.length)}`);
+  });
+});
+
 describe('the connect page and the engine ask the same STUN server', () => {
   it('names one host and port on both sides', () => {
     const rust = fs.readFileSync(
@@ -2631,6 +2606,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiDirectionStats',
       'FfiGarminPull',
       'FfiJobRun',
+      'FfiLinkActivityPreview',
       'FfiLinkSectionAttempt',
       'FfiLinkSectionBest',
       'FfiNearbyPlace',

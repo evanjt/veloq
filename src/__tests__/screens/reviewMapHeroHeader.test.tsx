@@ -143,7 +143,7 @@ describe('GPS review header', () => {
         trimEnd={1}
         mapTrimStart={0}
         mapTrimEnd={1}
-        totalDuration={60}
+        movingSecondsAt={(i) => i}
         totalPoints={2}
         onTrimChange={jest.fn()}
         onTrimCommit={jest.fn()}

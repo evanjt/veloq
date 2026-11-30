@@ -13,7 +13,7 @@ import { act, render, within } from '@testing-library/react-native';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
 
 import { useThemePreferenceStore } from '@/shared/app';
-import { getActivityColor } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { directionPair } from '@/theme';
 
 const RouteDetailScreen = routeCardInHost();
@@ -196,7 +196,7 @@ describe('route page forward colour', () => {
 
       expect(chipMark(screen)).toBe(forward);
       expect(averagesArrowColour(screen)).toBe(forward);
-      expect(forward).not.toBe(getActivityColor('Ride'));
+      expect(forward).not.toBe(sportMarkColour('Ride', scheme === 'dark'));
     }
   );
 });

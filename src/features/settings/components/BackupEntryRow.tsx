@@ -18,6 +18,7 @@ import { colors, darkColors, iconSize, typography } from '@/theme';
 
 import type { BackupEntry } from '../lib/autobackup/backends';
 import { backupEntryParts } from '../lib/backupEntryLabel';
+import { isSealedBackupName } from '../lib/backupFileKind';
 
 interface BackupEntryRowProps {
   entry: BackupEntry;
@@ -43,6 +44,9 @@ export function BackupEntryRow({
   const { isDark } = useTheme();
   const { when, details } = backupEntryParts(entry, t);
   const title = t('backup.restoreDatedBackup', { date: when });
+  const kind = isSealedBackupName(entry.id)
+    ? t('backup.entryEncrypted')
+    : t('backup.entryNotEncrypted');
   const action = isDark ? darkColors.actionLink : colors.actionLink;
 
   return (
@@ -50,7 +54,7 @@ export function BackupEntryRow({
       testID={testID}
       behaviour="act"
       onPress={onPress}
-      accessibilityLabel={composeAccessibilityLabel(title, details)}
+      accessibilityLabel={composeAccessibilityLabel(title, kind, details)}
       busy={busy}
       disabled={disabled}
       inset={inset}
@@ -59,6 +63,9 @@ export function BackupEntryRow({
       <View style={styles.fill}>
         <Text testID={`${testID}-title`} style={[styles.title, { color: action }]}>
           {title}
+        </Text>
+        <Text testID={`${testID}-kind`} style={[styles.detail, isDark && styles.detailDark]}>
+          {kind}
         </Text>
         {details ? (
           <Text style={[styles.detail, isDark && styles.detailDark]}>{details}</Text>

@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
 import { useTheme } from '@/shared/app';
 import { useMapHeldFocus, useMapSheetHost } from '@/shared/app/MapSheetHost';
-import { getActivityColor } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
   colors,
   colorWithOpacity,
@@ -148,7 +148,7 @@ export function RouteMapView({
     : preferences.defaultStyle;
   const mapStyle = useDrawnMapStyle(chosenStyle);
   const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(mapStyle);
-  const activityColor = getActivityColor(selectedSportType ?? 'Other');
+  const activityColor = sportMarkColour(selectedSportType ?? 'Other', isDark);
   const palette = mapPalette(mapStyle);
   const detailLayers = useDetailLayers('route', mapStyle, isDark, { routeId: routeGroup.id });
   const layersMenu = useLayersMenu(interactive && detailLayers.rows.length > 0);

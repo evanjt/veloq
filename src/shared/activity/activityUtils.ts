@@ -8,7 +8,6 @@
 import type { ActivityType } from '@/types';
 import type { ComponentProps } from 'react';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { activityTypeColors } from '@/theme/colors';
 import { SPORT_FAMILIES } from '@/shared/native/sportTaxonomy.generated';
 
 /** Type for valid MaterialCommunityIcons names */
@@ -106,14 +105,6 @@ const ACTIVITY_ICONS = {
  */
 export function getActivityIcon(type: ActivityType | string): MaterialIconName {
   return ACTIVITY_ICONS[type as keyof typeof ACTIVITY_ICONS] ?? 'heart-pulse';
-}
-
-/**
- * The per-type hue a detail map draws its track in. Every other surface draws
- * a sport from its family token through `sportMarkColour`.
- */
-export function getActivityColor(type: ActivityType): string {
-  return activityTypeColors[type] || activityTypeColors.Other;
 }
 
 // The sport families are the engine's (`veloqrs/src/sport.rs`), generated

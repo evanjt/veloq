@@ -4426,6 +4426,32 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_restore_places_the_backup_destination_switches_left_off() {
+        let dir = TempDir::new().unwrap();
+        let mut engine =
+            PersistentEngine::new(dir.path().join("destinations.db").to_str().unwrap()).unwrap();
+        let record = json!({"version": 1, "entries": [
+            {"table": "settings", "values": {"key": "__backup_icloud_enabled", "value": "0"}},
+            {"table": "settings", "values": {"key": "__backup_folder_off", "value": "1"}}
+        ]});
+        engine.restore_record_json(&record.to_string()).unwrap();
+        assert_eq!(
+            engine
+                .get_setting("__backup_icloud_enabled")
+                .unwrap()
+                .as_deref(),
+            Some("0")
+        );
+        assert_eq!(
+            engine
+                .get_setting("__backup_folder_off")
+                .unwrap()
+                .as_deref(),
+            Some("1")
+        );
+    }
+
     fn engine_with_home(dir: &TempDir) -> PersistentEngine {
         let engine = PersistentEngine::new(dir.path().join("home.db").to_str().unwrap()).unwrap();
         for (key, value) in [

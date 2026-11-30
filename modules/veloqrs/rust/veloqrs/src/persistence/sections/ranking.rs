@@ -63,8 +63,9 @@ struct TraversalRow {
 /// applies to the direction that exists rather than answering nothing. An
 /// attempt outside a route's distance band is never the best, and an
 /// estimated lap is the best only when no lap timed on the ground stands in
-/// its direction.
-fn best_time_secs(points: &[crate::FfiSectionChartPoint]) -> (Option<f64>, bool) {
+/// its direction. The third value is whether that lap is the one the section's
+/// record stands on, as `stamp_records` rang it over every included traversal.
+fn best_time_secs(points: &[crate::FfiSectionChartPoint]) -> (Option<f64>, bool, bool) {
     let quickest = |forward_only: bool| {
         let counted: Vec<_> = points
             .iter()
@@ -77,11 +78,13 @@ fn best_time_secs(points: &[crate::FfiSectionChartPoint]) -> (Option<f64>, bool)
         crate::persistence::records::standing_tier(counted, |p| p.estimated)
             .into_iter()
             .min_by_key(|p| p.section_time)
-            .map(|p| (f64::from(p.section_time), p.estimated))
+            .map(|p| (f64::from(p.section_time), p.estimated, p.is_best))
     };
     quickest(true)
         .or_else(|| quickest(false))
-        .map_or((None, false), |(time, estimated)| (Some(time), estimated))
+        .map_or((None, false, false), |(time, estimated, is_record)| {
+            (Some(time), estimated, is_record)
+        })
 }
 
 /// Rings the lap holding the section's record in each direction, judged on
@@ -594,7 +597,7 @@ pub(crate) fn chart_from_cutoff(
         .map(|p| p.activity_date)
         .max_by(f64::total_cmp);
 
-    let (best_time_secs, best_time_estimated) = best_time_secs(&points);
+    let (best_time_secs, best_time_estimated, best_time_is_record) = best_time_secs(&points);
 
     crate::FfiSectionChartData {
         points,
@@ -603,6 +606,7 @@ pub(crate) fn chart_from_cutoff(
         has_reverse_runs,
         best_time_secs,
         best_time_estimated,
+        best_time_is_record,
         first_activity_date,
         last_activity_date,
         total_activities,
@@ -852,6 +856,27 @@ mod workout_trend_encoding_tests {
             super::chart_from(&out_and_back(&[]), 0).best_time_secs,
             None
         );
+    }
+
+    /// Scenario: two forward laps, the record in the first, a range cut after it.
+    ///
+    /// Expected behaviour: the range's best is the later lap and is not the
+    /// record; over the whole history the best is the record.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn chart_best_time_is_a_record_only_when_it_is_the_stamped_record() {
+        let perf = out_and_back(&[
+            (1_700_000_000, 300.0, "same"),
+            (1_700_200_000, 320.0, "same"),
+        ]);
+
+        let whole = super::chart_from_cutoff(&perf, i64::MIN);
+        assert_eq!(whole.best_time_secs, Some(300.0));
+        assert!(whole.best_time_is_record);
+
+        let ranged = super::chart_from_cutoff(&perf, 1_700_100_000);
+        assert_eq!(ranged.best_time_secs, Some(320.0));
+        assert!(!ranged.best_time_is_record);
     }
 
     /// Scenario: the quickest lap of a section was projected to a gate.

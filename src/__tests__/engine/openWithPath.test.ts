@@ -29,6 +29,7 @@ const mockNativeEngine = {
 
 jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () => ({
   ...jest.requireActual('../../../modules/veloqrs/src/generated/veloqrs'),
+  __esModule: true,
   VeloqEngine: {
     create: (path: string) => {
       mockCreate(path);
@@ -126,6 +127,23 @@ describe('openWithPath', () => {
     await expect(opened).resolves.toBe(false);
     expect(mockCreate).not.toHaveBeenCalled();
     expect(client.isInitialized()).toBe(false);
+  });
+
+  it('keeps waiting when the clock jumps past the deadline in one tick, as a suspension does', async () => {
+    jest.useFakeTimers();
+    mockStart.mockReturnValue(1);
+    mockProgress.mockReturnValue({ phase: RUNNING });
+    const client = closedClient();
+
+    const opened = client.openWithPath(DB);
+    await jest.advanceTimersByTimeAsync(200);
+    jest.setSystemTime(Date.now() + 60 * 60 * 1_000);
+    await jest.advanceTimersByTimeAsync(200);
+    mockProgress.mockReturnValue({ phase: FINISHED, outcome: OPENED, schemaVersion: 73 });
+    await jest.advanceTimersByTimeAsync(200);
+
+    await expect(opened).resolves.toBe(true);
+    expect(client.isInitialized()).toBe(true);
   });
 
   it('waits on an open already running rather than starting a second', async () => {

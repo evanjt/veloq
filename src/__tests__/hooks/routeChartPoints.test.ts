@@ -47,6 +47,7 @@ function chart(points: FfiSectionChartPoint[]): FfiSectionChartData {
     maxSpeed: 7,
     hasReverseRuns: false,
     bestTimeEstimated: false,
+    bestTimeIsRecord: false,
     totalActivities: points.length,
   };
 }

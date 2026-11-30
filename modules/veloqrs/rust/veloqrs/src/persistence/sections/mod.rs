@@ -18,6 +18,9 @@ pub(crate) mod attempt_histogram;
 #[cfg(test)]
 #[path = "tests/catalogue_write_lock.rs"]
 mod catalogue_write_lock_tests;
+#[cfg(test)]
+#[path = "tests/catalogue_write_peak.rs"]
+mod catalogue_write_peak_tests;
 pub(crate) mod editing;
 pub(crate) mod geometry;
 pub(crate) mod history;
@@ -26,6 +29,7 @@ mod interest;
 pub(crate) mod lap_curves;
 pub(crate) mod lap_timing;
 pub(crate) mod ledger_details;
+pub(crate) mod measures;
 pub(crate) mod merging;
 mod mutations;
 pub(crate) mod named;
@@ -201,11 +205,23 @@ pub(super) fn mean_over_traversal(
     if si >= series.len() || ei < si {
         return None;
     }
-    let present: Vec<f64> = series[si..=ei].iter().flatten().copied().collect();
-    if present.is_empty() {
+    let mut present = 0usize;
+    let sum: f64 = series[si..=ei]
+        .iter()
+        .flatten()
+        .inspect(|_| present += 1)
+        .sum();
+    if present == 0 {
         return None;
     }
-    Some(present.iter().sum::<f64>() / present.len() as f64)
+    Some(sum / present as f64)
+}
+
+/// The two sensor means one junction row stores for its traversal.
+#[derive(Debug, Clone, Copy, Default)]
+struct SensorMeans {
+    heart_rate: Option<f64>,
+    power: Option<f64>,
 }
 
 /// Exclusion rows the auto-section wipe is about to cascade away:
@@ -1108,32 +1124,10 @@ impl PersistentEngine {
         outings >= min || pinned
     }
 
-    /// The activity's sport, falling back to the `activities` row when the
-    /// in-memory maps have not been loaded.
+    /// The activity's sport, read through the one owner: the synced metrics
+    /// sport, else the track's, else the stored body's type.
     pub(crate) fn sport_of_activity(&self, activity_id: &str) -> Option<String> {
-        if let Some(sport) = self.sport_of(activity_id) {
-            return Some(sport.to_string());
-        }
-        self.db
-            .query_row(
-                "SELECT sport_type FROM activities WHERE id = ?",
-                rusqlite::params![activity_id],
-                |row| row.get::<_, String>(0),
-            )
-            .ok()
-    }
-
-    /// `activity_metadata` is the authority: it is written on ingest, while
-    /// `activity_metrics` fills only once metrics load.
-    pub(crate) fn sport_of(&self, activity_id: &str) -> Option<&str> {
-        self.activity_metadata
-            .get(activity_id)
-            .map(|m| m.sport_type.as_str())
-            .or_else(|| {
-                self.activity_metrics
-                    .get(activity_id)
-                    .map(|m| m.sport_type.as_str())
-            })
+        crate::persistence::activities::pooled::activity_sport(&self.db, activity_id)
     }
 
     /// The stored catalogue narrowed by sport and distinct outings, through
@@ -1926,6 +1920,7 @@ impl PersistentEngine {
         // A catalogue wipe since the last apply deleted its rows already and
         // left their exclusions held for this one.
         let held_exclusions = held_auto_exclusions(&tx);
+        let carried_measures = measures::CarriedMeasures::capture(&tx)?;
         let mut carried_exclusions = held_exclusions.clone();
         carried_exclusions.extend(capture_auto_exclusions(&tx)?);
 
@@ -1966,7 +1961,7 @@ impl PersistentEngine {
         // OR REPLACE: two passes of one activity can share a `start_index` on a
         // short section, and a UNIQUE violation would abort the whole apply.
         let mut junction_stmt = tx
-            .prepare("INSERT OR REPLACE INTO section_activities (section_id, activity_id, direction, start_index, end_index, distance_meters, avg_hr, avg_power) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")?;
+            .prepare("INSERT OR REPLACE INTO section_activities (section_id, activity_id, direction, start_index, end_index, distance_meters, avg_hr, avg_power, coverage, coverage_empty, lap_time, lap_pace, projected_m, time_empty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")?;
 
         // Persist only the auto (non-user-defined) catalogue. Custom and accepted
         // sections are durable rows the wipe above spares and are managed by their
@@ -1993,19 +1988,26 @@ impl PersistentEngine {
         // bulk write and recount the saved rows once below.
         schema_info::set(&tx, SECTION_SUMMARY_BULK_KEY, "1")?;
 
-        // The apply stores sensor means before replacing section rows.
-        let (db_hr_series, db_power_series) = {
-            let mut needed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        // The apply stores sensor means before replacing section rows. Each
+        // mean is taken from one chunk of activities' series, and only the
+        // means outlive the chunk, so the write holds one chunk at a time
+        // rather than the whole library.
+        let traversal_means: HashMap<String, HashMap<(u32, u32), SensorMeans>> = {
+            let mut spans: HashMap<&str, HashSet<(u32, u32)>> = HashMap::new();
             for section in &sorted_sections {
                 for portion in &section.activity_portions {
-                    needed.insert(portion.activity_id.as_str());
+                    spans
+                        .entry(portion.activity_id.as_str())
+                        .or_default()
+                        .insert((portion.start_index, portion.end_index));
                 }
             }
-            let mut map: HashMap<String, Vec<Option<f64>>> = HashMap::with_capacity(needed.len());
-            let mut power_map: HashMap<String, Vec<Option<f64>>> =
-                HashMap::with_capacity(needed.len());
-            let ids: Vec<&str> = needed.iter().copied().collect();
+            let ids: Vec<&str> = spans.keys().copied().collect();
+            let mut means: HashMap<String, HashMap<(u32, u32), SensorMeans>> =
+                HashMap::with_capacity(ids.len());
             for chunk in ids.chunks(STREAM_READ_CHUNK) {
+                let mut heart: HashMap<String, Vec<Option<f64>>> = HashMap::new();
+                let mut power: HashMap<String, Vec<Option<f64>>> = HashMap::new();
                 let sql = format!(
                     "SELECT activity_id, kind, data FROM activity_streams WHERE kind IN ('heartrate', 'watts') AND activity_id IN ({})",
                     question_marks(chunk.len())
@@ -2023,15 +2025,36 @@ impl PersistentEngine {
                     for (id, kind, bytes) in rows.flatten() {
                         if let Some(series) = codec::decode_series(&bytes) {
                             if kind == "heartrate" {
-                                map.insert(id, series);
+                                heart.insert(id, series);
                             } else {
-                                power_map.insert(id, series);
+                                power.insert(id, series);
                             }
                         }
                     }
                 }
+                for &id in chunk {
+                    let per_span = spans[id]
+                        .iter()
+                        .map(|&(start, end)| {
+                            let means = SensorMeans {
+                                heart_rate: mean_over_traversal(
+                                    heart.get(id).map(Vec::as_slice),
+                                    start,
+                                    end,
+                                ),
+                                power: mean_over_traversal(
+                                    power.get(id).map(Vec::as_slice),
+                                    start,
+                                    end,
+                                ),
+                            };
+                            ((start, end), means)
+                        })
+                        .collect();
+                    means.insert(id.to_string(), per_span);
+                }
             }
-            (map, power_map)
+            means
         };
 
         let pinned: HashSet<String> = self.pinned_section_ids().into_iter().collect();
@@ -2106,6 +2129,17 @@ impl PersistentEngine {
             } else {
                 history::SOURCE_CONSENSUS
             };
+            let line_shape = measures::LineShape {
+                reference_activity: Some(section.representative_activity_id.as_str())
+                    .filter(|id| !id.is_empty()),
+                start_index: section
+                    .representative_range
+                    .map(|(start, _)| u64::from(start)),
+                end_index: section.representative_range.map(|(_, end)| u64::from(end)),
+                reversed: section.representative_range.is_some() && section.representative_reversed,
+                distance_meters: section.distance_meters,
+                polyline_blob: &polyline_blob,
+            };
             section_stmt.execute(params![
                 section.id,
                 name_to_save,
@@ -2153,34 +2187,53 @@ impl PersistentEngine {
                 section.rank.as_ref().map(|r| r.sport_score),
             ])?;
 
-            // Populate junction table with full portion details. The lap
-            // columns stay empty: the lap backfill times a pass between the
-            // section's gates once the activity's track and stream are at hand.
+            // Populate junction table with full portion details. A pass the
+            // last apply measured on the same section line keeps its measure.
+            // Any other has its lap and coverage columns empty: the backfills
+            // measure it once the activity's track and stream are at hand.
             // `surviving` already dropped the portions whose activity the pool no
             // longer holds. The activity_id foreign key would reject those and
             // abort the entire apply, a single stale carried member bricking
             // detection for the session.
             for portion in &surviving {
-                let avg_hr = mean_over_traversal(
-                    db_hr_series.get(&portion.activity_id).map(Vec::as_slice),
-                    portion.start_index,
-                    portion.end_index,
-                );
-                let avg_power = mean_over_traversal(
-                    db_power_series.get(&portion.activity_id).map(Vec::as_slice),
-                    portion.start_index,
-                    portion.end_index,
-                );
+                // Every surviving portion was among the traversals the means
+                // were taken for, so the lookup is always present.
+                let SensorMeans {
+                    heart_rate: avg_hr,
+                    power: avg_power,
+                } = traversal_means
+                    .get(&portion.activity_id)
+                    .and_then(|spans| spans.get(&(portion.start_index, portion.end_index)))
+                    .copied()
+                    .unwrap_or_default();
 
+                let direction = portion.direction.to_string();
+                let measure = carried_measures.for_pass(
+                    &section.id,
+                    &line_shape,
+                    &measures::PassKey::new(
+                        &portion.activity_id,
+                        i64::from(portion.start_index),
+                        i64::from(portion.end_index),
+                        &direction,
+                        portion.distance_meters,
+                    ),
+                );
                 junction_stmt.execute(params![
                     section.id,
                     portion.activity_id,
-                    portion.direction.to_string(),
+                    direction,
                     portion.start_index,
                     portion.end_index,
                     portion.distance_meters,
                     avg_hr,
                     avg_power,
+                    measure.coverage,
+                    measure.coverage_empty,
+                    measure.lap_time,
+                    measure.lap_pace,
+                    measure.projected_m,
+                    measure.time_empty,
                 ])?;
             }
         }

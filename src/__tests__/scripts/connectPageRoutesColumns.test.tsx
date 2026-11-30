@@ -9,10 +9,21 @@
 
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
+import { SectionsPage } from '../../../web/connect/pages/SectionsPage';
 import { parse, write, type Route } from '../../../web/connect/router';
 import { fromRoute, opening, queryFor, toRoute } from '../../../web/connect/routesList';
+import { ToastProvider } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
+import { createWithKit } from '../__shared__/connectKit';
+
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
+
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 
 const LIST = {
   groups: [
@@ -64,8 +75,6 @@ const rowsIn = (root: ReactTestRenderer, pane: string) =>
     .map((row) => row.props['data-row']);
 
 const ADDRESS = '#/routes?rsort=name&q=loop&ssort=distance&sq=col&chips=custom';
-// The same two lists with the sections page in focus, so the sections' text is the page's `q`.
-const SECTIONS_ADDRESS = '#/sections?rsort=name&rq=loop&ssort=distance&q=col&chips=custom';
 
 describe('the routes and sections pages', () => {
   it('draws the list of the page it is on from one read carrying both queries', async () => {
@@ -76,7 +85,6 @@ describe('the routes and sections pages', () => {
     });
     await settle();
     expect(rowsIn(root, 'routes-list')).toEqual(['g1', 'g2']);
-    expect(rowsIn(root, 'sections-list')).toEqual([]);
     const reads = session.callsOf('routes.screen');
     expect(reads).toHaveLength(1);
     expect(reads[0]?.params).toMatchObject({
@@ -87,15 +95,6 @@ describe('the routes and sections pages', () => {
       sectionFilters: { hideAuto: true, hideDisabled: true },
     });
     root.unmount();
-
-    let sectionsRoot!: ReactTestRenderer;
-    await act(async () => {
-      sectionsRoot = create(session.wrap(<RoutesPage route={parse(SECTIONS_ADDRESS)} />));
-    });
-    await settle();
-    expect(rowsIn(sectionsRoot, 'sections-list')).toEqual(['s1']);
-    expect(rowsIn(sectionsRoot, 'routes-list')).toEqual([]);
-    sectionsRoot.unmount();
   });
 });
 
@@ -152,5 +151,98 @@ describe('the address with both lists', () => {
       groupSearch: '',
       sectionSearch: 'col',
     });
+  });
+});
+
+describe('the sections list over a collection longer than one page', () => {
+  const SECTIONS = Array.from({ length: 230 }, (_, at) => ({
+    id: `s${at}`,
+    name: `Climb ${at}`,
+    distanceMeters: 1000,
+    visitCount: 1,
+    sportTypes: ['Ride'],
+    encodedPolyline: '',
+    avgGradePercent: null,
+    trend: null,
+    isUserDefined: false,
+    disabled: false,
+    isLift: false,
+  }));
+
+  const phone = () =>
+    fakePhone(async (method: string, params: object) => {
+      if (method !== 'routes.screen') throw new Error(`unexpected read ${method}`);
+      const { sectionOffset, sectionLimit } = params as {
+        sectionOffset: number;
+        sectionLimit: number;
+      };
+      return {
+        ...LIST,
+        groups: [],
+        sections: SECTIONS.slice(sectionOffset, sectionOffset + sectionLimit),
+        filteredSectionCount: SECTIONS.length,
+        sectionCount: SECTIONS.length,
+        hasMoreSections: sectionOffset + sectionLimit < SECTIONS.length,
+      };
+    });
+
+  beforeEach(() => {
+    // The tab strip and the kit read the address and the window's listeners off `window`.
+    (globalThis as { window?: unknown }).window = {
+      location: { hash: '#/sections', assign: () => undefined },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    (globalThis as { document?: unknown }).document = { activeElement: null };
+  });
+
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+    delete (globalThis as { document?: unknown }).document;
+  });
+
+  const sections = (session: ReturnType<typeof phone>) =>
+    createWithKit(
+      <ToastProvider dismissLabel="dismiss">
+        {session.wrap(<SectionsPage route={parse('#/sections')} />)}
+      </ToastProvider>
+    );
+
+  it('reads page after page until the last is short, and holds every row with no more note', async () => {
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = sections(session);
+    });
+    await settle();
+    expect(
+      session
+        .callsOf('routes.screen')
+        .map((call) => (call.params as { sectionOffset: number }).sectionOffset)
+    ).toEqual([0, 100, 200]);
+    const table = root.root.findAll(
+      (node) => node.type === 'table' && node.props.id === 'sections'
+    )[0];
+    expect(table.props['aria-rowcount']).toBe(231);
+    expect(JSON.stringify(root.toJSON())).not.toContain('connectPage.routes.more');
+    root.unmount();
+  });
+
+  it('lights and mounts the row of the line the pointer is on, however far down it is', async () => {
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = sections(session);
+    });
+    await settle();
+    const rows = () =>
+      root.root.findAll((node) => node.type === 'tr' && node.props['data-row'] === 's199');
+    expect(rows()).toHaveLength(0);
+    act(() => root.root.findByType(RoutesMap).props.onHoverRow('s199'));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].props['data-lit']).toBe(true);
+    act(() => root.root.findByType(RoutesMap).props.onHoverRow(null));
+    expect(rows()[0]?.props['data-lit']).toBeUndefined();
+    root.unmount();
   });
 });

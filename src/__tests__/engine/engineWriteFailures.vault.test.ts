@@ -22,10 +22,11 @@ const mockNativeEngine = {
   markForRecomputation: jest.fn(),
 };
 
-jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () => ({
-  FfiInitOutcome: { Opened: 1, NotAttempted: 5, Failed: 6 },
-  VeloqEngine: { create: () => mockNativeEngine },
-}));
+jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
+  require('../__shared__/bindingMock').bindingMock({
+    VeloqEngine: { create: () => mockNativeEngine },
+  })
+);
 
 function openClient() {
   const client = EngineClient.getInstance();

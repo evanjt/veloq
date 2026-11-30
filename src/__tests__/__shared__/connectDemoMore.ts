@@ -773,6 +773,7 @@ function performanceData(
       hasReverseRuns: false,
       bestTimeSecs: fastest,
       bestTimeEstimated: false,
+      bestTimeIsRecord: false,
       firstActivityDate: seconds((attempts[0] as Attempt).a.start),
       lastActivityDate: seconds((attempts[attempts.length - 1] as Attempt).a.start),
       totalActivities: attempts.length,
@@ -931,6 +932,97 @@ function sectionEventDetails(
   };
 }
 
+/** The hover card of an activity: its figures, a thinned track, a profile, its sections and its route. */
+function activityPreview(a: DemoActivity): Result<'activity.preview'> {
+  const route = a.route;
+  const detail = activityDetail(a);
+  const track = a.route === null ? [] : trackOf(a);
+  const step = Math.max(1, Math.ceil(track.length / 100));
+  const passes = route === null ? [] : onRoute(route);
+  return {
+    id: a.id,
+    name: a.name,
+    sportType: a.sport.type,
+    date: seconds(a.start),
+    distanceMeters: a.distance,
+    movingTimeSecs: a.seconds,
+    elevationGainM: a.gain,
+    avgHr: a.avgHr,
+    avgPower: a.avgPower,
+    trainingLoad: a.load,
+    track: track.length < 2 ? '' : encodeTrack(track.filter((_, at) => at % step === 0)),
+    profile:
+      route === null || a.gain <= 0
+        ? []
+        : Array.from({ length: 200 }, (_, at) => 100 + (a.gain * (1 + Math.sin(at / 20))) / 2),
+    sections: detail.encounters.map((e) => ({
+      id: e.sectionId,
+      name: e.sectionName,
+      direction: e.direction,
+      distanceMeters: e.distanceMeters,
+      lapTimeSecs: e.lapTime,
+      isRecord: e.isPr,
+    })),
+    route:
+      route === null
+        ? null
+        : {
+            id: `route-${route}`,
+            name: ROUTE_NAMES[route] ?? null,
+            rank: 1 + passes.filter((x) => x.seconds < a.seconds).length,
+            attempts: passes.length,
+          },
+  };
+}
+
+/** Where a route stands: its best, its outings and its newest attempt. */
+function routeStanding(index: number): Result<'route.standing'> {
+  const passes = onRoute(index);
+  const best = passes.reduce((x, y) => (y.seconds < x.seconds ? y : x), passes[0] as DemoActivity);
+  const newest = passes[passes.length - 1] as DemoActivity;
+  const mean = passes.reduce((sum, a) => sum + a.seconds, 0) / passes.length;
+  return {
+    id: `route-${index}`,
+    name: ROUTE_NAMES[index] ?? null,
+    sportType: ROUTE_SPORT[index] ?? 'Ride',
+    distanceMeters: routeLength(index),
+    attempts: passes.length,
+    best: {
+      forward: {
+        activityId: best.id,
+        activityName: best.name,
+        date: seconds(best.start),
+        timeSecs: best.seconds,
+        isRecord: true,
+      },
+      reverse: null,
+    },
+    recent: passes.slice(-STANDING_RECENT).reverse().map(recentAttempt),
+    trend: {
+      windowDays: 365,
+      forward: {
+        count: passes.length,
+        avgTimeSecs: mean,
+        trendStartSecs: (passes[0] as DemoActivity).seconds,
+        trendEndSecs: newest.seconds,
+      },
+      reverse: null,
+    },
+  };
+}
+
+/** The newest attempts the standing reads list, as many as the page asks for. */
+const STANDING_RECENT = 12;
+
+const recentAttempt = (a: DemoActivity) => ({
+  activityId: a.id,
+  activityName: a.name,
+  date: seconds(a.start),
+  timeSecs: a.seconds,
+  speed: speedOf(a),
+  direction: 'same',
+});
+
 function sectionStanding(id: string, index: number): Result<'section.standing'> {
   return {
     id,
@@ -940,7 +1032,10 @@ function sectionStanding(id: string, index: number): Result<'section.standing'> 
     elevationGainM: null,
     traversalCount: 0,
     best: { forward: null, reverse: null },
-    recent: [],
+    recent: attemptsOn(index)
+      .slice(-STANDING_RECENT)
+      .reverse()
+      .map(({ a, time }) => ({ ...recentAttempt(a), timeSecs: time })),
     trend: { windowDays: 365, forward: null, reverse: null },
   };
 }
@@ -1145,6 +1240,7 @@ function strengthScreen(): Result<'strength.screen'> {
 }
 
 function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exercise'> {
+  const volumes = new Map<string, number>();
   const sessions = strengthActivities
     .filter((a) => exercisesOf(a).some((e) => e.spec.category === spec.category))
     .slice(-14)
@@ -1152,6 +1248,13 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
       const hit = exerciseSets(a).groups.find((g) => g.exerciseCategory === spec.category);
       const best = hit?.bestSet as NonNullable<typeof hit>['bestSet'] & object;
       const kg = best?.weightKg ?? null;
+      volumes.set(
+        a.id,
+        (hit?.sets ?? []).reduce(
+          (sum, set) => sum + (set.weightKg ?? 0) * (set.repetitions ?? 0),
+          0
+        )
+      );
       return {
         activityId: a.id,
         activityName: a.name,
@@ -1161,7 +1264,39 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
           kg === null ? null : Math.round(kg * (1 + (best?.repetitions ?? 1) / 30) * 10) / 10,
       };
     });
-  return { exerciseCategory: spec.category, exerciseName: spec.label, sessions };
+  const highest = <T>(items: T[], value: (item: T) => number): T | undefined =>
+    items.reduce<T | undefined>(
+      (top, item) => (top === undefined || value(item) >= value(top) ? item : top),
+      undefined
+    );
+  const heaviest = highest(sessions, (s) => s.bestSet?.weightKg ?? 0);
+  const estimated = highest(
+    sessions.filter((s) => s.estimatedOneRepMaxKg !== null),
+    (s) => s.estimatedOneRepMaxKg ?? 0
+  );
+  const biggest = highest(sessions, (s) => volumes.get(s.activityId) ?? 0);
+  return {
+    exerciseCategory: spec.category,
+    exerciseName: spec.label,
+    sessions,
+    records: {
+      bestSet: heaviest ?? null,
+      oneRepMax: estimated
+        ? {
+            activityId: estimated.activityId,
+            date: estimated.date,
+            value: estimated.estimatedOneRepMaxKg ?? 0,
+          }
+        : null,
+      bestVolume: biggest
+        ? {
+            activityId: biggest.activityId,
+            date: biggest.date,
+            value: volumes.get(biggest.activityId) ?? 0,
+          }
+        : null,
+    },
+  };
 }
 
 const draftSet = (reps: number | null, weightKg: number | null) => ({
@@ -1503,12 +1638,35 @@ export function keyedResults(): Record<string, Rows<unknown>> {
     'activity.summary': forActivities((a) => activityDetail(a).summary),
     'activity.streams': forActivities(streams),
     'activity.detail': forActivities(activityDetail),
+    'activity.preview': forActivities(activityPreview),
     'activity.record': forActivities(activityRecord),
     'activity.intervals': forActivities(activityIntervals),
     'activity.sections': forActivities(activitySections),
     'activity.exerciseSets': forActivities(exerciseSets),
     'geo.track': forActivities((a) => geoText(a.route === null ? [] : [lineFeature(trackOf(a))])),
+    'export.activityGpx': forActivities((a) =>
+      a.route === null
+        ? { outcome: 'noTrack' }
+        : { outcome: 'ready', file: { filename: `${a.id}.gpx`, content: '<gpx/>' } }
+    ),
+    'export.activityFit': forActivities((a) =>
+      a.route === null
+        ? { outcome: 'noRows' }
+        : { outcome: 'ready', file: { filename: `${a.id}.fit`, content: 'RklU' } }
+    ),
     'geo.activityOverlay': forActivities(activityOverlay),
+    'export.routeGpx': Object.fromEntries(
+      groupIds.map((id) => [id, { file: { filename: `${id}.gpx`, content: '<gpx/>' } }])
+    ),
+    'export.routeFit': Object.fromEntries(
+      groupIds.map((id) => [id, { file: { filename: `${id}.fit`, content: 'RklU' } }])
+    ),
+    'export.sectionGpx': Object.fromEntries(
+      sectionIds.map((id) => [id, { file: { filename: `${id}.gpx`, content: '<gpx/>' } }])
+    ),
+    'export.sectionFit': Object.fromEntries(
+      sectionIds.map((id) => [id, { file: { filename: `${id}.fit`, content: 'RklU' } }])
+    ),
     'route.detail': Object.fromEntries(groupIds.map((id, at) => [id, routeDetail(at)])),
     'route.performance': Object.fromEntries(
       groupIds.map((id, at) => [
@@ -1521,6 +1679,7 @@ export function keyedResults(): Record<string, Rows<unknown>> {
       ])
     ),
     'route.attempts': Object.fromEntries(groupIds.map((id, at) => [id, routeAttempts(at)])),
+    'route.standing': Object.fromEntries(groupIds.map((id, at) => [id, routeStanding(at)])),
     'section.detail': Object.fromEntries(sectionIds.map((id, at) => [id, sectionDetail(at)])),
     'section.performance': Object.fromEntries(
       sectionIds.map((id, at) => [
@@ -1623,6 +1782,7 @@ export function moreResults(
     'feed.filterBounds': filterBoundsOf(everyActivity),
     'activity.summary': activityDetail(shown).summary,
     'activity.detail': activityDetail(shown),
+    'activity.preview': activityPreview(shown),
     'activity.record': activityRecord(shown),
     'activity.streams': streams(shown),
     'activity.intervals': activityIntervals(shown),
@@ -1650,6 +1810,7 @@ export function moreResults(
     'route.detail': first('route.detail'),
     'route.performance': first('route.performance'),
     'route.attempts': first('route.attempts'),
+    'route.standing': first('route.standing'),
     'section.detail': first('section.detail'),
     'section.performance': first('section.performance'),
     'section.standing': first('section.standing'),
@@ -1702,6 +1863,12 @@ export function moreResults(
     'recordings.list': { recordings: RECORDINGS },
     'recordings.get': { recording: RECORDINGS[0] ?? null },
     'geo.track': first('geo.track'),
+    'export.activityGpx': first('export.activityGpx'),
+    'export.activityFit': first('export.activityFit'),
+    'export.routeGpx': first('export.routeGpx'),
+    'export.routeFit': first('export.routeFit'),
+    'export.sectionGpx': first('export.sectionGpx'),
+    'export.sectionFit': first('export.sectionFit'),
     'geo.activityOverlay': first('geo.activityOverlay'),
     'geo.route': first('geo.route'),
     'geo.routeLatest': first('geo.routeLatest'),
@@ -1795,6 +1962,9 @@ export function moreResults(
     'detection.setSectionConfig': done,
     'settings.set': done,
     'settings.setThreshold': done,
+    'garmin.connectKey': { status: 'connected', account: 'Demo Rider', pull: null },
+    'garmin.disconnect': { status: 'off', account: null, pull: null },
+    'garmin.state': { status: 'off', account: null, pull: null },
     'strength.saveWorkout': { id: 'workout-4' },
     'strength.renameWorkout': done,
     'strength.deleteWorkout': done,

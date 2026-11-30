@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { renderHook } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { getEngine } from '@/shared/native/engine';
@@ -18,7 +18,6 @@ import {
   noComparisons,
   summaryComparison,
 } from '../__shared__/fitnessScreenRead';
-import { useAthleteSummary } from '@/features/fitness/hooks/useAthleteSummary';
 
 jest.mock('@/shared/native/engine', () => {
   const getEngine = jest.fn();
@@ -44,7 +43,6 @@ const failing = () => {
 const engine = {
   subscribe: () => () => undefined,
   getFitnessScreenData: jest.fn(failing),
-  getWeeklySummaries: jest.fn(failing),
 };
 
 function wrapper() {
@@ -68,12 +66,6 @@ describe('stats hooks', () => {
     expect(training.isPending).toBe(false);
     expect(training.data.months).toEqual([]);
     expect(training.data.heatmap).toEqual([]);
-  });
-
-  it('useAthleteSummary reports a thrown read rather than an empty week', async () => {
-    const { result } = await renderHook(() => useAthleteSummary(4), { wrapper: wrapper() });
-    await waitFor(() => expect(engineErrorTag(result.current.error)).toBe('Database'));
-    expect(result.current.data.currentWeek).toBeNull();
   });
 
   it('a read that answers nothing is not an error', async () => {

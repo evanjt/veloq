@@ -10,13 +10,14 @@
 
 import {
   act,
-  create,
+  type ReactTestInstance,
   type ReactTestRenderer,
   type ReactTestRendererJSON,
 } from 'react-test-renderer';
 
 import { SettingsPage } from '../../../web/connect/pages/Settings';
 import { fakePhone } from '../__shared__/connectPhone';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 const DETECTION = {
   enabled: true,
@@ -108,8 +109,8 @@ function leaves(node: ReactTestRendererJSON | ReactTestRendererJSON[] | string |
   return (node.children ?? []).flatMap((child) => leaves(child));
 }
 
-async function render(id: string | null) {
-  const phone = fakePhone(answer);
+async function render(id: string | null, handler: (method: string) => unknown = answer) {
+  const phone = fakePhone(handler);
   let root!: ReactTestRenderer;
   await act(async () => {
     root = create(
@@ -119,6 +120,9 @@ async function render(id: string | null) {
   await settle();
   return { phone, root };
 }
+
+const ancestors = (node: ReactTestInstance): ReactTestInstance[] =>
+  node.parent ? [node.parent, ...ancestors(node.parent)] : [];
 
 describe('the settings page', () => {
   it('shows no raw engine key as a value', async () => {
@@ -149,16 +153,38 @@ describe('the settings page', () => {
     root.unmount();
   });
 
+  it('shows a loading skeleton and no Not set text while detection settings are pending', async () => {
+    const { root } = await render('detection-settings', (method) =>
+      method === 'detection.settings' ? new Promise(() => undefined) : answer(method)
+    );
+    expect(root.root.findAllByProps({ id: 'detection-loading' }).length).toBeGreaterThan(0);
+    expect(leaves(root.toJSON())).not.toContain('connectPage.settings.notSet');
+    root.unmount();
+  });
+
+  it('shows a refused detection value in the row of its own field', async () => {
+    const { root } = await render('detection-settings');
+    await act(async () => {
+      root.root.findByProps({ id: 'detection-minMatchPct' }).props.onChange('-1');
+    });
+    await act(async () => {
+      root.root.findByProps({ id: 'detection-minMatchPct' }).props.onBlur();
+    });
+    await settle();
+    const field = root.root.findByProps({ id: 'detection-minMatchPct' });
+    const row = ancestors(field).find((node) => node.type === 'li');
+    expect(row!.findAllByProps({ id: 'detection-notice' }).length).toBeGreaterThan(0);
+    root.unmount();
+  });
+
   it('draws the import file pick through the kit, with no bare file input in the page', async () => {
     const { root } = await render(null);
     const bare = root.root.findAll(
       (node) =>
         node.type === 'input' && node.props.type === 'file' && node.props.id === 'import-file'
     );
-    // The input is the kit's visually hidden one, labelled by its button.
-    expect(bare.every((node) => node.props.hidden === true || node.props.tabIndex === -1)).toBe(
-      true
-    );
+    // The input is the kit's hidden one, opened by its button.
+    expect(bare.every((node) => node.props.style?.display === 'none')).toBe(true);
     expect(root.root.findAllByProps({ id: 'import-file-choose' }).length).toBeGreaterThan(0);
     root.unmount();
   });
@@ -229,6 +255,46 @@ describe('the settings page', () => {
       root.unmount();
     });
 
+    it('shows a refused figure under its own field, in the same row', async () => {
+      const { root } = await render('thresholds-settings');
+      await act(async () => {
+        root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onChange('-4');
+      });
+      await act(async () => {
+        root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onBlur();
+      });
+      await settle();
+      const field = root.root.findByProps({ id: 'threshold-Ride-ftp' });
+      const row = ancestors(field).find((node) => node.type === 'tr');
+      expect(row!.findAllByProps({ id: 'threshold-notice' }).length).toBeGreaterThan(0);
+      root.unmount();
+    });
+
+    it('restores the saved value when Escape is pressed after typing', async () => {
+      const { phone, root } = await render('thresholds-settings');
+      await act(async () => {
+        root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onChange('999');
+      });
+      expect(root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.value).toBe('999');
+      await act(async () => {
+        root.root
+          .findByProps({ id: 'threshold-Ride-ftp' })
+          .props.onKeyDown({ key: 'Escape', preventDefault: () => undefined });
+      });
+      expect(root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.value).toBe('240');
+      expect(phone.callsOf('settings.setThreshold')).toHaveLength(0);
+      root.unmount();
+    });
+
+    it('shows a loading skeleton and no Not set text while the read is pending', async () => {
+      const { root } = await render('thresholds-settings', (method) =>
+        method === 'settings.thresholds' ? new Promise(() => undefined) : answer(method)
+      );
+      expect(root.root.findAllByProps({ id: 'thresholds-loading' }).length).toBeGreaterThan(0);
+      expect(leaves(root.toJSON())).not.toContain('connectPage.settings.notSet');
+      root.unmount();
+    });
+
     it("clears a figure the athlete set from the source cell's button", async () => {
       const { phone, root } = await render('thresholds-settings');
       expect(root.root.findAllByProps({ id: 'threshold-clear-Ride-ftp' })).toHaveLength(0);
@@ -271,5 +337,42 @@ describe('the settings page', () => {
       expect(phone.callsOf('settings.set')).toHaveLength(0);
       root.unmount();
     });
+  });
+});
+
+function host(root: ReactTestRenderer, tag: string, id: string): ReactTestInstance {
+  return root.root.find((node) => node.type === tag && node.props.id === id);
+}
+
+describe('the settings layout', () => {
+  it('draws each control of a settings pane with its label beside it', async () => {
+    const { root } = await render('display-settings');
+    const select = host(root, 'select', 'setting-veloq-theme-preference');
+    const nodes = [select, ...ancestors(select)];
+    expect(
+      nodes.some((node) => node.props['data-kit'] === 'field' && node.props['data-beside'])
+    ).toBe(true);
+    root.unmount();
+  });
+
+  it('draws the detection text fields with their labels beside them', async () => {
+    const { root } = await render('detection-settings');
+    const field = host(root, 'input', 'detection-minMatchPct');
+    const nodes = [field, ...ancestors(field)];
+    expect(
+      nodes.some((node) => node.props['data-kit'] === 'field' && node.props['data-beside'])
+    ).toBe(true);
+    root.unmount();
+  });
+
+  it('lists no phone-only screen in the navigation and names them in one line', async () => {
+    const { root } = await render('display-settings');
+    const links = root.root.findAll(
+      (node) => node.type === 'a' && String(node.props.href).includes('sensor-settings')
+    );
+    expect(links).toHaveLength(0);
+    expect(root.root.findAllByProps({ id: 'settings-phone-only' })).toHaveLength(1);
+    expect(leaves(root.toJSON())).toContain('connectPage.settings.phoneOnlyLine');
+    root.unmount();
   });
 });

@@ -113,7 +113,7 @@ describe('PageGrid', () => {
       </PageGrid>
     );
 
-    const cells = grid.findAllByProps({ className: 'ui-grid-cell' });
+    const cells = grid.findAllByProps({ 'data-kit': 'grid-cell' });
     expect(cells.map((cell) => cell.props['data-span'])).toEqual([undefined, 2]);
   });
 });

@@ -26,6 +26,11 @@ export function plainNumber(value: number): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(rounded);
 }
 
+/** A whole number with the page locale's digit grouping: 14,000, and never a negative zero. */
+export function groupedNumber(value: number): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(value) + 0);
+}
+
 /**
  * A gap in seconds with its sign, in the unit that suits its size: `+4.3 s`,
  * `−10:00` for minutes and seconds, `+2 h 46 min` from an hour up. Rounds to

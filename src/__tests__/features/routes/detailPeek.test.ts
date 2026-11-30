@@ -21,6 +21,7 @@ const loaded: DetailPeekInput = {
   distanceMeters: 12_400,
   scope: { count: 9, sport: 'Ride', sportsOffered: 1, range: 'all' },
   bestTimeSecs: 1_845,
+  bestTimeIsRecord: true,
   firstDate: new Date(2024, 2, 3),
   lastDate: new Date(2026, 9, 2),
 };
@@ -83,9 +84,16 @@ describe('a section card at Peek', () => {
     distanceMeters: 1_400,
     scope: { count: 26, sport: 'Run', sportsOffered: 2, range: '6m' },
     bestTimeSecs: 409,
+    bestTimeIsRecord: true,
     firstDate: new Date(2026, 6, 22),
     lastDate: new Date(2026, 9, 3),
   };
+
+  it("calls a range's best 'best' unless it is the record", () => {
+    const stats = detailPeekStats({ ...section, bestTimeIsRecord: false }, t);
+
+    expect(stats.map((stat) => stat.text)).toEqual(['1.4 km', '26 traversals', '6:49 best']);
+  });
 
   it("puts a descent's loss second, signed, on the one stats line", () => {
     const stats = detailPeekStats({ ...section, elevation: { metres: 37, direction: 'loss' } }, t);

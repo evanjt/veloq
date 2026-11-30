@@ -468,22 +468,23 @@ impl PersistentEngine {
     /// The intent suppresses nothing: every other reader of `section_intents`
     /// is scoped to its own kind, so the section stays in the catalogue.
     pub fn set_section_is_lift(&mut self, section_id: &str, is_lift: bool) -> Result<(), String> {
-        if is_lift {
-            self.db
-                .execute(
+        self.in_write_txn(|e| {
+            if is_lift {
+                e.db.execute(
                     "DELETE FROM section_intents WHERE id = ? AND kind = 'lift'",
                     rusqlite::params![section_id],
                 )
                 .map_err(|e| e.to_string())?;
-        } else {
-            self.record_section_intent(section_id, "lift");
-        }
-        self.db
-            .execute(
+            } else {
+                e.try_record_section_intent(section_id, "lift")?;
+            }
+            e.db.execute(
                 "UPDATE sections SET is_lift = ? WHERE id = ?",
                 rusqlite::params![i32::from(is_lift), section_id],
             )
             .map_err(|e| e.to_string())?;
+            Ok(())
+        })?;
         self.edit_section(section_id, |section| section.enrichment.is_lift = is_lift);
         self.invalidate_section_cache(section_id);
         Ok(())

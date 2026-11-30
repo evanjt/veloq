@@ -244,15 +244,6 @@ impl PersistentEngine {
     /// Forward-filled like the sparklines rather than read off today alone: a
     /// day the athlete has not synced has no row, and the last figure they
     /// actually had is the honest answer where a zero is not.
-    pub fn latest_ramp_rate(&self, days: u32) -> Option<f64> {
-        self.latest_ramp_rate_to(days, &today_iso())
-    }
-
-    /// The same read ending on `today`, which the tests pin.
-    pub fn latest_ramp_rate_to(&self, days: u32, today: &str) -> Option<f64> {
-        pooled::latest_ramp_rate_to(&self.db, days, today)
-    }
-
     /// HRV trend over the trailing window. Compares the window's halves and
     /// flags a consecutive-day decline, each judged against the spread of the
     /// readings themselves. Returns `None` when there are fewer than 5 valid

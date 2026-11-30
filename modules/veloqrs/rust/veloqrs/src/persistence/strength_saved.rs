@@ -11,7 +11,7 @@ use std::fmt;
 use rusqlite::{Connection, Result as SqlResult};
 
 use super::PersistentEngine;
-use super::climb_bests::in_write_txn;
+use super::climb_bests::in_connection_write_txn;
 use super::strength_live::{LiveError, StartFrom, prepared_from};
 use super::strength_sessions::{
     SESSION_TABLES, SessionExercise, SessionGroup, SessionKind, SessionSet, StrengthSession,
@@ -238,7 +238,7 @@ impl PersistentEngine {
         now: i64,
     ) -> Result<StrengthSession, SavedError> {
         let name = clean_name(name)?;
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let Some(found) = self.get_strength_session(source)? else {
                 return Ok(Err(SavedError::NoSuchSource(source.to_string())));
             };
@@ -278,7 +278,7 @@ impl PersistentEngine {
     ) -> Result<StrengthSession, SavedError> {
         let name = clean_name(name)?;
         known_exercises(&exercises)?;
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let (id, created_at, last_used_at) = match id {
                 Some(id) => match self.saved_workout(id) {
                     Ok(kept) => (kept.id, kept.created_at, kept.last_used_at),
@@ -314,7 +314,7 @@ impl PersistentEngine {
     ) -> Result<StrengthSession, SavedError> {
         let name = clean_name(name)?;
         known_exercises(&exercises)?;
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             match self.get_strength_session(id)? {
                 Some(held) if held.kind == SessionKind::Removed => self.erase_session(id)?,
                 Some(_) => return Ok(Err(SavedError::WorkoutExists(id.to_string()))),
@@ -340,7 +340,7 @@ impl PersistentEngine {
         id: &str,
         now: i64,
     ) -> Result<StrengthSession, SavedError> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let workout = match self.saved_workout(id) {
                 Ok(workout) => workout,
                 Err(error) => return Ok(Err(error)),
@@ -359,7 +359,7 @@ impl PersistentEngine {
 
     pub fn rename_strength_workout(&self, id: &str, name: &str) -> Result<(), SavedError> {
         let name = clean_name(name)?;
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let mut workout = match self.saved_workout(id) {
                 Ok(workout) => workout,
                 Err(error) => return Ok(Err(error)),
@@ -383,7 +383,7 @@ impl PersistentEngine {
     /// Delete one saved workout and nothing else. The rows stay, marked
     /// removed, so [`Self::recover_strength_workout`] brings it back.
     pub fn delete_strength_workout(&self, id: &str) -> Result<RemovedWorkout, SavedError> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let workout = match self.saved_workout(id) {
                 Ok(workout) => workout,
                 Err(error) => return Ok(Err(error)),
@@ -407,7 +407,7 @@ impl PersistentEngine {
 
     /// Bring a deleted workout back as it was, with its place in the list.
     pub fn recover_strength_workout(&self, id: &str) -> Result<(), SavedError> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             match self.get_strength_session(id)? {
                 Some(found) if found.kind == SessionKind::Removed => {}
                 _ => return Ok(Err(SavedError::NoSuchWorkout(id.to_string()))),

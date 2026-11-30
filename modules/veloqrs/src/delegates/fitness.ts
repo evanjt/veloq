@@ -484,29 +484,6 @@ export function getPlannedEvents(
   );
 }
 
-/**
- * Weekly training totals derived from `activity_metrics`, one entry per
- * supplied Monday. Week boundaries are a local-calendar question, so the
- * caller computes them and Rust only aggregates.
- */
-export function getWeeklySummaries(
-  host: DelegateHost,
-  weekStarts: number[],
-  weekLengthSecs: number
-): {
-  weekStart: number;
-  count: number;
-  movingTime: number;
-  distance: number;
-  trainingLoad: number;
-}[] {
-  if (!host.ready || weekStarts.length === 0) return [];
-  const rows = host.timed('getWeeklySummaries', () =>
-    host.engine.fitness().getWeeklySummaries(weekStarts, weekLengthSecs)
-  );
-  return rows;
-}
-
 /** A sample library for the widgets: the rows a scratch database is filled with. */
 export interface SampleWidgetLibrary {
   athleteJson: string;

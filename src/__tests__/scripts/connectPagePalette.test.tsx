@@ -12,6 +12,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { CommandPalette } from '../../../web/connect/shell/CommandPalette';
 import { KeysPane } from '../../../web/connect/shell/KeysPane';
 import { chordStep, chordTarget, isPaletteKey, rank } from '../../../web/connect/palette';
+import { listPageActions, registerPageActions } from '../../../web/connect/paletteActions';
 import { listShortcuts, registerShortcut } from '../../../web/connect/shortcuts';
 import { fakePhone } from '../__shared__/connectPhone';
 
@@ -108,6 +109,21 @@ describe('the command palette', () => {
       input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
     });
     expect(run).toHaveBeenCalledTimes(1);
+    root.unmount();
+  });
+
+  it('draws its search field from the kit', async () => {
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        session.wrap(<CommandPalette open onClose={() => {}} navigate={() => {}} actions={[]} />)
+      );
+    });
+    const kitFields = root.root.findAll(
+      (node) => typeof node.type === 'string' && node.props['data-kit'] === 'field'
+    );
+    expect(kitFields.length).toBeGreaterThan(0);
     root.unmount();
   });
 });
@@ -215,6 +231,9 @@ describe('palette keys', () => {
 });
 
 describe('the shortcuts dialog', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
   it('lists every key registered and drops one when it is unregistered', async () => {
     const off = registerShortcut({
       keys: ['x', 'y'],
@@ -223,7 +242,7 @@ describe('the shortcuts dialog', () => {
     });
     let root!: ReactTestRenderer;
     await act(async () => {
-      root = create(<KeysPane open onClose={() => {}} />);
+      root = create(phone().wrap(<KeysPane open onClose={() => {}} />));
     });
     const text = () => JSON.stringify(root.toJSON());
     expect(
@@ -247,5 +266,42 @@ describe('the g chord', () => {
   it('is never armed by typing a g in a text field', () => {
     expect(chordStep({ key: 'g', target: { tagName: 'INPUT' } }, false).armed).toBe(false);
     expect(chordStep({ key: 's', target: { tagName: 'INPUT' } }, true).page).toBeNull();
+  });
+});
+
+describe('page actions', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('lists an action the page registered and drops it when the page leaves', async () => {
+    const run = jest.fn();
+    const off = registerPageActions([{ id: 'export', label: 'Export track', run }]);
+    expect(listPageActions().map((action) => action.id)).toEqual(['export']);
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        session.wrap(<CommandPalette open onClose={() => {}} navigate={() => {}} actions={[]} />)
+      );
+    });
+    await act(async () => {
+      input(root).props.onChange({ currentTarget: { value: 'export tr' } });
+    });
+    await act(async () => {
+      input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    root.unmount();
+    off();
+    expect(listPageActions()).toEqual([]);
+  });
+});
+
+describe('accents', () => {
+  it('ranks a name typed without its accents', () => {
+    expect(rank([{ label: 'Col de la Faucille' }, { label: 'Zürich loop' }], 'zurich')).toEqual([
+      { label: 'Zürich loop' },
+    ]);
+    expect(rank([{ label: 'Zurich loop' }], 'zürich')).toEqual([{ label: 'Zurich loop' }]);
   });
 });

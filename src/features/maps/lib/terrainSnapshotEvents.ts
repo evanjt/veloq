@@ -6,7 +6,13 @@
  * the entire FlatList via a version counter.
  */
 
-type Listener = (uri: string) => void;
+/** The render a completion is for: the style and mode its file is cached under. */
+interface SnapshotIdentity {
+  mapStyle: string;
+  is3D: boolean;
+}
+
+type Listener = (uri: string, identity?: SnapshotIdentity) => void;
 const listeners = new Map<string, Set<Listener>>();
 
 /**
@@ -29,13 +35,18 @@ export function subscribeSnapshot(activityId: string, cb: Listener): () => void 
 
 /**
  * Emit a snapshot completion event for a specific activity.
- * All subscribers for that activity ID are notified.
+ * All subscribers for that activity ID are notified, with the style and mode
+ * the render was for so a card can ignore one that is not the render it shows.
  */
-export function emitSnapshotComplete(activityId: string, uri: string): void {
+export function emitSnapshotComplete(
+  activityId: string,
+  uri: string,
+  identity?: SnapshotIdentity
+): void {
   const set = listeners.get(activityId);
   if (set) {
     for (const cb of set) {
-      cb(uri);
+      cb(uri, identity);
     }
   }
 }

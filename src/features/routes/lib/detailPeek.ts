@@ -17,6 +17,8 @@ export interface DetailPeekInput {
   scope: HeroScope;
   /** The fastest attempt's time, in seconds, absent until the attempts are read. */
   bestTimeSecs: number | undefined;
+  /** The fastest attempt is the record over the whole history; a range's own best is not. */
+  bestTimeIsRecord?: boolean | undefined;
   /** The oldest and newest attempt in the range. */
   firstDate: Date | null;
   lastDate: Date | null;
@@ -50,7 +52,10 @@ export function detailPeekStats(input: DetailPeekInput, t: TFunction, isMetric =
     stats.push({ text: visits, label: visits });
   }
   if (input.bestTimeSecs != null) {
-    const best = t('routes.prTime', { time: formatDuration(input.bestTimeSecs) });
+    const time = formatDuration(input.bestTimeSecs);
+    const best = input.bestTimeIsRecord
+      ? t('routes.prTime', { time })
+      : t('sections.bestValue', { value: time });
     stats.push({ text: best, label: best });
   }
   return stats;

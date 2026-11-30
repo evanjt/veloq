@@ -8,10 +8,11 @@
  * notice.
  */
 
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ImportPane } from '../../../web/connect/ImportPane';
 import type { Upload } from '../../../web/connect/session';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 const JOB = {
   state: 'done',

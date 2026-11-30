@@ -815,6 +815,8 @@ pub struct WidgetSummaryCardData {
     pub wellness: WidgetWellnessSummary,
     pub current_week: FfiPeriodStats,
     pub prev_week: FfiPeriodStats,
+    pub week_hours_trend: Option<String>,
+    pub week_count_trend: Option<String>,
     pub ftp_trend: FfiFtpTrend,
     pub run_pace_trend: FfiPaceTrend,
     pub swim_pace_trend: FfiPaceTrend,
@@ -1520,6 +1522,11 @@ pub struct FfiHistoryRangeEstimate {
     pub count: u32,
     /// True when only per-year counts were known and the figure is prorated.
     pub approximate: bool,
+    /// Whole days the backfill's daily allowance takes to draw `count`, after
+    /// what today has already drawn, when that is more than one day. `None`
+    /// when the range fits in what is left of today, or no daily cap holds.
+    /// Unit: day.
+    pub days: Option<u32>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -1626,7 +1633,7 @@ pub struct FfiRetryNow {
 }
 
 /// Where the Garmin pull stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiGarminPullPhase {
     /// No pass has run in this process; the next sync starts one.
@@ -1641,7 +1648,7 @@ pub enum FfiGarminPullPhase {
 }
 
 /// Why a Garmin pass stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiGarminHalt {
     KeyRejected,
@@ -1650,7 +1657,7 @@ pub enum FfiGarminHalt {
 }
 
 /// The Garmin pull's count, month and terminal state, for the settings screen.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiGarminPull {
     pub phase: FfiGarminPullPhase,
@@ -1665,6 +1672,10 @@ pub struct FfiGarminPull {
     pub reached_month: Option<String>,
     /// Whether the history pull has passed the oldest ride.
     pub backfill_done: bool,
+    /// Rides whose original failed on every pass tried, which no pass lists
+    /// again until the athlete retries them.
+    /// Unit: count.
+    pub given_up: u32,
 }
 
 /// Where a collection import stands.
@@ -2154,8 +2165,11 @@ pub enum FfiSectionSort {
     Name,
 }
 
-/// The four kinds the sections list can hide. Each is true when that kind is
-/// hidden, which is how the screen holds them.
+/// The four kinds the sections list can hide, and the recent-record narrowing.
+/// Each kind is true when it is hidden, which is how the screen holds them.
+/// `recent_record_days` above zero keeps only the sections that hold a record
+/// set inside that many days, judged as the insights read judges its recent
+/// records with `recent_record_min_outings`; zero keeps every section.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FfiSectionFilters {
@@ -2163,6 +2177,8 @@ pub struct FfiSectionFilters {
     pub hide_auto: bool,
     pub hide_disabled: bool,
     pub hide_unaccepted: bool,
+    pub recent_record_days: u32,
+    pub recent_record_min_outings: u32,
 }
 
 /// Everything the Routes screen asks for in one call. The order, the search and
@@ -2220,6 +2236,8 @@ impl Default for FfiRoutesScreenQuery {
                 hide_auto: false,
                 hide_disabled: false,
                 hide_unaccepted: false,
+                recent_record_days: 0,
+                recent_record_min_outings: 0,
             },
             group_sport_type: None,
             section_sport_type: None,
@@ -2629,6 +2647,10 @@ pub struct FfiSectionChartData {
     /// `best_time_secs` is an estimate: no lap in the direction it was read
     /// from was timed on the ground.
     pub best_time_estimated: bool,
+    /// `best_time_secs` is the lap the section's record stands on, judged over
+    /// every included traversal. A range's best that is not that lap is only
+    /// the best of the range.
+    pub best_time_is_record: bool,
     /// The oldest point's date, unix seconds.
     /// Unit: epoch_second.
     pub first_activity_date: Option<f64>,
@@ -2666,23 +2688,6 @@ pub struct FfiWorkoutSection {
 // ============================================================================
 // Activity Pattern Types
 // ============================================================================
-
-/// One Monday-anchored week of training totals, derived from
-/// `activity_metrics`. Replaces the intervals.icu athlete-summary endpoint:
-/// the screens read only these four numbers.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiWeeklySummary {
-    /// Monday of the week, epoch seconds at local midnight.
-    pub week_start: f64,
-    pub count: u32,
-    /// Moving time in seconds.
-    pub moving_time: f64,
-    /// Distance in metres.
-    pub distance: f64,
-    /// Training load (TSS).
-    pub training_load: f64,
-}
 
 /// One untyped calendar event payload, keyed by id and day.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -5830,6 +5835,29 @@ pub struct FfiExerciseDetailData {
     pub exercise_category: u16,
     pub exercise_name: String,
     pub sessions: Vec<FfiExerciseHistorySession>,
+    pub records: FfiExerciseRecords,
+}
+
+/// A best value of one exercise and the session it came from.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiExerciseRecord {
+    pub activity_id: String,
+    /// Unit: epoch_second.
+    pub date: f64,
+    /// Unit: kilogram.
+    pub value: f64,
+}
+
+/// The records of one exercise: the heaviest set, the highest one-rep estimate and the
+/// session with the most volume (weight times repetitions, summed over its sets).
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiExerciseRecords {
+    /// The session whose best set is the heaviest, ties going to the latest.
+    pub best_set: Option<FfiExerciseHistorySession>,
+    pub one_rep_max: Option<FfiExerciseRecord>,
+    pub best_volume: Option<FfiExerciseRecord>,
 }
 
 /// One exercise in the picker's list.

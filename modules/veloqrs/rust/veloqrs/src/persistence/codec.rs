@@ -588,6 +588,8 @@ fn known_elevation(p: &crate::GpsPoint) -> Option<f64> {
 /// carries, unframed. The TypeScript `decodeCoords` reads it, and
 /// `tests/fixtures/track_codec_vectors.json` pins the bytes for both suites.
 pub fn encode_polyline(points: &[crate::GpsPoint]) -> Vec<u8> {
+    let points = storable(points);
+    let points = points.as_slice();
     let mut out = Vec::new();
     write_varint(&mut out, points.len() as u64);
     let with_ele = points
@@ -773,7 +775,9 @@ pub fn decode_polyline(bytes: &[u8]) -> Option<Vec<crate::GpsPoint>> {
             elevation,
         });
     }
-    Some(points)
+    // A blob that does not end where its count says is another container read
+    // as this one.
+    (pos == bytes.len()).then_some(points)
 }
 
 /// Framed tag for a quantised scalar series. Distinct from [`POLYLINE_TAG`] so
@@ -1220,6 +1224,26 @@ mod tests {
             bytes.len(),
             points.len()
         );
+    }
+
+    #[test]
+    fn encode_polyline_drops_points_the_engine_does_not_store() {
+        let good = crate::GpsPoint::new(46.5, 6.6);
+        let nan = crate::GpsPoint::new(f64::NAN, 6.6);
+        let out_of_range = crate::GpsPoint::new(91.0, 6.6);
+        let decoded = decode_polyline(&encode_polyline(&[good, nan, out_of_range, good])).unwrap();
+        assert_eq!(decoded.len(), 2);
+    }
+
+    #[test]
+    fn decode_polyline_rejects_trailing_bytes() {
+        let mut bytes = encode_polyline(&[
+            crate::GpsPoint::new(46.5, 6.6),
+            crate::GpsPoint::new(46.6, 6.7),
+        ]);
+        assert!(decode_polyline(&bytes).is_some());
+        bytes.push(0);
+        assert_eq!(decode_polyline(&bytes), None);
     }
 
     #[test]

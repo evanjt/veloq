@@ -33,6 +33,12 @@ use serde_json::{Value, json};
 /// The detail screen's own minimum, so the browser reads what the app reads.
 const MIN_ROUTE_ACTIVITIES: u32 = 1;
 
+/// The most points an activity preview's elevation profile carries.
+const PREVIEW_PROFILE_POINTS: usize = 200;
+
+/// The most points an activity preview's track carries.
+const PREVIEW_TRACK_POINTS: usize = 100;
+
 /// The largest feed page one request may ask for.
 pub const MAX_PAGE: u32 = 100;
 
@@ -431,6 +437,22 @@ pub struct FfiLinkThresholdAsk {
     pub value: Option<f64>,
 }
 
+/// What `garmin.connectKey` is asked. The key is a credential, so the record
+/// has no `Debug` that prints it.
+#[derive(Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGarminKeyAsk {
+    pub key: String,
+}
+
+impl std::fmt::Debug for FfiLinkGarminKeyAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FfiLinkGarminKeyAsk")
+            .field("key", &"<hidden>")
+            .finish()
+    }
+}
+
 /// What a read that takes nothing is asked.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -481,6 +503,46 @@ pub struct FfiLinkMapScreen {
     /// cannot vouch for one.
     /// Unit: identifier.
     pub section_stamp: Option<f64>,
+}
+
+/// One activity's FIT file, with the export privacy trim applied.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivityFit {
+    /// `ready`, `noRows` when the library holds no samples for the activity, or
+    /// `trimmedAway` when the trim leaves too little of its track.
+    pub outcome: String,
+    /// The file to save, set when the outcome is `ready`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<crate::persistence::export::FitCourseFile>,
+}
+
+/// One activity's GPX file, with the export privacy trim applied.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivityGpx {
+    /// `ready`, `noTrack` when the activity has no stored track, or `trimmedAway`
+    /// when the trim leaves too little of it to be a track.
+    pub outcome: String,
+    /// The file to save, set when the outcome is `ready`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<crate::persistence::export::GpxFile>,
+}
+
+/// One route's or section's GPX file, with the export privacy trim applied. `file` is null when
+/// the line has no finite point or the trim leaves too little of it to be a track.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGpxFile {
+    pub file: Option<crate::persistence::export::GpxFile>,
+}
+
+/// One route's or section's FIT course, with the export privacy trim applied. `file` is null when
+/// the trim leaves too little of the line to be a course.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkFitFile {
+    pub file: Option<crate::persistence::export::FitCourseFile>,
 }
 
 /// A GeoJSON `FeatureCollection` as its text.
@@ -615,6 +677,16 @@ pub struct FfiLinkHeatmapUnderPointAsk {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkActivityAsk {
     pub id: String,
+}
+
+/// What the route and section export methods are asked: the route or section, and the sport its
+/// line is written under, as the phone's own screen passes it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkCourseAsk {
+    pub id: String,
+    #[serde(default)]
+    pub sport: Option<String>,
 }
 
 /// What `activity.streams` is asked: the activity and the series the chart
@@ -780,6 +852,90 @@ pub struct FfiLinkSectionStanding {
     /// Attempts inside the window, newest first, at most one page.
     pub recent: Vec<FfiLinkSectionAttempt>,
     pub trend: FfiLinkSectionTrend,
+}
+
+/// What `route.standing` answers: where one route stands, in a few kilobytes.
+/// `attempts` counts the outings the best and the trend are read over; `recent`
+/// holds the newest of them, one by default.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkRouteStanding {
+    pub id: String,
+    pub name: Option<String>,
+    /// The sport the answer is for.
+    pub sport_type: Option<String>,
+    /// The representative activity's distance.
+    /// Unit: metre.
+    pub distance_meters: Option<f64>,
+    /// Outings over the window.
+    /// Unit: count.
+    pub attempts: u32,
+    pub best: FfiLinkSectionBests,
+    /// Attempts inside the window, newest first, at most `recent_limit`.
+    pub recent: Vec<FfiLinkSectionAttempt>,
+    pub trend: FfiLinkSectionTrend,
+}
+
+/// A section an activity ran, with its time and whether it is the record.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkPreviewSection {
+    pub id: String,
+    pub name: String,
+    /// "same" or "reverse".
+    pub direction: String,
+    /// Unit: metre.
+    pub distance_meters: f64,
+    /// Unit: second.
+    pub lap_time_secs: f64,
+    pub is_record: bool,
+}
+
+/// The route an activity belongs to and where it ranks by moving time among
+/// the route's outings, 1 the quickest.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkPreviewRoute {
+    pub id: String,
+    pub name: Option<String>,
+    /// Unit: index.
+    pub rank: u32,
+    /// Unit: count.
+    pub attempts: u32,
+}
+
+/// What `activity.preview` answers: enough of one activity to draw a hover
+/// card, in one read.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivityPreview {
+    pub id: String,
+    pub name: String,
+    pub sport_type: String,
+    /// Unix seconds.
+    pub date: crate::WholeNumber,
+    /// Unit: metre.
+    pub distance_meters: f64,
+    /// Unit: second.
+    pub moving_time_secs: f64,
+    /// Unit: metre.
+    pub elevation_gain_m: f64,
+    /// Unit: beat_per_minute.
+    pub avg_hr: Option<u16>,
+    /// Unit: watt.
+    pub avg_power: Option<u16>,
+    /// Unit: tss.
+    pub training_load: Option<f64>,
+    /// The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in
+    /// the engine's track encoding. Empty without a track.
+    #[serde(with = "crate::remote::bytes")]
+    pub track: Vec<u8>,
+    /// Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.
+    /// Empty when the track carries none.
+    /// Unit: metre.
+    pub profile: Vec<f64>,
+    pub sections: Vec<FfiLinkPreviewSection>,
+    pub route: Option<FfiLinkPreviewRoute>,
 }
 
 /// What `section.excluded` answers: the activities whose every traversal of
@@ -1680,6 +1836,13 @@ enum Run {
     /// A spool method whose answer is bytes, not JSON, and goes back as raw
     /// frames.
     SpoolRaw(fn(&str, Value) -> Result<Vec<u8>, String>),
+    /// A request only the phone's app can answer, since it works on the
+    /// keychain: held in `phone_ask` until the app answers. `writes` says
+    /// whether it changes what the phone keeps.
+    Phone {
+        kind: super::phone_ask::Kind,
+        writes: bool,
+    },
 }
 
 /// What a write did, for the answer, the log and the announcement.
@@ -1740,7 +1903,11 @@ pub struct Method {
 impl Method {
     /// Whether the write channel, not the read channel, answers this method.
     pub fn is_write(&self) -> bool {
-        matches!(self.run, Run::Write(_) | Run::Spool(_) | Run::SpoolRaw(_))
+        match self.run {
+            Run::Write(_) | Run::Spool(_) | Run::SpoolRaw(_) => true,
+            Run::Phone { writes, .. } => writes,
+            Run::Read(_) | Run::ReadAs(..) => false,
+        }
     }
 }
 
@@ -1799,6 +1966,13 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkActivityAsk",
         result: "FfiActivitySummary",
         run: Run::Read(activity_summary),
+    },
+    Method {
+        name: "activity.preview",
+        doc: "A hover card's worth of one activity in one read: its figures, a thinned track, an elevation profile of at most 200 points, its sections with lap times and record flags, and its route with its rank.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkActivityPreview",
+        run: Run::Read(activity_preview),
     },
     Method {
         name: "activity.detail",
@@ -1890,6 +2064,13 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkRouteAttemptsAsk",
         result: "FfiRoutePerformanceResult",
         run: Run::Read(route_attempts),
+    },
+    Method {
+        name: "route.standing",
+        doc: "Where one route stands: its best time, its outings, its trend and its newest attempt over a range of days, in a few kilobytes.",
+        params: "FfiLinkSectionStandingAsk",
+        result: "FfiLinkRouteStanding",
+        run: Run::Read(route_standing),
     },
     Method {
         name: "section.detail",
@@ -2086,6 +2267,48 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkActivityAsk",
         result: "FfiLinkGeoText",
         run: Run::Read(geo_track),
+    },
+    Method {
+        name: "export.activityGpx",
+        doc: "One activity's GPX file with its elevation, shortened by the export privacy trim; the outcome tells no track from a track the trim removed.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkActivityGpx",
+        run: Run::Read(export_activity_gpx),
+    },
+    Method {
+        name: "export.activityFit",
+        doc: "One activity's FIT file written from its stored samples, shortened by the export privacy trim; the outcome tells an activity with no samples from a track the trim removed.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkActivityFit",
+        run: Run::Read(export_activity_fit),
+    },
+    Method {
+        name: "export.routeGpx",
+        doc: "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+        params: "FfiLinkCourseAsk",
+        result: "FfiLinkGpxFile",
+        run: Run::Read(export_route_gpx),
+    },
+    Method {
+        name: "export.routeFit",
+        doc: "One route's representative line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+        params: "FfiLinkCourseAsk",
+        result: "FfiLinkFitFile",
+        run: Run::Read(export_route_fit),
+    },
+    Method {
+        name: "export.sectionGpx",
+        doc: "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+        params: "FfiLinkCourseAsk",
+        result: "FfiLinkGpxFile",
+        run: Run::Read(export_section_gpx),
+    },
+    Method {
+        name: "export.sectionFit",
+        doc: "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+        params: "FfiLinkCourseAsk",
+        result: "FfiLinkFitFile",
+        run: Run::Read(export_section_fit),
     },
     Method {
         name: "geo.activityOverlay",
@@ -2556,6 +2779,36 @@ pub const METHODS: &[Method] = &[
         result: "FfiLinkImportStatus",
         run: Run::Read(import_status),
     },
+    Method {
+        name: "garmin.connectKey",
+        doc: "Keeps a Garmin Personal key the athlete pasted, after the athlete allows it on the phone. The answer names the status and the account, never the key.",
+        params: "FfiLinkGarminKeyAsk",
+        result: "FfiLinkGarminAnswer",
+        run: Run::Phone {
+            kind: super::phone_ask::Kind::ConnectKey,
+            writes: true,
+        },
+    },
+    Method {
+        name: "garmin.disconnect",
+        doc: "Forgets the Garmin key on the phone. Rides already fetched stay.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkGarminAnswer",
+        run: Run::Phone {
+            kind: super::phone_ask::Kind::Disconnect,
+            writes: true,
+        },
+    },
+    Method {
+        name: "garmin.state",
+        doc: "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkGarminAnswer",
+        run: Run::Phone {
+            kind: super::phone_ask::Kind::State,
+            writes: false,
+        },
+    },
 ];
 
 fn method(name: &str) -> Option<&'static Method> {
@@ -2570,6 +2823,20 @@ pub fn is_write(name: &str) -> bool {
 /// Whether the write is one on a spool, which runs without the engine lock.
 pub fn is_spool(name: &str) -> bool {
     method(name).is_some_and(|method| matches!(method.run, Run::Spool(_) | Run::SpoolRaw(_)))
+}
+
+/// The kind of phone-answered request `name` is, if it is one.
+pub fn phone_kind(name: &str) -> Option<super::phone_ask::Kind> {
+    match method(name).map(|method| &method.run) {
+        Some(Run::Phone { kind, .. }) => Some(*kind),
+        _ => None,
+    }
+}
+
+/// The key a `garmin.connectKey` ask carries.
+pub fn garmin_key_of(ask: Value) -> Result<String, String> {
+    let ask: FfiLinkGarminKeyAsk = params(ask)?;
+    Ok(ask.key)
 }
 
 /// Whether the method is a spool method whose answer is raw bytes.
@@ -2862,6 +3129,75 @@ fn geo_track(conn: &Connection, ask: Value) -> Result<Value, String> {
         packed_line: None,
         text: crate::basemap::track_collection(conn, &ask.id),
     })
+}
+
+/// One activity's GPX file as the phone's own share builds it.
+fn export_activity_gpx(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::persistence::export::{ActivityGpx, activity_gpx_file_from};
+
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    let (outcome, file) = match activity_gpx_file_from(conn, &ask.id)? {
+        ActivityGpx::Ready(file) => ("ready", Some(file)),
+        ActivityGpx::NoTrack => ("noTrack", None),
+        ActivityGpx::TrimmedAway => ("trimmedAway", None),
+    };
+    to_result(&FfiLinkActivityGpx {
+        outcome: outcome.to_string(),
+        file,
+    })
+}
+
+/// One activity's FIT file as the phone's own share builds it.
+fn export_activity_fit(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::persistence::export::{ActivityFit, activity_fit_file_from};
+
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    let (outcome, file) = match activity_fit_file_from(conn, &ask.id)? {
+        ActivityFit::Ready(file) => ("ready", Some(file)),
+        ActivityFit::NoRows => ("noRows", None),
+        ActivityFit::TrimmedAway => ("trimmedAway", None),
+    };
+    to_result(&FfiLinkActivityFit {
+        outcome: outcome.to_string(),
+        file,
+    })
+}
+
+/// One route's representative track as the phone's GPX share writes it. An id that is not a route
+/// is an error, so a line the trim removes is told apart from a route that is not there.
+fn export_route_gpx(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkCourseAsk = params(ask)?;
+    known_route(conn, &ask.id)?;
+    let file =
+        crate::persistence::export::route_gpx_file_from(conn, &ask.id, ask.sport.as_deref())?;
+    to_result(&FfiLinkGpxFile { file })
+}
+
+/// One route's representative line as the phone's FIT share writes it.
+fn export_route_fit(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkCourseAsk = params(ask)?;
+    known_route(conn, &ask.id)?;
+    let file =
+        crate::persistence::export::route_fit_course_from(conn, &ask.id, ask.sport.as_deref())?;
+    to_result(&FfiLinkFitFile { file })
+}
+
+/// One section's stored line as the phone's GPX share writes it.
+fn export_section_gpx(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkCourseAsk = params(ask)?;
+    known_section(conn, &ask.id)?;
+    let file =
+        crate::persistence::export::section_gpx_file_from(conn, &ask.id, ask.sport.as_deref())?;
+    to_result(&FfiLinkGpxFile { file })
+}
+
+/// One section's stored line as the phone's FIT share writes it.
+fn export_section_fit(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkCourseAsk = params(ask)?;
+    known_section(conn, &ask.id)?;
+    let file =
+        crate::persistence::export::section_fit_course_from(conn, &ask.id, ask.sport.as_deref())?;
+    to_result(&FfiLinkFitFile { file })
 }
 
 /// One activity's matched sections, its portions of them and its record
@@ -3296,6 +3632,38 @@ fn section_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
         crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
     );
     let limit = ask.recent_limit.unwrap_or(MAX_PAGE).min(MAX_PAGE) as usize;
+    let (best, recent, trend) = standing_parts(&data, limit, ask.time_range_days);
+    to_result(&FfiLinkSectionStanding {
+        id: ask.id.clone(),
+        name,
+        sport_type: data.sport_type.clone(),
+        distance_meters: section.distance_meters,
+        elevation_gain_m: section.elevation_gain_m,
+        traversal_count: u32::try_from(
+            data.lap_records
+                .iter()
+                .flat_map(|record| &record.laps)
+                .filter(|lap| !lap.excluded)
+                .count(),
+        )
+        .unwrap_or(u32::MAX),
+        best,
+        recent,
+        trend,
+    })
+}
+
+/// The best, the newest attempts and the trend of a performance read, the
+/// projection a section and a route standing share.
+fn standing_parts(
+    data: &crate::FfiSectionPerformanceData,
+    limit: usize,
+    window_days: u32,
+) -> (
+    FfiLinkSectionBests,
+    Vec<FfiLinkSectionAttempt>,
+    FfiLinkSectionTrend,
+) {
     let mut recent: Vec<FfiLinkSectionAttempt> = data
         .chart_data
         .points
@@ -3330,21 +3698,8 @@ fn section_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
             trend_end_secs: curve.as_ref().and_then(|c| c.last()).map(|p| p.value),
         })
     };
-    to_result(&FfiLinkSectionStanding {
-        id: ask.id.clone(),
-        name,
-        sport_type: data.sport_type.clone(),
-        distance_meters: section.distance_meters,
-        elevation_gain_m: section.elevation_gain_m,
-        traversal_count: u32::try_from(
-            data.lap_records
-                .iter()
-                .flat_map(|record| &record.laps)
-                .filter(|lap| !lap.excluded)
-                .count(),
-        )
-        .unwrap_or(u32::MAX),
-        best: FfiLinkSectionBests {
+    (
+        FfiLinkSectionBests {
             forward: best(
                 &data.performances.best_forward_record,
                 data.best_forward_is_record,
@@ -3355,8 +3710,8 @@ fn section_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
             ),
         },
         recent,
-        trend: FfiLinkSectionTrend {
-            window_days: ask.time_range_days,
+        FfiLinkSectionTrend {
+            window_days,
             forward: direction(
                 &data.performances.forward_stats,
                 &data.trend_curves.forward_time,
@@ -3366,6 +3721,127 @@ fn section_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
                 &data.trend_curves.reverse_time,
             ),
         },
+    )
+}
+
+/// One route's standing, projected from the performance read the route screen
+/// makes. The lap curves are not asked for.
+fn route_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkSectionStandingAsk = params(ask)?;
+    let group = crate::persistence::routes::pooled::group_by_id(conn, &ask.id)
+        .ok_or_else(|| format!("unknown route: {}", ask.id))?;
+    let data = crate::persistence::screens::pooled::route_detail_performance(
+        conn,
+        &ask.id,
+        ask.time_range_days,
+        ask.sport_filter.as_deref(),
+        None,
+        crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
+    );
+    let limit = ask.recent_limit.unwrap_or(1).min(MAX_PAGE) as usize;
+    let (best, recent, trend) = standing_parts(&data, limit, ask.time_range_days);
+    let attempts = [
+        &data.performances.forward_stats,
+        &data.performances.reverse_stats,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|stats| stats.count)
+    .sum();
+    let distance_meters =
+        crate::persistence::activities::pooled::metrics_of(conn, &group.representative_id)
+            .map(|metrics| metrics.distance);
+    to_result(&FfiLinkRouteStanding {
+        id: ask.id.clone(),
+        name: group.custom_name.clone(),
+        sport_type: data.sport_type.clone(),
+        distance_meters,
+        attempts,
+        best,
+        recent,
+        trend,
+    })
+}
+
+/// Every `step`th of `count` indices, the first and last included, so at most
+/// `limit` of them.
+fn thinned_indices(count: usize, limit: usize) -> Vec<usize> {
+    if count <= limit {
+        return (0..count).collect();
+    }
+    (0..limit).map(|i| i * (count - 1) / (limit - 1)).collect()
+}
+
+/// One activity's preview: its metrics row, a thinned track and elevation
+/// profile, its sections and its route, all from the detail read's own fields.
+fn activity_preview(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    let metrics = crate::persistence::activities::pooled::metrics_of(conn, &ask.id)
+        .ok_or_else(|| format!("unknown activity: {}", ask.id))?;
+    let detail = crate::persistence::screens::pooled::activity_detail_data(
+        conn,
+        &ask.id,
+        MIN_ROUTE_ACTIVITIES,
+    );
+    let points =
+        crate::persistence::activities::pooled::gps_track(conn, &ask.id).unwrap_or_default();
+    let track: Vec<crate::GpsPoint> = thinned_indices(points.len(), PREVIEW_TRACK_POINTS)
+        .into_iter()
+        .map(|i| points[i])
+        .collect();
+    let profile: Vec<f64> = if points.iter().any(|p| p.elevation.is_some()) {
+        thinned_indices(points.len(), PREVIEW_PROFILE_POINTS)
+            .into_iter()
+            .filter_map(|i| points[i].elevation)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let sections = detail
+        .encounters
+        .iter()
+        .map(|e| FfiLinkPreviewSection {
+            id: e.section_id.clone(),
+            name: e.section_name.clone(),
+            direction: e.direction.clone(),
+            distance_meters: e.distance_meters,
+            lap_time_secs: e.lap_time,
+            is_record: e.is_pr,
+        })
+        .collect();
+    let route = detail.route_groups.first().map(|group| {
+        let times =
+            crate::persistence::activities::pooled::metrics_for_ids(conn, &group.activity_ids);
+        let faster = times
+            .values()
+            .filter(|m| m.moving_time < metrics.moving_time)
+            .count();
+        FfiLinkPreviewRoute {
+            id: group.group_id.clone(),
+            name: group.custom_name.clone(),
+            rank: u32::try_from(faster + 1).unwrap_or(u32::MAX),
+            attempts: u32::try_from(group.activity_ids.len()).unwrap_or(u32::MAX),
+        }
+    });
+    to_result(&FfiLinkActivityPreview {
+        id: metrics.activity_id.clone(),
+        name: metrics.name.clone(),
+        sport_type: metrics.sport_type.clone(),
+        date: crate::WholeNumber(metrics.date),
+        distance_meters: metrics.distance,
+        moving_time_secs: f64::from(metrics.moving_time),
+        elevation_gain_m: metrics.elevation_gain,
+        avg_hr: metrics.avg_hr,
+        avg_power: metrics.avg_power,
+        training_load: metrics.training_load,
+        track: if track.len() < 2 {
+            Vec::new()
+        } else {
+            crate::persistence::codec::encode_polyline(&track)
+        },
+        profile,
+        sections,
+        route,
     })
 }
 

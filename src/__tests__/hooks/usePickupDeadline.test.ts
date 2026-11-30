@@ -35,4 +35,19 @@ describe('pickup deadline', () => {
     await act(() => jest.advanceTimersByTime(20_000));
     expect(useSyncDateRange.getState().extendedFetch.phase).toBe('expired');
   });
+
+  it('keeps waiting when the clock jumps past the deadline in one tick, then expires on awake time', async () => {
+    await renderHook(() => usePickupDeadline());
+    await act(() => useSyncDateRange.getState().windowAccepted());
+    await act(() => jest.advanceTimersByTime(10_000));
+
+    await act(() => {
+      jest.setSystemTime(Date.now() + PICKUP_DEADLINE_MS * 10);
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(useSyncDateRange.getState().extendedFetch.phase).toBe('awaitingPickup');
+
+    await act(() => jest.advanceTimersByTime(PICKUP_DEADLINE_MS));
+    expect(useSyncDateRange.getState().extendedFetch.phase).toBe('expired');
+  });
 });

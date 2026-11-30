@@ -556,6 +556,8 @@ fn the_write_table_is_exactly_these_methods() {
             "export.status",
             "export.read",
             "export.done",
+            "garmin.connectKey",
+            "garmin.disconnect",
         ]
     );
     for name in writes {
@@ -629,7 +631,11 @@ fn sample_params(method: &str) -> &'static str {
             r#"{"startDate":0,"endDate":2000000000,"sportTypes":["Ride"],"distanceBand":"all"}"#
         }
         "geo.routeLines" | "geo.sections" | "heatmap.progress" | "import.status" => "{}",
-        "geo.track" | "geo.activityOverlay" => r#"{"id":"i1"}"#,
+        "geo.track" | "geo.activityOverlay" | "export.activityGpx" | "export.activityFit" => {
+            r#"{"id":"i1"}"#
+        }
+        "export.routeGpx" | "export.routeFit" => r#"{"id":"g1","sport":"Ride"}"#,
+        "export.sectionGpx" | "export.sectionFit" => r#"{"id":"s1","sport":"Ride"}"#,
         "geo.route" | "geo.routeLatest" | "geo.routeAttempts" => r#"{"groupId":"g1"}"#,
         "geo.section" | "geo.sectionPasses" => r#"{"sectionId":"s1"}"#,
         "geo.sectionVersion" => r#"{"sectionId":"s1","version":1}"#,
@@ -669,6 +675,8 @@ fn sample_params(method: &str) -> &'static str {
         "section.detail" | "section.history" | "section.excluded" => r#"{"id":"s1"}"#,
         "section.performance" => r#"{"id":"s1","timeRangeDays":365}"#,
         "section.standing" => r#"{"id":"s1","timeRangeDays":365}"#,
+        "route.standing" => r#"{"id":"g1","timeRangeDays":365}"#,
+        "activity.preview" => r#"{"id":"r1"}"#,
         other => panic!("no sample ask for {other}"),
     }
 }
@@ -883,6 +891,10 @@ fn every_listed_method_answers_a_well_formed_ask() {
         )
         .expect("a live session for the live edit ask");
     for method in METHODS {
+        if phone_kind(method.name).is_some() {
+            // Held for the app, which answers it; `phone_ask` tests drive them.
+            continue;
+        }
         if is_spool(method.name) {
             // Answered without the engine; `service.rs` drives them through the gate.
             continue;
@@ -3015,6 +3027,227 @@ fn the_track_is_the_line_the_phone_fetches() {
     assert_eq!(got["result"]["text"], crate::basemap::line_feature(&points));
 }
 
+/// Scenario: a ride ends at the door with a 100 m export privacy radius set.
+/// Expected behaviour: the browser's GPX answer holds none of the door points,
+/// one elevation per point, and the bytes the phone's own share is made from.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_gpx_the_browser_saves_is_trimmed_and_is_the_phones_file() {
+    let mut engine = engine_with_rides();
+    let door = crate::GpsPoint::new(46.2333, 7.36);
+    let points: Vec<crate::GpsPoint> = [0.0, 0.0001, 0.0002, 0.1, 0.2, 0.0001]
+        .iter()
+        .enumerate()
+        .map(|(i, step)| crate::GpsPoint {
+            latitude: door.latitude + step,
+            elevation: Some(400.0 + i as f64),
+            ..door
+        })
+        .collect();
+    engine
+        .add_activity("i1".into(), points, "Ride".into())
+        .expect("track");
+    for (key, value) in [
+        ("__export_home_lat", "46.2333"),
+        ("__export_home_lng", "7.36"),
+        ("__export_privacy_radius_m", "100"),
+    ] {
+        engine.set_setting(key, value).expect("setting");
+    }
+
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"export.activityGpx","params":{"id":"i1"}}"#,
+    );
+
+    assert_eq!(got["result"]["outcome"], "ready", "{got}");
+    let content = got["result"]["file"]["content"].as_str().expect("content");
+    assert_eq!(content.matches("<trkpt").count(), 2, "{content}");
+    assert_eq!(content.matches("<ele>").count(), 2, "{content}");
+    let phone = match crate::persistence::export::activity_gpx_file_from(&engine.db, "i1") {
+        Ok(crate::persistence::export::ActivityGpx::Ready(file)) => file,
+        other => panic!("{other:?}"),
+    };
+    let without_stamp = |gpx: &str| {
+        gpx.lines()
+            .filter(|l| !l.contains("<desc>Exported"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(without_stamp(content), without_stamp(&phone.content));
+    assert_eq!(got["result"]["file"]["filename"], phone.filename);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_browser_is_told_no_track_from_a_trimmed_away_track() {
+    let engine = engine_with_rides();
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"export.activityGpx","params":{"id":"i2"}}"#,
+    );
+    assert_eq!(got["result"]["outcome"], "noTrack", "{got}");
+    assert!(got["result"].get("file").is_none());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_browser_is_told_an_activity_with_no_rows_has_no_fit_file() {
+    let engine = engine_with_rides();
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"export.activityFit","params":{"id":"no-such-ride"}}"#,
+    );
+    assert_eq!(got["result"]["outcome"], "noRows", "{got}");
+    assert!(got["result"].get("file").is_none());
+}
+
+/// The GPX text with its export stamp line left out, which carries the time the file was made.
+fn without_export_stamp(gpx: &str) -> String {
+    gpx.lines()
+        .filter(|l| !l.contains("<desc>Exported"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Expected behaviour: the route and section GPX the browser saves is the file the phone's share
+/// writes for the same line and sport, with or without a sport.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_route_and_section_gpx_the_browser_saves_is_the_phones_file() {
+    use crate::persistence::export::{route_gpx_file_from, section_gpx_file_from};
+
+    let engine = engine_with_a_route_and_a_section();
+    for (method, id, sport) in [
+        ("export.routeGpx", "g1", Some("Ride")),
+        ("export.routeGpx", "g1", None),
+        ("export.sectionGpx", "s1", Some("Ride")),
+        ("export.sectionGpx", "s1", None),
+    ] {
+        let params = match sport {
+            Some(sport) => format!(r#"{{"id":"{id}","sport":"{sport}"}}"#),
+            None => format!(r#"{{"id":"{id}"}}"#),
+        };
+        let got = reply(
+            &engine,
+            &format!(r#"{{"id":1,"method":"{method}","params":{params}}}"#),
+        );
+        let phone = if method == "export.routeGpx" {
+            route_gpx_file_from(&engine.db, id, sport)
+        } else {
+            section_gpx_file_from(&engine.db, id, sport)
+        }
+        .expect("the phone's writer")
+        .unwrap_or_else(|| panic!("{method} {id}: the phone wrote no file"));
+
+        let content = got["result"]["file"]["content"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{method} answered {got}"));
+        assert_eq!(
+            without_export_stamp(content),
+            without_export_stamp(&phone.content),
+            "{method} {id} {sport:?}"
+        );
+        assert_eq!(
+            got["result"]["file"]["filename"], phone.filename,
+            "{method}"
+        );
+    }
+}
+
+/// Expected behaviour: the route and section FIT the browser saves is the course the phone's share
+/// writes, carrying the same points. The course's start is the wall clock, so the bytes change
+/// from one second to the next and the points are compared instead.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_route_and_section_fit_the_browser_saves_is_the_phones_course() {
+    use crate::fit::parse_fit_track;
+    use crate::persistence::export::{route_fit_course_from, section_fit_course_from};
+    use base64::Engine as _;
+
+    let engine = engine_with_a_route_and_a_section();
+    for (method, id) in [("export.routeFit", "g1"), ("export.sectionFit", "s1")] {
+        let got = reply(
+            &engine,
+            &format!(r#"{{"id":1,"method":"{method}","params":{{"id":"{id}","sport":"Ride"}}}}"#),
+        );
+        let phone = if method == "export.routeFit" {
+            route_fit_course_from(&engine.db, id, Some("Ride"))
+        } else {
+            section_fit_course_from(&engine.db, id, Some("Ride"))
+        }
+        .expect("the phone's writer")
+        .unwrap_or_else(|| panic!("{method} {id}: the phone wrote no course"));
+
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                got["result"]["file"]["content"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{method} answered {got}")),
+            )
+            .expect("base64 FIT bytes");
+        assert_eq!(
+            got["result"]["file"]["filename"], phone.filename,
+            "{method}"
+        );
+        let track = parse_fit_track(&bytes).expect("a FIT course");
+        assert!(!track.is_empty(), "{method} carries no points");
+        assert_eq!(
+            track,
+            parse_fit_track(&phone.content).expect("the phone's course"),
+            "{method}"
+        );
+    }
+}
+
+/// Expected behaviour: a route or section that is not in the library is an error for each export,
+/// and a section with no stored line has no file to save and answers null rather than an error.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_unknown_route_or_section_is_an_error_and_an_empty_line_has_no_file() {
+    let engine = engine_with_a_route_and_a_section();
+    for (method, error) in [
+        ("export.routeGpx", "unknown route"),
+        ("export.routeFit", "unknown route"),
+        ("export.sectionGpx", "unknown section"),
+        ("export.sectionFit", "unknown section"),
+    ] {
+        let got = reply(
+            &engine,
+            &format!(r#"{{"id":1,"method":"{method}","params":{{"id":"nope"}}}}"#),
+        );
+        assert!(
+            got.get("result").is_none(),
+            "{method} answered {got} for an unknown id"
+        );
+        assert!(
+            got["error"].as_str().unwrap_or_default().contains(error),
+            "{method} answered {got}"
+        );
+    }
+
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                distance_meters, disabled, version, source_activity_id)
+             VALUES ('s2', 'auto', 'Empty line', 'Ride', '[]', 0.0, 0, 1, NULL)",
+            [],
+        )
+        .expect("section");
+    for method in ["export.sectionGpx", "export.sectionFit"] {
+        let got = reply(
+            &engine,
+            &format!(r#"{{"id":1,"method":"{method}","params":{{"id":"s2","sport":"Ride"}}}}"#),
+        );
+        assert_eq!(
+            got["result"]["file"],
+            Value::Null,
+            "{method} answered {got}"
+        );
+    }
+}
+
 fn geo_text(engine: &PersistentEngine, method: &str, params: &str) -> String {
     let got = reply(
         engine,
@@ -3976,6 +4209,9 @@ fn each_edit_announces_the_channel_a_screen_re_reads() {
     ] {
         let request = format!(r#"{{"id":1,"method":"{method}","params":{params}}}"#);
         answer_write(&mut engine, BROWSER, &request).announce();
+        // Identical announcements queued in one batch are coalesced, so each
+        // write is delivered before the next or a loaded run sees one of two.
+        crate::objects::observer::flush();
     }
     let events = recorder.events();
     set_observer(None);
@@ -5476,6 +5712,124 @@ fn a_section_nobody_has_ridden_answers_its_own_fields_and_an_unknown_id_is_an_er
             r#"{"id":"nope","timeRangeDays":365}"#
         )
         .contains("unknown section")
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_activity_preview_is_its_figures_sections_route_and_a_bounded_profile_in_one_call() {
+    let mut engine = engine_with_a_route_and_a_section();
+    let hill: Vec<crate::GpsPoint> = (0..1000)
+        .map(|i| crate::GpsPoint {
+            latitude: 46.0 + f64::from(i) * 0.0001,
+            longitude: 7.0,
+            elevation: Some(400.0 + f64::from(i)),
+        })
+        .collect();
+    engine
+        .add_activity("hill".into(), hill, "Ride".into())
+        .expect("activity");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                elapsed_time, elevation_gain, sport_type)
+             VALUES ('hill', 'Hill', 1700000000, 5000.0, 1200, 1300, 999.0, 'Ride')",
+            [],
+        )
+        .expect("metrics");
+    engine
+        .db
+        .execute_batch(
+            "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction, excluded)
+             VALUES ('g1', 'r1', 100.0, 'same', 0), ('g1', 'r2', 100.0, 'same', 0)",
+        )
+        .expect("matches");
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET moving_time = 400 WHERE activity_id = 'r2'",
+            [],
+        )
+        .expect("a slower second outing");
+    let got = result_of(&engine, "activity.preview", r#"{"id":"r1"}"#);
+    assert_eq!(got["id"], "r1");
+    assert_eq!(got["name"], "Loop r1");
+    assert_eq!(got["sportType"], "Ride");
+    assert_eq!(got["distanceMeters"], 1000.0);
+    assert_eq!(got["movingTimeSecs"], 300.0);
+
+    let detail = result_of(&engine, "activity.detail", r#"{"id":"r1"}"#);
+    let encountered: Vec<&Value> = detail["encounters"]
+        .as_array()
+        .expect("encounters")
+        .iter()
+        .map(|e| &e["sectionId"])
+        .collect();
+    let previewed: Vec<&Value> = got["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .map(|s| &s["id"])
+        .collect();
+    assert!(!previewed.is_empty());
+    assert_eq!(previewed, encountered);
+    assert_eq!(got["sections"][0]["name"], "Lake climb");
+    assert_eq!(got["sections"][0]["lapTimeSecs"], 200.0);
+
+    assert_eq!(got["route"]["id"], "g1");
+    assert_eq!(got["route"]["rank"], 1);
+    assert_eq!(got["route"]["attempts"], 2);
+
+    let tall = result_of(&engine, "activity.preview", r#"{"id":"hill"}"#);
+    let profile = tall["profile"].as_array().expect("profile");
+    assert_eq!(profile.len(), 200);
+    assert_eq!(profile[0], 400.0);
+    assert_eq!(profile[199], 1399.0);
+    assert!(tall["track"].as_str().is_some_and(|t| !t.is_empty()));
+
+    let flat = result_of(&engine, "activity.preview", r#"{"id":"r2"}"#);
+    assert_eq!(flat["profile"], json!([]));
+    assert_eq!(flat["route"]["rank"], 2);
+    assert!(error_of(&engine, "activity.preview", r#"{"id":"nope"}"#).contains("unknown activity"));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_route_standing_agrees_with_the_route_performance_it_summarises() {
+    let engine = engine_with_a_route_and_a_section();
+    let standing = result_of(
+        &engine,
+        "route.standing",
+        r#"{"id":"g1","timeRangeDays":36500}"#,
+    );
+    let whole = result_of(
+        &engine,
+        "route.performance",
+        r#"{"id":"g1","timeRangeDays":36500}"#,
+    );
+    let best = &whole["performances"]["bestForwardRecord"];
+    assert!(!best.is_null());
+    assert_eq!(standing["id"], "g1");
+    assert_eq!(
+        standing["best"]["forward"]["activityId"],
+        best["activityId"]
+    );
+    assert_eq!(standing["best"]["forward"]["timeSecs"], best["bestTime"]);
+    assert_eq!(
+        standing["attempts"].as_u64(),
+        whole["performances"]["forwardStats"]["count"].as_u64()
+    );
+    assert_eq!(standing["attempts"], 2);
+    assert_eq!(standing["recent"].as_array().map(Vec::len), Some(1));
+    assert!(standing["trend"]["forward"]["count"].as_u64().is_some());
+    assert!(
+        error_of(
+            &engine,
+            "route.standing",
+            r#"{"id":"nope","timeRangeDays":365}"#
+        )
+        .contains("unknown route")
     );
 }
 

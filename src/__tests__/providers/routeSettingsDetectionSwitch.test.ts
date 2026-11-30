@@ -94,8 +94,7 @@ describe('loading the saved detection switch', () => {
 
   it.each([
     [false, undefined, '0'],
-    [false, '1', '0'],
-    [true, '0', '1'],
+    [true, undefined, '1'],
   ])('reconciles enabled=%s with engine value %s', async (enabled, stored, expected) => {
     jest.mocked(getSetting).mockResolvedValue(JSON.stringify({ enabled }));
     mockEngine.getSetting.mockReturnValue(stored);
@@ -105,6 +104,16 @@ describe('loading the saved detection switch', () => {
     expect(mockEngine.setSetting).toHaveBeenCalledWith(DETECTION_KEY, expected);
     expect(isRouteMatchingEnabled()).toBe(enabled);
     expect(mockEngine.triggerRefresh).not.toHaveBeenCalled();
+  });
+
+  it('adopts an engine value that disagrees with the stored copy instead of overwriting it', async () => {
+    jest.mocked(getSetting).mockResolvedValue(JSON.stringify({ enabled: true }));
+    mockEngine.getSetting.mockReturnValue('0');
+
+    await initialiseRouteSettings();
+
+    expect(mockEngine.setSetting).not.toHaveBeenCalled();
+    expect(isRouteMatchingEnabled()).toBe(false);
   });
 
   vaultIt('does not rewrite an engine value already in agreement on repeated loads', async () => {

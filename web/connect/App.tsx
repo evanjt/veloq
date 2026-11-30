@@ -24,7 +24,7 @@ import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
 import { LinkBanner, PairPane, UpdatePane } from './shell/StatePanes';
 import { TopBar } from './shell/TopBar';
-import { ToastProvider } from './ui';
+import { ShellFrame, ToastProvider } from './ui';
 import { useTranslation } from 'react-i18next';
 
 function subscribeToHash(listener: () => void) {
@@ -200,28 +200,36 @@ function Shell({
   const name = named?.route === address ? named.name : null;
 
   return (
-    <div id="shell" data-sidebar={page ? (collapsed ? 'collapsed' : 'expanded') : 'none'}>
-      <a className="skip-link" href="#content" onClick={skipToContent}>
-        {t('connectPage.nav.skipToContent')}
-      </a>
-      <TopBar
-        session={session}
-        state={state}
-        failed={snapshot.failed}
-        since={snapshot.connectedSince}
-        page={page}
-        name={name}
-        connected={connected}
-        pairing={pairing}
-        onLanguage={onLanguage}
-        theme={theme}
-        onTheme={chooseTheme}
-        onPalette={() => setPaletteOpen(true)}
-        shortcuts={singleKeys}
-        onShortcuts={setSingleKeys}
-      />
-      {page ? <Sidebar current={page.nav} collapsed={collapsed} onToggle={toggleSidebar} /> : null}
-      <main id="content" tabIndex={-1}>
+    <ShellFrame
+      collapsed={collapsed}
+      before={
+        <a className="skip-link" href="#content" onClick={skipToContent}>
+          {t('connectPage.nav.skipToContent')}
+        </a>
+      }
+      header={
+        <TopBar
+          session={session}
+          state={state}
+          failed={snapshot.failed}
+          since={snapshot.connectedSince}
+          page={page}
+          name={name}
+          connected={connected}
+          pairing={pairing}
+          onLanguage={onLanguage}
+          theme={theme}
+          onTheme={chooseTheme}
+          onPalette={() => setPaletteOpen(true)}
+          shortcuts={singleKeys}
+          onShortcuts={setSingleKeys}
+        />
+      }
+      navbar={
+        page ? <Sidebar current={page.nav} collapsed={collapsed} onToggle={toggleSidebar} /> : null
+      }
+    >
+      <div id="content" tabIndex={-1}>
         {snapshot.failed ? (
           <p className="notice" role="status">
             {t('connectPage.unsupported')}
@@ -255,7 +263,7 @@ function Shell({
             actions={paletteActions}
           />
         ) : null}
-      </main>
-    </div>
+      </div>
+    </ShellFrame>
   );
 }

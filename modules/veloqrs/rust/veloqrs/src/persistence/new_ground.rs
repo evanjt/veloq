@@ -151,7 +151,7 @@ pub(crate) fn store(
     if validity.generation != measured_at {
         return Ok(false);
     }
-    super::climb_bests::in_write_txn(conn, |conn| {
+    super::climb_bests::in_connection_write_txn(conn, |conn| {
         conn.execute("DELETE FROM activity_new_ground", [])?;
         let mut insert = conn.prepare_cached(
             "INSERT INTO activity_new_ground (activity_id, tiles, new_tiles)

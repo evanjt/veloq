@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 
 import {
   FITNESS_SPORTS,
+  fitnessControls,
+  fitnessTabFor,
   dotsOnDay,
   decouplingRows,
   formText,
@@ -54,6 +56,7 @@ import {
   SegmentedControl,
   StatStrip,
   StatTile,
+  type StatDelta,
   Tabs,
   type Column,
 } from '../ui';
@@ -224,9 +227,9 @@ function WellnessLanes({ data, at, onAt }: { data: Wellness } & Crosshair) {
   } as const;
   return (
     <Lanes
-      xs={dates.map((_, i) => i)}
-      xKind="number"
-      xFormat={(i) => dates[Math.round(i)] ?? ''}
+      xs={dates.map((date) => Date.parse(date))}
+      xKind="time"
+      xFormat={(time) => new Date(time).toISOString().slice(0, 10)}
       xTitle={t('connectPage.fitness.axisDate')}
       lanes={lanes.map((lane) => ({ key: lane.key, ...meta[lane.key], values: lane.values }))}
       at={at}
@@ -274,6 +277,7 @@ function ZonesPanel({ data }: { data: Zones }) {
   const names = data.seconds.map(
     (_, i) => data.names[i] ?? t('connectPage.fitness.zone', { n: i + 1 })
   );
+  const total = data.seconds.reduce((sum, seconds) => sum + seconds, 0);
   return (
     <Chart
       kind="stacked"
@@ -283,7 +287,9 @@ function ZonesPanel({ data }: { data: Zones }) {
         colour: zoneColour(at + 1),
         values: data.seconds.map((_, i) => (i === at ? seconds / 3600 : null)),
       }))}
-      format={(hours) => `${plainNumber(hours)} h`}
+      format={(hours) =>
+        `${plainNumber(hours)} h · ${Math.round((hours * 3600 * 100) / (total || 1))}%`
+      }
       label={t('connectPage.fitness.powerZones')}
       xTitle={t('connectPage.fitness.axisZone')}
       yTitle={`${t('connectPage.fitness.timeInZone')} (h)`}
@@ -460,6 +466,7 @@ function BestEffortsPanel({
   }));
   return (
     <DataTable
+      tableClassName="plain-table"
       label={t('connectPage.fitness.bestEfforts')}
       tableId="efforts"
       labels={labels}
@@ -481,7 +488,7 @@ function BestEffortsPanel({
   );
 }
 
-function ThresholdsPanel({ data }: { data: Screen }) {
+export function ThresholdsPanel({ data }: { data: Screen }) {
   const { t } = useTranslation();
   const facts: [string, string | null][] = [
     [
@@ -501,16 +508,22 @@ function ThresholdsPanel({ data }: { data: Screen }) {
     [t('connectPage.fitness.recentSwims'), String(data.sportMix.swims)],
   ];
   return (
-    <dl>
-      {facts
-        .filter(([, value]) => value !== null)
-        .map(([label, value]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </Fragment>
+    <table className="plain-table" aria-label={t('connectPage.fitness.thresholds')}>
+      <thead>
+        <tr>
+          <th scope="col">{t('connectPage.fitness.colThreshold')}</th>
+          <th scope="col">{t('connectPage.fitness.colValue')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {facts.map(([label, value]) => (
+          <tr key={label}>
+            <th scope="row">{label}</th>
+            <td>{value ?? t('connectPage.fitness.none')}</td>
+          </tr>
         ))}
-    </dl>
+      </tbody>
+    </table>
   );
 }
 
@@ -562,20 +575,47 @@ export function Tiles({ data }: { data: Wellness }) {
   const latest = data.days[at];
   if (!latest) return null;
   const one = (value: number | null) => (value === null ? '' : value.toFixed(1));
-  const tiles: [string, string][] = [
-    [t('connectPage.facts.fitness'), one(latest.ctl)],
-    [t('connectPage.fitness.fatigue'), one(latest.atl)],
-    [t('connectPage.facts.form'), formText(data.form[at] ?? null, data.formAsPercent)],
-    [t('connectPage.fitness.ramp'), one(latest.rampRate)],
+  const before = data.days[at - 7];
+  const change = (now: number | null | undefined, then: number | null | undefined) =>
+    now == null || then == null
+      ? undefined
+      : { change: now - then, label: t('connectPage.fitness.vsLastWeek') };
+  const form = data.form[at] ?? null;
+  const formBefore = data.form[at - 7] ?? null;
+  const tiles: [string, string, StatDelta | undefined][] = [
+    [t('connectPage.facts.fitness'), one(latest.ctl), change(latest.ctl, before?.ctl)],
+    [t('connectPage.fitness.fatigue'), one(latest.atl), change(latest.atl, before?.atl)],
+    [t('connectPage.facts.form'), formText(form, data.formAsPercent), change(form, formBefore)],
+    [
+      t('connectPage.fitness.ramp'),
+      one(latest.rampRate),
+      change(latest.rampRate, before?.rampRate),
+    ],
   ];
   return (
     <StatStrip id="fitness-tiles" label={t('connectPage.screens.fitness')}>
       {tiles
         .filter(([, value]) => value !== '')
-        .map(([label, value]) => (
-          <StatTile key={label} label={label} value={value} />
+        .map(([label, value, delta]) => (
+          <StatTile key={label} label={label} value={value} delta={delta} />
         ))}
     </StatStrip>
+  );
+}
+
+/** The latest day's form with the zone it falls in, for the overview's right rail. */
+export function FormNow({ data }: { data: Wellness }) {
+  const { t } = useTranslation();
+  const at = data.form.findLastIndex((value) => value !== null);
+  const zone = data.formZone[at] as FormZone | null | undefined;
+  if (at < 0 || !zone) return <EmptyState title={t('connectPage.fitness.noData')} />;
+  return (
+    <dl id="form-now">
+      <dt>{t('connectPage.facts.form')}</dt>
+      <dd>{formText(data.form[at] ?? null, data.formAsPercent)}</dd>
+      <dt>{t(`formZones.${zone}`)}</dt>
+      <dd>{data.days[at]?.date}</dd>
+    </dl>
   );
 }
 
@@ -729,6 +769,10 @@ function Calendar({
         const [first] = dotsOnDay(dots, date);
         if (first) onOpen(first);
       }}
+      legend={{
+        less: t('connectPage.fitness.calendarLess'),
+        more: t('connectPage.fitness.calendarMore'),
+      }}
       label={t('connectPage.fitness.calendar')}
       empty={t('connectPage.fitness.noCalendarDays')}
     />
@@ -784,6 +828,7 @@ export function MonthsTable({
   }));
   return (
     <DataTable
+      tableClassName="plain-table"
       label={t('connectPage.fitness.months')}
       tableId="months"
       labels={labels}
@@ -855,6 +900,7 @@ function Comparisons({ data }: { data: Screen }) {
   ];
   return (
     <DataTable
+      tableClassName="plain-table"
       label={t('connectPage.fitness.weekAndSeason')}
       tableId="comparisons"
       labels={labels}
@@ -919,6 +965,7 @@ export function FitnessPane({
   const held = panels.screen?.data as Screen | undefined;
   const open = held?.loadDots.find((dot) => dot.activityId === choices.open);
   const power = choices.sport === 'Ride';
+  const controls = fitnessControls(fitnessTabFor(route));
   const openActivity = (id: string) => onChoose({ ...choices, open: id });
   const card = (title: ReactNode, body: ReactNode, wide = false) => (
     <GridCell span={wide ? 2 : 1}>
@@ -941,50 +988,73 @@ export function FitnessPane({
   const overview = (
     <>
       <Slot<Wellness> slot="wellness" panels={panels} draw={(data) => <Tiles data={data} />} />
-      <PageGrid>
-        {card(
-          t('connectPage.fitness.fitnessFatigue'),
-          <Slot<Wellness>
-            slot="wellness"
-            part="chart"
-            panels={panels}
-            draw={(data) => <WellnessPanel data={data} at={wellnessAt} onAt={setWellnessAt} />}
-          />,
-          true
-        )}
-        {card(
-          t('connectPage.fitness.wellnessLanes'),
-          <Slot<Wellness>
-            slot="wellness"
-            part="lanes"
-            panels={panels}
-            draw={(data) => <WellnessLanes data={data} at={wellnessAt} onAt={setWellnessAt} />}
-          />,
-          true
-        )}
-        {card(
-          t('connectPage.fitness.activitiesByLoad'),
-          <Slot<Screen>
-            slot="screen"
-            part="dots"
-            panels={panels}
-            draw={(data) => (
-              <LoadDots
-                dots={data.loadDots}
-                trend={data.loadTrend}
-                open={choices.open}
-                onOpen={openActivity}
-              />
-            )}
-          />,
-          true
-        )}
-        {open ? (
-          <GridCell>
-            <OpenedDetail dot={open} onClose={() => onChoose({ ...choices, open: null })} />
-          </GridCell>
-        ) : null}
-      </PageGrid>
+      <div className="fitness-overview">
+        <div className="fitness-timeline" id="fitness-timeline">
+          {card(
+            t('connectPage.fitness.fitnessFatigue'),
+            <Slot<Wellness>
+              slot="wellness"
+              part="chart"
+              panels={panels}
+              draw={(data) => <WellnessPanel data={data} at={wellnessAt} onAt={setWellnessAt} />}
+            />
+          )}
+          {card(
+            t('connectPage.fitness.wellnessLanes'),
+            <Slot<Wellness>
+              slot="wellness"
+              part="lanes"
+              panels={panels}
+              draw={(data) => <WellnessLanes data={data} at={wellnessAt} onAt={setWellnessAt} />}
+            />
+          )}
+          {card(
+            t('connectPage.fitness.activitiesByLoad'),
+            <Slot<Screen>
+              slot="screen"
+              part="dots"
+              panels={panels}
+              draw={(data) => (
+                <LoadDots
+                  dots={data.loadDots}
+                  trend={data.loadTrend}
+                  open={choices.open}
+                  onOpen={openActivity}
+                />
+              )}
+            />
+          )}
+        </div>
+        <aside
+          className="fitness-rail"
+          id="fitness-rail"
+          aria-label={t('connectPage.facts.thisWeek')}
+        >
+          {card(
+            t('connectPage.facts.form'),
+            <Slot<Wellness>
+              slot="wellness"
+              part="form-now"
+              panels={panels}
+              draw={(data) => <FormNow data={data} />}
+            />
+          )}
+          {card(
+            t('connectPage.fitness.weekAndSeason'),
+            <Slot<Screen>
+              slot="screen"
+              part="comparisons"
+              panels={panels}
+              draw={(data) => <Comparisons data={data} />}
+            />
+          )}
+          {open ? (
+            <GridCell>
+              <OpenedDetail dot={open} onClose={() => onChoose({ ...choices, open: null })} />
+            </GridCell>
+          ) : null}
+        </aside>
+      </div>
     </>
   );
   const calendar = (
@@ -1111,22 +1181,26 @@ export function FitnessPane({
   return (
     <section id="fitness-page">
       <div className="toolbar">
-        <Choices
-          id="range"
-          label={t('connectPage.fitness.range')}
-          values={RANGES}
-          current={choices.range}
-          name={(n: number) => t('connectPage.fitness.days', { count: n })}
-          pick={(n: number) => onChoose({ ...choices, range: n })}
-        />
-        <Choices
-          id="sport"
-          label={t('connectPage.fitness.sport')}
-          values={FITNESS_SPORTS}
-          current={choices.sport}
-          name={(n: FitnessChoices['sport']) => t(`activityTypes.${n}`)}
-          pick={(n: string) => onChoose({ ...choices, sport: n as FitnessChoices['sport'] })}
-        />
+        {controls.range ? (
+          <Choices
+            id="range"
+            label={t('connectPage.fitness.range')}
+            values={RANGES}
+            current={choices.range}
+            name={(n: number) => t('connectPage.fitness.days', { count: n })}
+            pick={(n: number) => onChoose({ ...choices, range: n })}
+          />
+        ) : null}
+        {controls.sport ? (
+          <Choices
+            id="sport"
+            label={t('connectPage.fitness.sport')}
+            values={FITNESS_SPORTS}
+            current={choices.sport}
+            name={(n: FitnessChoices['sport']) => t(`activityTypes.${n}`)}
+            pick={(n: string) => onChoose({ ...choices, sport: n as FitnessChoices['sport'] })}
+          />
+        ) : null}
       </div>
       <Tabs
         label={t('connectPage.screens.fitness')}

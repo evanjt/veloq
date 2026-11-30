@@ -151,6 +151,24 @@ it('copies a whole database copy that has no sidecar under its own name', async 
   expect(privateBackups()).toEqual([]);
 });
 
+it('copies a sealed record under its own name as opaque bytes, and the directory goes', async () => {
+  const SEALED = 'veloq-backup-2026-03-01-073005.sealed';
+  mockFiles.set(`${BACKUPS}${SEALED}`, 'bytes');
+  mockFiles.set(
+    `${BACKUPS}${SEALED}.meta.json`,
+    JSON.stringify({ id: SEALED, timestamp: '2026-03-01T07:30:05.000Z', sizeBytes: 5 })
+  );
+
+  await moveOlderBackupsToSharedFolder();
+
+  expect(mockShared.get(SEALED)).toEqual({
+    from: `/docs/backups/${SEALED}`,
+    mimeType: 'application/octet-stream',
+    size: 5,
+  });
+  expect(privateBackups()).toEqual([]);
+});
+
 it('copies a record zip whose sidecar is missing or unreadable, and the directory goes', async () => {
   mockFiles.clear();
   mockFiles.set(`${BACKUPS}${ZIP_OLD}`, 'bytes');

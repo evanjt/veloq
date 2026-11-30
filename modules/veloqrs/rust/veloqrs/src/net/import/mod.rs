@@ -195,11 +195,6 @@ pub fn cancel() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-/// [`import_with`] for a caller that wants the walk and nothing more.
-pub fn import_collection(install: u64, path: &Path) -> Result<Progress, Halt> {
-    import_with(install, path, &CANCEL, |_| {}).map_err(|(halt, _)| halt)
-}
-
 /// Import the collection at `path`, calling `after_file` with the progress
 /// after each entry. Stops when `cancel` is set, before the next entry.
 ///

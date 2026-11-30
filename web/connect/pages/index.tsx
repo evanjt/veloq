@@ -9,6 +9,7 @@ import { MapPage } from './Map';
 import { ActivityRoute } from './ActivityPage';
 import { FitnessPage, InsightsPage } from './Dashboard';
 import { ExercisePage } from './Exercise';
+import { ComparePage } from './ComparePage';
 import { FeedPage } from './Feed';
 import { LivePage } from './LivePage';
 import { RecordingPage } from './Recording';
@@ -47,6 +48,7 @@ function SectionsRoute(props: PageProps) {
 export const PAGES: Record<PageKey, ComponentType<PageProps>> = {
   feed: FeedPage,
   activity: ActivityRoute,
+  compare: ComparePage,
   map: MapPage,
   routes: RoutesPage,
   sections: SectionsRoute,

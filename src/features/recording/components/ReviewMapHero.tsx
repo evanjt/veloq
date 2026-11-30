@@ -18,7 +18,7 @@ interface ReviewMapHeroProps {
    */
   mapTrimStart: number;
   mapTrimEnd: number;
-  totalDuration: number;
+  movingSecondsAt: (index: number) => number;
   totalPoints: number;
   onTrimChange: (startIdx: number, endIdx: number) => void;
   onTrimCommit: (startIdx: number, endIdx: number) => void;
@@ -33,7 +33,7 @@ function ReviewMapHeroInner({
   trimEnd,
   mapTrimStart,
   mapTrimEnd,
-  totalDuration,
+  movingSecondsAt,
   totalPoints,
   onTrimChange,
   onTrimCommit,
@@ -61,7 +61,7 @@ function ReviewMapHeroInner({
       {canTrim ? (
         <View testID="review-trim" style={styles.trimOverlay} onLayout={handleTrimLayout}>
           <TrimSlider
-            totalDuration={totalDuration}
+            movingSecondsAt={movingSecondsAt}
             totalPoints={totalPoints}
             startIdx={trimStart}
             endIdx={trimEnd}

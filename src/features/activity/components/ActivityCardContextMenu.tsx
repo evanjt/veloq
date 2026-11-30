@@ -8,6 +8,7 @@ import { type MapStyleType, resolveTerrain3D } from '@/features/maps';
 import { useMapPreviewCoordinates } from '../hooks/useMapPreviewCoordinates';
 import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
+import { terrain3DModeFor } from '../lib/terrain3DModeFor';
 import {
   ContextMenu,
   contextMenuHoldIsNative,
@@ -98,7 +99,7 @@ export function ActivityCardContextMenu({
   const is3DOn = useTerrain3DShown(
     activity,
     hasMap && (visible || contextMenuHoldIsNative()),
-    getTerrain3DMode(sport, activity.id),
+    terrain3DModeFor(getTerrain3DMode, activity),
     getActivityCamera(activity.id) ?? null
   );
 

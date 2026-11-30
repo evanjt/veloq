@@ -49,7 +49,7 @@ export type LanesProps = {
   /** The shared x value of every sample, which do not decrease: metres, or seconds. */
   xs: readonly number[];
   /** A number axis ticks on round values; a duration axis on whole minutes and hours. */
-  xKind: 'number' | 'duration';
+  xKind: 'number' | 'time' | 'duration';
   /** Writes an x value for a tick and the readout's heading. */
   xFormat: (value: number) => string;
   xTitle: string;

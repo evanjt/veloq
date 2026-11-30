@@ -117,12 +117,12 @@ const CASES: Case[] = [
 const chromium = findChromium();
 const describeWithChromium = chromium ? describe : describe.skip;
 
-const countText = `(document.querySelector('.ui-filter-count')?.textContent ?? null)`;
+const countText = `(document.querySelector('[data-kit=filter-count]')?.textContent ?? null)`;
 const rowCount = (selector: string) =>
   `document.querySelectorAll(${JSON.stringify(selector)}).length`;
 
 const typeInto = (text: string) => `(() => {
-  const input = document.querySelector('.ui-list-filter input');
+  const input = document.querySelector('[data-kit=list-filter] input');
   input.focus();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -169,12 +169,12 @@ describeWithChromium('the filter in a list toolbar', () => {
       // The filter is a search landmark inside the table's own toolbar.
       expect(
         await connect.evaluate(
-          `document.querySelector('.ui-table-bar [role="search"] input[type="search"]') !== null`
+          `document.querySelector('[data-kit=table-bar] [role="search"] input[type="search"]') !== null`
         )
       ).toBe(true);
       expect(
         await connect.evaluate(
-          `document.querySelector('.ui-filter-count').getAttribute('aria-live')`
+          `document.querySelector('[data-kit=filter-count]').getAttribute('aria-live')`
         )
       ).toBe('polite');
 
@@ -198,12 +198,12 @@ describeWithChromium('the filter in a list toolbar', () => {
         `(() => { try { return window.__beforeReload === undefined && ${countText} === ${JSON.stringify(narrowed)}; } catch { return false; } })()`,
         TIMEOUT_MS
       );
-      expect(await connect.evaluate(`document.querySelector('.ui-list-filter input').value`)).toBe(
-        text
-      );
+      expect(
+        await connect.evaluate(`document.querySelector('[data-kit=list-filter] input').value`)
+      ).toBe(text);
       expect(await connect.evaluate<number>(rowCount(rows))).toBe(left);
 
-      await connect.evaluate(`document.querySelector('.ui-list-filter button').click()`);
+      await connect.evaluate(`document.querySelector('[data-kit=list-filter] button').click()`);
       await connect.until(`${countText} === ${JSON.stringify(`${total} of ${total}`)}`, TIMEOUT_MS);
       expect(await connect.evaluate<string>('location.hash')).not.toContain('q=');
       expect(await connect.evaluate<number>(rowCount(rows))).toBe(held);
@@ -223,7 +223,7 @@ describeWithChromium('the filter in a list toolbar', () => {
       await connect.until(`${countText} === '0 of ${ROUTE_NAMES.length}'`, TIMEOUT_MS);
       expect(await connect.evaluate<number>(rowCount('#routes-list tbody tr[data-row]'))).toBe(0);
       expect(
-        await connect.evaluate(`document.querySelector('.ui-list-filter button') !== null`)
+        await connect.evaluate(`document.querySelector('[data-kit=list-filter] button') !== null`)
       ).toBe(true);
     },
     TIMEOUT_MS

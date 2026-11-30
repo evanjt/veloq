@@ -66,7 +66,7 @@ async function setup(props: { startIdx?: number; endIdx?: number; totalPoints?: 
   const onTrimCommit = jest.fn();
   const view = await render(
     <TrimSlider
-      totalDuration={1000}
+      movingSecondsAt={(i) => i}
       totalPoints={props.totalPoints ?? TOTAL_POINTS}
       startIdx={props.startIdx ?? 100}
       endIdx={props.endIdx ?? 900}

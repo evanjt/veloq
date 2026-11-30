@@ -15,10 +15,8 @@ import {
   type CandidateLine,
 } from './sectionLayers';
 import type { Handle } from '../sectionBounds';
+import { isDarkScheme } from '../appearance';
 import { baseForScheme, type PageBase } from './style';
-
-const prefersDark = () =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 
 /** Ends dragged on the map: where they are, what they are called, and who hears them move. */
 export type BoundsEditor = {
@@ -50,7 +48,7 @@ export function SectionMap(props: {
   editor?: BoundsEditor | null;
 }) {
   const { queries, id } = props;
-  const [base] = useState<PageBase>(() => baseForScheme(prefersDark()));
+  const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
   const [fit, setFit] = useState<{ id: string; bounds: maplibregl.Bounds } | null>(null);
 
   useEffect(() => {

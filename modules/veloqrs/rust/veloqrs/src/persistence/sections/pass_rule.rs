@@ -167,7 +167,10 @@ impl PersistentEngine {
             complete = false;
         }
         if !ids.is_empty() {
+            // The indicator pass judges a record on measured coverage, and
+            // the rematch wrote its rows unmeasured.
             let indicators = guarded_write(install, || {
+                self.backfill_section_coverage();
                 self.recompute_activity_indicators()
                     .map_err(|e| e.to_string())
             });

@@ -10,18 +10,32 @@
 // One keyboard model serves both: the table is the one tab stop, j and k, the
 // arrows, Home and End move the active row, Enter opens it, Space or x toggles
 // it, Escape clears the selection. A bar offers the bulk actions while rows are
-// selected. A column chooser keeps what a browser hid, per table. Past
+// selected. A column chooser keeps what a browser hid, per table, and a handle on each header
+// resizes its column, the width kept per table too. With `rowActions` a right-click on a row
+// opens a menu of that row's actions and the bulk actions, acting on the whole selection when
+// the row is in it. With `preview` the focused row fills a slot beside the table. Past
 // `VIRTUALISE_PAST` rows only the rows in view are mounted, by the height of a
 // rendered row.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 
+import { UnstyledButton } from '@mantine/core';
+
+import { browserStorage, clampWidth, dividerKey, draggedWidth } from './behaviour';
+import { Button } from './Button';
 import { ListFilter, type ListFilterProps } from './ListFilter';
+import { ContextMenu, type MenuItem } from './Menu';
 import {
+  COLUMN_KEY_STEP,
+  DEFAULT_VIEWPORT,
   keepPresent,
+  MAX_COLUMN_WIDTH,
+  menuTargets,
+  MIN_COLUMN_WIDTH,
   moveActive,
   NO_SELECTION,
+  readWidths,
   ROW_HEIGHT,
   rowIntent,
   scrollToRow,
@@ -31,6 +45,7 @@ import {
   toggleColumn,
   visibleWindow,
   writeHidden,
+  writeWidths,
   type RowAction,
   type RowSelection,
   type TableStorage,
@@ -77,6 +92,10 @@ export type TableLabels = {
   columns: string;
   /** The name of a row's checkbox. */
   selectRow?: string;
+  /** The name of a column's resize handle, given the column's name. */
+  resizeColumn?: (column: string) => string;
+  /** The name of the right-click menu on a row. */
+  rowMenu?: string;
 };
 
 /** The longest formatted value of each numeric column, in characters, so a window of rows never resizes it. */
@@ -113,12 +132,11 @@ function plainText(content: ReactNode): string | undefined {
   return typeof content === 'string' || typeof content === 'number' ? String(content) : undefined;
 }
 
-function browserStorage(): TableStorage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+/** The inline size of a column the browser resized; none leaves the stylesheet's own. */
+function sizeStyle(width: number | undefined): CSSProperties | undefined {
+  return width === undefined
+    ? undefined
+    : { width: `${width}px`, minWidth: `${width}px`, maxWidth: `${width}px` };
 }
 
 function navigateTo(href: string) {
@@ -133,6 +151,10 @@ function onControl(target: EventTarget | null): boolean {
 
 export function DataTable<Row>(props: {
   label: string;
+  /** A class the page names for its own layout rules, on the frame round the table. */
+  className?: string;
+  /** A class the page names for its own cell rules, on the table itself. */
+  tableClassName?: string;
   /** A leading cell on every row, before the first column; it has no sort and no chooser entry. */
   marker?: { header: ReactNode; cell: (row: Row) => ReactNode };
   /** Extra attributes for a row, such as `data-` hooks the page styles by. */
@@ -148,6 +170,11 @@ export function DataTable<Row>(props: {
   /** Called for a click that selects or is not a navigation; not for one that opens the row. */
   onRowClick?: (row: Row, event: MouseEvent) => void;
   onRowHover?: (row: Row | null) => void;
+  /**
+   * The key of a row a map or chart is pointing at. The row is marked `data-lit` and, when it
+   * is out of view, scrolled to and mounted.
+   */
+  litKey?: string | null;
   /**
    * What a row does: `open` navigates to its `href`, `select` selects it. A table where
    * rows lead to a page passes `open`.
@@ -169,6 +196,16 @@ export function DataTable<Row>(props: {
    */
   selectedKeys?: readonly string[];
   bulkActions?: readonly BulkAction<Row>[];
+  /**
+   * The actions of one row, shown in a right-click menu on it above the bulk actions. Giving
+   * this turns the menu on; the bulk actions then run on the selection when the row is in it.
+   */
+  rowActions?: (row: Row) => readonly MenuItem[];
+  /**
+   * A slot beside the table that the page fills with the focused row, or null when none is
+   * focused. The arrow keys, a click and a right-click all move the focus.
+   */
+  preview?: { label: string; render: (row: Row | null) => ReactNode };
   onSelectionChange?: (rows: readonly Row[]) => void;
   /** Names the table for the column chooser's kept choice; without it the chooser is off. */
   tableId?: string;
@@ -178,6 +215,10 @@ export function DataTable<Row>(props: {
    * the toolbar's row count, and the toolbar stays while the filter leaves no rows.
    */
   filter?: ListFilterProps;
+  /** Controls the page puts in the toolbar, after the filter, so the list has one bar. */
+  toolbar?: ReactNode;
+  /** A one-line toolbar and a shorter header row, for a page whose list is the page. */
+  dense?: boolean;
   storage?: TableStorage | null;
 }) {
   const { rows, columns } = props;
@@ -185,6 +226,13 @@ export function DataTable<Row>(props: {
   const [hidden, setHidden] = useState<string[]>(() =>
     initialHidden(storage, props.tableId, columns)
   );
+  const [sizes, setSizes] = useState<Record<string, number>>(() =>
+    props.tableId ? readWidths(storage, props.tableId) : {}
+  );
+  const [measured, setMeasured] = useState<Record<string, number>>({});
+  const [drag, setDrag] = useState<{ key: string; x: number; width: number } | null>(null);
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const menuTarget = useRef<string | null>(null);
   const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
   const indexOfKey = (key: string | null | undefined): number | null => {
     if (key === undefined || key === null) return null;
@@ -203,7 +251,7 @@ export function DataTable<Row>(props: {
   const opens = action === 'open';
   const interactive =
     opens ||
-    Boolean(props.selectable || props.onOpen || props.onRowClick) ||
+    Boolean(props.selectable || props.onOpen || props.onRowClick || props.rowActions) ||
     props.isSelected !== undefined ||
     props.selectedKey !== undefined;
   const navigate = props.onNavigate ?? navigateTo;
@@ -241,6 +289,22 @@ export function DataTable<Row>(props: {
 
   const { start, end } = visibleWindow(rows.length, scrollTop, viewport, rowHeight);
   const virtual = rows.length > end - start;
+
+  // A row pointed at from outside is brought into the window; one already in it stays put.
+  const [syncedLit, setSyncedLit] = useState(props.litKey);
+  if (props.litKey !== syncedLit) {
+    setSyncedLit(props.litKey);
+    const at = indexOfKey(props.litKey);
+    if (at !== null && virtual && (at < start || at >= end)) {
+      // The header is about a row tall; the measured viewport is state, set once the box has rendered.
+      const next = scrollToRow(at, scrollTop, viewport ?? DEFAULT_VIEWPORT, rowHeight, rowHeight);
+      setScrollTop(next);
+    }
+  }
+  useEffect(() => {
+    const box = scroller.current;
+    if (box && box.scrollTop !== scrollTop) box.scrollTop = scrollTop;
+  }, [scrollTop]);
 
   const choose = (next: RowSelection) => {
     setSelection(next);
@@ -304,6 +368,95 @@ export function DataTable<Row>(props: {
     if (props.tableId) writeHidden(storage, props.tableId, next);
   };
 
+  const keepWidths = (next: Record<string, number>) => {
+    setSizes(next);
+    if (props.tableId) writeWidths(storage, props.tableId, next);
+  };
+
+  const widthOf = (key: string, head: Element | null): number =>
+    sizes[key] ?? Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH);
+
+  // A column with no width of its own reports the width its header is laid out at. The
+  // header is read when the handle attaches, and the value is held in state so React writes
+  // it onto the handle. A renderer with no DOM has no header to read, so the handle reports
+  // the minimum.
+  const measureHandle = (key: string, handle: HTMLElement | null) => {
+    if (!handle || sizes[key] !== undefined) return;
+    const head = typeof handle.closest === 'function' ? handle.closest('th') : null;
+    const width = clampWidth(
+      Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH),
+      MIN_COLUMN_WIDTH,
+      MAX_COLUMN_WIDTH
+    );
+    setMeasured((previous) => (previous[key] === width ? previous : { ...previous, [key]: width }));
+  };
+
+  const resizeHandle = (column: Column<Row>) => {
+    const name = column.label ?? plainText(column.header) ?? column.key;
+    return (
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={props.labels?.resizeColumn?.(name) ?? name}
+        aria-valuemin={MIN_COLUMN_WIDTH}
+        aria-valuemax={MAX_COLUMN_WIDTH}
+        aria-valuenow={sizes[column.key] ?? measured[column.key] ?? MIN_COLUMN_WIDTH}
+        ref={(handle: HTMLElement | null) => measureHandle(column.key, handle)}
+        tabIndex={0}
+        data-kit="col-resize"
+        data-dragging={drag?.key === column.key || undefined}
+        onPointerDown={(event: PointerEvent<HTMLElement>) => {
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+          const head = event.currentTarget.closest('th');
+          setDrag({ key: column.key, x: event.clientX, width: widthOf(column.key, head) });
+        }}
+        onPointerMove={(event: PointerEvent<HTMLElement>) => {
+          if (drag?.key !== column.key) return;
+          const to = draggedWidth(
+            drag.width,
+            drag.x,
+            event.clientX,
+            MIN_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH
+          );
+          setSizes({ ...sizes, [column.key]: to });
+        }}
+        onPointerUp={(event: PointerEvent<HTMLElement>) => {
+          if (drag?.key !== column.key) return;
+          const to = draggedWidth(
+            drag.width,
+            drag.x,
+            event.clientX,
+            MIN_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH
+          );
+          setDrag(null);
+          keepWidths({ ...sizes, [column.key]: to });
+        }}
+        onDoubleClick={() => {
+          keepWidths(
+            Object.fromEntries(Object.entries(sizes).filter(([key]) => key !== column.key))
+          );
+        }}
+        onKeyDown={(event) => {
+          const head = event.currentTarget.closest('th');
+          const width = clampWidth(widthOf(column.key, head), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);
+          const to = dividerKey(
+            event.key,
+            width,
+            COLUMN_KEY_STEP,
+            MIN_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH
+          );
+          if (to === null) return;
+          event.preventDefault();
+          event.stopPropagation();
+          keepWidths({ ...sizes, [column.key]: to });
+        }}
+      />
+    );
+  };
+
   const renderRow = (row: Row, at: number) => {
     const key = keyAt(at);
     const marked =
@@ -324,6 +477,7 @@ export function DataTable<Row>(props: {
         data-row={key}
         {...props.rowProps?.(row)}
         data-active={active === at || undefined}
+        data-lit={props.litKey === key || undefined}
         onClick={(event) => {
           const intent = rowIntent(event, onControl(event.target), action);
           if (intent === 'ignore') return;
@@ -365,7 +519,14 @@ export function DataTable<Row>(props: {
               data-clip={column.clip || undefined}
               data-primary={column === primary && props.href ? true : undefined}
               title={column.clip ? plainText(content) : undefined}
-              style={column.numeric && width ? { minWidth: `${width}ch` } : undefined}
+              data-sized={sizes[column.key] !== undefined || undefined}
+              style={
+                sizes[column.key] === undefined
+                  ? column.numeric && width
+                    ? { minWidth: `${width}ch` }
+                    : undefined
+                  : sizeStyle(sizes[column.key])
+              }
               {...column.cellProps?.(row)}
             >
               {column === primary && props.href ? (
@@ -402,40 +563,79 @@ export function DataTable<Row>(props: {
       </tr>
     ) : null;
 
-  return (
-    <div className="ui-table-frame">
+  const menuRows = (() => {
+    if (menuKey === null) return [];
+    const chosen = new Set(menuTargets(kept.keys, order, menuKey));
+    return rows.filter((row, at) => chosen.has(keyAt(at)));
+  })();
+  const menuItems: MenuItem[] = [
+    ...(menuRows.length === 1 && menuRows[0] !== undefined
+      ? (props.rowActions?.(menuRows[0]) ?? [])
+      : []),
+    ...(props.bulkActions ?? []).map((action) => ({
+      id: action.key,
+      label: action.label,
+      onSelect: () => action.run(menuRows),
+    })),
+  ];
+
+  // A right-click lands on the row under it, or on the focused row when the keyboard asked for
+  // the menu, and moves the focus there; anywhere else the browser's own menu is left alone.
+  const onContextMenuCapture = (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    const onRow = target?.closest?.('[data-row]')?.getAttribute('data-row') ?? null;
+    const onTable = target?.getAttribute?.('role') === 'grid';
+    const key = onRow ?? (onTable && active !== null ? keyAt(active) : null);
+    menuTarget.current = key;
+    setMenuKey(key);
+    const at = indexOfKey(key);
+    if (at !== null && at !== active) {
+      setActive(at);
+      const row = rows[at];
+      if (row !== undefined) props.onActiveChange?.(row);
+    }
+  };
+
+  const frame = (
+    <div
+      className={props.className}
+      data-kit="table-frame"
+      data-dense={props.dense || undefined}
+      onContextMenuCapture={props.rowActions ? onContextMenuCapture : undefined}
+    >
       {labels ? (
-        <div className="ui-table-bar">
+        <div data-kit="table-bar">
           {props.filter ? <ListFilter {...props.filter} /> : null}
+          {props.toolbar}
           {kept.keys.length > 0 ? (
             <div
-              className="ui-table-bulk"
+              data-kit="table-bulk"
               role="toolbar"
               aria-label={labels.selected(kept.keys.length)}
             >
               <strong>{labels.selected(kept.keys.length)}</strong>
               {(props.bulkActions ?? []).map((action) => (
-                <button key={action.key} type="button" onClick={() => action.run(selectedRows)}>
+                <Button key={action.key} size="sm" onClick={() => action.run(selectedRows)}>
                   {action.label}
-                </button>
+                </Button>
               ))}
-              <button type="button" onClick={() => choose(NO_SELECTION)}>
+              <Button size="sm" onClick={() => choose(NO_SELECTION)}>
                 {labels.clearSelection}
-              </button>
+              </Button>
             </div>
           ) : props.filter ? null : (
-            <span className="ui-table-count" role="status">
+            <span data-kit="table-count" role="status">
               {labels.count(rows.length)}
             </span>
           )}
           {props.selectable && kept.keys.length < rows.length ? (
-            <button type="button" onClick={() => choose(selectAll(order))}>
+            <Button size="sm" onClick={() => choose(selectAll(order))}>
               {labels.selectAll}
-            </button>
+            </Button>
           ) : null}
           {props.tableId ? (
             <span
-              className="ui-table-chooser"
+              data-kit="table-chooser"
               onKeyDown={(event) => {
                 if (event.key !== 'Escape' || !chooserOpen) return;
                 event.stopPropagation();
@@ -444,14 +644,14 @@ export function DataTable<Row>(props: {
                 chooserButton.current?.focus();
               }}
             >
-              <button
-                type="button"
+              <Button
+                size="sm"
                 ref={chooserButton}
                 aria-expanded={chooserOpen}
                 onClick={() => setChooserOpen(!chooserOpen)}
               >
                 {labels.columns}
-              </button>
+              </Button>
               {chooserOpen ? (
                 <ul role="group" aria-label={labels.columns}>
                   {columns.map((column) => (
@@ -473,14 +673,15 @@ export function DataTable<Row>(props: {
         </div>
       ) : null}
       <div
-        className="ui-table-scroll"
+        data-kit="table-scroll"
         ref={scroller}
         data-virtual={virtual || undefined}
         tabIndex={virtual && !interactive ? 0 : undefined}
         onScroll={virtual ? (event) => setScrollTop(event.currentTarget.scrollTop) : undefined}
       >
         <table
-          className="ui-table"
+          className={props.tableClassName}
+          data-kit="table"
           id={props.tableId}
           aria-label={props.label}
           aria-rowcount={rows.length + 1}
@@ -520,21 +721,24 @@ export function DataTable<Row>(props: {
                     className={column.headerClass}
                     data-numeric={column.numeric || undefined}
                     data-clip={column.clip || undefined}
+                    data-sized={sizes[column.key] !== undefined || undefined}
+                    style={sizeStyle(sizes[column.key])}
                     title={column.clip ? plainText(column.header) : undefined}
                     aria-sort={
                       sorted === null ? undefined : sorted === 'asc' ? 'ascending' : 'descending'
                     }
                   >
                     {column.sortable && props.onSort ? (
-                      <button type="button" onClick={() => props.onSort?.(column.key)}>
+                      <UnstyledButton data-kit="sort" onClick={() => props.onSort?.(column.key)}>
                         {column.header}
                         <span aria-hidden="true">
                           {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : '↕'}
                         </span>
-                      </button>
+                      </UnstyledButton>
                     ) : (
                       column.header
                     )}
+                    {props.tableId ? resizeHandle(column) : null}
                   </th>
                 );
               })}
@@ -547,6 +751,27 @@ export function DataTable<Row>(props: {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+  const framed = props.rowActions ? (
+    <ContextMenu
+      bare
+      label={labels?.rowMenu ?? props.label}
+      items={menuItems}
+      when={() => menuTarget.current !== null}
+    >
+      {frame}
+    </ContextMenu>
+  ) : (
+    frame
+  );
+  if (!props.preview) return framed;
+  return (
+    <div data-kit="table-split">
+      {framed}
+      <aside data-kit="table-preview" aria-label={props.preview.label}>
+        {props.preview.render(activeRow ?? null)}
+      </aside>
     </div>
   );
 }

@@ -30,6 +30,7 @@
   ],
   "exclude": [
     "modules/veloqrs/rust/tracematch/web/**",
+    "modules/veloqrs/rust/**/target/**",
     "modules/veloqrs/src/generated/**"
   ],
   "references": [{ "path": "./tsconfig.generated.json" }]

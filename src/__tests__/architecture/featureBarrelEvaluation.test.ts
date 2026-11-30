@@ -40,7 +40,6 @@ const ACTIVITY_NAMES = [
 /** The helpers this feature used to publish, now shared, kept here so the move
  *  cannot quietly come back and close the cycle again. */
 const SHARED_HELPERS = [
-  'getActivityColor',
   'getActivityIcon',
   'isPaceSport',
   'isSwimmingActivity',

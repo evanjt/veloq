@@ -11,7 +11,7 @@
  * scatter by date spaces its dots by days and draws a trend.
  */
 
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ActivityPage } from '../../../web/connect/pages/ActivityPage';
 import { Calendar } from '../../../web/connect/charts/Calendar';
@@ -32,6 +32,7 @@ import {
 } from '../../../web/connect/charts/scale';
 import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 const RECORD = {
   id: 'ride-3',
@@ -456,7 +457,7 @@ describe('the other kinds', () => {
     expect(
       textOf(
         empty.root.findAll(
-          (node) => typeof node.type === 'string' && node.props.className === 'ui-state'
+          (node) => typeof node.type === 'string' && node.props['data-kit'] === 'state'
         )[0]!
       )
     ).toBe('No days');
@@ -511,6 +512,7 @@ describe('the hover tooltip', () => {
 });
 
 describe('a brush on the lanes', () => {
+  const original = (globalThis as { window?: unknown }).window;
   beforeEach(() => {
     (globalThis as { window?: unknown }).window = {
       location: { hash: '#/activity/ride-3', assign: () => undefined },
@@ -519,7 +521,7 @@ describe('a brush on the lanes', () => {
     };
   });
   afterEach(() => {
-    delete (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = original;
   });
 
   it('keeps the sections whose portion meets the brushed samples and restores them on reset', async () => {
@@ -565,6 +567,7 @@ describe('a brush on the lanes', () => {
 });
 
 describe('the laps follow a brush on the lanes', () => {
+  const original = (globalThis as { window?: unknown }).window;
   beforeEach(() => {
     (globalThis as { window?: unknown }).window = {
       location: { hash: '#/activity/ride-3', assign: () => undefined },
@@ -573,7 +576,7 @@ describe('the laps follow a brush on the lanes', () => {
     };
   });
   afterEach(() => {
-    delete (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = original;
   });
 
   const brushEvent = (clientX: number) => ({
@@ -1132,7 +1135,7 @@ describe('a histogram of bins the caller already has', () => {
     expect(
       textOf(
         root.root.findAll(
-          (node) => typeof node.type === 'string' && node.props.className === 'ui-state'
+          (node) => typeof node.type === 'string' && node.props['data-kit'] === 'state'
         )[0]!
       )
     ).toBe('No laps');

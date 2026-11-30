@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { NAV } from '../pages';
 import { digitOf } from '../palette';
 import { useShortcuts, type Shortcut } from '../shortcuts';
-import { Dialog } from '../ui/Dialog';
+import { Dialog, Kbd } from '../ui';
 
 const GROUPS: { group: Shortcut['group']; title: 'connectPage.keys.shell' | 'connectPage.keys.page' }[] = [
   { group: 'shell', title: 'connectPage.keys.shell' },
@@ -26,10 +26,10 @@ export function KeysPane({ open, onClose }: { open: boolean; onClose: () => void
           {pages.map((page, index) => (
             <div key={page.key} className="key-row">
               <dt>
-                <kbd>{digitOf(index)}</kbd>
+                <Kbd>{digitOf(index)}</Kbd>
                 {' · '}
-                <kbd>g</kbd>
-                <kbd>{page.chord}</kbd>
+                <Kbd>g</Kbd>
+                <Kbd>{page.chord}</Kbd>
               </dt>
               <dd>{t(page.title)}</dd>
             </div>
@@ -46,7 +46,7 @@ export function KeysPane({ open, onClose }: { open: boolean; onClose: () => void
                   <div key={`${shortcut.keys.join(' ')}:${shortcut.label}`} className="key-row">
                     <dt>
                       {shortcut.keys.map((key, at) => (
-                        <kbd key={at}>{key}</kbd>
+                        <Kbd key={at}>{key}</Kbd>
                       ))}
                     </dt>
                     <dd>{t(shortcut.label)}</dd>

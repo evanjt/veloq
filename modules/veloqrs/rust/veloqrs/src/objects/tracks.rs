@@ -154,6 +154,35 @@ pub(crate) fn settled_failures(failed: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
+/// The leases a run holds on its tracks, from the claim until `release_tracks`
+/// gives each back.
+///
+/// Dropped without a hand-over, which is an unwind out of the run, it gives
+/// every one back as deferred: nothing is known of how the track fared, so
+/// nothing is counted against it, and the next run takes it again.
+#[must_use = "the leases are given back the moment the guard is dropped"]
+pub(crate) struct TrackLeases {
+    held: Vec<crate::persistence::attempts::ClaimGuard>,
+}
+
+impl TrackLeases {
+    pub(crate) fn hold(install: u64, ids: &[String]) -> Self {
+        Self {
+            held: ids
+                .iter()
+                .map(|id| crate::persistence::attempts::ClaimGuard::new(install, track_key(id)))
+                .collect(),
+        }
+    }
+
+    /// The caller released every held lease itself.
+    pub(crate) fn hand_over(&mut self) {
+        for guard in self.held.drain(..) {
+            guard.hand_over();
+        }
+    }
+}
+
 /// Give each lease back: landed ids are forgotten, the rest carry their error.
 /// `refused` is the landed ids whose track the server can never supply, kept
 /// so a later run does not ask for them. `settled` names the failures that
@@ -322,5 +351,53 @@ mod tests {
             failure_release("JSON parse error: x"),
             Release::Failed { .. }
         ));
+    }
+
+    /// Scenario: the run claims 400 tracks, then panics storing one of them,
+    /// and the panic is caught above while the process carries on.
+    ///
+    /// Expected behaviour: every track the run held and never released is
+    /// free again, so the next run takes it rather than finding it in flight
+    /// for the life of the process.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_run_that_panics_gives_back_the_tracks_it_held() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let _serial = crate::test_globals::serial_global_state();
+        let _tmp = crate::test_globals::init_global_engine("track_leases.db");
+        let install = crate::persistence::engine_install();
+        let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        let now = crate::persistence::attempts::now_ms();
+
+        let claims = claim_tracks(install, &ids, now).expect("engine");
+        assert_eq!(claims.taken, ids);
+        let unwound = catch_unwind(AssertUnwindSafe(|| {
+            let _leases = TrackLeases::hold(install, &claims.taken);
+            panic!("the store failed");
+        }));
+        assert!(unwound.is_err());
+
+        let again = claim_tracks(install, &ids, now).expect("engine");
+        assert_eq!(again.taken, ids);
+        assert!(again.in_flight.is_empty());
+    }
+
+    /// Expected behaviour: ids a run released itself are not released a second
+    /// time, so a landed track's record is not turned into a deferral.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_released_track_is_not_given_back_again() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _tmp = crate::test_globals::init_global_engine("track_leases_done.db");
+        let install = crate::persistence::engine_install();
+        let ids = vec!["a".to_string(), "b".to_string()];
+        let now = crate::persistence::attempts::now_ms();
+        let claims = claim_tracks(install, &ids, now).expect("engine");
+        let mut leases = TrackLeases::hold(install, &claims.taken);
+        leases.hand_over();
+        drop(leases);
+        // Nobody released them and the guard handed them over, so they stay held.
+        let again = claim_tracks(install, &ids, now).expect("engine");
+        assert_eq!(again.in_flight, ids);
     }
 }

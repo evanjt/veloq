@@ -84,3 +84,73 @@ fn a_synced_upload_that_disappears_can_retry_without_another_local_copy() {
     assert_eq!(recording.intervals_activity_id.as_deref(), Some("i-new"));
     assert!(recording.engine_reconciled);
 }
+
+/// Scenario: a section's line is cut from the provisional ride, and the server's
+/// copy of it is too short to carry that line, so the duplicate is kept.
+/// Expected behaviour: the ride is not marked reconciled, so the recording
+/// stays until the duplicate is gone.
+#[test]
+fn a_kept_provisional_duplicate_leaves_the_recording_unreconciled() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("routes.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    let long: Vec<GpsPoint> = (0..60)
+        .map(|i| GpsPoint {
+            latitude: 46.0 + f64::from(i) * 0.0002,
+            longitude: 7.0,
+            elevation: None,
+        })
+        .collect();
+    engine
+        .add_activity("prov".to_string(), long.clone(), "Ride".to_string())
+        .unwrap();
+    engine
+        .add_activity("server".to_string(), long[..3].to_vec(), "Ride".to_string())
+        .unwrap();
+    let conn = Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE activities SET intervals_id = CASE id WHEN 'server' THEN 'i-9' END
+         WHERE id IN ('prov', 'server')",
+        [],
+    )
+    .unwrap();
+    let blob = veloqrs::persistence::codec::serialize_track_points(&long[10..40]);
+    conn.execute(
+        "INSERT INTO sections
+             (id, name, sport_type, section_type, polyline_blob, distance_meters,
+              visit_count, created_at, source_activity_id, start_index, end_index,
+              bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
+              representative_activity_id, rep_start_index, rep_end_index, geometry_source)
+         VALUES ('s1', 'Section 1', 'Ride', 'auto', ?, 1000.0, 1, datetime('now'),
+                 'prov', 10, 39, 0, 0, 0, 0, 'prov', 10, 40, 'exact')",
+        [blob],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO section_activities
+             (section_id, activity_id, start_index, end_index, distance_meters, excluded)
+         VALUES ('s1', 'prov', 10, 40, 1000.0, 0)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO recordings (
+            id, fit_path, activity_type, name, start_time, duration_seconds, distance_meters,
+            created_at, upload_status, intervals_activity_id, engine_activity_id, engine_reconciled
+        ) VALUES ('r1', 'ride.fit', 'Ride', 'Ride', 1, 20, 100, 1, 'uploaded', 'i-9', 'prov', 0)",
+        [],
+    )
+    .unwrap();
+
+    for _ in 0..2 {
+        assert!(!engine.reconcile_recording_upload("r1").unwrap());
+        assert!(
+            !engine
+                .get_recording("r1")
+                .unwrap()
+                .unwrap()
+                .engine_reconciled
+        );
+        assert!(engine.get_gps_track("prov").is_some());
+    }
+}

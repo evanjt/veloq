@@ -18,6 +18,7 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { errorMessage } from '@/shared/format/errorMessage';
+import { createAwakeClock } from '@/shared/app/awakeClock';
 
 import { safeGetTime } from '@/shared/format/format';
 import { backupFileName, backupNameTimestamp } from './backupName';
@@ -104,10 +105,11 @@ export async function isIcloudReachable(): Promise<boolean> {
 
 /** Whether iCloud answers within the wait a listing allows. */
 async function waitForCloud(): Promise<boolean> {
-  const deadline = Date.now() + CLOUD_WAIT_MS;
+  const awake = createAwakeClock(CLOUD_POLL_MS);
+  const deadline = awake() + CLOUD_WAIT_MS;
   for (;;) {
     if (await isIcloudReachable()) return true;
-    if (Date.now() >= deadline) return false;
+    if (awake() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, CLOUD_POLL_MS));
   }
 }

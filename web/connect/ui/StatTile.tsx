@@ -50,15 +50,15 @@ export function StatTile(props: {
   const delta = props.delta ? deltaText(props.delta.change) : null;
   const points = props.spark ? sparkPoints(props.spark) : '';
   return (
-    <div className="ui-stat-tile">
-      <p className="ui-stat-label" data-part="label">
+    <div data-kit="stat-tile">
+      <p data-kit="stat-label" data-part="label">
         {props.label}
       </p>
-      <p className="ui-stat-value" data-part="value">
+      <p data-kit="stat-value" data-part="value">
         {props.value ?? '–'}
       </p>
       {props.delta && delta ? (
-        <p className="ui-stat-delta" data-trend={delta.trend}>
+        <p data-kit="stat-delta" data-trend={delta.trend}>
           {delta.text} {props.delta.label}
         </p>
       ) : null}
@@ -66,7 +66,7 @@ export function StatTile(props: {
         props.trend
       ) : points ? (
         <svg
-          className="ui-stat-spark"
+          data-kit="stat-spark"
           viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`}
           role="img"
           aria-label={props.sparkLabel}
@@ -74,17 +74,28 @@ export function StatTile(props: {
           <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={points} />
         </svg>
       ) : props.note ? (
-        <p className="ui-stat-note">{props.note}</p>
+        <p data-kit="stat-note">{props.note}</p>
       ) : null}
     </div>
   );
 }
 
 /** Four to eight tiles in one row, wrapping as the page narrows. */
-export function StatStrip(props: { children: ReactNode; id?: string; label: string }) {
+export function StatStrip(props: {
+  children: ReactNode;
+  id?: string;
+  label: string;
+  /** One line per tile: label, figure and note side by side, for a strip above a list. */
+  line?: boolean;
+}) {
   const tiles = Array.isArray(props.children) ? props.children : [props.children];
   return (
-    <ul id={props.id} className="ui-stat-strip" aria-label={props.label}>
+    <ul
+      id={props.id}
+      data-kit="stat-strip"
+      aria-label={props.label}
+      data-line={props.line || undefined}
+    >
       {tiles.filter(Boolean).map((tile, at) => (
         <li key={at}>{tile}</li>
       ))}

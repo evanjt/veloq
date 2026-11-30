@@ -1703,3 +1703,104 @@ fn the_screen_read_carries_each_sources_counts_after_a_hit_a_miss_and_a_fetch() 
     store.reset_tile_counts();
     assert!(store.source_tile_counts().is_empty());
 }
+
+// ============================================================================
+// Writers fenced against a supersede
+// ============================================================================
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_put_begun_before_a_supersede_is_not_kept() {
+    let (store, _tmp) = store();
+    let began = store.generation();
+    store.supersede(VECTOR).expect("supersede");
+
+    let kept = store
+        .put_in_generation(began, VECTOR, 5, 0, 0, "pbf", &bytes(64, 1), true)
+        .expect("put");
+
+    assert!(!kept);
+    assert_eq!(store.get(VECTOR, 5, 0, 0), None);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_put_begun_after_a_supersede_is_kept() {
+    let (store, _tmp) = store();
+    store.supersede(VECTOR).expect("supersede");
+    let began = store.generation();
+
+    let kept = store
+        .put_in_generation(began, VECTOR, 5, 0, 0, "pbf", &bytes(64, 1), true)
+        .expect("put");
+
+    assert!(kept);
+    assert!(store.get(VECTOR, 5, 0, 0).is_some());
+}
+
+#[test]
+fn a_put_at_the_ceiling_evicts_to_a_low_water_mark_and_the_next_puts_evict_nothing() {
+    let (store, _tmp) = store();
+    let budget = 10_000;
+    store.set_budget(budget).expect("budget");
+    let mut y = 0;
+    while store.size() + 100 <= budget {
+        store
+            .put(GROUND, 12, 1, y, "jpg", &bytes(100, 1), false)
+            .expect("put");
+        y += 1;
+    }
+    assert_eq!(store.size(), budget);
+
+    store
+        .put(GROUND, 12, 1, y, "jpg", &bytes(100, 1), false)
+        .expect("put over");
+    let after = store.size();
+    assert!(
+        after < budget - budget / 20,
+        "evicted to a low-water mark, not the ceiling: {after}"
+    );
+
+    let writes = store.sidecar_writes();
+    for i in 1..=5 {
+        store
+            .put(GROUND, 12, 1, y + i, "jpg", &bytes(100, 1), false)
+            .expect("put");
+    }
+    assert!(store.size() <= budget);
+    assert!(
+        store.sidecar_writes() <= writes + 1,
+        "the next puts rewrote the sidecar {} times",
+        store.sidecar_writes() - writes
+    );
+}
+
+#[test]
+fn a_hundred_batched_pins_write_at_most_five_sidecars_and_survive_a_reopen() {
+    let (store, tmp) = store();
+    for y in 0..100 {
+        store
+            .put(GROUND, 12, 1, y, "jpg", &bytes(10, 1), false)
+            .expect("put");
+    }
+    store.flush().expect("flush");
+    let before = store.sidecar_writes();
+    for y in 0..100 {
+        assert_eq!(store.pin(GROUND, 12, 1, y), Some(10));
+    }
+    store.flush().expect("flush");
+    let writes = store.sidecar_writes() - before;
+    assert!(writes <= 5, "100 pins wrote {writes} sidecars");
+    drop(store);
+
+    let reopened = TileStore::new(tmp.path().join("basemap-tiles"));
+    for y in 100..200 {
+        reopened
+            .put(GROUND, 12, 1, y, "jpg", &bytes(10, 1), false)
+            .expect("put");
+    }
+    reopened.set_budget(1_000).expect("budget");
+    for y in 0..100 {
+        assert!(reopened.get(GROUND, 12, 1, y).is_some(), "pin {y} survived");
+    }
+}

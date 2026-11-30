@@ -12,5 +12,7 @@ export function useTableLabels(): TableLabels {
     clearSelection: t('connectPage.table.clearSelection'),
     selectAll: t('connectPage.table.selectAll'),
     columns: t('connectPage.table.columns'),
+    resizeColumn: (column) => t('connectPage.table.resizeColumn', { column }),
+    rowMenu: t('connectPage.table.rowMenu'),
   };
 }

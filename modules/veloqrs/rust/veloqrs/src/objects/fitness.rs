@@ -36,31 +36,6 @@ impl FitnessManager {
         Arc::new(Self { _private: () })
     }
 
-    /// Weekly training totals over a range, one entry per Monday-anchored
-    /// week that has activities. Derived from `activity_metrics` rather than
-    /// fetched, so there is no athlete-summary endpoint to keep in sync.
-    ///
-    /// `week_starts` are supplied by the caller because week boundaries are a
-    /// local-calendar question, and Rust has no view of the device timezone.
-    fn get_weekly_summaries(
-        &self,
-        week_starts: Vec<f64>,
-        week_length_secs: f64,
-    ) -> Result<Vec<crate::FfiWeeklySummary>, VeloqError> {
-        let week_starts = week_starts
-            .into_iter()
-            .map(crate::ffi_types::int_from_wire)
-            .collect::<Vec<_>>();
-        let week_length_secs = crate::ffi_types::int_from_wire(week_length_secs);
-        with_reader(|conn| {
-            crate::persistence::fitness::derivations::pooled::weekly_summaries(
-                conn,
-                &week_starts,
-                week_length_secs,
-            )
-        })
-    }
-
     /// A stored power curve, parsed, or `None` when that sport and window have
     /// never been fetched or the body will not parse. `None` means "ask for
     /// it", not "no data".

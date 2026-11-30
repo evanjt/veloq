@@ -1,20 +1,16 @@
 /**
  * Scenario: a section edit on the connect site raises a toast with an undo.
  *
- * Expected behaviour: a toast with an undo lives 10 s and one without 6 s, a pointer or focus
- * inside the region holds every toast until it leaves, lifting a section on or off sends the
+ * Expected behaviour: a toast with an undo lives 10 s and one without 6 s, lifting a section on or off sends the
  * opposite flag as its undo, a merge's undo puts back both sections, and a dirty bounds draft
  * asks before Escape discards it.
  */
-
-import { act, create } from 'react-test-renderer';
 
 import {
   toastLifetime,
   TOAST_LIFETIME_MS,
   UNDO_TOAST_LIFETIME_MS,
 } from '../../../web/connect/ui/behaviour';
-import { ToastProvider, useToast } from '../../../web/connect/ui';
 import {
   escapeAction,
   liftWrites,
@@ -29,63 +25,6 @@ describe('toast lifetime', () => {
     expect(toastLifetime({ id: 1, message: 'a', undo: { label: 'Undo', run: jest.fn() } })).toBe(
       UNDO_TOAST_LIFETIME_MS
     );
-  });
-});
-
-describe('toast hold', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  function Raise() {
-    const notify = useToast();
-    return <button id="raise" onClick={() => notify('Saved', { label: 'Undo', run: jest.fn() })} />;
-  }
-
-  const mount = () => {
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(
-        <ToastProvider dismissLabel="Dismiss">
-          <Raise />
-        </ToastProvider>
-      );
-    });
-    act(() => tree.root.findByProps({ id: 'raise' }).props.onClick());
-    return tree;
-  };
-  const shown = (tree: ReturnType<typeof create>) =>
-    tree.root.findAll((n) => n.props.className === 'ui-toast').length;
-
-  it('dismisses an undo toast after its lifetime when nothing holds it', () => {
-    const tree = mount();
-    act(() => jest.advanceTimersByTime(UNDO_TOAST_LIFETIME_MS - 1));
-    expect(shown(tree)).toBe(1);
-    act(() => jest.advanceTimersByTime(1));
-    expect(shown(tree)).toBe(0);
-  });
-
-  it('holds the toast while the pointer is over the region and restarts the lifetime after', () => {
-    const tree = mount();
-    const region = tree.root.findByProps({ role: 'status' });
-    act(() => region.props.onMouseEnter());
-    act(() => jest.advanceTimersByTime(UNDO_TOAST_LIFETIME_MS * 3));
-    expect(shown(tree)).toBe(1);
-    act(() => region.props.onMouseLeave());
-    act(() => jest.advanceTimersByTime(UNDO_TOAST_LIFETIME_MS - 1));
-    expect(shown(tree)).toBe(1);
-    act(() => jest.advanceTimersByTime(1));
-    expect(shown(tree)).toBe(0);
-  });
-
-  it('holds the toast while focus is inside the region', () => {
-    const tree = mount();
-    const region = tree.root.findByProps({ role: 'status' });
-    act(() => region.props.onFocus());
-    act(() => jest.advanceTimersByTime(UNDO_TOAST_LIFETIME_MS * 3));
-    expect(shown(tree)).toBe(1);
-    act(() => region.props.onBlur());
-    act(() => jest.advanceTimersByTime(UNDO_TOAST_LIFETIME_MS));
-    expect(shown(tree)).toBe(0);
   });
 });
 

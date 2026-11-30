@@ -76,6 +76,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   account: { titleKey: 'settings.account', largeTitle: true },
   'athlete-thresholds': { titleKey: 'thresholds.title', largeTitle: true },
   'background-jobs': { titleKey: 'backgroundJobs.title', largeTitle: true },
+  'backup-history': { titleKey: 'backup.history', largeTitle: true },
   'backup-settings': { titleKey: 'backup.title', largeTitle: true },
   'best-efforts': { titleKey: 'bestEffortsScreen.title' },
   'cache-settings': { titleKey: 'settings.storage', largeTitle: true },

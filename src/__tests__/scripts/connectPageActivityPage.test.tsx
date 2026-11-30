@@ -20,6 +20,8 @@ import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { km, paceText } from '../../../web/connect/format';
 import { fakePhone } from '../__shared__/connectPhone';
 
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
+
 type MapProps = {
   position: Position | null;
   onPosition: (position: Position | null) => void;
@@ -345,7 +347,7 @@ describe('an activity with no GPS', () => {
     });
     expect(mapProps).toBeNull();
     expect(textOf(byId(root, 'map-empty')[0]!)).toContain('connectPage.activity.noTrack');
-    expect(byId(root, 'activity-top')[0]!.props['data-map']).toBe('none');
+    expect(byId(root, 'activity-columns')[0]!.props['data-map']).toBe('none');
     expect(lanesOf(root).length).toBeGreaterThan(0);
   });
 
@@ -417,9 +419,11 @@ describe('the tabs under the charts', () => {
   const tabsOf = (root: ReactTestRenderer) =>
     hosts(root, 'button')
       .filter((button) => button.props.role === 'tab')
-      .map((button) => button.props.id);
+      .map((button) => String(button.props.id).replace(/^.*(?=tab-)/, ''));
   const openTab = async (root: ReactTestRenderer, id: string) => {
-    const tab = hosts(root, 'button').find((button) => button.props.id === `tab-${id}`)!;
+    const tab = hosts(root, 'button').find((button) =>
+      String(button.props.id).endsWith(`tab-${id}`)
+    )!;
     await act(async () => {
       tab.props.onClick();
     });

@@ -19,9 +19,9 @@ jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub'));
 const mockSyncDateRange = jest.fn();
 let mockSliderRangeChange: ((start: Date, end: Date) => void) | null = null;
 let mockResetKeys: (number | undefined)[] = [];
-let mockEstimate: ((from: Date) => { count: number; approximate: boolean } | undefined) | null =
+let mockEstimate:
+  ((from: Date) => { count: number; approximate: boolean; days?: number } | undefined) | null =
   null;
-let mockDayShare: number | undefined;
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -63,10 +63,6 @@ jest.mock('@/shared/app/useOldestActivityDate', () => ({
   useOldestActivityDate: () => ({ data: new Date('2015-01-01T00:00:00') }),
 }));
 
-jest.mock('@/features/settings/hooks/useBackfillDayShare', () => ({
-  useBackfillDayShare: () => mockDayShare,
-}));
-
 jest.mock('@/features/settings/hooks/useHistoryRangeEstimate', () => ({
   useHistoryRangeEstimate: (from: Date | null) =>
     from && mockEstimate ? mockEstimate(from) : undefined,
@@ -100,7 +96,10 @@ const monthlyEstimate = (from: Date) => {
   const months = (2026 - from.getFullYear()) * 12 + (5 - from.getMonth());
   return { count: months * 10, approximate: false };
 };
-const BIG = (from: Date) => ({ count: from.getFullYear() <= 2015 ? 700 : 50, approximate: false });
+const BIG = (from: Date) =>
+  from.getFullYear() <= 2015
+    ? { count: 700, approximate: false, days: 2 }
+    : { count: 50, approximate: false };
 const SMALL = () => ({ count: 50, approximate: false });
 
 async function propose(start: string) {
@@ -117,7 +116,6 @@ describe('the history sheet slider', () => {
     mockSliderRangeChange = null;
     mockResetKeys = [];
     mockEstimate = null;
-    mockDayShare = undefined;
   });
 
   it('starts nothing while the slider moves, and states the cost', async () => {
@@ -163,7 +161,6 @@ describe('the history sheet slider', () => {
 
   it('names the days at the daily limit when the range outruns one day', async () => {
     mockEstimate = BIG;
-    mockDayShare = 400;
     const view = await propose('2015-01-01');
 
     expect(view.getByTestId('history-range-days').props.children).toBe(
@@ -172,9 +169,8 @@ describe('the history sheet slider', () => {
     expect(mockSyncDateRange).not.toHaveBeenCalled();
   });
 
-  it('names no days when the range fits inside one day or the engine reports no share', async () => {
+  it('names no days when the engine counts none', async () => {
     mockEstimate = SMALL;
-    mockDayShare = 400;
     const view = await propose('2025-01-01');
 
     expect(view.queryByTestId('history-range-days')).toBeNull();

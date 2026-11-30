@@ -158,29 +158,39 @@ impl SettingsManager {
         })?
     }
 
-    /// The GPX file for one shared track, with the export privacy trim
-    /// applied: the name to save it under and its XML.
-    ///
-    /// `None` means the trim left fewer points than a track, so nothing should
-    /// be shared. With no trim configured the points are written whole. The
-    /// bulk export writes through the same function, so both name and fill a
-    /// file the same way.
-    fn build_gpx_file(
+    /// The GPX file for one stored activity, read by its id with the elevation
+    /// of each point, its name, sport and start. `None` when the activity has
+    /// no stored track, or the export privacy trim leaves too little to be a
+    /// track.
+    fn build_activity_gpx_file(
         &self,
-        name: String,
-        sport: Option<String>,
-        time: Option<String>,
-        points: Vec<crate::GpsPoint>,
+        activity_id: String,
     ) -> Result<Option<crate::persistence::export::GpxFile>, VeloqError> {
         with_reader(|conn| {
-            crate::persistence::export::single_gpx_file_from(
-                conn,
-                &name,
-                sport.as_deref(),
-                time.as_deref(),
-                &points,
-            )
-            .map_err(VeloqError::database)
+            crate::persistence::export::activity_gpx_file_from(conn, &activity_id)
+                .map(|gpx| match gpx {
+                    crate::persistence::export::ActivityGpx::Ready(file) => Some(file),
+                    _ => None,
+                })
+                .map_err(VeloqError::database)
+        })?
+    }
+
+    /// The FIT file for one stored activity, written from its stored samples
+    /// by the writer a sealed pack uses. `None` when the library holds no
+    /// samples for it, or the export privacy trim leaves too little of its
+    /// track.
+    fn build_activity_fit_file(
+        &self,
+        activity_id: String,
+    ) -> Result<Option<crate::persistence::export::FitCourseFile>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::activity_fit_file_from(conn, &activity_id)
+                .map(|fit| match fit {
+                    crate::persistence::export::ActivityFit::Ready(file) => Some(file),
+                    _ => None,
+                })
+                .map_err(VeloqError::database)
         })?
     }
 

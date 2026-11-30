@@ -41,7 +41,8 @@ const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
 const ACTION_STEP_FRACTION = 0.01;
 
 interface TrimSliderProps {
-  totalDuration: number;
+  /** Moving seconds from the start of the recording to a point index. */
+  movingSecondsAt: (index: number) => number;
   totalPoints: number;
   onTrimChange: (startIdx: number, endIdx: number) => void;
   /**
@@ -55,7 +56,7 @@ interface TrimSliderProps {
 }
 
 export function TrimSlider({
-  totalDuration,
+  movingSecondsAt,
   totalPoints,
   onTrimChange,
   onTrimCommit,
@@ -78,8 +79,8 @@ export function TrimSlider({
   );
   const actionStep = Math.max(1, Math.round(maxIndex * ACTION_STEP_FRACTION));
 
-  const startTime = totalDuration * startFraction;
-  const endTime = totalDuration * endFraction;
+  const startTime = movingSecondsAt(startIdx);
+  const endTime = movingSecondsAt(endIdx);
   const isTrimmed = startIdx > 0 || endIdx < maxIndex;
 
   const startX = useSharedValue(0);

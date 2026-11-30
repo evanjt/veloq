@@ -24,31 +24,6 @@
   margin-left: var(--space-sm);
 }
 
-.recording-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-lg);
-  align-items: start;
-}
-
-#recording-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-md);
-  margin: 0;
-}
-
-.recording-stat dt {
-  color: var(--text-muted);
-}
-
-.recording-stat dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--web-type-display-size);
-  line-height: var(--web-type-display-line);
-}
-
 .recording-status p {
   margin: var(--space-xs) 0;
 }

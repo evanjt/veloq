@@ -176,6 +176,11 @@ For a complete list, run: `cargo tree --format "{p} {l}"` in the tracematch dire
 |---------|---------|------------|
 | i18next | MIT | https://github.com/i18next/i18next |
 | react-i18next | MIT | https://github.com/i18next/react-i18next |
+| @mantine/core | MIT | https://github.com/mantinedev/mantine |
+| @mantine/dates | MIT | https://github.com/mantinedev/mantine |
+| dayjs | MIT | https://github.com/iamkun/dayjs |
+| @mantine/hooks | MIT | https://github.com/mantinedev/mantine |
+| @mantine/notifications | MIT | https://github.com/mantinedev/mantine |
 | intl-pluralrules | ISC | https://github.com/nicolo-ribaudo/intl-pluralrules |
 
 ---
@@ -356,6 +361,11 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | expo-task-manager | MIT | https://github.com/expo/expo |
 | expo-web-browser | MIT | https://github.com/expo/expo |
 | i18next | MIT | https://github.com/i18next/i18next |
+| @mantine/core | MIT | https://github.com/mantinedev/mantine |
+| @mantine/dates | MIT | https://github.com/mantinedev/mantine |
+| dayjs | MIT | https://github.com/iamkun/dayjs |
+| @mantine/hooks | MIT | https://github.com/mantinedev/mantine |
+| @mantine/notifications | MIT | https://github.com/mantinedev/mantine |
 | intl-pluralrules | ISC | https://github.com/eemeli/intl-pluralrules |
 | react | MIT | https://github.com/facebook/react |
 | react-i18next | MIT | https://github.com/i18next/react-i18next |

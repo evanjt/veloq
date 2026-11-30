@@ -3,6 +3,8 @@
 // drives it without a browser. The volumes, verdicts and trends are the engine's; this only
 // arranges them.
 
+import type { TFunction } from 'i18next';
+
 import type { Methods } from './schema';
 
 type Screen = Methods['strength.screen']['result'];
@@ -45,6 +47,22 @@ export function exerciseRows(groups: Screen['exercises'], muscle: string | null)
 }
 
 /**
+ * The muscles an exercise works, from the engine's per-muscle exercise lists: the ones it targets
+ * first, then the ones it assists, each in the engine's order. Empty when the period did not
+ * train the exercise.
+ */
+export function exerciseMuscles(
+  groups: Screen['exercises'],
+  category: number
+): { slug: string; primary: boolean }[] {
+  const worked = groups.flatMap((group) => {
+    const hit = group.exercises.find((exercise) => exercise.exerciseCategory === category);
+    return hit ? [{ slug: group.muscleSlug, primary: hit.isPrimary }] : [];
+  });
+  return [...worked.filter((m) => m.primary), ...worked.filter((m) => !m.primary)];
+}
+
+/**
  * How many of the period's exercises target a muscle first and how many only assist it, from the
  * engine's per-muscle exercise lists. None when no muscle is chosen or the period did not train it.
  */
@@ -75,4 +93,33 @@ export function chosenMuscle(
   volumes: Screen['summary']['muscleVolumes']
 ): string | null {
   return asked !== null && volumes.some((volume) => volume.slug === asked) ? asked : null;
+}
+
+/** The exercise category a route or query names, or null when it is not one. */
+export function exerciseOf(id: string | null): number | null {
+  const category = Number(id);
+  return id !== null && Number.isInteger(category) && category >= 0 && category <= 65535
+    ? category
+    : null;
+}
+
+/** The muscle a week trained most, by weighted sets; none when the week trained nothing. */
+export function mostWorkedMuscle(
+  week: Pick<Screen['weekly'][number], 'muscleVolumes'>
+): { slug: string; weightedSets: number } | null {
+  let best: { slug: string; weightedSets: number } | null = null;
+  for (const volume of week.muscleVolumes) {
+    if (best === null || volume.weightedSets > best.weightedSets) {
+      best = { slug: volume.slug, weightedSets: volume.weightedSets };
+    }
+  }
+  return best;
+}
+
+/** The split of a chosen muscle in words, each count agreeing with its noun. */
+export function splitText(t: TFunction, split: { primary: number; secondary: number }): string {
+  return [
+    t('connectPage.strength.muscleSplitFirst', { count: split.primary }),
+    t('connectPage.strength.muscleSplitAssist', { count: split.secondary }),
+  ].join(', ');
 }

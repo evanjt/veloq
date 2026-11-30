@@ -16,7 +16,7 @@ import React, { useMemo, useRef, useState, useCallback, useEffect, memo } from '
 import { View, StatusBar, Animated, useWindowDimensions } from 'react-native';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { useTranslation } from 'react-i18next';
-import { getActivityColor } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
   cameraMove,
   colorWithOpacity,
@@ -231,10 +231,10 @@ export const SectionMapView = memo(function SectionMapView({
     next: nextMapStyle,
     cycle: toggleMapStyle,
   } = useMapStyleToggle(currentMapStyle, setCurrentMapStyle);
-  const activityColor = getActivityColor(validSportType ?? 'Other');
-  const palette = mapPalette(drawnMapStyle);
   // Controls and legends over the map follow the app theme, not the base drawn under them.
   const { isDark } = useTheme();
+  const activityColor = sportMarkColour(validSportType ?? 'Other', isDark);
+  const palette = mapPalette(drawnMapStyle);
   const surfaceRef = useRef<MapSurfaceRef>(null);
   const [mapReady, setMapReady] = useState(false);
   const handleMapReady = useCallback(() => setMapReady(true), []);

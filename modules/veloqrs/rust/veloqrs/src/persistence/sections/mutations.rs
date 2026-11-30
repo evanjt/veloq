@@ -1290,6 +1290,7 @@ impl PersistentEngine {
             scheduled = self.schedule_regroup();
             summary.regroup_scheduled = scheduled.is_some();
         } else if summary.inserted_portions > 0 {
+            self.backfill_section_coverage();
             match self.recompute_activity_indicators() {
                 Ok(()) => summary.indicators_recomputed = true,
                 Err(e) => log::warn!(
@@ -1559,6 +1560,7 @@ impl PersistentEngine {
                 .flatten();
             (scheduled.is_some(), false, scheduled)
         } else if inserted_portions > 0 {
+            self.backfill_section_coverage();
             match self.recompute_activity_indicators() {
                 Ok(()) => (false, true, None),
                 Err(e) => {
@@ -2344,6 +2346,62 @@ mod tests {
             })
             .unwrap();
         assert_eq!(stored, 0);
+    }
+
+    #[test]
+    fn a_failed_intent_write_leaves_the_lift_flag_set() {
+        let mut engine = engine_over_sections(1);
+        engine
+            .db
+            .execute("UPDATE sections SET is_lift = 1 WHERE id = 's0'", [])
+            .unwrap();
+        engine.load_sections().unwrap();
+        engine
+            .db
+            .execute_batch(
+                "CREATE TRIGGER reject_intent BEFORE INSERT ON section_intents
+                 BEGIN SELECT RAISE(FAIL, 'reject intent'); END",
+            )
+            .unwrap();
+
+        assert!(engine.set_section_is_lift("s0", false).is_err());
+
+        let stored: i64 = engine
+            .db
+            .query_row("SELECT is_lift FROM sections WHERE id = 's0'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(stored, 1);
+        assert!(engine.get_section_by_id("s0").unwrap().enrichment.is_lift);
+    }
+
+    #[test]
+    fn a_merge_that_fails_after_adopting_a_name_keeps_the_named_intent() {
+        let mut engine = engine_over_sections(2);
+        engine.set_section_name("s0", Some("Quarry Lane")).unwrap();
+        let intents = |engine: &PersistentEngine| -> i64 {
+            engine
+                .db
+                .query_row(
+                    "SELECT COUNT(*) FROM section_intents WHERE kind = 'named'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(intents(&engine), 1);
+        engine
+            .db
+            .execute_batch(
+                "CREATE TRIGGER reject_delete BEFORE DELETE ON sections
+                 BEGIN SELECT RAISE(FAIL, 'reject delete'); END",
+            )
+            .unwrap();
+
+        assert!(engine.merge_user_sections("s0", "s1").is_err());
+
+        assert_eq!(intents(&engine), 1);
     }
 
     #[test]

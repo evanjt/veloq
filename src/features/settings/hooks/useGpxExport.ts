@@ -2,21 +2,19 @@ import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { GpxFile } from 'veloqrs';
 import {
-  buildGpxFile,
+  buildActivityFitFile,
+  buildActivityGpxFile,
   buildRouteFitFile,
   buildRouteGpxFile,
   buildSectionFitFile,
   buildSectionGpxFile,
 } from '@/shared/native/gpxFile';
 import { shareFile, shareFileBytes, type ShareAnchor } from '@/features/settings/lib/shareFile';
-import type { LatLng } from '@/shared/geo/polyline';
 import { inform } from '@/shared/ui/dialog';
 
+/** An activity shared by id: the engine reads its track and names it. */
 interface ExportParams {
-  name: string;
-  points: LatLng[];
-  time?: string;
-  sport?: string | undefined;
+  id: string;
   /** The control the export starts from, which the share sheet points at on iPad. */
   anchor?: ShareAnchor | undefined;
 }
@@ -64,12 +62,22 @@ export function useGpxExport() {
   );
 
   const exportGpx = useCallback(
-    ({ name, points, time, sport, anchor }: ExportParams) =>
+    ({ id, anchor }: ExportParams) =>
       share(
-        () => buildGpxFile(name, sport, time, points),
+        () => buildActivityGpxFile(id),
         (file: GpxFile) =>
           shareFile({ content: file.content, name: file.filename, kind: 'gpx', anchor }),
         'export.error'
+      ),
+    [share]
+  );
+
+  const exportFit = useCallback(
+    ({ id, anchor }: ExportParams) =>
+      share(
+        () => buildActivityFitFile(id),
+        (file) => shareFileBytes({ bytes: file.content, name: file.filename, kind: 'fit', anchor }),
+        'export.fitError'
       ),
     [share]
   );
@@ -116,6 +124,7 @@ export function useGpxExport() {
 
   return {
     exportGpx,
+    exportFit,
     exportRouteGpx,
     exportSectionGpx,
     exportRouteFit,

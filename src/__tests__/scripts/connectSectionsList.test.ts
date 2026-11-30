@@ -11,6 +11,8 @@
 import {
   OPENING,
   listRows,
+  queryOf,
+  recentRecordsRoute,
   retiredRows,
   routeOf,
   statusOf,
@@ -33,6 +35,7 @@ describe('the sections view in the address', () => {
       chips: ['custom', 'accepted'] as const,
       selected: 's2',
       retired: false,
+      recent: 0,
     };
     const written = routeOf({ ...view, chips: [...view.chips] });
     expect(written.query).toEqual([
@@ -48,6 +51,23 @@ describe('the sections view in the address', () => {
     const written = routeOf({ ...OPENING, retired: true });
     expect(written.query).toEqual([['view', 'retired']]);
     expect(viewOf(written).retired).toBe(true);
+  });
+
+  it('asks the engine for the recent records the insights page reads, from the address', () => {
+    const route = recentRecordsRoute();
+    const view = viewOf(route);
+    expect(view.recent).toBeGreaterThan(0);
+    expect(route.screen).toBe('sections');
+    expect(routeOf(view)).toEqual(route);
+    const filters = queryOf(view).sectionFilters;
+    expect(filters.recentRecordDays).toBe(view.recent);
+    expect(filters.recentRecordMinOutings).toBeGreaterThan(0);
+    expect(queryOf(OPENING).sectionFilters.recentRecordDays).toBe(0);
+  });
+
+  it('ignores a recent window that is not a whole number of days', () => {
+    expect(viewOf(at([['recent', 'week']])).recent).toBe(0);
+    expect(viewOf(at([['recent', '-3']])).recent).toBe(0);
   });
 
   it('falls back to the opening order for a sort no list offers and ignores an unknown chip', () => {

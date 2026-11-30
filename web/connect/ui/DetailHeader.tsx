@@ -5,6 +5,7 @@
 // at most two primary ones kept in view and one menu for the rest. A setting of
 // the item is not an action: it sits in the item's Manage panel.
 
+import { Group } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 import { Menu, type MenuItem } from './Menu';
@@ -46,19 +47,25 @@ export function DetailHeader(props: Facts | Meta) {
   const primary = (props.primary ?? []).filter(Boolean);
   const menu = props.menu && props.menu.items.length > 0 ? props.menu : null;
   return (
-    <header id={props.id} className="ui-detail-header">
-      <span className="ui-detail-glyph">{props.glyph}</span>
-      <div className="ui-detail-meta">
+    <header id={props.id} data-kit="detail-header">
+      <span data-kit="detail-glyph">{props.glyph}</span>
+      <div data-kit="detail-meta">
         <p id={props.metaId}>{props.meta}</p>
-        {props.note ? <p className="ui-detail-note">{props.note}</p> : null}
+        {props.note ? <p data-kit="detail-note">{props.note}</p> : null}
       </div>
       {primary.length > 0 || menu ? (
-        <div role="group" aria-label={props.actionsLabel} className="ui-detail-actions">
+        <Group
+          role="group"
+          aria-label={props.actionsLabel}
+          data-kit="detail-actions"
+          gap="var(--space-sm)"
+          wrap="nowrap"
+        >
           {primary}
           {menu ? (
             <Menu label={menu.label} trigger={menu.trigger} items={menu.items} size="sm" />
           ) : null}
-        </div>
+        </Group>
       ) : null}
     </header>
   );

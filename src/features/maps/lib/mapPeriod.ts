@@ -38,5 +38,6 @@ export const DEFAULT_MAP_PERIOD = 'all' as const satisfies MapPeriod;
 export function getPeriodStart(period: MapPeriod, now: Date = new Date()): Date {
   if (period === 'year') return new Date(Date.UTC(now.getFullYear(), 0, 1));
   const start = periodStart(period, now);
-  return new Date(period === 'all' ? start.getTime() : localWallClockToEpochSeconds(start) * 1000);
+  if (period === 'all') return new Date(start.getTime());
+  return new Date(localWallClockToEpochSeconds(start) * 1000); // true-instant: the bound is the wall clock stamped as UTC, the engine's date form
 }

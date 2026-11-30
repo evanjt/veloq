@@ -69,6 +69,8 @@ function check(
   const developer = { ...process.env };
   delete developer.CI;
   delete developer.JAVA_HOME;
+  delete developer.ANDROID_HOME;
+  delete developer.ANDROID_SDK_ROOT;
   return spawnSync(process.execPath, [script, '--root', root, ...platform], {
     encoding: 'utf8',
     env: {
@@ -94,6 +96,13 @@ function androidClone(): string {
   const root = rustClone(['aarch64-linux-android']);
   executable(path.join(root, 'bin', 'cargo'), '#!/bin/sh\nexit 0\n');
   return root;
+}
+
+/** An Android SDK under the clone, named by ANDROID_HOME the way a developer's shell exports it. */
+function sdk(root: string): Record<string, string> {
+  const home = path.join(root, 'sdk');
+  fs.mkdirSync(path.join(home, 'platform-tools'), { recursive: true });
+  return { ANDROID_HOME: home };
 }
 
 describe('check-toolchain', () => {
@@ -162,7 +171,7 @@ describe('check-toolchain', () => {
     const root = androidClone();
     const home = jdk(root, 'java-17-openjdk');
     jdk(root, 'default');
-    const result = check(root, {}, ['--platform', 'android', '--print-java-home']);
+    const result = check(root, sdk(root), ['--platform', 'android', '--print-java-home']);
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe(home);
     expect(result.stderr).toContain(`JAVA_HOME is not set; using ${home}`);
@@ -171,9 +180,41 @@ describe('check-toolchain', () => {
   it('falls back to the default JDK when the pinned one is absent', () => {
     const root = androidClone();
     const home = jdk(root, 'default');
-    const result = check(root, {}, ['--platform', 'android', '--print-java-home']);
+    const result = check(root, sdk(root), ['--platform', 'android', '--print-java-home']);
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe(home);
+  });
+
+  it('names ANDROID_HOME when it is unset and no SDK is at the default location', () => {
+    const root = androidClone();
+    jdk(root, 'java-17-openjdk');
+    const result = check(root, {}, ['--platform', 'android']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ANDROID_HOME is not set');
+    expect(result.stderr).not.toContain('JAVA_HOME');
+  });
+
+  it('uses the SDK at the default location when ANDROID_HOME is unset, and names it', () => {
+    const root = androidClone();
+    jdk(root, 'java-17-openjdk');
+    const home = path.join(root, 'Android', 'Sdk');
+    fs.mkdirSync(path.join(home, 'platform-tools'), { recursive: true });
+    const result = check(root, {}, ['--platform', 'android', '--print-android-home']);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(home);
+    expect(result.stderr).toContain(`ANDROID_HOME is not set; using ${home}`);
+  });
+
+  it('keeps an ANDROID_HOME the shell set, and says nothing about it', () => {
+    const root = androidClone();
+    const result = check(root, { ANDROID_HOME: '/opt/android-sdk', JAVA_HOME: '/opt/jdk' }, [
+      '--platform',
+      'android',
+      '--print-android-home',
+    ]);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('/opt/android-sdk');
+    expect(result.stderr).toBe('');
   });
 
   it('refuses when the JVM directory holds nothing with a java binary', () => {
@@ -188,7 +229,7 @@ describe('check-toolchain', () => {
   it('keeps a JAVA_HOME the shell set, and says nothing about it', () => {
     const root = androidClone();
     jdk(root, 'java-17-openjdk');
-    const result = check(root, { JAVA_HOME: '/opt/jdk' }, [
+    const result = check(root, { JAVA_HOME: '/opt/jdk', ...sdk(root) }, [
       '--platform',
       'android',
       '--print-java-home',

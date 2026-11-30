@@ -13,6 +13,8 @@ import {
   type Chip,
   type Query,
 } from './routesList';
+import { insightsParamsFor } from '@/features/insights/lib/insightsParamsFor';
+
 import { queryValue, type Route } from './router';
 import { FILTER_KEY, readFilterText } from './ui/filterText';
 import type { Methods } from './schema';
@@ -27,6 +29,8 @@ export type SectionsView = {
   selected: string | null;
   /** The retired list in place of the sections. */
   retired: boolean;
+  /** Keep the sections holding a record set in this many days; 0 keeps every section. */
+  recent: number;
 };
 
 const OPEN = opening('sections');
@@ -37,7 +41,11 @@ export const OPENING: SectionsView = {
   chips: [],
   selected: null,
   retired: false,
+  recent: 0,
 };
+
+const wholeDays = (text: string | null) =>
+  text !== null && /^[1-9][0-9]*$/.test(text) ? Number(text) : 0;
 
 /** The view an address names; an unknown sort or chip is left out. */
 export function viewOf(route: Route): SectionsView {
@@ -50,6 +58,7 @@ export function viewOf(route: Route): SectionsView {
     chips: CHIPS.filter((chip) => named.includes(chip)),
     selected: queryValue(route, 'selected'),
     retired: queryValue(route, 'view') === 'retired',
+    recent: wholeDays(queryValue(route, 'recent')),
   };
 }
 
@@ -63,16 +72,36 @@ export function routeOf(view: SectionsView): Route {
   }
   if (view.selected) query.push(['selected', view.selected]);
   if (view.retired) query.push(['view', 'retired']);
+  if (view.recent > 0) query.push(['recent', String(view.recent)]);
   return { screen: 'sections', id: null, query };
 }
 
 /** The ask for the engine's lists read, with the sections' own sort, search and chips. */
-export function queryOf(view: SectionsView): Query {
+export function queryOf(view: SectionsView, at = 0): Query {
   const page = pageOpening();
-  return queryFor({
-    ...page,
-    sections: { ...page.sections, sort: view.sort, search: view.search, chips: view.chips },
-  });
+  const query = queryFor(
+    {
+      ...page,
+      sections: { ...page.sections, sort: view.sort, search: view.search, chips: view.chips },
+    },
+    at
+  );
+  return {
+    ...query,
+    sectionFilters: {
+      ...query.sectionFilters,
+      recentRecordDays: view.recent,
+      recentRecordMinOutings: view.recent > 0 ? insightsParamsFor(true).recentPrMinOutings : 0,
+    },
+  };
+}
+
+/** The days the insights page reads its recent records over. */
+export const recentRecordWindow = () => insightsParamsFor(true).recentPrWindowDays;
+
+/** The sections list narrowed to the window the insights page reads its recent records over. */
+export function recentRecordsRoute(): Route {
+  return routeOf({ ...OPENING, recent: recentRecordWindow() });
 }
 
 export type Status = 'custom' | 'removed' | 'lift' | 'record';

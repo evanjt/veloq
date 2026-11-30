@@ -205,6 +205,38 @@ describeWithChromium('the connect screenshot tool', () => {
     expect(violations.map((violation: { id: string }) => violation.id)).toContain('button-name');
   }, 120_000);
 
+  it.each([
+    ['a console error', `console.error('scratch failure')`, 'scratch failure'],
+    [
+      'a content security policy violation',
+      `document.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { violatedDirective: 'script-src', blockedURI: 'https://blocked.invalid/x.js' }))`,
+      'script-src',
+    ],
+  ])(
+    'fails the run, by name, when a route logs %s',
+    async (_label, trigger, expected) => {
+      const scratch: Capture = {
+        hash: '#/feed',
+        ready: ROUTES.feed?.ready as string,
+        then: { do: trigger, until: 'true' },
+      };
+      const report = await captureScreenshots({
+        out,
+        routes: ['scratch'],
+        captures: { scratch },
+        sizes: [{ width: 1280, height: 800 }],
+        chromium: chromium as string,
+      });
+      expect(report.failed.map((failure) => `${failure.name} ${failure.scheme}`)).toEqual([
+        'scratch light',
+        'scratch dark',
+      ]);
+      expect(report.failed[0]?.message).toContain(expected);
+      expect(exitStatus(report)).toBe(1);
+    },
+    120_000
+  );
+
   it('keeps a phone whose every read fails connected while each panel shows its error', async () => {
     const built = buildPage();
     const browser = await launchConnectBrowser(chromium as string, built.dir);

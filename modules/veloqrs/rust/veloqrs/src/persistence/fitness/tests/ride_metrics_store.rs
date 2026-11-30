@@ -202,6 +202,58 @@ fn a_ride_with_an_intervals_body_keeps_its_numbers_and_gets_the_intervals_mark()
 }
 
 #[test]
+fn a_metrics_write_keeps_the_mark_the_stored_body_carries() {
+    let (_dir, mut engine) = engine();
+    let mut ride = hour(true, Some(250), Some(150));
+    ride.thresholds = Some(thresholds());
+    let key = store(&mut engine, &ride);
+    assert_eq!(row(&engine, &key).2.as_deref(), Some("veloq"));
+
+    let raw = engine.get_activity_body(&key).unwrap();
+    let date = engine.activity_metrics[&key].date;
+    let page = crate::net::intervals::metrics_from_body(&raw, date, &key).unwrap();
+    engine.set_activity_metrics(vec![page]).unwrap();
+
+    assert_eq!(row(&engine, &key).2.as_deref(), Some("veloq"));
+    let marked: i64 = engine
+        .db
+        .query_row(
+            "SELECT count(*) FROM activity_metrics WHERE metrics_source = 'veloq'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(marked, 1, "the adoption strip finds the ride by its mark");
+}
+
+#[test]
+fn a_metrics_write_marks_a_body_that_serves_a_load_as_intervals_and_a_bare_one_as_none() {
+    let (_dir, mut engine) = engine();
+    let mut ride = hour(true, Some(250), Some(150));
+    ride.thresholds = Some(thresholds());
+    let key = store(&mut engine, &ride);
+    let mut served = body(&engine, &key);
+    served.as_object_mut().unwrap().remove("metrics_source");
+    let date = engine.activity_metrics[&key].date;
+    let write = |engine: &mut PersistentEngine, served: &serde_json::Value| {
+        engine
+            .db
+            .execute(
+                "UPDATE activity_bodies SET raw = ? WHERE activity_id = ?",
+                rusqlite::params![served.to_string(), key],
+            )
+            .unwrap();
+        let page =
+            crate::net::intervals::metrics_from_body(&served.to_string(), date, &key).unwrap();
+        engine.set_activity_metrics(vec![page]).unwrap();
+        row(engine, &key).2
+    };
+    assert_eq!(write(&mut engine, &served).as_deref(), Some("intervals"));
+    served.as_object_mut().unwrap().remove("icu_training_load");
+    assert_eq!(write(&mut engine, &served), None);
+}
+
+#[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn settling_a_scored_ride_again_changes_nothing() {
     let (_dir, mut engine) = engine();

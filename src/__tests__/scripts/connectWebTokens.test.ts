@@ -17,14 +17,24 @@ const file = {
   },
 } as unknown as TokenFile;
 
-it('emits the desktop scale as --web-* custom properties', () => {
+it('emits the desktop scale as --web-* custom properties, each pixel length in rem', () => {
   const css = renderCss(file, { light: { ink: '#111111' }, dark: {} }, { light: {}, dark: {} }, []);
 
-  expect(css).toContain('--web-type-body-size: 14px;');
-  expect(css).toContain('--web-type-body-line: 20px;');
+  expect(css).toContain('--web-type-body-size: 0.875rem;');
+  expect(css).toContain('--web-type-body-line: 1.25rem;');
   expect(css).toContain('--web-type-body-weight: 400;');
-  expect(css).toContain('--web-size-row: 32px;');
-  expect(css).toContain('--web-radius-md: 6px;');
-  expect(css).toContain('--web-layout-sidebar: 232px;');
+  expect(css).toContain('--web-size-row: 2rem;');
+  expect(css).toContain('--web-radius-md: 0.375rem;');
+  expect(css).toContain('--web-layout-sidebar: 14.5rem;');
   expect(css).toContain('--web-numerals: tabular-nums;');
+});
+
+it('passes a length that is not in pixels through unchanged', () => {
+  const pill = {
+    ...file,
+    web: { ...file.web, radius: [{ name: 'full', value: '9999rem' }] },
+  } as unknown as TokenFile;
+  const css = renderCss(pill, { light: { ink: '#111111' }, dark: {} }, { light: {}, dark: {} }, []);
+
+  expect(css).toContain('--web-radius-full: 9999rem;');
 });

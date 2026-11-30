@@ -510,6 +510,52 @@ describe('on Android, signed in to Google Drive', () => {
     expect(driveFiles()).toHaveLength(1);
   });
 
+  it('deletes the zips outside the retention rule after a confirmed write, and no pack', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    for (let i = 0; i < 60; i++) {
+      const at = new Date(Date.now() - (i + 1) * day);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      mockDrive.files.set(`old-${i}`, {
+        name: `veloq-backup-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-073000.zip`,
+        parents: ['appDataFolder'],
+        createdTime: at.toISOString(),
+        bytes: MOCK_ZIP_BYTES,
+      });
+    }
+    mockDrive.files.set('pack', {
+      name: 'veloq-pack-abcd-2020-01.sealed',
+      parents: ['appDataFolder'],
+      createdTime: new Date(Date.now() - 900 * day).toISOString(),
+      bytes: MOCK_ZIP_BYTES,
+    });
+
+    const result = await performBackup(true);
+
+    expect(result.carriers.googleDrive).toEqual({ status: 'written' });
+    expect(mockDrive.deletes.length).toBeGreaterThan(20);
+    expect(mockDrive.deletes).not.toContain('pack');
+    expect(mockDrive.deletes).not.toContain('old-0');
+    expect(driveFiles().some((f) => f.name.startsWith('veloq-backup-'))).toBe(true);
+    expect(mockDrive.files.has('pack')).toBe(true);
+  });
+
+  it("deletes nothing when the run's write was refused", async () => {
+    for (let i = 0; i < 20; i++) {
+      mockDrive.files.set(`old-${i}`, {
+        name: `veloq-backup-2025-01-${String(i + 1).padStart(2, '0')}-073000.zip`,
+        parents: ['appDataFolder'],
+        createdTime: new Date(2025, 0, i + 1).toISOString(),
+        bytes: MOCK_ZIP_BYTES,
+      });
+    }
+    mockDrive.refuseCreate = { status: 500, body: '' };
+
+    await performBackup(true);
+
+    expect(mockDrive.deletes).toEqual([]);
+    expect(mockDrive.files.size).toBe(20);
+  });
+
   it('keeps the account held when the picker is dismissed', async () => {
     mockNative.authorizeGoogleDrive.mockImplementationOnce(async () => {
       throw Object.assign(new Error('cancelled'), { code: 'ERR_GOOGLE_SIGN_IN_CANCELLED' });

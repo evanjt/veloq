@@ -250,7 +250,8 @@ export function toggleFamily(
   return [...sports, ...types.filter((type) => !sports.includes(type))];
 }
 
-const isoDay = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
+/** The UTC calendar day, `YYYY-MM-DD`, that an epoch second falls on. */
+export const isoDay = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 /** The activities from the first day to the last, both inclusive; null leaves that end open. */
 export function within<A extends { date: number }>(
@@ -273,7 +274,7 @@ export type MonthMark = {
   active: boolean;
 };
 
-const DAY_SECONDS = 86_400;
+export const DAY_SECONDS = 86_400;
 
 /** A mark for each month the timeline spans, solid where an activity falls and muted where none does. */
 export function monthMarks(first: number, last: number, dates: readonly number[]): MonthMark[] {
@@ -434,4 +435,16 @@ export function bandLabel(band: Band, metric: boolean): string {
 /** Whether the unit system the phone resolved is metric; text it cannot read is metric. */
 export function isMetricSetting(value: string | null | undefined): boolean {
   return !/imperial/i.test(value ?? '');
+}
+
+const startOfUtcDay = (seconds: number) => Math.floor(seconds / DAY_SECONDS) * DAY_SECONDS;
+
+/** The timeline's day at `index`, counted in whole UTC days from the day `first` falls on. */
+export function timelineDay(first: number, index: number): string {
+  return isoDay(startOfUtcDay(first) + index * DAY_SECONDS);
+}
+
+/** The timeline index of `day`, counted in whole UTC days from the day `first` falls on. */
+export function timelineIndex(first: number, day: string): number {
+  return Math.round((Date.parse(`${day}T00:00:00Z`) / 1000 - startOfUtcDay(first)) / DAY_SECONDS);
 }

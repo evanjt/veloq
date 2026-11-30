@@ -29,6 +29,8 @@ import { exerciseTrendSamples } from '../lib/exerciseTrend';
 import { formatBestSet } from '../lib/formatting';
 import { navigateTo } from '@/shared/app/navigation';
 
+type RecordCell = { key: string; label: string; value: string; date: number };
+
 function ExerciseDetailScreen() {
   const { category } = useLocalSearchParams<{ category: string }>();
   const exerciseCategory = Number(category);
@@ -44,6 +46,35 @@ function ExerciseDetailScreen() {
   const sessions = useMemo(() => data?.sessions ?? [], [data]);
   const trend = useMemo(() => exerciseTrendSamples(sessions), [sessions]);
   const formatEstimate = useCallback((value: number) => formatWeight(value, isMetric), [isMetric]);
+  const records = data?.records;
+  const recordCells = useMemo(() => {
+    const cells: RecordCell[] = [];
+    if (records?.bestSet) {
+      cells.push({
+        key: 'best-set',
+        label: t('strength.bestSet'),
+        value: formatBestSet(records.bestSet.bestSet, isMetric, t),
+        date: records.bestSet.date,
+      });
+    }
+    if (records?.oneRepMax) {
+      cells.push({
+        key: 'one-rep-max',
+        label: t('strength.estimatedOneRepMax'),
+        value: formatWeight(records.oneRepMax.value, isMetric),
+        date: records.oneRepMax.date,
+      });
+    }
+    if (records?.bestVolume) {
+      cells.push({
+        key: 'best-volume',
+        label: t('strength.bestVolume'),
+        value: formatWeight(records.bestVolume.value, isMetric),
+        date: records.bestVolume.date,
+      });
+    }
+    return cells;
+  }, [records, isMetric, t]);
   const trendColor = sportMarkColour('WeightTraining', isDark);
 
   return (
@@ -70,6 +101,27 @@ function ExerciseDetailScreen() {
       ) : null}
       {sessions.length > 0 ? (
         <>
+          {recordCells.length > 0 ? (
+            <View testID="exercise-records" style={styles.records}>
+              {recordCells.map((cell) => (
+                <View key={cell.key} style={styles.record}>
+                  <Text style={[styles.method, isDark && styles.secondaryDark]}>{cell.label}</Text>
+                  <Text
+                    testID={`exercise-record-${cell.key}-value`}
+                    style={[styles.sessionTitle, isDark && styles.textDark]}
+                  >
+                    {cell.value}
+                  </Text>
+                  <Text
+                    testID={`exercise-record-${cell.key}-date`}
+                    style={[styles.method, isDark && styles.secondaryDark]}
+                  >
+                    {formatEpochDayUtc(cell.date)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           <InsightSeriesChart
             samples={trend}
             title={t('strength.estimatedOneRepMax')}
@@ -120,6 +172,8 @@ const styles = StyleSheet.create({
   method: { color: colors.textSecondary },
   secondaryDark: { color: darkColors.textSecondary },
   textDark: { color: darkColors.textPrimary },
+  records: { flexDirection: 'row', gap: spacing.md },
+  record: { flex: 1, gap: spacing.xs },
   session: { flex: 1, gap: spacing.xs },
   sessionTitle: { ...typography.bodySmallBold, color: colors.textPrimary },
 });

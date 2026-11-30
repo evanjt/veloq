@@ -214,6 +214,7 @@ const demoRead: FfiSectionPerformanceData = {
     maxSpeed: Math.max(...chartPoints.map((p) => p.speed)),
     hasReverseRuns: false,
     bestTimeEstimated: false,
+    bestTimeIsRecord: false,
     bestTimeSecs: best.time,
     firstActivityDate: attempts[0].date,
     lastActivityDate: attempts[attempts.length - 1].date,

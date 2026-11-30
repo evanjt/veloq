@@ -1,9 +1,8 @@
 /**
- * Paint for the section creation line and start/end markers, shared by the 2D
- * and 3D maps so a change reaches both.
+ * Paint for the section creation line and start/end markers, shared by every map
+ * that draws them so a change reaches all.
  */
 import type { MapPalette } from '@/theme';
-import { SECTION_END_ICON_ID, SECTION_START_ICON_ID } from '@/features/maps/lib/mapIcons';
 
 const SECTION_CREATION_LINE_WIDTH = 6;
 const SECTION_CREATION_MARKER_RADIUS = 11;
@@ -34,48 +33,4 @@ export function sectionCreationMarkerPaint(
     'circle-stroke-width': SECTION_CREATION_MARKER_STROKE_WIDTH * scale,
     'circle-stroke-color': palette.casing,
   } as const;
-}
-
-const SECTION_CREATION_LINE_LAYER_ID = 'section-creation-line-fill';
-const SECTION_CREATION_MARKER_LAYER_ID = 'section-creation-marker-fill';
-const SECTION_CREATION_MARKER_ICON_LAYER_ID = 'section-creation-marker-icon';
-
-/** The 3D page's line, circle and icon layers, serialised into its script. */
-export function sectionCreation3DLayers(visible: boolean, palette: MapPalette) {
-  const layout = visible ? {} : { visibility: 'none' };
-  return [
-    {
-      id: SECTION_CREATION_LINE_LAYER_ID,
-      type: 'line',
-      source: 'section-creation-line',
-      layout: { 'line-join': 'round', 'line-cap': 'round', ...layout },
-      paint: { ...sectionCreationLinePaint(palette), 'line-opacity': 1 },
-    },
-    {
-      id: SECTION_CREATION_MARKER_LAYER_ID,
-      type: 'circle',
-      source: 'section-creation-markers',
-      layout,
-      paint: sectionCreationMarkerPaint('type', palette),
-    },
-    {
-      id: SECTION_CREATION_MARKER_ICON_LAYER_ID,
-      type: 'symbol',
-      source: 'section-creation-markers',
-      layout: {
-        'icon-image': [
-          'case',
-          ['==', ['get', 'type'], 'start'],
-          SECTION_START_ICON_ID,
-          SECTION_END_ICON_ID,
-        ],
-        'icon-size': 0.25,
-        'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
-        'icon-anchor': 'center',
-        ...layout,
-      },
-      paint: { 'icon-color': palette.casing },
-    },
-  ];
 }

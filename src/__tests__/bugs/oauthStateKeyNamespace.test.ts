@@ -44,10 +44,13 @@ describe('the app manifest', () => {
     });
   });
 
-  /// `applinks:intervals.icu` claimed a domain Veloq does not control, and
-  /// nothing in the app handles an https intervals.icu link: the one place
-  /// that opens one hands it to the browser.
-  vaultIt('claims no associated domain', () => {
-    expect((appJson.expo.ios as Record<string, unknown>).associatedDomains).toBeUndefined();
+  /// The only associated domain is the passkey relying party, veloq.fit, which
+  /// Veloq serves its own association file on. `applinks:` stays out: it
+  /// claims links in a domain Veloq does not control, as `applinks:intervals.icu`
+  /// did, and nothing in the app handles an https link.
+  vaultIt('associates veloq.fit for passkeys and no other domain', () => {
+    expect((appJson.expo.ios as Record<string, unknown>).associatedDomains).toEqual([
+      'webcredentials:veloq.fit',
+    ]);
   });
 });

@@ -135,6 +135,22 @@ impl RemoteManager {
         crate::remote::service::confirm_pairing(accept).map_err(VeloqError::database)
     }
 
+    /// The next request from a linked browser that waits for this app, or none.
+    /// Each request is shown once.
+    fn phone_request(&self) -> Option<crate::remote::phone_ask::FfiPhoneAsk> {
+        crate::remote::phone_ask::request()
+    }
+
+    /// The Garmin key a waiting request carries. It is given once.
+    fn phone_secret(&self, id: u32) -> Option<String> {
+        crate::remote::phone_ask::take_secret(id)
+    }
+
+    /// The app's answer to a waiting request. False when it has ended.
+    fn phone_answer(&self, id: u32, answer: crate::remote::phone_ask::FfiLinkGarminAnswer) -> bool {
+        crate::remote::phone_ask::answer(id, answer)
+    }
+
     /// Close the open pairing, ending its connection if it was not linked.
     fn cancel_pairing(&self) {
         crate::remote::service::cancel_pairing();

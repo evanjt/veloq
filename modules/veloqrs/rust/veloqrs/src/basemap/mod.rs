@@ -711,9 +711,14 @@ pub fn page_status(error: &TileFetchError) -> u16 {
 /// `template` names, so keeping this one would serve it beside the new run's
 /// under one key. The refresh records the new template before it drops, so a
 /// tile that passes this check is taken by the drop or belongs to the new run.
+///
+/// `generation` is the store's [generation](TileStore::generation) read before
+/// the fetch began, so a clear or a supersede that lands while the fetch is in
+/// flight is not followed by its tile.
 #[allow(clippy::too_many_arguments)]
 pub fn store_fetched(
     store: &TileStore,
+    generation: u64,
     source: &str,
     template: &str,
     z: u8,
@@ -725,7 +730,9 @@ pub fn store_fetched(
     if tile_template_for(source).as_deref() != Some(template) {
         return Ok(());
     }
-    store.put(source, z, x, y, ext, bytes, false)
+    store
+        .put_in_generation(generation, source, z, x, y, ext, bytes, false)
+        .map(|_| ())
 }
 
 /// One tile's bytes, from the store if it is there and from the tile host if
@@ -967,6 +974,7 @@ impl TileMiss {
                 }
             },
         };
+        let began = store.generation();
         let url = fill_template(&template, z, x, y);
         let fetcher = INTERACTIVE.as_ref().ok_or(UPSTREAM_FAILED)?;
         let sent = match fetcher.fetch_as_sent(&url).await {
@@ -1028,6 +1036,7 @@ impl TileMiss {
         store.record_fetch(&source);
         if let Err(e) = store_fetched(
             &store,
+            began,
             &source,
             &template,
             z,

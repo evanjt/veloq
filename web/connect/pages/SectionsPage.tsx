@@ -7,11 +7,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { km } from '../format';
+import { sectionCompareHref } from '../sectionCompare';
+import { MapControls, OtherListLayer, useMapStyle } from '../map/MapControls';
 import { RoutesMap } from '../map/RoutesMap';
 import { go, type Route } from '../router';
 import {
   listRows,
   queryOf,
+  recentRecordWindow,
   retiredRows,
   routeOf,
   viewOf,
@@ -34,10 +37,15 @@ import {
   EmptyState,
   SegmentedControl,
   Select,
+  SplitPane,
   type Column,
 } from '../ui';
+import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from '../ui/listPane';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
+import { useSelectionExport } from '../useSelectionExport';
+import { useWholeScreen } from '../useWholeScreen';
+import { ListSelection } from './ListSelection';
 import { StatusBadges, Trend } from './SectionParts';
 
 const CHIP_KEYS: Record<
@@ -68,84 +76,120 @@ function Sections({ view }: { view: SectionsView }) {
   const { t } = useTranslation();
   const phone = useQueries();
   const change = (next: Partial<SectionsView>) => go(routeOf({ ...view, ...next }));
-  const read = useRead('routes.screen', queryOf(view) as never);
+  const read = useWholeScreen('sections', (at) => queryOf(view, at));
   // A new filter's rows are on their way: the table, and the field in its toolbar, stay mounted
   // with the answer already held, so typing is not interrupted.
   const list = { ...read, data: useLastAnswered(read.data) };
   const retired = useRead('sections.retired', view.retired ? ({} as never) : null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const style = useMapStyle();
+  const [withRoutes, setWithRoutes] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const batch = useBatch(phone, t('connectPage.routes.editFailed'));
   const toReview = list.data?.unacceptedAutoCount ?? 0;
 
+  const listPane = (
+    <div id="sections-list" className="pane">
+      <Card label={t('connectPage.routes.sections')}>
+        <Toolbar
+          view={view}
+          onChange={change}
+          toReview={toReview}
+          onAcceptAll={() => setConfirming(true)}
+        />
+        {batch.refusal ? (
+          <p className="notice" role="alert">
+            {batch.refusal}
+          </p>
+        ) : null}
+        {view.retired ? (
+          <Reading read={retired}>
+            {(data) => (
+              <RetiredTable
+                rows={retiredRows(data)}
+                onRestore={(row) =>
+                  void batch.run(
+                    [{ method: 'section.restore', params: { id: row.id } }],
+                    t('connectPage.sections.restored', { name: row.name ?? t(NO_NAME) }),
+                    [],
+                    ''
+                  )
+                }
+              />
+            )}
+          </Reading>
+        ) : (
+          <Reading read={list}>
+            {(data) => (
+              <SectionTable
+                view={view}
+                rows={listRows(data)}
+                total={data.filteredSectionCount}
+                held={data.sectionCount}
+                onChange={change}
+                onHover={setHovered}
+                lit={hovered}
+              />
+            )}
+          </Reading>
+        )}
+      </Card>
+    </div>
+  );
+  const mapPane = (
+    <div id="sections-map" className="pane map-host" aria-label={t('connectPage.activity.map')}>
+      <RoutesMap
+        base={style.base}
+        terrain={style.terrain}
+        queries={phone}
+        target={{ kind: 'sections' }}
+        hoveredRow={hovered ?? view.selected}
+        onHoverRow={setHovered}
+        askedTracks={[]}
+        selected={[]}
+        onOpen={(id) => change({ selected: id })}
+        withOther={withRoutes}
+        onOpenOther={(id) => go({ screen: 'routes', id: null, query: [['selected', id]] })}
+        onPickPass={() => undefined}
+      />
+      {view.selected ? (
+        <ListSelection
+          kind="section"
+          id={view.selected}
+          label={t('connectPage.sections.selected')}
+          badges={(() => {
+            const row = listRows(list.data ?? null).find((held) => held.id === view.selected);
+            return row ? <StatusBadges status={row.status} /> : null;
+          })()}
+          onClose={() => change({ selected: null })}
+        />
+      ) : null}
+      <MapControls
+        base={style.base}
+        onBase={style.setBase}
+        terrain={style.terrain}
+        onTerrain={style.setTerrain}
+        before={<OtherListLayer kind="sections" on={withRoutes} onToggle={setWithRoutes} />}
+      />
+    </div>
+  );
+
   return (
     <section id="sections-page" data-view={view.retired ? 'retired' : 'sections'}>
-      <div id="sections-list" className="pane">
-        <Card label={t('connectPage.routes.sections')}>
-          <Toolbar
-            view={view}
-            onChange={change}
-            toReview={toReview}
-            onAcceptAll={() => setConfirming(true)}
-          />
-          {batch.refusal ? (
-            <p className="notice" role="alert">
-              {batch.refusal}
-            </p>
-          ) : null}
-          {view.retired ? (
-            <Reading read={retired}>
-              {(data) => (
-                <RetiredTable
-                  rows={retiredRows(data)}
-                  onRestore={(row) =>
-                    void batch.run(
-                      [{ method: 'section.restore', params: { id: row.id } }],
-                      t('connectPage.sections.restored', { name: row.name ?? t(NO_NAME) }),
-                      [],
-                      ''
-                    )
-                  }
-                />
-              )}
-            </Reading>
-          ) : (
-            <Reading read={list}>
-              {(data) => (
-                <SectionTable
-                  view={view}
-                  rows={listRows(data)}
-                  total={data.filteredSectionCount}
-                  held={data.sectionCount}
-                  more={data.hasMoreSections}
-                  onChange={change}
-                  onHover={setHovered}
-                />
-              )}
-            </Reading>
-          )}
-        </Card>
-      </div>
-      {view.retired ? null : (
-        <div id="sections-map" className="pane" aria-label={t('connectPage.activity.map')}>
-          <RoutesMap
-            queries={phone}
-            target={{ kind: 'sections' }}
-            hoveredRow={hovered ?? view.selected}
-            onHoverRow={setHovered}
-            askedTracks={[]}
-            selected={[]}
-            onOpen={(id) => change({ selected: id })}
-            onPickPass={() => undefined}
-          />
-          {view.selected ? (
-            <Selection
-              row={listRows(list.data ?? null).find((row) => row.id === view.selected) ?? null}
-              id={view.selected}
-              onClose={() => change({ selected: null })}
-            />
-          ) : null}
-        </div>
+      {view.retired ? (
+        listPane
+      ) : (
+        <SplitPane
+          label={t('connectPage.routes.sections')}
+          storageKey="connect.sections.listWidth"
+          defaultWidth={LIST_PANE_WIDTH}
+          fill
+          stackBelow={1100}
+          minWidth={LIST_PANE_MIN}
+          maxWidth={LIST_PANE_MAX}
+          first={listPane}
+          second={mapPane}
+        />
       )}
       <ConfirmDialog
         open={confirming}
@@ -221,6 +265,17 @@ function Toolbar({
                 {t(CHIP_KEYS[chip])}
               </ChipToggle>
             ))}
+            <ChipToggle
+              selected={view.recent > 0}
+              onToggle={() =>
+                onChange({
+                  recent: view.recent > 0 ? 0 : recentRecordWindow(),
+                  selected: null,
+                })
+              }
+            >
+              {t('connectPage.insights.recentRecords')}
+            </ChipToggle>
           </ChipGroup>
           <Button variant="primary" disabled={toReview === 0} onClick={onAcceptAll}>
             {t('connectPage.sections.acceptAllCount', { count: toReview })}
@@ -239,21 +294,26 @@ function SectionTable({
   rows,
   total,
   held,
-  more,
   onChange,
   onHover,
+  lit,
 }: {
   view: SectionsView;
   rows: ListRow[];
   total: number;
   /** The sections the catalogue holds before the text and the chips narrow them. */
   held: number;
-  more: boolean;
   onChange: (next: Partial<SectionsView>) => void;
   onHover: (id: string | null) => void;
+  /** The row whose line the pointer is on in the map. */
+  lit: string | null;
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
+  const exports = useSelectionExport<ListRow>('section', (row) => ({
+    id: row.id,
+    label: row.name ?? t(NO_NAME),
+  }));
   const [draft, setDraft] = useFilterDraft(view.search, (search) =>
     onChange({ search, selected: null })
   );
@@ -322,9 +382,21 @@ function SectionTable({
         sort={{ key: view.sort, direction: view.sort === 'name' ? 'asc' : 'desc' }}
         onSort={(sort) => onChange({ sort, selected: null })}
         selectedKey={view.selected}
+        selectable
+        bulkActions={[
+          {
+            key: 'compare',
+            label: t('connectPage.compare.open'),
+            run: (chosen) => {
+              const href = sectionCompareHref(chosen.map((row) => row.id));
+              if (href) window.location.hash = href;
+            },
+          },
+          ...exports,
+        ]}
         onRowHover={(row) => onHover(row?.id ?? null)}
+        litKey={lit}
       />
-      {more ? <p className="meta">{t('connectPage.routes.more')}</p> : null}
     </>
   );
 }
@@ -401,50 +473,5 @@ function RetiredTable({
       rows={rows}
       rowKey={(row) => row.id}
     />
-  );
-}
-
-/** The selected section's facts from the list, with the way to its page. */
-function Selection({ row, id, onClose }: { row: ListRow | null; id: string; onClose: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <aside id="sections-selection" className="pane" aria-label={t('connectPage.sections.selected')}>
-      <Card>
-        <h3 className="panel-title">{row ? (row.name ?? t(NO_NAME)) : id}</h3>
-        {row ? (
-          <>
-            <p className="badge-row">
-              <StatusBadges status={row.status} />
-            </p>
-            <dl className="facts">
-              <dt>{t('connectPage.routes.sortDistance')}</dt>
-              <dd>{km(row.distance)}</dd>
-              {row.grade === null ? null : (
-                <>
-                  <dt>{t('connectPage.sections.grade')}</dt>
-                  <dd>{row.grade.toFixed(1)} %</dd>
-                </>
-              )}
-              <dt>{t('connectPage.routes.passes')}</dt>
-              <dd>{row.passes}</dd>
-              {row.trend ? (
-                <>
-                  <dt>{t('connectPage.sections.trend')}</dt>
-                  <dd>
-                    <Trend value={row.trend} />
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-          </>
-        ) : null}
-        <p className="actions">
-          <a className="section-open" href={`#/section/${encodeURIComponent(id)}`}>
-            {t('connectPage.sections.open')}
-          </a>
-          <Button onClick={onClose}>{t('connectPage.sections.close')}</Button>
-        </p>
-      </Card>
-    </aside>
   );
 }

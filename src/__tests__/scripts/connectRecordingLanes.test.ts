@@ -1,0 +1,43 @@
+/**
+ * Scenario: the recording page draws the streams of the engine activity it
+ * was written under, through the lane stack the activity page uses.
+ *
+ * Expected behaviour: a recording gets one lane per stream its activity
+ * carries, in the stack's order, a pace lane for a run, and no lane when the
+ * activity has no streams or the recording has no engine activity.
+ */
+
+import { recordedLanes } from '../../../web/connect/charts/ActivityLanes';
+import type { ChartData } from '../../../web/connect/chart';
+
+const data = (series: Record<string, number[]>): ChartData => ({
+  time: [0, 1, 2],
+  distance: [0, 3, 6],
+  series,
+});
+
+const keys = (...args: Parameters<typeof recordedLanes>) =>
+  recordedLanes(...args).map((lane) => lane.key);
+
+describe('recording lanes', () => {
+  it('has one lane per recorded stream, in stack order', () => {
+    const streams = data({ watts: [100, 110, 120], altitude: [5, 6, 7], heartrate: [] });
+    expect(keys(streams, 'Ride', undefined)).toEqual(['altitude', 'watts']);
+  });
+
+  it('adds a pace lane for a run and none for a ride', () => {
+    const streams = data({ velocity: [3, 3, 3] });
+    expect(keys(streams, 'Run', undefined)).toContain('pace');
+    expect(keys(streams, 'Ride', undefined)).not.toContain('pace');
+  });
+
+  it('draws the cadence lane in steps for a run', () => {
+    const [lane] = recordedLanes(data({ cadence: [80, 82, 84] }), 'Run', 'stepsPerMinute');
+    expect(lane?.unit).toBe('spm');
+  });
+
+  it('has no lanes without streams', () => {
+    expect(keys(null, 'Ride', undefined)).toEqual([]);
+    expect(keys(data({}), 'Ride', undefined)).toEqual([]);
+  });
+});

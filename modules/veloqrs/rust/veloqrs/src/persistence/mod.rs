@@ -61,6 +61,7 @@ const PERF_CACHE_ENTRIES: std::num::NonZeroUsize = match std::num::NonZeroUsize:
 pub(crate) mod activities;
 pub mod attempts;
 pub(crate) mod climb_bests;
+pub(crate) mod name_fold;
 pub(crate) mod origin;
 pub use activities::{
     DerivedClear, ELEVATION_SOURCE_CORRECTED, ELEVATION_SOURCE_DEVICE, ELEVATION_SOURCE_RECORDED,
@@ -330,6 +331,10 @@ pub struct SectionDetectionProgress {
     pub unreadable: Arc<AtomicU32>,
     /// Activities in the pool the run loaded, zero until it has loaded one.
     pub pool_size: Arc<AtomicU32>,
+    /// Raised by the worker just before its final apply takes the engine lock.
+    /// A mid-fold checkpoint still on its way to the evidence row is dropped
+    /// from then on, so it can never overwrite the final row.
+    pub checkpoints_sealed: Arc<AtomicBool>,
 }
 
 impl SectionDetectionProgress {
@@ -340,7 +345,18 @@ impl SectionDetectionProgress {
             total: Arc::new(AtomicU32::new(0)),
             unreadable: Arc::new(AtomicU32::new(0)),
             pool_size: Arc::new(AtomicU32::new(0)),
+            checkpoints_sealed: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Stop this run's checkpoints from reaching the evidence row.
+    pub fn seal_checkpoints(&self) {
+        self.checkpoints_sealed.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the final apply has begun, so a checkpoint is stale.
+    pub fn checkpoints_are_sealed(&self) -> bool {
+        self.checkpoints_sealed.load(Ordering::SeqCst)
     }
 
     /// Record what the load found: the pool's size and how many of its rows
@@ -944,18 +960,6 @@ impl LibraryExportHandle {
     /// Block until the export finishes, returning its outcome.
     pub fn recv_blocking(&self) -> Option<Result<library_export::LibraryExportResult, String>> {
         self.receiver.recv().ok()
-    }
-
-    /// The outcome when the export has finished, `None` while it runs. A
-    /// thread that died without one is a failure.
-    pub fn try_result(&self) -> Option<Result<library_export::LibraryExportResult, String>> {
-        match self.receiver.try_recv() {
-            Ok(outcome) => Some(outcome),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Err("Export thread died without a result".to_owned()))
-            }
-        }
     }
 }
 
@@ -2205,55 +2209,35 @@ impl PersistentEngine {
             return Err(sections::DetectionRefusal::CutoverOwed);
         }
 
-        // Persist the user's chosen detection params alongside MatchConfig
-        // strictness so a fresh engine load reflects the same choices without
-        // a TS round-trip. set_setting errors are logged but not propagated:
-        // in-memory state is still updated, and the strictness loader's
-        // missing-keys fallback handles any failure.
-        if let Err(e) = self.set_setting(
-            settings_keys::SECTION_PROXIMITY_THRESHOLD,
-            &config.proximity_threshold.to_string(),
-        ) {
-            log::warn!(
-                "veloqrs: [set_section_config] failed to persist proximity_threshold: {}",
-                e
-            );
-        }
-        if let Err(e) = self.set_setting(
-            settings_keys::SECTION_MIN_LENGTH,
-            &config.min_section_length.to_string(),
-        ) {
-            log::warn!(
-                "veloqrs: [set_section_config] failed to persist min_section_length: {}",
-                e
-            );
-        }
-        if let Err(e) = self.set_setting(
-            settings_keys::SECTION_MIN_ACTIVITIES,
-            &config.min_activities.to_string(),
-        ) {
-            log::warn!(
-                "veloqrs: [set_section_config] failed to persist min_activities: {}",
-                e
-            );
-        }
-        // Persist the WHOLE config so a restart restores every field, not just the
-        // three slider keys above. This is what makes the TS launch re-apply a true
-        // no-op (see the SECTION_CONFIG_JSON key doc); the loader prefers it.
-        match serde_json::to_string(&config) {
-            Ok(json) => {
-                if let Err(e) = self.set_setting(settings_keys::SECTION_CONFIG_JSON, &json) {
-                    log::warn!(
-                        "veloqrs: [set_section_config] failed to persist config blob: {}",
-                        e
-                    );
-                }
-            }
-            Err(e) => log::warn!(
-                "veloqrs: [set_section_config] failed to serialise config blob: {}",
-                e
+        // Persist the chosen detection params alongside MatchConfig strictness
+        // so a fresh engine load reflects the same choices without a TS
+        // round-trip. The three slider keys and the whole-config blob (which
+        // makes the TS launch re-apply a true no-op, see the
+        // SECTION_CONFIG_JSON key doc) go in one transaction, and the config
+        // is adopted only after it commits, so memory and disk never differ.
+        let blob = serde_json::to_string(&config).map_err(|e| {
+            log::warn!("veloqrs: [set_section_config] failed to serialise config blob: {e}");
+            sections::DetectionRefusal::NotSaved
+        })?;
+        let rows = [
+            (
+                settings_keys::SECTION_PROXIMITY_THRESHOLD.to_string(),
+                config.proximity_threshold.to_string(),
             ),
-        }
+            (
+                settings_keys::SECTION_MIN_LENGTH.to_string(),
+                config.min_section_length.to_string(),
+            ),
+            (
+                settings_keys::SECTION_MIN_ACTIVITIES.to_string(),
+                config.min_activities.to_string(),
+            ),
+            (settings_keys::SECTION_CONFIG_JSON.to_string(), blob),
+        ];
+        self.set_settings(&rows).map_err(|e| {
+            log::warn!("veloqrs: [set_section_config] failed to persist config: {e}");
+            sections::DetectionRefusal::NotSaved
+        })?;
 
         self.adopt_section_config(config);
         Ok(())
@@ -2684,7 +2668,7 @@ fn paged_group_page(
 
 fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> PooledGroupPage {
     let min_group_activity_count = query.min_group_activity_count;
-    let group_needle = query.group_search.trim().to_lowercase();
+    let group_needle = name_fold::fold_name(query.group_search.trim());
     let group_sort = query.group_sort;
     let group_offset = query.group_offset;
     let group_limit = query.group_limit;
@@ -2715,7 +2699,7 @@ fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> 
         raw_summaries.retain(|g| {
             g.custom_name
                 .as_deref()
-                .is_some_and(|n| n.to_lowercase().contains(&group_needle))
+                .is_some_and(|n| name_fold::fold_name(n).contains(&group_needle))
         });
     }
     // The representative's distance is what the list shows, so it is what
@@ -2843,7 +2827,10 @@ fn paged_section_page(
     query: &crate::FfiRoutesScreenQuery,
 ) -> Option<PooledSectionPage> {
     let order = stored_section_order(query)?;
-    if !query.section_search.trim().is_empty() || query.section_sport_type.is_some() {
+    if !query.section_search.trim().is_empty()
+        || query.section_sport_type.is_some()
+        || query.section_filters.recent_record_days > 0
+    {
         return None;
     }
     let counts = sections::queries::pooled::section_kind_counts(conn);
@@ -2886,7 +2873,7 @@ fn walked_section_page(
     query: &crate::FfiRoutesScreenQuery,
 ) -> PooledSectionPage {
     use sections::queries::pooled::SectionKind;
-    let section_needle = query.section_search.trim().to_lowercase();
+    let section_needle = name_fold::fold_name(query.section_search.trim());
     let section_sort = query.section_sort;
     let section_filters = &query.section_filters;
     let section_offset = query.section_offset;
@@ -2916,11 +2903,20 @@ fn walked_section_page(
             .removed;
 
     raw_sections.retain(|s| !SectionKind::of(s).hidden_by(section_filters));
+    if section_filters.recent_record_days > 0 {
+        let holders = screens::pooled::recent_record_section_ids(
+            conn,
+            chrono::Utc::now().timestamp(),
+            section_filters.recent_record_days,
+            section_filters.recent_record_min_outings,
+        );
+        raw_sections.retain(|s| holders.contains(&s.id));
+    }
     if !section_needle.is_empty() {
         raw_sections.retain(|s| {
             s.name
                 .as_deref()
-                .is_some_and(|n| n.to_lowercase().contains(&section_needle))
+                .is_some_and(|n| name_fold::fold_name(n).contains(&section_needle))
         });
     }
     sort_pooled_sections(
@@ -3122,7 +3118,7 @@ fn sort_pooled_sections(
         crate::FfiSectionSort::Name => {
             sections.sort_by_cached_key(|s| {
                 (
-                    name_sort_key(s.name.as_deref().unwrap_or(&s.id)),
+                    name_fold::fold_name(s.name.as_deref().unwrap_or(&s.id)),
                     s.id.clone(),
                 )
             });
@@ -3132,48 +3128,6 @@ fn sort_pooled_sections(
                 .cmp(&a.visit_count)
                 .then_with(|| a.id.cmp(&b.id))
         }),
-    }
-}
-
-/// The key a Name sort orders by: lowercase with Latin accents removed, so
-/// "Épalinges" sorts among the E names and case does not split the alphabet.
-fn name_sort_key(name: &str) -> String {
-    name.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
-            'ç' | 'ć' | 'č' => 'c',
-            'ď' | 'đ' => 'd',
-            'è'..='ë' | 'ē' | 'ė' | 'ę' | 'ě' => 'e',
-            'ğ' => 'g',
-            'ì'..='ï' | 'ī' | 'į' | 'ı' => 'i',
-            'ł' => 'l',
-            'ñ' | 'ń' | 'ň' => 'n',
-            'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
-            'ř' => 'r',
-            'ś' | 'š' | 'ş' => 's',
-            'ť' | 'ţ' => 't',
-            'ù'..='ü' | 'ū' | 'ů' | 'ű' | 'ų' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'ź' | 'ż' | 'ž' => 'z',
-            other => other,
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod name_sort_key_tests {
-    use super::name_sort_key;
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn orders_mixed_case_and_accented_names_alphabetically() {
-        let mut names = ["Zurich loop", "alpine climb", "Épalinges drag", "Östersund"];
-        names.sort_by_key(|n| name_sort_key(n));
-        assert_eq!(
-            names,
-            ["alpine climb", "Épalinges drag", "Östersund", "Zurich loop"]
-        );
     }
 }
 
@@ -3204,7 +3158,7 @@ fn sort_pooled_groups(
         }),
         crate::FfiGroupSort::Name => groups.sort_by_cached_key(|g| {
             (
-                name_sort_key(g.custom_name.as_deref().unwrap_or(&g.group_id)),
+                name_fold::fold_name(g.custom_name.as_deref().unwrap_or(&g.group_id)),
                 g.group_id.clone(),
             )
         }),
@@ -4052,6 +4006,21 @@ pub mod persistent_engine_ffi {
     /// generation, the oldest, for recovery from anything the damaged file
     /// could not read, and delete nothing until the fresh file has opened.
     fn reopen_after_quarantine(db_path: &str) -> Option<PersistentEngine> {
+        reopen_after_quarantine_with(
+            db_path,
+            |src, dst| std::fs::rename(src, dst),
+            PersistentEngine::new,
+        )
+    }
+
+    /// The quarantine and fresh open of `reopen_after_quarantine`, taking the
+    /// rename and the opener so a failure of either is reachable. A failure
+    /// of either leaves the files under their own names.
+    fn reopen_after_quarantine_with(
+        db_path: &str,
+        rename: impl Fn(&str, &str) -> std::io::Result<()>,
+        open: impl FnOnce(&str) -> rusqlite::Result<PersistentEngine>,
+    ) -> Option<PersistentEngine> {
         let path = std::path::Path::new(db_path);
         if !path.exists() {
             // Environmental failure (permissions, missing dir). Nothing to
@@ -4077,41 +4046,24 @@ pub mod persistent_engine_ffi {
             return None;
         };
 
-        for suffix in QUARANTINE_SUFFIXES {
-            let src = format!("{}{}", db_path, suffix);
-            if !std::path::Path::new(&src).exists() {
-                continue;
+        let moved = match move_aside(db_path, ts, rename) {
+            Ok(moved) => moved,
+            Err(e) => {
+                log::error!(
+                    "veloqrs: [PersistentEngine] Could not quarantine '{}': {}",
+                    db_path,
+                    e
+                );
+                return None;
             }
-            let dst = format!("{}.corrupt-{}{}", db_path, ts, suffix);
-            match std::fs::rename(&src, &dst) {
-                Ok(()) => {}
-                // SQLite deletes a stale wal/shm itself when a concurrent
-                // connection opens the corrupt file; a sibling that vanished
-                // between the exists check and the rename is already gone
-                // from the live namespace, which is all quarantine needs.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    // A sibling we can neither move nor remove would sit
-                    // beside the fresh database, so removal is the fallback;
-                    // only when both fail is the failover abandoned.
-                    if suffix.is_empty() || std::fs::remove_file(&src).is_err() {
-                        log::error!(
-                            "veloqrs: [PersistentEngine] Could not quarantine '{}': {}",
-                            src,
-                            e
-                        );
-                        return None;
-                    }
-                }
-            }
-        }
+        };
         log::warn!(
             "veloqrs: [PersistentEngine] Quarantined unusable database to '{}.corrupt-{}', starting fresh",
             db_path,
             ts
         );
 
-        match PersistentEngine::new(db_path) {
+        match open(db_path) {
             Ok(engine) => {
                 // Detector output is a re-derivable cache; the ledger and the
                 // user's own rows are not. Whatever the quarantined file still
@@ -4150,7 +4102,65 @@ pub mod persistent_engine_ffi {
                     "veloqrs: [PersistentEngine] Fresh database after quarantine also failed: {:?}",
                     e
                 );
+                restore_moved(db_path, &moved);
                 None
+            }
+        }
+    }
+
+    /// Move the main file and each sidecar to the quarantine generation `ts`,
+    /// all or none. A file that cannot be moved is never removed to get past
+    /// it: the files already moved go back under their names and the error is
+    /// returned, so a failed step leaves the library where it was. Returns the
+    /// `(original, moved)` pairs.
+    fn move_aside(
+        db_path: &str,
+        ts: u64,
+        rename: impl Fn(&str, &str) -> std::io::Result<()>,
+    ) -> std::io::Result<Vec<(String, String)>> {
+        let mut moved: Vec<(String, String)> = Vec::new();
+        for suffix in QUARANTINE_SUFFIXES {
+            let src = format!("{}{}", db_path, suffix);
+            if !std::path::Path::new(&src).exists() {
+                continue;
+            }
+            let dst = format!("{}.corrupt-{}{}", db_path, ts, suffix);
+            match rename(&src, &dst) {
+                Ok(()) => moved.push((src, dst)),
+                // SQLite deletes a stale wal/shm itself when a concurrent
+                // connection opens the corrupt file; a sibling that vanished
+                // between the exists check and the rename is already gone
+                // from the live namespace, which is all quarantine needs.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    put_back(&moved);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(moved)
+    }
+
+    /// Put moved files back under their names, after removing whatever a
+    /// failed fresh open left at the live names so no partial file or stale
+    /// sidecar sits beside the restored library.
+    fn restore_moved(db_path: &str, moved: &[(String, String)]) {
+        for suffix in QUARANTINE_SUFFIXES {
+            let _ = std::fs::remove_file(format!("{}{}", db_path, suffix));
+        }
+        put_back(moved);
+    }
+
+    /// Rename each moved file back to its original name, newest first.
+    fn put_back(moved: &[(String, String)]) {
+        for (src, dst) in moved.iter().rev() {
+            if let Err(e) = std::fs::rename(dst, src) {
+                log::error!(
+                    "veloqrs: [PersistentEngine] Could not put '{}' back as '{}': {}",
+                    dst,
+                    src,
+                    e
+                );
             }
         }
     }
@@ -4235,6 +4245,87 @@ pub mod persistent_engine_ffi {
     /// Handle for the running clear-cache wipe, if any.
     pub static CLEAR_DERIVED_HANDLE: LazyLock<Mutex<Option<DerivedClearHandle>>> =
         LazyLock::new(|| Mutex::new(None));
+
+    #[cfg(test)]
+    mod quarantine_rollback_tests {
+        use super::reopen_after_quarantine_with;
+
+        /// Scenario: a file that is not a database, with a log beside it, is
+        /// moved aside and the fresh open fails.
+        /// Expected behaviour: both files are back under their names with
+        /// their bytes, nothing is left under a quarantine name, and no
+        /// partial fresh file remains.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_failed_fresh_open_puts_the_files_back() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let db = tmp.path().join("lib.db");
+            let wal = tmp.path().join("lib.db-wal");
+            std::fs::write(&db, b"main bytes").unwrap();
+            std::fs::write(&wal, b"log bytes").unwrap();
+            let db_str = db.to_string_lossy().into_owned();
+
+            let engine = reopen_after_quarantine_with(
+                &db_str,
+                |a, b| std::fs::rename(a, b),
+                |path| {
+                    std::fs::write(path, b"").unwrap();
+                    std::fs::write(format!("{path}-shm"), b"x").unwrap();
+                    Err(rusqlite::Error::SqliteFailure(
+                        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+                        None,
+                    ))
+                },
+            );
+
+            assert!(engine.is_none());
+            assert_eq!(std::fs::read(&db).unwrap(), b"main bytes");
+            assert_eq!(std::fs::read(&wal).unwrap(), b"log bytes");
+            assert!(!tmp.path().join("lib.db-shm").exists());
+            let moved: Vec<_> = std::fs::read_dir(tmp.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.contains(".corrupt-"))
+                .collect();
+            assert!(moved.is_empty(), "left under quarantine names: {moved:?}");
+        }
+
+        /// Scenario: the log cannot be moved aside.
+        /// Expected behaviour: the log is not removed, the main file does not
+        /// stay moved, and the opener is never called.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_failed_sidecar_rename_moves_nothing_and_removes_nothing() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let db = tmp.path().join("lib.db");
+            let wal = tmp.path().join("lib.db-wal");
+            std::fs::write(&db, b"main bytes").unwrap();
+            std::fs::write(&wal, b"log bytes").unwrap();
+            let db_str = db.to_string_lossy().into_owned();
+
+            let engine = reopen_after_quarantine_with(
+                &db_str,
+                |a, b| {
+                    if a.ends_with("-wal") {
+                        Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                    } else {
+                        std::fs::rename(a, b)
+                    }
+                },
+                |_| panic!("the fresh open must not run"),
+            );
+
+            assert!(engine.is_none());
+            assert_eq!(std::fs::read(&db).unwrap(), b"main bytes");
+            assert_eq!(std::fs::read(&wal).unwrap(), b"log bytes");
+            let moved: Vec<_> = std::fs::read_dir(tmp.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.contains(".corrupt-"))
+                .collect();
+            assert!(moved.is_empty(), "left under quarantine names: {moved:?}");
+        }
+    }
 
     #[cfg(test)]
     mod panic_log_tests {
@@ -4448,6 +4539,10 @@ mod routes_list_paging;
 #[cfg(test)]
 #[path = "tests/regroup_hold.rs"]
 mod regroup_hold;
+
+#[cfg(test)]
+#[path = "tests/section_config_write.rs"]
+mod section_config_write;
 
 #[cfg(test)]
 #[path = "tests/stale_pr_record_effort.rs"]

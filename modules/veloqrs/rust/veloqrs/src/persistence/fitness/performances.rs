@@ -3,7 +3,6 @@
 //! Includes time-stream management, backfill, and performance-record computation
 //! for both route groups and detected sections (including their excluded variants).
 
-use crate::persistence::codec;
 use crate::persistence::schema_info;
 use crate::persistence::sql::question_marks;
 use crate::{
@@ -804,7 +803,7 @@ impl PersistentEngine {
             // Persist to SQLite for offline access. A stream that moved
             // measures the activity's climb bests again in the same write.
             let stored = if stream_moved {
-                crate::persistence::climb_bests::in_write_txn(&self.db, |conn| {
+                crate::persistence::climb_bests::in_connection_write_txn(&self.db, |conn| {
                     self.store_time_stream(activity_id, &times)?;
                     crate::persistence::climb_bests::refresh(conn, activity_id)
                 })
@@ -928,27 +927,18 @@ impl PersistentEngine {
             .collect();
 
         let mut db_time_streams: HashMap<String, Vec<u32>> = HashMap::new();
+        let mut uncached: Vec<&str> = Vec::new();
         for activity_id in &activity_ids {
-            if let Some(ts) = self.time_streams.peek(activity_id) {
-                db_time_streams.insert(activity_id.clone(), ts.clone());
-            } else if let Ok(stream) = self.db.query_row(
-                "SELECT times FROM time_streams WHERE activity_id = ?",
-                params![activity_id],
-                |row| {
-                    let bytes: Vec<u8> = row.get(0)?;
-                    codec::deserialize::<Vec<u32>>(&bytes).map_err(|e| {
-                        log::error!("time_streams {activity_id}: times decode failed: {e}");
-                        rusqlite::Error::FromSqlConversionFailure(
-                            0,
-                            rusqlite::types::Type::Blob,
-                            e.into(),
-                        )
-                    })
-                },
-            ) {
-                db_time_streams.insert(activity_id.clone(), stream);
+            match self.time_streams.peek(activity_id) {
+                Some(ts) => {
+                    db_time_streams.insert(activity_id.clone(), ts.clone());
+                }
+                None => uncached.push(activity_id.as_str()),
             }
         }
+        db_time_streams.extend(
+            super::super::sections::track_pool::load_time_streams_chunked(&self.db, &uncached),
+        );
 
         // One commit for the pass, not one per lap.
         let tx = if inside_transaction {
@@ -978,27 +968,29 @@ impl PersistentEngine {
                 },
             );
             if let (Some(lap_time), Some(lap_pace)) = (timed.time, timed.pace) {
-                let _ = self.db.execute(
+                if let Ok(mut stmt) = self.db.prepare_cached(
                     "UPDATE section_activities SET lap_time = ?, lap_pace = ?, projected_m = ?
                      WHERE section_id = ? AND activity_id = ? AND start_index = ?",
-                    params![
+                ) {
+                    let _ = stmt.execute(params![
                         lap_time,
                         lap_pace,
                         timed.projected_m,
                         section_id,
                         activity_id,
                         start_idx
-                    ],
-                );
+                    ]);
+                }
                 populated += 1;
             } else if times.is_some() {
                 // The stored stream was read and cannot time this traversal.
                 // It is not read again until a new stream is stored.
-                let _ = self.db.execute(
+                if let Ok(mut stmt) = self.db.prepare_cached(
                     "UPDATE section_activities SET time_empty = 1
                      WHERE section_id = ? AND activity_id = ? AND start_index = ?",
-                    params![section_id, activity_id, start_idx],
-                );
+                ) {
+                    let _ = stmt.execute(params![section_id, activity_id, start_idx]);
+                }
             }
         }
         if let Some(tx) = tx
@@ -1064,8 +1056,9 @@ impl PersistentEngine {
         }
 
         // Read the lines from the table rather than the in-memory catalogue: the
-        // backfill runs before the catalogue is loaded on a cold open.
-        let mut lines: HashMap<String, Vec<crate::GpsPoint>> = HashMap::new();
+        // backfill runs before the catalogue is loaded on a cold open. Each line
+        // takes its distances along it once, for every portion measured on it.
+        let mut lines: HashMap<String, CoverageLine> = HashMap::new();
         for (section_id, _, _, _, _, _) in &unmeasured {
             if lines.contains_key(section_id) {
                 continue;
@@ -1074,24 +1067,54 @@ impl PersistentEngine {
                 crate::persistence::sections::geometry::stored_line(&self.db, section_id)
                 && line.len() >= 2
             {
-                lines.insert(section_id.clone(), line);
+                lines.insert(section_id.clone(), CoverageLine::new(line));
             }
         }
 
-        let ids: Vec<String> = unmeasured
-            .iter()
-            .map(|(_, activity_id, _, _, _, _)| activity_id.clone())
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-        let tracks: HashMap<String, Vec<crate::GpsPoint>> = self
-            .tracks_batch(&ids)
-            .into_iter()
-            .filter_map(|(id, read)| match read {
-                crate::persistence::codec::TrackRead::Present(points) => Some((id, points)),
-                _ => None,
-            })
-            .collect();
+        // Tracks are decoded a chunk of activities at a time and dropped once the
+        // chunk is measured, so at most one chunk's tracks are held at once. What
+        // outlives a chunk is the measured value of each row, written below.
+        let mut rows_by_activity: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, (_, activity_id, _, _, _, _)) in unmeasured.iter().enumerate() {
+            rows_by_activity
+                .entry(activity_id.clone())
+                .or_default()
+                .push(index);
+        }
+        let mut activity_ids: Vec<String> = rows_by_activity.keys().cloned().collect();
+        activity_ids.sort();
+
+        let mut portions: Vec<MeasuredRow<'_>> = Vec::with_capacity(unmeasured.len());
+        for chunk in activity_ids.chunks(COVERAGE_CHUNK_ACTIVITIES) {
+            let tracks: HashMap<String, Vec<crate::GpsPoint>> = self
+                .tracks_batch(chunk)
+                .into_iter()
+                .filter_map(|(id, read)| match read {
+                    crate::persistence::codec::TrackRead::Present(points) => Some((id, points)),
+                    _ => None,
+                })
+                .collect();
+            for activity_id in chunk {
+                let Some(track) = tracks.get(activity_id) else {
+                    continue;
+                };
+                for &index in &rows_by_activity[activity_id] {
+                    let (section_id, _, start_index, end_index, distance, section_distance) =
+                        &unmeasured[index];
+                    let Some(line) = lines.get(section_id) else {
+                        continue;
+                    };
+                    portions.push(MeasuredRow {
+                        section_id: section_id.as_str(),
+                        activity_id: activity_id.as_str(),
+                        start_index: *start_index,
+                        distance: *distance,
+                        section_distance: *section_distance,
+                        coverage: line.coverage(track, *start_index, *end_index),
+                    });
+                }
+            }
+        }
 
         let Ok(tx) = self.db.transaction() else {
             return 0;
@@ -1108,45 +1131,50 @@ impl PersistentEngine {
             return 0;
         }
         let mut measured = 0u32;
-        let mut changed_sections = HashSet::new();
-        let mut indicator_sections = HashSet::new();
-        for (section_id, activity_id, start_index, end_index, distance, section_distance) in
-            &unmeasured
-        {
-            let (Some(line), Some(track)) = (lines.get(section_id), tracks.get(activity_id)) else {
-                continue;
-            };
-            let Some(coverage) = portion_coverage(line, track, *start_index, *end_index) else {
-                let _ = tx.execute(
-                    "UPDATE section_activities SET coverage_empty = 1
-                     WHERE section_id = ? AND activity_id = ? AND start_index = ?",
-                    params![section_id, activity_id, start_index],
-                );
+        let mut changed_sections: HashSet<&str> = HashSet::new();
+        let mut indicator_sections: HashSet<&str> = HashSet::new();
+        for row in &portions {
+            let Some(coverage) = row.coverage else {
+                let _ = tx
+                    .prepare_cached(
+                        "UPDATE section_activities SET coverage_empty = 1
+                         WHERE section_id = ? AND activity_id = ? AND start_index = ?",
+                    )
+                    .and_then(|mut stmt| {
+                        stmt.execute(params![row.section_id, row.activity_id, row.start_index])
+                    });
                 continue;
             };
             if tx
-                .execute(
+                .prepare_cached(
                     "UPDATE section_activities SET coverage = ?
-                 WHERE section_id = ? AND activity_id = ? AND start_index = ?",
-                    params![coverage, section_id, activity_id, start_index],
+                     WHERE section_id = ? AND activity_id = ? AND start_index = ?",
                 )
+                .and_then(|mut stmt| {
+                    stmt.execute(params![
+                        coverage,
+                        row.section_id,
+                        row.activity_id,
+                        row.start_index
+                    ])
+                })
                 .is_ok()
             {
                 measured += 1;
-                changed_sections.insert(section_id.clone());
-                let section_distance = section_distance.unwrap_or(0.0);
+                changed_sections.insert(row.section_id);
+                let section_distance = row.section_distance.unwrap_or(0.0);
                 let old_eligible = crate::persistence::records::covers_enough_for_record(
                     None,
-                    *distance,
+                    row.distance,
                     section_distance,
                 );
                 let new_eligible = crate::persistence::records::covers_enough_for_record(
                     Some(coverage),
-                    *distance,
+                    row.distance,
                     section_distance,
                 );
                 if old_eligible != new_eligible {
-                    indicator_sections.insert(section_id.clone());
+                    indicator_sections.insert(row.section_id);
                 }
             }
         }
@@ -1462,40 +1490,82 @@ fn progress_along(line: &[crate::GpsPoint], cumulative: &[f64], point: &crate::G
     if total <= 0.0 { 0.0 } else { best.1 / total }
 }
 
-/// The share of `line` a traversal spans, or `None` when the indices or the
-/// line cannot describe one. `end_index` is the half-open end every writer of
-/// `section_activities` stores.
-pub(crate) fn portion_coverage(
-    line: &[crate::GpsPoint],
-    track: &[crate::GpsPoint],
+/// Activities whose tracks are decoded together by the coverage backfill, which
+/// bounds the decoded tracks held at once.
+const COVERAGE_CHUNK_ACTIVITIES: usize = 150;
+
+/// A section line with the distances along it, taken once for every portion
+/// measured against the section.
+struct CoverageLine {
+    points: Vec<crate::GpsPoint>,
+    cumulative: Vec<f64>,
+    closed: bool,
+}
+
+impl CoverageLine {
+    /// The line `points` describes. A line of fewer than two fixes describes no
+    /// distance, so it yields no coverage.
+    fn new(points: Vec<crate::GpsPoint>) -> Self {
+        if points.len() < 2 {
+            return Self {
+                points,
+                cumulative: Vec::new(),
+                closed: false,
+            };
+        }
+        let cumulative = tracematch::matching::cumulative_distances(&points);
+        let (first, last) = (points[0], points[points.len() - 1]);
+        let closed = crate::persistence::haversine_distance_meters(
+            first.latitude,
+            first.longitude,
+            last.latitude,
+            last.longitude,
+        ) <= tracematch::sections::GROUND_TOL_M;
+        Self {
+            points,
+            cumulative,
+            closed,
+        }
+    }
+
+    /// The share of the line a traversal spans, or `None` when the indices or
+    /// the line cannot describe one. `end_index` is the half-open end every
+    /// writer of `section_activities` stores.
+    fn coverage(&self, track: &[crate::GpsPoint], start_index: u32, end_index: u32) -> Option<f64> {
+        if self.points.len() < 2 || end_index == 0 {
+            return None;
+        }
+        let start = start_index as usize;
+        let end = (end_index as usize).min(track.len());
+        if end < start + 2 {
+            return None;
+        }
+        let run = self.cumulative.last().copied().unwrap_or(0.0);
+        if run <= 0.0 {
+            return None;
+        }
+        if self.closed {
+            return Some(closed_span(
+                &self.points,
+                &self.cumulative,
+                &track[start..end],
+            ));
+        }
+        let first = progress_along(&self.points, &self.cumulative, &track[start]);
+        let last = progress_along(&self.points, &self.cumulative, &track[end - 1]);
+        Some((last - first).abs().clamp(0.0, 1.0))
+    }
+}
+
+/// One measured row of the coverage backfill, carrying what its write and its
+/// record-rule check need. `coverage` is `None` when the portion yields none.
+struct MeasuredRow<'a> {
+    section_id: &'a str,
+    activity_id: &'a str,
     start_index: u32,
-    end_index: u32,
-) -> Option<f64> {
-    if line.len() < 2 || end_index == 0 {
-        return None;
-    }
-    let start = start_index as usize;
-    let end = (end_index as usize).min(track.len());
-    if end < start + 2 {
-        return None;
-    }
-    let cumulative = tracematch::matching::cumulative_distances(line);
-    let run = cumulative.last().copied().unwrap_or(0.0);
-    if run <= 0.0 {
-        return None;
-    }
-    let closed = crate::persistence::haversine_distance_meters(
-        line[0].latitude,
-        line[0].longitude,
-        line[line.len() - 1].latitude,
-        line[line.len() - 1].longitude,
-    ) <= tracematch::sections::GROUND_TOL_M;
-    if closed {
-        return Some(closed_span(line, &cumulative, &track[start..end]));
-    }
-    let first = progress_along(line, &cumulative, &track[start]);
-    let last = progress_along(line, &cumulative, &track[end - 1]);
-    Some((last - first).abs().clamp(0.0, 1.0))
+    distance: f64,
+    section_distance: Option<f64>,
+    coverage: Option<f64>,
 }
 
 /// The most fixes `closed_span` places along a traversal. Consecutive samples
@@ -2226,6 +2296,24 @@ mod tests {
         }
     }
 
+    /// Statements that read a stored time stream by activity id. Its own sink,
+    /// so a statement traced by another test cannot reach this count.
+    mod stream_reads {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static READS: AtomicUsize = AtomicUsize::new(0);
+
+        pub fn record(sql: &str) {
+            if sql.contains("FROM time_streams WHERE activity_id") {
+                READS.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        pub fn count() -> usize {
+            READS.load(Ordering::Relaxed)
+        }
+    }
+
     /// Scenario: a GPS sync stores one activity's stream, then finalises the
     /// batch.
     ///
@@ -2282,6 +2370,91 @@ mod tests {
         assert_eq!(engine.backfill_section_performance_cache(), 0);
 
         assert_eq!(commit_counter::count(&commits), 0);
+    }
+
+    /// Scenario: every activity in a library has a stored stream and one
+    /// untimed lap on the same section, and the backfill runs once over all of
+    /// them.
+    ///
+    /// Expected behaviour: the streams are read in batches of the track pool's
+    /// chunk size, one statement per batch, rather than one per activity. Every
+    /// lap is still timed.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn backfilling_many_activities_reads_their_streams_in_batches() {
+        const ACTIVITIES: usize = 301;
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let coords: Vec<GpsPoint> = (0..8)
+            .map(|i| GpsPoint {
+                latitude: 46.2 + i as f64 * 0.001,
+                longitude: 7.3,
+                elevation: None,
+            })
+            .collect();
+        let line = serde_json::to_string(
+            &coords
+                .iter()
+                .map(|p| [p.latitude, p.longitude])
+                .collect::<Vec<[f64; 2]>>(),
+        )
+        .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                    distance_meters, is_user_defined, version, created_at,
+                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                 VALUES ('s0', 'auto', 'Section 0', 'Ride', ?, 400.0, 0, 1,
+                    '2026-01-01T00:00:00Z', 46.2, 46.21, 7.3, 7.31)",
+                params![line],
+            )
+            .unwrap();
+        let times =
+            crate::persistence::codec::serialize(&vec![0u32, 10, 20, 30, 40, 50, 60, 70]).unwrap();
+        for i in 0..ACTIVITIES {
+            let activity_id = format!("a{i}");
+            engine
+                .add_activity(activity_id.clone(), coords.clone(), "Ride".to_string())
+                .unwrap();
+            // Written past the engine's stream cache, so each read is a row read.
+            engine
+                .db
+                .execute(
+                    "INSERT INTO time_streams (activity_id, times, point_count)
+                     VALUES (?, ?, 8)",
+                    params![activity_id, times],
+                )
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                        start_index, end_index, distance_meters)
+                     VALUES ('s0', ?, 'same', 1, 8, 400.0)",
+                    params![activity_id],
+                )
+                .unwrap();
+        }
+
+        crate::test_trace::trace_statements!(engine.db, stream_reads::record);
+        let examined = engine.backfill_section_performance_cache();
+        crate::test_trace::untrace(&mut engine.db);
+
+        assert_eq!(examined, ACTIVITIES);
+        assert_eq!(
+            stream_reads::count(),
+            ACTIVITIES.div_ceil(crate::persistence::sections::track_pool::CHUNK_SIZE),
+            "one read per batch of activities"
+        );
+        let untimed: i64 = engine
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM section_activities WHERE lap_time IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(untimed, 0);
     }
 
     fn perf(activity_id: &str, moving_time: u32) -> RoutePerformance {
@@ -2378,8 +2551,17 @@ mod tests {
 
 #[cfg(test)]
 mod portion_coverage_tests {
-    use super::portion_coverage;
+    use super::CoverageLine;
     use crate::GpsPoint;
+
+    fn portion_coverage(
+        line: &[GpsPoint],
+        track: &[GpsPoint],
+        start_index: u32,
+        end_index: u32,
+    ) -> Option<f64> {
+        CoverageLine::new(line.to_vec()).coverage(track, start_index, end_index)
+    }
 
     /// A square of about 400 m a side, sampled every ~10 m, as `n` fixes
     /// starting `offset` fixes round from the south-west corner.

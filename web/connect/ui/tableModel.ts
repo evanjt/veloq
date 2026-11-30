@@ -213,3 +213,64 @@ export function toggleColumn(
   const shown = all.filter((entry) => !hidden.includes(entry));
   return shown.length <= 1 ? [...hidden] : [...hidden, key];
 }
+
+/** The narrowest a column can be dragged to, in pixels. */
+export const MIN_COLUMN_WIDTH = 48;
+
+/** The widest a column can be dragged to, in pixels. */
+export const MAX_COLUMN_WIDTH = 800;
+
+/** How far an arrow key on a column's resize handle moves it, in pixels. */
+export const COLUMN_KEY_STEP = 16;
+
+const widthsKey = (table: string) => `veloq-connect-column-widths:${table}`;
+
+const clampColumn = (width: number) =>
+  Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
+
+/** The widths this browser kept for one table's columns, by column key; empty when none is valid. */
+export function readWidths(storage: TableStorage | null, table: string): Record<string, number> {
+  if (!storage) return {};
+  try {
+    const stored = storage.getItem(widthsKey(table));
+    if (stored === null) return {};
+    const parsed: unknown = JSON.parse(stored);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const widths: Record<string, number> = {};
+    for (const [column, width] of Object.entries(parsed)) {
+      if (typeof width === 'number' && Number.isFinite(width)) widths[column] = clampColumn(width);
+    }
+    return widths;
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps the column widths of one table; a full or refused store is not an error. */
+export function writeWidths(
+  storage: TableStorage | null,
+  table: string,
+  widths: Readonly<Record<string, number>>
+) {
+  try {
+    const clamped: Record<string, number> = {};
+    for (const [column, width] of Object.entries(widths)) clamped[column] = clampColumn(width);
+    storage?.setItem(widthsKey(table), JSON.stringify(clamped));
+  } catch {
+    // The widths then last only this visit.
+  }
+}
+
+/**
+ * The keys a right-click on row `key` acts on: the whole selection, in table order, when the row
+ * is in it, and the row alone otherwise.
+ */
+export function menuTargets(
+  selected: readonly string[],
+  order: readonly string[],
+  key: string
+): string[] {
+  if (!selected.includes(key)) return [key];
+  const chosen = new Set(selected);
+  return order.filter((entry) => chosen.has(entry));
+}

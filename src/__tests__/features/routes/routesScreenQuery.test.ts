@@ -55,6 +55,8 @@ describe('routesScreenQuery', () => {
       hideAuto: false,
       hideDisabled: true,
       hideUnaccepted: true,
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
     });
   });
 
@@ -64,6 +66,8 @@ describe('routesScreenQuery', () => {
       hideAuto: false,
       hideDisabled: true,
       hideUnaccepted: false,
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
     });
   });
 

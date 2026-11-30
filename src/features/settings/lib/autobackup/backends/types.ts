@@ -72,6 +72,12 @@ export interface BackupBackend {
   upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string>;
 
   /**
+   * Delete the record zips the retention rule no longer keeps, once `writtenId`
+   * is confirmed written. Only a carrier the athlete cannot browse implements it.
+   */
+  prune?(writtenId: string): Promise<void>;
+
+  /**
    * Download a backup file to a local path.
    */
   download(backupId: string, destPath: string): Promise<void>;

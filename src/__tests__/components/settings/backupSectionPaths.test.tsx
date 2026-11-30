@@ -5,6 +5,7 @@ import * as Notice from '@/shared/ui/Notice';
 import { SyncState, FfiSyncStep } from 'veloqrs';
 
 import { BackupSection } from '@/features/settings/components/BackupSection';
+import { BackupHistoryScreen } from '@/features/settings/components/BackupHistoryScreen';
 import { darkColors } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
 import { performBackup, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
@@ -112,6 +113,16 @@ jest.mock('veloqrs', () =>
 let mockIsDark = false;
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: mockIsDark }) }));
 const mockOpenExplainer = jest.fn();
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: {
+    push: (...a: unknown[]) => mockPush(...a),
+    navigate: jest.fn(),
+    back: jest.fn(),
+    canGoBack: () => true,
+  },
+}));
 jest.mock('@/shared/app/explainer', () => ({
   openExplainer: (...a: unknown[]) => mockOpenExplainer(...a),
 }));
@@ -295,6 +306,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
 
 beforeEach(() => {
   jest.spyOn(Notice, 'showNotice');
+  mockPush.mockClear();
   mockIcloudSupported = false;
   mockIcloudOn = true;
   mockIcloudState = 'ready';
@@ -415,7 +427,7 @@ it("shows the form's refusal and runs no backup when the WebDAV details cannot b
   );
 });
 
-it('lists the WebDAV server whose details were stored by the same press', async () => {
+it('stores the WebDAV details the form shows before the history opens', async () => {
   mockCommit.mockImplementationOnce(async () => {
     mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
     return { kind: 'stored' };
@@ -423,10 +435,11 @@ it('lists the WebDAV server whose details were stored by the same press', async 
   await render(<BackupSection />);
 
   await act(async () => {
-    await fireEvent.press(screen.getByTestId('backup-list-button'));
+    await fireEvent.press(screen.getByTestId('backup-history-button'));
   });
 
-  expect(mockListBackups).toHaveBeenCalled();
+  expect(mockCommit).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledWith('/backup-history');
 });
 
 it('names the WebDAV server as the destination after Back Up Now', async () => {
@@ -637,6 +650,22 @@ it('keeps the import paused when Try again fails', async () => {
 });
 
 /** Accept the replacement confirmation every record restore asks first. */
+/** Opens the history screen and lets its listing settle, as the History row does. */
+async function openHistory() {
+  await render(<BackupHistoryScreen />);
+  for (let turn = 0; turn < 5; turn++) {
+    await act(async () => {});
+  }
+}
+
+/** The restore point rows on screen, in the order they are drawn, without their parts. */
+function restorePointRowIds(): string[] {
+  return screen
+    .queryAllByTestId(/^backup-entry-/)
+    .map((node) => String(node.props.testID))
+    .filter((id) => !/-(icon|title|kind|spinner)$/.test(id));
+}
+
 function acceptReplacement(alert: jest.SpyInstance) {
   alert.mockImplementation((_title, _message, buttons) => {
     (buttons as AlertButtons | undefined)?.find((b) => b.style === 'destructive')?.onPress?.();
@@ -779,11 +808,7 @@ it('says so when discarding the waiting records fails, and keeps them', async ()
 it('downloads and restores a selected archive from WebDAV', async () => {
   mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
   acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-  await render(<BackupSection />);
-
-  await act(async () => {
-    await fireEvent.press(screen.getByTestId('backup-list-button'));
-  });
+  await openHistory();
   expect(screen.getByTestId('backup-entry-webdav-veloq-2026-09-30.zip')).toBeTruthy();
 
   await act(async () => {
@@ -800,10 +825,7 @@ it('downloads and restores a selected archive from WebDAV', async () => {
 it('starts one restore when a selected archive is tapped twice', async () => {
   mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
   acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-  await render(<BackupSection />);
-  await act(async () => {
-    await fireEvent.press(screen.getByTestId('backup-list-button'));
-  });
+  await openHistory();
 
   await act(async () => {
     const entry = screen.getByTestId('backup-entry-webdav-veloq-2026-09-30.zip');
@@ -838,10 +860,7 @@ it('marks only the entry being restored busy, and labels each by its time and si
       })
   );
   acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-  await render(<BackupSection />);
-  await act(async () => {
-    await fireEvent.press(screen.getByTestId('backup-list-button'));
-  });
+  await openHistory();
   const dawn = () => screen.getByTestId('backup-entry-webdav-veloq-2026-09-30T06-30.zip');
   const evening = () => screen.getByTestId('backup-entry-webdav-veloq-2026-09-30T18-10.zip');
 
@@ -877,10 +896,7 @@ it('shows an account warning when a selected legacy database belongs to another 
   );
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   acceptReplacement(alert);
-  await render(<BackupSection />);
-  await act(async () => {
-    await fireEvent.press(screen.getByTestId('backup-list-button'));
-  });
+  await openHistory();
   await act(async () => {
     await fireEvent.press(screen.getByTestId('backup-entry-webdav-older.veloqdb'));
   });
@@ -903,10 +919,7 @@ it.each(['veloq-2026-09-30.zip', 'older.veloqdb'])(
     const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
       (buttons as AlertButtons | undefined)?.find((b) => b.style === 'cancel')?.onPress?.();
     });
-    await render(<BackupSection />);
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
     await act(async () => {
       await fireEvent.press(screen.getByTestId(`backup-entry-webdav-${id}`));
     });
@@ -924,6 +937,109 @@ it.each(['veloq-2026-09-30.zip', 'older.veloqdb'])(
     expect(restoreRecordBackup).not.toHaveBeenCalled();
   }
 );
+
+describe('the restore history', () => {
+  it('has a History row on the backup screen, with no restore point listed inline', async () => {
+    mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+    await render(<BackupSection />);
+
+    expect(screen.getByTestId('backup-history-button')).toHaveTextContent(/^backup\.history$/);
+    expect(restorePointRowIds()).toEqual([]);
+    expect(mockListBackups).not.toHaveBeenCalled();
+  });
+
+  it('opens the history screen from its row', async () => {
+    await render(<BackupSection />);
+
+    await act(async () => {
+      await fireEvent.press(screen.getByTestId('backup-history-button'));
+    });
+
+    expect(mockPush).toHaveBeenCalledWith('/backup-history');
+  });
+
+  it('opens no history while the WebDAV details it was given are refused', async () => {
+    mockCommit.mockResolvedValueOnce({ kind: 'refused', message: 'backup.webdavSchemeRequired' });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<BackupSection />);
+
+    await act(async () => {
+      await fireEvent.press(screen.getByTestId('backup-history-button'));
+    });
+
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(alert.mock.calls[0]?.[0]).toBe('backup.notListedTitle');
+    expect(alert.mock.calls[0]?.[1]).toBe('backup.webdavSchemeRequired');
+  });
+});
+
+describe('the history screen', () => {
+  it('lists three restore points under two carrier names, newest first in each', async () => {
+    mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+    mockListBackups.mockResolvedValueOnce([
+      {
+        id: 'veloq-2026-09-30T06-30.zip',
+        timestamp: '2026-09-30T06:30:00.000Z',
+        sizeBytes: 2_400_000,
+        appVersion: '0.4.0',
+      },
+      {
+        id: 'veloq-2026-09-30T18-10.zip',
+        timestamp: '2026-09-30T18:10:00.000Z',
+        sizeBytes: 2_450_000,
+        appVersion: '0.4.0',
+      },
+    ]);
+    mockFolderName = 'Records';
+    mockFolderBackups = [
+      {
+        id: 'veloq-2026-10-01T06-00-00-000Z.zip',
+        timestamp: '2026-10-01T06:00:00.000Z',
+        sizeBytes: 2048,
+        appVersion: '',
+      },
+    ];
+
+    await openHistory();
+
+    expect(screen.getByTestId('backup-group-webdav')).toBeTruthy();
+    expect(screen.getByTestId('backup-group-folder')).toBeTruthy();
+    expect(restorePointRowIds()).toEqual([
+      'backup-entry-webdav-veloq-2026-09-30T18-10.zip',
+      'backup-entry-webdav-veloq-2026-09-30T06-30.zip',
+      'backup-entry-folder-veloq-2026-10-01T06-00-00-000Z.zip',
+    ]);
+  });
+});
+
+describe('the history screen', () => {
+  it('marks each restore point encrypted or not encrypted, from the file it is', async () => {
+    mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+    mockListBackups.mockResolvedValueOnce([
+      {
+        id: 'veloq-2026-09-30T18-10.sealed',
+        timestamp: '2026-09-30T18:10:00.000Z',
+        sizeBytes: 2048,
+        appVersion: '0.5.0',
+      },
+      {
+        id: 'veloq-2026-09-30T06-30.zip',
+        timestamp: '2026-09-30T06:30:00.000Z',
+        sizeBytes: 2048,
+        appVersion: '0.4.0',
+      },
+    ]);
+
+    await openHistory();
+
+    expect(
+      screen.getByTestId('backup-entry-webdav-veloq-2026-09-30T18-10.sealed-kind')
+    ).toHaveTextContent(/^backup\.entryEncrypted$/);
+    expect(
+      screen.getByTestId('backup-entry-webdav-veloq-2026-09-30T06-30.zip-kind')
+    ).toHaveTextContent(/^backup\.entryNotEncrypted$/);
+  });
+});
 
 describe('carriers', () => {
   it('shows the WebDAV and folder rows with no destination picker and no device backup row', async () => {
@@ -1146,11 +1262,7 @@ describe('carriers', () => {
     mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
     mockFolderName = 'Records';
     acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     expect(screen.getByTestId('backup-group-webdav')).toBeTruthy();
     expect(screen.getByTestId('backup-group-folder')).toBeTruthy();
@@ -1168,11 +1280,7 @@ describe('carriers', () => {
 
 describe('restoring with only the device backup', () => {
   it('says the device backup comes back on a new phone rather than that nothing was found', async () => {
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     const message = screen.getByTestId('backup-none-found');
     expect(message).toHaveTextContent(/^backup\.noBrowsableDestination/);
@@ -1184,11 +1292,7 @@ describe('restoring with only the device backup', () => {
     mockLocalBackups = [
       { id: 'older.zip', timestamp: '2026-03-01T10:00:00.000Z', sizeBytes: 1, appVersion: '' },
     ];
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     expect(screen.getByTestId('backup-entry-local-older.zip')).toBeTruthy();
     expect(screen.queryByTestId('backup-none-found')).toBeNull();
@@ -1201,11 +1305,7 @@ describe('restoring with only the device backup', () => {
     setUp();
     mockListBackups.mockResolvedValueOnce([]);
     mockFolderBackups = [];
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     expect(screen.getByTestId('backup-none-found')).toHaveTextContent(
       /^backup\.noBackupsAtDestination/
@@ -1279,11 +1379,7 @@ describe('on Android, where the app carries nothing in the device backup', () =>
   });
 
   it('says nothing is set up to restore from, without pointing at a device backup', async () => {
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     expect(screen.getByTestId('backup-none-found')).toHaveTextContent(
       /^backup\.noDestinationSetUp$/
@@ -1358,7 +1454,7 @@ describe('one layout', () => {
     expect(new Set(names).size).toBe(names.length);
 
     for (const [row, info] of [
-      ['backup-list-button', 'backup-info-restore'],
+      ['backup-history-button', 'backup-info-restore'],
       ['backup-export-button', 'backup-info-export'],
     ] as const) {
       expect(within(screen.getByTestId(row)).queryByTestId(info)).toBeNull();
@@ -1421,11 +1517,7 @@ describe('the Google Drive destination', () => {
     mockDriveSupported = true;
     mockDriveAccount = 'rider@example.org';
     acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
     expect(screen.getByTestId('backup-group-googleDrive')).toBeTruthy();
 
     await act(async () => {
@@ -1525,20 +1617,14 @@ describe('the iCloud Drive destination', () => {
     expect(screen.getByTestId('backup-icloud-switch').props.accessibilityState.checked).toBe(false);
     expect(screen.queryByTestId('backup-carrier-last-icloud')).toBeNull();
 
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
     expect(screen.getByTestId('backup-group-icloud')).toBeTruthy();
   });
 
   it('lists its backups among the restore choices, and restores one', async () => {
     mockIcloudSupported = true;
     acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
     expect(screen.getByTestId('backup-group-icloud')).toBeTruthy();
 
     await act(async () => {
@@ -1560,11 +1646,7 @@ describe('the iCloud Drive destination', () => {
     mockIcloudOn = on;
     mockIcloudList.mockRejectedValue(new Error('iCloud is not available'));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
     expect(alert).toHaveBeenCalledTimes(times);
   });
 
@@ -1715,11 +1797,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
 
   it("says an earlier install's backups are in Documents/Veloq and opens Import backup", async () => {
     mockFolderBackups = [];
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     expect(screen.getByTestId('backup-shared-folder-hint')).toHaveTextContent(
       /backup\.sharedFolderRestoreHint/
@@ -1733,11 +1811,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
   it('gives no shared folder hint for a picked folder', async () => {
     mockFolderName = 'Records';
     mockSharedFolder = false;
-    await render(<BackupSection />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-list-button'));
-    });
+    await openHistory();
 
     expect(screen.queryByTestId('backup-shared-folder-hint')).toBeNull();
   });

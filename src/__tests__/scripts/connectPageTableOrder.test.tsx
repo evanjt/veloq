@@ -19,6 +19,7 @@ import {
   writeTableOrder,
 } from '../../../web/connect/tableOrder';
 import { DataTable } from '../../../web/connect/ui/DataTable';
+import { ConnectProvider } from '../../../web/connect/ui/Provider';
 import { MonthsTable } from '../../../web/connect/pages/FitnessPane';
 
 const COLUMNS = ['count', 'load'] as const;
@@ -113,12 +114,15 @@ describe('months table', () => {
     let root!: ReturnType<typeof create>;
     act(() => {
       root = create(
-        <MonthsTable months={months} route={route} onRoute={(next) => chosen.push(next)} />
+        <ConnectProvider env="test">
+          <MonthsTable months={months} route={route} onRoute={(next) => chosen.push(next)} />
+        </ConnectProvider>
       );
     });
     expect(keys(root)).toEqual(['2026-03', '2026-01', '2026-02']);
     const head = root.root.findAll(
-      (n) => n.type === 'button' && n.props.onClick && String(n.children).includes('Load')
+      (n) =>
+        n.type === 'button' && n.props['data-kit'] === 'sort' && String(n.children).includes('Load')
     )[0];
     act(() => head.props.onClick());
     expect(chosen[0]?.query).toContainEqual(['sort-months', 'load:asc']);

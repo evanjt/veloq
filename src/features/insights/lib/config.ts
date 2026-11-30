@@ -39,7 +39,6 @@ export interface InsightsConfig {
     volumeChangePct: number;
     minFtpChangeWatts: number;
     minFtpDeclineWatts: number;
-    minPaceChangePercent: number;
     minPaceDeclinePercent: number;
     staleMinGainPercent: number;
     /** R6 - lower/upper bounds of the flow corridor on |delta|/stddev. */
@@ -140,7 +139,6 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
     volumeChangePct: 0.15,
     minFtpChangeWatts: 5,
     minFtpDeclineWatts: 10,
-    minPaceChangePercent: 1,
     minPaceDeclinePercent: 2,
     staleMinGainPercent: 3,
     signalFloorDelta: 0.5,

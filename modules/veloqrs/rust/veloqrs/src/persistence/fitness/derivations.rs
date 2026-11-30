@@ -1,8 +1,8 @@
 //! Fitness derivations: trends, aggregates, calendars, highlights.
 //!
-//! Built on top of stored activity metrics and section performances - nothing
-//! here mutates persisted state, with the exception of `save_pace_snapshot`
-//! which records a trend sample.
+//! Built on top of stored activity metrics and section performances. Nothing
+//! here mutates persisted state: the pace history is written by the curve
+//! store when a sync stores a pace curve.
 
 use chrono::{DateTime, Datelike};
 use rusqlite::{Result as SqlResult, params};
@@ -1138,27 +1138,6 @@ pub(crate) mod pooled {
             .collect()
     }
 
-    /// One entry per week anchor, each the totals of `[start, start + length)`.
-    pub fn weekly_summaries(
-        conn: &Connection,
-        week_starts: &[i64],
-        week_length_secs: i64,
-    ) -> Vec<crate::FfiWeeklySummary> {
-        week_starts
-            .iter()
-            .map(|&start| {
-                let stats = window_stats(conn, start, start + week_length_secs);
-                crate::FfiWeeklySummary {
-                    week_start: start as f64,
-                    count: stats.count,
-                    moving_time: stats.total_duration,
-                    distance: stats.total_distance,
-                    training_load: stats.total_tss,
-                }
-            })
-            .collect()
-    }
-
     /// The cycling eFTP recorded on or before `date`, as `YYYY-MM-DD`.
     ///
     /// The stale-PR card reads this at the record's own date. Days before the
@@ -1879,13 +1858,10 @@ impl PersistentEngine {
         pooled::fitness_since(&self.db, sport, since)
     }
 
-    /// Record one critical-speed snapshot, under the window it was read over.
-    ///
-    /// The window is part of the key. Two callers write this table with
-    /// different ranges, and before the window was recorded the later write of
-    /// a day replaced the earlier one whatever range it came from, which is how
-    /// a year curve's critical speed came to sit where the sync's six-week one
-    /// had been.
+    /// Seed one critical-speed snapshot for a test, under the window it was
+    /// read over. The window is part of the key. Production writes this table
+    /// only from the curve store.
+    #[cfg(test)]
     pub fn save_pace_snapshot(
         &self,
         sport_type: &str,
@@ -2944,18 +2920,20 @@ mod tests {
         on_anchor.date = MONDAY_21_SEPTEMBER;
         let engine = engine_with(vec![on_anchor]);
 
-        let weeks = super::pooled::weekly_summaries(
+        let previous = super::pooled::window_stats(
             &engine.db,
-            &[MONDAY_21_SEPTEMBER - WEEK, MONDAY_21_SEPTEMBER],
-            WEEK,
+            MONDAY_21_SEPTEMBER - WEEK,
+            MONDAY_21_SEPTEMBER,
+        );
+        let current = super::pooled::window_stats(
+            &engine.db,
+            MONDAY_21_SEPTEMBER,
+            MONDAY_21_SEPTEMBER + WEEK,
         );
 
-        assert_eq!(
-            weeks.iter().map(|w| w.count).collect::<Vec<_>>(),
-            vec![0, 1]
-        );
-        assert_eq!(weeks[0].moving_time, 0.0);
-        assert_eq!(weeks[1].moving_time, 3_600.0);
+        assert_eq!((previous.count, current.count), (0, 1));
+        assert_eq!(previous.total_duration, 0.0);
+        assert_eq!(current.total_duration, 3_600.0);
     }
 
     /// The last second of a week is still that week's.
@@ -2966,16 +2944,18 @@ mod tests {
         last_second.date = MONDAY_21_SEPTEMBER - 1;
         let engine = engine_with(vec![last_second]);
 
-        let weeks = super::pooled::weekly_summaries(
+        let previous = super::pooled::window_stats(
             &engine.db,
-            &[MONDAY_21_SEPTEMBER - WEEK, MONDAY_21_SEPTEMBER],
-            WEEK,
+            MONDAY_21_SEPTEMBER - WEEK,
+            MONDAY_21_SEPTEMBER,
+        );
+        let current = super::pooled::window_stats(
+            &engine.db,
+            MONDAY_21_SEPTEMBER,
+            MONDAY_21_SEPTEMBER + WEEK,
         );
 
-        assert_eq!(
-            weeks.iter().map(|w| w.count).collect::<Vec<_>>(),
-            vec![1, 0]
-        );
+        assert_eq!((previous.count, current.count), (1, 0));
     }
 
     fn lap(

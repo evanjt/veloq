@@ -1,0 +1,134 @@
+// The exercises compare view: two to four strength exercises named by the address, each one's
+// one-rep estimate and best-set weight over time on shared axes, and their sessions in one table
+// interleaved by date with the exercise named on each row.
+
+import { useTranslation } from 'react-i18next';
+
+import { Chart } from '../charts/Chart';
+import { compareLineColour } from '../charts/colours';
+import { compareColour } from '../compare';
+import {
+  exerciseSeries,
+  interleaveSessions,
+  readExerciseIds,
+  type ComparedSession,
+  type ExerciseHistory,
+  type ExerciseLine,
+} from '../exerciseCompare';
+import { queryValue, write } from '../router';
+import type { Methods } from '../schema';
+import { ReadNotice } from '../shell/StatePanes';
+import { useTableLabels } from '../tableLabels';
+import { Card, CardHeader, DataTable, EmptyState, type Column } from '../ui';
+import { useReads } from '../useRead';
+import { bestSetText } from './Exercise';
+import { dayOf } from './Strength';
+import type { PageProps } from './types';
+
+type Detail = Methods['strength.exercise']['result'];
+
+export function ExerciseComparePage({ route }: PageProps) {
+  const { t } = useTranslation();
+  const labels = useTableLabels();
+  const ids = readExerciseIds(queryValue(route, 'ids'));
+  const reads = useReads(
+    ids.map((id) => ({ method: 'strength.exercise', args: { exerciseCategory: Number(id) } }))
+  );
+
+  if (ids.length < 2) {
+    return (
+      <section id="compare-page">
+        <EmptyState title={t('connectPage.compare.needTwo')} />
+      </section>
+    );
+  }
+
+  const history: ExerciseHistory[] = ids.map((id, at) => {
+    const detail = reads[at]?.data as Detail | undefined;
+    return { id, name: detail?.exerciseName ?? null, sessions: detail?.sessions ?? [] };
+  });
+  const colourOf = new Map(ids.map((id, at) => [id, compareLineColour(compareColour(at))]));
+  const oneRep = exerciseSeries(history, (session) => session.estimatedOneRepMaxKg);
+  const weight = exerciseSeries(history, (session) => session.bestSet.weightKg);
+  const failed = reads.find((read) => read?.error);
+
+  const chart = (title: string, data: { dates: number[]; series: ExerciseLine[] }) => {
+    if (data.dates.length === 0) return null;
+    return (
+      <Card label={title}>
+        <CardHeader title={title} />
+        <Chart
+          kind="line"
+          categories={data.dates.map((date) => dayOf(date))}
+          series={data.series.map((line) => ({
+            name: line.name ?? line.id,
+            colour: colourOf.get(line.id) ?? compareLineColour('line-0'),
+            values: line.values,
+          }))}
+          x={{ values: data.dates.map((date) => date * 1000), kind: 'time' }}
+          format={(value) => `${Math.round(value * 10) / 10} kg`}
+          yTitle="kg"
+          label={title}
+          empty={t('connectPage.strength.unknownExercise')}
+          none="–"
+        />
+      </Card>
+    );
+  };
+
+  const columns: Column<ComparedSession>[] = [
+    { key: 'date', header: t('connectPage.strength.colDate'), cell: (row) => dayOf(row.date) },
+    {
+      key: 'exercise',
+      header: t('connectPage.strength.exercise'),
+      clip: true,
+      cell: (row) => row.exerciseName ?? row.exerciseId,
+    },
+    {
+      key: 'activity',
+      header: t('connectPage.strength.colActivity'),
+      clip: true,
+      cell: (row) => row.activityName,
+    },
+    {
+      key: 'best',
+      header: t('connectPage.strength.colBestSet'),
+      cell: (row) =>
+        bestSetText(row.bestSet, (count) => t('connectPage.strength.bestSetReps', { count })),
+    },
+    {
+      key: 'max',
+      header: t('connectPage.strength.colOneRepMax'),
+      numeric: true,
+      cell: (row) =>
+        row.estimatedOneRepMaxKg == null ? '' : `${Math.round(row.estimatedOneRepMaxKg)} kg`,
+    },
+  ];
+
+  return (
+    <section id="compare-page" data-compare-kind="exercises">
+      <ul id="compare-swatches" aria-label={t('connectPage.compare.legend')}>
+        {ids.map((id, at) => (
+          <li key={id} data-compared={id}>
+            <span className={`swatch ${compareColour(at)}`} aria-hidden="true" />
+            {history[at]?.name ?? id}
+          </li>
+        ))}
+      </ul>
+      {failed?.error ? <ReadNotice error={failed.error} /> : null}
+      {chart(t('connectPage.strength.colOneRepMax'), oneRep)}
+      {chart(t('connectPage.strength.colBestSet'), weight)}
+      <Card label={t('connectPage.compare.figures')}>
+        <DataTable
+          label={t('connectPage.compare.figures')}
+          tableId="exercise-compare-sessions"
+          labels={labels}
+          columns={columns}
+          rows={interleaveSessions(history)}
+          rowKey={(row) => `${row.exerciseId}:${row.activityId}`}
+          href={(row) => write({ screen: 'activity', id: row.activityId, query: [] })}
+        />
+      </Card>
+    </section>
+  );
+}

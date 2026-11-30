@@ -166,3 +166,35 @@ fn a_page_adds_to_the_count_until_the_next_download_begins() {
     store_page(&mut engine, &[("h1", 1_740_800_000, STUB)]);
     assert_eq!(new_in_last_download(&engine.db).unwrap(), 2);
 }
+
+#[test]
+fn the_stream_queue_leaves_a_sample_library_activity_out() {
+    let engine = PersistentEngine::in_memory().expect("in-memory engine");
+    for id in ["demo-test-0", "i500"] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                 VALUES (?1, 'Ride', 0, 0, 0, 0, 1740000000)",
+                params![id],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO gps_tracks (activity_id, track_data, point_count, elevation_state)
+                 VALUES (?1, X'00', 10, ?2)",
+                params![id, i64::from(crate::persistence::ELEVATION_STATE_UNKNOWN)],
+            )
+            .unwrap();
+    }
+
+    let queued: Vec<String> = engine
+        .activities_missing_streams(3)
+        .unwrap()
+        .into_iter()
+        .map(|gap| gap.activity_id)
+        .collect();
+    assert_eq!(queued, vec!["i500".to_string()]);
+    assert_eq!(engine.stream_backfill_remaining(3).unwrap(), 1);
+}

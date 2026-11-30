@@ -479,6 +479,7 @@ impl StrengthManager {
 mod tests {
     use super::*;
     use crate::fit::FitExerciseSet;
+    use crate::strength::recording::FinishRecording;
     use tempfile::TempDir;
 
     const DAY: i64 = 86_400;
@@ -687,10 +688,46 @@ mod tests {
         assert!(record_heart_rate(&engine, 120, NOW + 2).unwrap());
         assert!(!record_heart_rate(&engine, 0, NOW + 3).unwrap());
 
-        let finished = engine
-            .finish_live_strength_session("local-hr", NOW + 60)
+        let session_id = engine.live_strength_session().unwrap().unwrap().id;
+        engine
+            .edit_live_strength_session(
+                &LiveEdit::AddExercise {
+                    category: BENCH.0,
+                    name: Some(BENCH.1),
+                },
+                NOW + 3,
+            )
             .unwrap();
-        let stored = engine.get_strength_session(&finished.id).unwrap().unwrap();
+        for edit in [
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+            LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(5),
+            },
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+            },
+        ] {
+            engine.edit_live_strength_session(&edit, NOW + 4).unwrap();
+        }
+        let dir = TempDir::new().unwrap();
+        engine
+            .finish_strength_recording(&FinishRecording {
+                recording_id: "hr",
+                name: "Strength",
+                athlete_id: None,
+                now: NOW + 60,
+                rpe: None,
+                keep_on_device: true,
+                files_root: dir.path(),
+            })
+            .unwrap();
+        let stored = engine.get_strength_session(&session_id).unwrap().unwrap();
         assert_eq!(stored.average_heart_rate(), Some(110));
         assert_eq!(stored.max_heart_rate(), Some(120));
         assert_eq!(stored.fit_heart_rate().len(), 2);

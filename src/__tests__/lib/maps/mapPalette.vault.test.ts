@@ -16,7 +16,6 @@ import { buildRegionalLayers } from '@/features/maps/components/regional/regiona
 import { composeBaseMapLayers } from '@/features/maps/lib/baseMapLayers';
 import { buildEndpointLayers } from '@/features/maps/lib/endpointLayers';
 import { buildUserLocationLayers } from '@/features/maps/lib/userLocationLayer';
-import { sectionCreation3DLayers } from '@/features/maps/lib/sectionCreationPaint';
 import {
   buildDeltaGapLayer,
   deltaLineBands,
@@ -257,7 +256,6 @@ const builders: [string, (palette: MapPalette) => unknown][] = [
   ],
   ['the track endpoints', (palette) => buildEndpointLayers(palette)],
   ['the location dot', (palette) => buildUserLocationLayers(true, palette)],
-  ['the 3D section creation', (palette) => sectionCreation3DLayers(true, palette)],
   [
     'the delta line',
     (palette) => [

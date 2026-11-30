@@ -628,6 +628,35 @@ impl Drop for RunEnd {
     }
 }
 
+/// The thread fetching one pass of tracks.
+///
+/// Left without a join, which is an unwind out of the storing loop, it asks
+/// the run to stop and waits for the thread. Otherwise the thread detaches and
+/// the dispatch loop keeps requesting tracks for a receiver that is gone, beside
+/// the next run's own fetch.
+struct FetchThread {
+    run: u64,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FetchThread {
+    /// Wait for the thread, and say whether it ended without panicking.
+    fn join(&mut self) -> bool {
+        self.handle
+            .take()
+            .is_none_or(|handle| handle.join().is_ok())
+    }
+}
+
+impl Drop for FetchThread {
+    fn drop(&mut self) {
+        if self.handle.is_some() {
+            crate::http::cancel_download(self.run);
+            self.join();
+        }
+    }
+}
+
 #[cfg(test)]
 fn start_fetch_and_store_run(
     run: u64,
@@ -730,14 +759,20 @@ fn start_fetch_and_store_run_ending(
 
     let activity_ids_clone = activity_ids.clone();
 
+    // Built before the spawn, so a spawn the system refuses drops it with the
+    // closure and still tells the pass slot the run is over.
+    let ended = RunEnd {
+        end: PassEnd::Settled,
+        on_end,
+    };
+
     // Spawn background thread
-    crate::threads::spawn_named("veloq-gps", move || {
+    let spawned = crate::threads::try_spawn_named("veloq-gps", move || {
         // Declared before the slot so it drops after it: a pass the hook
         // starts joins a queue this run has already left.
-        let mut ended = RunEnd {
-            end: PassEnd::Settled,
-            on_end,
-        };
+        // Captures the whole guard: a closure that only assigned its `end`
+        // field would capture that field and leave the hook behind.
+        let mut ended = ended;
         // The run leaves the queue on the way out of this thread however it
         // leaves. A panic unwinds this one thread and the process carries on,
         // so the tail below is not reached and the only consumer polls forever.
@@ -851,6 +886,10 @@ fn start_fetch_and_store_run_ending(
                 break 'passes;
             }
 
+            let mut leases = crate::objects::tracks::TrackLeases::hold(install, &[]);
+            if uses_store {
+                leases = crate::objects::tracks::TrackLeases::hold(install, &to_fetch);
+            }
             let (result_tx, result_rx) = std::sync::mpsc::channel::<(
                 crate::http::ActivityMapResult,
                 tokio::sync::OwnedSemaphorePermit,
@@ -862,7 +901,7 @@ fn start_fetch_and_store_run_ending(
             // client, the governor and the retry policy are still shared and the
             // time-stream pass below keeps the one it was given.
             let downloader = crate::http::ActivityFetcher::with_session(fetcher.session().clone());
-            let fetch = crate::threads::spawn_named("veloq-gps-fetch", move || {
+            let spawned_fetch = crate::threads::try_spawn_named("veloq-gps-fetch", move || {
                 crate::runtime::block_on(downloader.fetch_activity_maps_into(
                     run,
                     fetch_ids,
@@ -877,6 +916,22 @@ fn start_fetch_and_store_run_ending(
                     },
                 ));
             });
+            let handle = match spawned_fetch {
+                Ok(handle) => handle,
+                Err(error) => {
+                    // Nothing was requested, so the tracks are owed and the
+                    // leases go back deferred as the guard drops.
+                    info!(
+                        "[RUST: start_fetch_and_store] Could not start the fetch thread: {error}"
+                    );
+                    owed_ids.extend(to_fetch);
+                    break 'passes;
+                }
+            };
+            let mut fetch = FetchThread {
+                run,
+                handle: Some(handle),
+            };
             let mut pass_failed: Vec<(String, String)> = Vec::new();
             let mut pass_landed: Vec<String> = Vec::new();
             let mut pass_refused: Vec<(String, crate::persistence::TrackRefusalKind)> = Vec::new();
@@ -998,8 +1053,14 @@ fn start_fetch_and_store_run_ending(
             // The fetch thread is done once the channel closed, but a cancel drops
             // the receiver first, so join it rather than leave it detached against
             // a run this one has already reported on.
-            let _ = fetch.join();
-            let stopped = install_closed || crate::http::download_cancelled(run) || !signed_in();
+            let fetch_ended = fetch.join();
+            if !fetch_ended {
+                info!("[RUST: start_fetch_and_store] The fetch thread panicked");
+            }
+            let stopped = !fetch_ended
+                || install_closed
+                || crate::http::download_cancelled(run)
+                || !signed_in();
             let retry = !stopped
                 && pass < crate::objects::tracks::MAX_TRACK_PASSES
                 && pass_failed
@@ -1030,6 +1091,7 @@ fn start_fetch_and_store_run_ending(
                     crate::persistence::attempts::now_ms(),
                 );
             }
+            leases.hand_over();
             // The last pass says what the run ended on.
             ended.end = crate::objects::tracks::run_end(&pass_failed);
             // A track the budget held back is owed, not failed: it is neither
@@ -1294,6 +1356,25 @@ fn start_fetch_and_store_run_ending(
             total_time
         );
     });
+
+    if let Err(error) = spawned {
+        // The closure and the run's end hook went with the refused thread, so
+        // the pass slot is free; the queue entry and the result are still
+        // owed to whoever polls this run.
+        info!("[RUST: start_fetch_and_store] Could not start the run thread: {error}");
+        crate::http::leave_download_queue(run);
+        store_fetch_run_result(
+            run,
+            FetchAndStoreResult {
+                synced_ids: vec![],
+                failed_ids: vec![],
+                owed_ids: vec![],
+                total: 0,
+                success_count: 0,
+                total_points: 0,
+            },
+        );
+    }
 
     run
 }
@@ -1918,6 +1999,32 @@ pub(crate) fn index_stored_track(
 mod tests {
     use super::*;
     use crate::poison::Recover;
+
+    /// Scenario: the storing loop unwinds while the fetch thread is still
+    /// dispatching tracks.
+    ///
+    /// Expected behaviour: dropping the thread's guard cancels the run and
+    /// waits for the thread, so no dispatch loop outlives the run.
+    #[test]
+    fn a_fetch_thread_is_stopped_and_joined_when_its_guard_drops() {
+        let _serial = crate::test_globals::serial_global_state();
+        let run = 987_654_321;
+        crate::http::enqueue_download(run, 1, crate::http::DownloadPriority::Bulk);
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&stopped);
+        let handle = std::thread::spawn(move || {
+            while !crate::http::download_cancelled(run) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        drop(FetchThread {
+            run,
+            handle: Some(handle),
+        });
+        assert!(stopped.load(std::sync::atomic::Ordering::SeqCst));
+        crate::http::leave_download_queue(run);
+    }
 
     /// Scenario: a push names one activity and the fetch comes back. Three
     /// answers are not a track, and a caller with one notification to write

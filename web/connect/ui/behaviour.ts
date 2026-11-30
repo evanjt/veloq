@@ -1,4 +1,4 @@
-// The keyboard, timing and storage rules the kit's overlays share, kept as
+// The keyboard, timing and storage rules the kit's overlays and panes share, kept as
 // plain functions so each is tested without a browser.
 
 export const TOOLTIP_DELAY_MS = 400;
@@ -6,54 +6,7 @@ export const TOAST_LIFETIME_MS = 6000;
 /** A toast that offers an undo stays longer, so the button can be reached. */
 export const UNDO_TOAST_LIFETIME_MS = 10_000;
 
-export type Focusable = { focus(): void };
-
-/**
- * Where Tab goes inside a dialog: wraps from the last control to the first and
- * from the first back to the last, and pulls focus in when it sits outside.
- * Returns the control to focus, or null when the browser's own step stays inside.
- */
-export function trapTarget<T extends Focusable>(
-  controls: readonly T[],
-  active: unknown,
-  backwards: boolean
-): T | null {
-  if (controls.length === 0) return null;
-  const at = controls.findIndex((control) => control === active);
-  if (at === -1) return (backwards ? controls[controls.length - 1] : controls[0]) ?? null;
-  if (backwards && at === 0) return controls[controls.length - 1] ?? null;
-  if (!backwards && at === controls.length - 1) return controls[0] ?? null;
-  return null;
-}
-
-export type DialogKey = { key: string; shiftKey: boolean; preventDefault(): void };
-
-/** Applies Escape and Tab for a dialog; returns true when the key was handled. */
-export function dialogKey<T extends Focusable>(
-  event: DialogKey,
-  controls: readonly T[],
-  active: unknown,
-  close: () => void
-): boolean {
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    close();
-    return true;
-  }
-  if (event.key !== 'Tab') return false;
-  if (controls.length === 0) {
-    event.preventDefault();
-    return true;
-  }
-  const target = trapTarget(controls, active, event.shiftKey);
-  if (target) {
-    event.preventDefault();
-    target.focus();
-  }
-  return true;
-}
-
-/** The enabled item a key moves a menu or tab list to; null when the key is not a movement. */
+/** The item a key moves a list to; null when the key is not a movement. */
 export function stepIndex(
   key: string,
   current: number,
@@ -75,22 +28,6 @@ export type ToastEntry = { id: number; message: string; undo?: { label: string; 
 /** How long a toast stays when nothing holds it. */
 export const toastLifetime = (toast: ToastEntry): number =>
   toast.undo ? UNDO_TOAST_LIFETIME_MS : TOAST_LIFETIME_MS;
-
-export function pushToast(list: readonly ToastEntry[], entry: ToastEntry): ToastEntry[] {
-  return [...list.filter((held) => held.id !== entry.id), entry];
-}
-
-export function dismissToast(list: readonly ToastEntry[], id: number): ToastEntry[] {
-  return list.filter((held) => held.id !== id);
-}
-
-/** Runs a toast's undo once and removes it, so a second press does nothing. */
-export function undoToast(list: readonly ToastEntry[], id: number): ToastEntry[] {
-  const entry = list.find((held) => held.id === id);
-  if (!entry) return [...list];
-  entry.undo?.run();
-  return dismissToast(list, id);
-}
 
 export type PaneStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 

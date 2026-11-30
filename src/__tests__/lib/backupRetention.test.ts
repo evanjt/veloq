@@ -1,0 +1,77 @@
+/**
+ * Scenario: a carrier the athlete cannot browse gains one record zip per day, so the rule that
+ * picks which to delete is the only thing keeping the account's storage bounded.
+ *
+ * Expected behaviour: the newest few stay, then one per week and one per month back to a bound.
+ * The zip a run just wrote is never chosen, and a run whose own write is not in the listing
+ * deletes nothing.
+ */
+
+import { backupsToPrune } from '@/features/settings/lib/autobackup/backends/retention';
+
+const DAY = 24 * 60 * 60 * 1000;
+const START = new Date(2025, 0, 1, 7, 30).getTime();
+
+function daily(count: number) {
+  return Array.from({ length: count }, (_, i) => {
+    const timestamp = new Date(START + i * DAY).toISOString();
+    return { id: `b${i}`, timestamp };
+  });
+}
+
+function kept(entries: { id: string }[], pruned: string[]): string[] {
+  return entries.map((e) => e.id).filter((id) => !pruned.includes(id));
+}
+
+describe('backupsToPrune', () => {
+  it('keeps a bounded set out of 400 daily backups, the newest first among them', () => {
+    const entries = daily(400);
+    const newest = entries[399].id;
+    const pruned = backupsToPrune(entries, newest);
+
+    const survivors = kept(entries, pruned);
+    expect(survivors.length).toBeLessThanOrEqual(30);
+    expect(survivors.length).toBeGreaterThanOrEqual(7);
+    expect(survivors).toContain(newest);
+    for (let i = 393; i < 400; i++) expect(survivors).toContain(`b${i}`);
+  });
+
+  it('keeps one backup for each of the recent months', () => {
+    const entries = daily(400);
+    const survivors = kept(entries, backupsToPrune(entries, 'b399'));
+    const months = new Set(
+      survivors.map((id) => {
+        const at = new Date(entries.find((e) => e.id === id)!.timestamp);
+        return `${at.getFullYear()}-${at.getMonth()}`;
+      })
+    );
+    expect(months.size).toBeGreaterThanOrEqual(12);
+  });
+
+  it('never deletes the backup the run just wrote, even when it is not the newest listed', () => {
+    const entries = daily(40);
+    const pruned = backupsToPrune(entries, 'b0');
+    expect(pruned).not.toContain('b0');
+  });
+
+  it("deletes nothing when the run's own write is not in the listing", () => {
+    expect(backupsToPrune(daily(400), 'missing')).toEqual([]);
+  });
+
+  it('deletes nothing from a short history', () => {
+    const entries = daily(7);
+    expect(backupsToPrune(entries, 'b6')).toEqual([]);
+  });
+
+  it('leaves an entry with no readable time alone', () => {
+    const entries = [...daily(40), { id: 'odd', timestamp: '' }];
+    expect(backupsToPrune(entries, 'b39')).not.toContain('odd');
+  });
+
+  it('is the same whatever order the listing arrives in', () => {
+    const entries = daily(100);
+    const a = backupsToPrune(entries, 'b99').sort();
+    const b = backupsToPrune([...entries].reverse(), 'b99').sort();
+    expect(b).toEqual(a);
+  });
+});

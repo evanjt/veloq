@@ -156,6 +156,7 @@ pub fn is_offline() -> bool {
 /// What was last pushed, and how long ago, for logging and for the read the
 /// FFI hands back. `None` means nothing has ever been pushed. A stamp ahead of
 /// the clock reports an age of zero.
+#[cfg(test)]
 pub fn last_push() -> Option<(bool, Duration)> {
     state().map(|(online, at)| (online, at.elapsed().unwrap_or(Duration::ZERO)))
 }

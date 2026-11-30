@@ -6,7 +6,7 @@
 import { haversineDistance } from '@/shared/geo/distance';
 import { nearestIndex, type LngLat } from './map/activityLayers';
 import type { LatLng } from './fit';
-import type { QueryClient } from './query';
+import type { Matcher, QueryClient } from './query';
 import type { Methods } from './schema';
 
 /** The fewest points a section keeps; the engine refuses a bounds edit below it. */
@@ -204,6 +204,44 @@ export function mergeUndoWrites(
   keptRevert: readonly EditWrite[]
 ): { method: keyof Methods; params: object }[] {
   return [{ method: 'section.restore', params: { id: mergedId } }, ...keptRevert];
+}
+
+/** The rides a merge would leave out of the kept section, and the laps it re-measures. */
+export function previewMerge(
+  phone: QueryClient,
+  keptId: string,
+  mergedId: string
+): Promise<Methods['section.mergePreview']['result']> {
+  return phone.fetch('section.mergePreview', {
+    primaryId: keptId,
+    secondaryId: mergedId,
+  }) as Promise<Methods['section.mergePreview']['result']>;
+}
+
+/**
+ * Merges one section into another. The kept section's ledger is read first so the undo can put
+ * its line back; the undo restores the merged section, then the kept line, in that order. The
+ * reads named by `invalidates` are asked again once the phone answers.
+ */
+export async function mergeWithUndo(
+  phone: QueryClient,
+  keptId: string,
+  mergedId: string,
+  invalidates?: Matcher
+): Promise<{ outcome: Methods['section.merge']['result']; undo: () => Promise<void> }> {
+  const options = invalidates ? { invalidates } : undefined;
+  const keptRevert = await undoOfEdit(phone, keptId);
+  const sent = await phone.write(
+    'section.merge',
+    { primaryId: keptId, secondaryId: mergedId },
+    options
+  );
+  const undo = async () => {
+    for (const write of mergeUndoWrites(mergedId, keptRevert)) {
+      await phone.write(write.method as never, write.params as never, options);
+    }
+  };
+  return { outcome: sent.result, undo };
 }
 
 /** What Escape does to a bounds draft: close one that changed nothing, ask about one that did. */

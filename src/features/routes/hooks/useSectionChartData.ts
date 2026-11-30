@@ -29,6 +29,8 @@ export interface UseSectionChartDataResult {
 
   // Stats (from Rust)
   bestTimeValue: number | undefined;
+  /** The best time is the record over the whole history, not only the best of the range. */
+  bestTimeIsRecord: boolean;
   /** The oldest and newest attempt in the range the engine answered. */
   firstActivityDate: Date | null;
   lastActivityDate: Date | null;
@@ -79,10 +81,11 @@ export function useSectionChartData({
     };
   }, [rustChart]);
 
-  const { bestTimeValue, firstActivityDate, lastActivityDate } = useMemo(() => {
+  const { bestTimeValue, bestTimeIsRecord, firstActivityDate, lastActivityDate } = useMemo(() => {
     if (!rustChart) {
       return {
         bestTimeValue: undefined as number | undefined,
+        bestTimeIsRecord: false,
         firstActivityDate: null,
         lastActivityDate: null,
       };
@@ -94,6 +97,7 @@ export function useSectionChartData({
       v == null ? undefined : Number.isFinite(v) ? v : undefined;
     return {
       bestTimeValue: sanitizeStat(rustChart.bestTimeSecs),
+      bestTimeIsRecord: rustChart.bestTimeIsRecord,
       firstActivityDate: fromWallClockSeconds(rustChart.firstActivityDate),
       lastActivityDate: fromWallClockSeconds(rustChart.lastActivityDate),
     };
@@ -103,6 +107,7 @@ export function useSectionChartData({
     chartData,
     hasReverseRuns,
     bestTimeValue,
+    bestTimeIsRecord,
     firstActivityDate,
     lastActivityDate,
   };

@@ -35,6 +35,7 @@ const VIEWPORT = { width: 1920, height: 1080 };
 const ADDRESSES: Record<PageKey, string> = {
   feed: '#/activities',
   activity: `#/activity/${SHOWN_ACTIVITY}`,
+  compare: '#/compare?ids=a,b',
   map: '#/map',
   routes: '#/routes',
   sections: '#/sections',
@@ -52,7 +53,7 @@ const ADDRESSES: Record<PageKey, string> = {
 
 const press = (init: string, target = 'document.body') =>
   `${target}.dispatchEvent(new KeyboardEvent('keydown', { ${init}, bubbles: true }))`;
-const PALETTE_OPEN = `document.querySelector('.ui-dialog-backdrop #palette-input') !== null`;
+const PALETTE_OPEN = `document.querySelector('[data-kit=dialog-backdrop] #palette-input') !== null`;
 const closePalette = `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`;
 
 const chromium = findChromium();
@@ -165,7 +166,7 @@ describeWithChromium('the connect page search in a headless Chromium', () => {
     'opens the keyboard help as a dialog that names every page digit and chord',
     async () => {
       await connect.evaluate(press(`key: '?'`));
-      await connect.until(`document.querySelector('.ui-dialog #keys') !== null`);
+      await connect.until(`document.querySelector('[data-kit=dialog] #keys') !== null`);
       expect(
         await connect.evaluate(
           `[...document.querySelectorAll('#keys-pages .key-row')].map((row) => row.textContent)`
@@ -185,9 +186,9 @@ describeWithChromium('the connect page search in a headless Chromium', () => {
       await connect.evaluate(press(`key: '?'`));
       await new Promise((done) => setTimeout(done, 300));
       expect(await connect.evaluate(PALETTE_OPEN)).toBe(false);
-      expect(await connect.evaluate(`document.querySelector('.ui-dialog #keys') !== null`)).toBe(
-        false
-      );
+      expect(
+        await connect.evaluate(`document.querySelector('[data-kit=dialog] #keys') !== null`)
+      ).toBe(false);
       await connect.evaluate(press(`key: 'k', ctrlKey: true`));
       await connect.until(PALETTE_OPEN);
     },

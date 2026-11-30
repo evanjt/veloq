@@ -132,13 +132,13 @@ it('refuses a pixel height in an attribute-qualified .ui- rule', () => {
   expect(status).toBe(1);
 });
 
-it('accepts a pixel height outside the .ui- kit and a token height inside it', () => {
-  const { status } = run(
-    '.chart {\n  height: 12px;\n}\n.ui-button {\n  min-height: var(--web-size-control);\n}\n',
-    ':root {\n  --web-size-control: 30px;\n}\n'
-  );
+it('refuses a pixel height on any rule and accepts a token height', () => {
+  const generated = ':root {\n  --web-size-control: 1.875rem;\n}\n';
 
-  expect(status).toBe(0);
+  expect(run('.chart {\n  height: 12px;\n}\n', generated).status).toBe(1);
+  expect(run('.ui-button {\n  min-height: var(--web-size-control);\n}\n', generated).status).toBe(
+    0
+  );
 });
 
 describe('colours written in TypeScript', () => {
@@ -235,4 +235,83 @@ it('accepts a z-index that reads a layer token', () => {
   );
 
   expect(status).toBe(0);
+});
+
+describe('the length rule', () => {
+  it.each([
+    ['padding', 'padding: 12px;'],
+    ['width', 'width: 20px;'],
+    ['a custom property', '--inset: 10px;'],
+    ['a negative margin', 'margin-top: -7px;'],
+    ['a shadow offset', 'box-shadow: inset 3px 0 0 var(--colour-x);'],
+    ['a clamp bound', 'height: clamp(280px, 19vw, 520px);'],
+  ])('refuses a pixel length in %s', (_, declaration) => {
+    const { status, output } = run(
+      `.a {\n  ${declaration}\n}\n`,
+      ':root {\n  --colour-x: #fff;\n}\n'
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain('a pixel length in');
+  });
+
+  it('accepts a one pixel hairline and a rem length', () => {
+    expect(
+      run('.a {\n  border: 1px solid transparent;\n  margin: -1px;\n  padding: 0.75rem;\n}\n')
+        .status
+    ).toBe(0);
+  });
+
+  it('accepts a pixel width in a media or container query condition', () => {
+    expect(
+      run(
+        '@media (max-width: 720px) {\n  .a {\n    gap: 1rem;\n  }\n}\n@container content (min-width: 976px) {\n  .a {\n    gap: 1rem;\n  }\n}\n'
+      ).status
+    ).toBe(0);
+  });
+
+  it('accepts the root declaration', () => {
+    expect(run('html {\n  font-size: clamp(100%, 0.5vw + 0.55rem, 125%);\n}\n').status).toBe(0);
+  });
+});
+
+describe('motion and elevation read tokens', () => {
+  it.each([
+    ['a duration literal', 'a {\n  transition: color 150ms;\n}\n', 'a motion literal'],
+    [
+      'an easing keyword',
+      'a {\n  transition: color var(--duration-quick) ease-in-out;\n}\n',
+      'a motion literal',
+    ],
+    [
+      'a bezier curve',
+      'a {\n  animation: spin var(--duration-loop) cubic-bezier(0.4, 0, 0.2, 1);\n}\n',
+      'a motion literal',
+    ],
+    ['a seconds literal', 'a {\n  animation-duration: 1.5s;\n}\n', 'a motion literal'],
+    [
+      'a shadow literal',
+      'a {\n  box-shadow: 0 0.125rem 0.25rem currentcolor;\n}\n',
+      'a shadow literal',
+    ],
+  ])('refuses %s', (_name, css, message) => {
+    const { status, output } = run(css);
+
+    expect(status).toBe(1);
+    expect(output).toContain(message);
+  });
+
+  it('accepts duration, easing and shadow tokens, an inset edge and no shadow', () => {
+    const css =
+      'a {\n  transition: color var(--duration-quick) var(--easing-standard);\n  box-shadow: var(--shadow-card);\n}\n' +
+      'b {\n  box-shadow: inset 0.1875rem 0 0 var(--colour-zone-1);\n}\n' +
+      'c {\n  box-shadow: none;\n  animation: none;\n}\n';
+
+    expect(
+      run(
+        css,
+        ':root {\n  --duration-quick: 150ms;\n  --easing-standard: ease;\n  --shadow-card: 0 1px 2px #000;\n  --colour-zone-1: #fff;\n}\n'
+      ).status
+    ).toBe(0);
+  });
 });

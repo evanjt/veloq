@@ -259,6 +259,10 @@
       "averagePower": "Potencia promedio"
     },
     "activity": {
+      "compareLast": "Comparar con los últimos tres intentos de esta ruta",
+      "compareClose": "Cerrar comparativa",
+      "compareNone": "No hay ningún intento anterior en esta ruta para comparar.",
+      "compareFailed": "No se pudieron leer los intentos de esta ruta, así que no se comparó nada.",
       "average": "Promedio",
       "maxHr": "Frecuencia cardiaca máxima {{bpm}} lpm, de {{source}}",
       "maxHrSource": {
@@ -321,10 +325,6 @@
     "table": {
       "selected_one": "{{count}} seleccionada"
     },
-    "routes": {
-      "historyFailed": "El teléfono no respondió al historial de esta sección.",
-      "allRoutes": "Todas las rutas"
-    },
     "columns": {
       "climb": "Ascenso"
     },
@@ -334,16 +334,11 @@
       "ledger": "Cambios",
       "liftChanged": "Se cambió la marca de terreno de remonte",
       "liftGround": "Terreno de remonte",
-      "liftHint": "El detector marca el terreno de remonte; esto activa o quita la marca",
       "stats": "Vueltas, mejor, promedio y última para cada sentido",
       "unflagLift": "¿Quitar la marca de remonte?",
       "unflagLiftBody": "El detector marcó esto como terreno de remonte. Quitar la marca no se puede deshacer."
     },
     "insights": {
-      "colVisits": "Visitas",
-      "colDaysAgo": "Días atrás",
-      "fitnessCtl": "Condición física (CTL)",
-      "formTsb": "Forma (TSB)",
       "category": {
         "fitness_milestone": "Condición física"
       }

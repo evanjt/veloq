@@ -18,7 +18,7 @@ import {
   thresholdWrite,
   type Figure,
 } from './thresholdSettings';
-import { Button, TextField } from './ui';
+import { Button, Skeleton, TextField } from './ui';
 import { useRead } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
 
@@ -38,12 +38,15 @@ export function ThresholdsPane() {
   const { save, refusal, clearRefusal } = useSavedWrite(['settings.thresholds']);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [invalid, setInvalid] = useState<ParseKeys | null>(null);
+  // The cell the last refused edit came from, so its notice sits under it.
+  const [noticeAt, setNoticeAt] = useState<string | null>(null);
   const held = read.data;
 
   const commit = useCallback(
     async (sport: string, figure: Figure, raw: string) => {
       const id = cellId(sport, figure.field);
       const write = thresholdWrite(figure, sport, raw);
+      setNoticeAt(id);
       if (!write.ok) {
         clearRefusal();
         setInvalid(write.error);
@@ -61,7 +64,13 @@ export function ThresholdsPane() {
   );
 
   if (read.error && !held) return <ReadNotice error={read.error} onRetry={read.retry} />;
-  if (!held) return <p id="thresholds-loading">{t('connectPage.settings.notSet')}</p>;
+  if (!held) {
+    return (
+      <div id="thresholds-loading">
+        <Skeleton lines={6} label={t('connectPage.read.loading')} />
+      </div>
+    );
+  }
 
   return (
     <div id="thresholds-pane">
@@ -93,18 +102,34 @@ export function ThresholdsPane() {
                 <tr key={field}>
                   <th scope="row">{t(label)}</th>
                   <td>
-                    <TextField
-                      id={id}
-                      label={t(label)}
-                      hideLabel
-                      inputMode="decimal"
-                      value={draft}
-                      onChange={(next) => setDrafts((current) => ({ ...current, [id]: next }))}
-                      onBlur={submit}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') submit();
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        submit();
                       }}
-                    />
+                    >
+                      <TextField
+                        id={id}
+                        label={t(label)}
+                        hideLabel
+                        inputMode="decimal"
+                        value={draft}
+                        onChange={(next) => setDrafts((current) => ({ ...current, [id]: next }))}
+                        onBlur={submit}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Escape') return;
+                          event.preventDefault();
+                          clearRefusal();
+                          setInvalid(null);
+                          setDrafts(({ [id]: _typed, ...rest }) => rest);
+                        }}
+                      />
+                    </form>
+                    {noticeAt === id && (invalid || refusal) ? (
+                      <p id="threshold-notice" className="settings-notice" role="alert">
+                        {invalid ? t(invalid) : refusal}
+                      </p>
+                    ) : null}
                   </td>
                   <td className="settings-source">
                     {figure.source
@@ -127,11 +152,6 @@ export function ThresholdsPane() {
           </tbody>
         </table>
       ))}
-      {invalid || refusal ? (
-        <p id="threshold-notice" role="alert">
-          {invalid ? t(invalid) : refusal}
-        </p>
-      ) : null}
       {held.sports.map((entry) => {
         const sport = t(SPORT_KEYS[entry.sport] ?? 'connectPage.settings.thresholds.otherSport');
         const fromSettings = entry.hrZones.source === 'sportSettings';

@@ -1,5 +1,7 @@
-// A search box with a label, a clear button once it holds text, and
-// `type="search"` for the platform's own affordances.
+// A search box with a label, a clear button once it holds text, and `type="search"` for the
+// platform's own affordances. The field is the component kit's.
+
+import { CloseButton, TextInput } from '@mantine/core';
 
 export function SearchField(props: {
   id?: string;
@@ -10,22 +12,19 @@ export function SearchField(props: {
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="ui-field ui-search">
-      <span className="ui-field-label">{props.label}</span>
-      <span className="ui-search-box">
-        <input
-          id={props.id}
-          type="search"
-          value={props.value}
-          placeholder={props.placeholder}
-          onChange={(event) => props.onChange(event.currentTarget.value)}
-        />
-        {props.value === '' ? null : (
-          <button type="button" aria-label={props.clearLabel} onClick={() => props.onChange('')}>
-            ×
-          </button>
-        )}
-      </span>
-    </label>
+    <TextInput
+      id={props.id}
+      wrapperProps={{ 'data-kit': 'field' }}
+      type="search"
+      label={props.label}
+      placeholder={props.placeholder}
+      value={props.value}
+      onChange={(event) => props.onChange(event.currentTarget.value)}
+      rightSection={
+        props.value === '' ? undefined : (
+          <CloseButton size="sm" aria-label={props.clearLabel} onClick={() => props.onChange('')} />
+        )
+      }
+    />
   );
 }

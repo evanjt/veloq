@@ -10,7 +10,6 @@ export {
   brand,
   nativeColours,
   opacity,
-  activityTypeColors,
   zoneColorsDark,
   zoneColorsLight,
   colorWithOpacity,

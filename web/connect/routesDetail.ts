@@ -22,9 +22,12 @@ export function performanceAsk(id: string, timeRangeDays: number) {
   return { id, timeRangeDays, sportFilter: null, highlightActivityId: null };
 }
 
-/** The ask of `route.attempts`: every attempt, in no sport filter. */
-export function attemptsAsk(id: string) {
-  return { id, currentActivityId: null, sportTypeFilter: null };
+/**
+ * The ask of `route.attempts`: every attempt, in no sport filter. Naming the
+ * activity being viewed marks its own attempt as current.
+ */
+export function attemptsAsk(id: string, currentActivityId: string | null = null) {
+  return { id, currentActivityId, sportTypeFilter: null };
 }
 
 export type PlotPoint = { id: string; name: string; x: number; y: number; best: boolean };

@@ -13,9 +13,6 @@ use crate::fit::{FitActivity, FitSample, FitTotals};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
-/// Mean Earth radius in metres, for the distance between two fixes.
-const EARTH_RADIUS_M: f64 = 6_371_008.8;
-
 /// One timed point of a track, as the file wrote it.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Point {
@@ -111,11 +108,7 @@ pub(super) fn number(text: &str) -> Option<f64> {
 }
 
 fn haversine(a: (f64, f64), b: (f64, f64)) -> f64 {
-    let (lat_a, lat_b) = (a.0.to_radians(), b.0.to_radians());
-    let d_lat = lat_b - lat_a;
-    let d_lon = (b.1 - a.1).to_radians();
-    let h = (d_lat / 2.0).sin().powi(2) + lat_a.cos() * lat_b.cos() * (d_lon / 2.0).sin().powi(2);
-    2.0 * EARTH_RADIUS_M * h.sqrt().asin()
+    crate::persistence::haversine_distance_meters(a.0, a.1, b.0, b.1)
 }
 
 fn valid_fix(lat: f64, lon: f64) -> bool {
@@ -200,4 +193,45 @@ pub(super) fn activity(points: Vec<Point>, sport: Option<u8>) -> Result<FitActiv
         totals,
         ..FitActivity::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fix(second: i64, lat: f64, lon: f64) -> Point {
+        Point {
+            time: Some((1_700_000_000 + second, 0)),
+            position: Some((lat, lon)),
+            ..Point::default()
+        }
+    }
+
+    #[test]
+    fn walked_distance_is_the_engine_great_circle_sum() {
+        let fixes = [(46.5191, 6.5668), (46.5200, 6.5700), (46.5230, 6.5741)];
+        let points = fixes
+            .iter()
+            .enumerate()
+            .map(|(i, (lat, lon))| fix(i as i64, *lat, *lon))
+            .collect();
+        let ride = activity(points, None).expect("a timed track builds");
+        let expected: f64 = fixes
+            .windows(2)
+            .map(|w| crate::persistence::haversine_distance_meters(w[0].0, w[0].1, w[1].0, w[1].1))
+            .sum();
+        let walked = ride
+            .samples
+            .last()
+            .and_then(|s| s.distance)
+            .expect("distance");
+        assert_eq!(walked, expected);
+    }
+
+    #[test]
+    fn haversine_matches_the_mean_earth_radius_arc() {
+        let one_degree = haversine((0.0, 0.0), (0.0, 1.0));
+        assert!((one_degree - 111_195.08).abs() < 0.5, "{one_degree}");
+        assert_eq!(haversine((46.0, 6.0), (46.0, 6.0)), 0.0);
+    }
 }

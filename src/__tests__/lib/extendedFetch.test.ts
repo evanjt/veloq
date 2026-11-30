@@ -57,9 +57,8 @@ describe('extendedFetch', () => {
   it('expires a pickup the engine never reports, and only that phase', () => {
     const accepted = windowAccepted(IDLE_EXTENDED_FETCH, 1_000);
 
-    expect(expirePickup(accepted, 1_000 + PICKUP_DEADLINE_MS - 1)).toBe(accepted);
-
-    const expired = expirePickup(accepted, 1_000 + PICKUP_DEADLINE_MS);
+    // The caller measures the deadline on awake time, so the wall clock does not veto it.
+    const expired = expirePickup(accepted, 1_000);
     expect(expired.phase).toBe('expired');
     expect(isExtendedFetchRunning(expired)).toBe(false);
 

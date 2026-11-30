@@ -13,6 +13,7 @@ import type { RailIcon } from './RailGlyph';
 export type PageKey =
   | 'feed'
   | 'activity'
+  | 'compare'
   | 'map'
   | 'routes'
   | 'sections'
@@ -77,6 +78,8 @@ export function pageFor(route: Route): PageInfo {
         parents: [ACTIVITIES],
         named: true,
       });
+    case 'compare':
+      return page('compare', 'connectPage.compare.title', 'feed', { parents: [ACTIVITIES] });
     case 'map':
       return page('map', 'connectPage.screens.map', 'map');
     case 'routes':

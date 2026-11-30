@@ -222,16 +222,9 @@ pub fn index_summary_json(summary: &crate::FfiIndexActivitySummary) -> String {
 /// The error is a sentence the caller logs. It has no screen to put it on and
 /// nothing to retry with that would go differently, so the shapes the JSI path
 /// distinguishes are worth nothing here.
-pub fn fetch_and_index_json(activity_id: &str, sport_type: &str) -> Result<String, String> {
-    fetch_and_index_json_for(
-        crate::persistence::engine_install(),
-        activity_id,
-        sport_type,
-    )
-}
-
-/// [`fetch_and_index_json`] against the library a push started in, so a wipe
-/// between the push's start and the track's store refuses the write.
+///
+/// Runs against the library a push started in, so a wipe between the push's
+/// start and the track's store refuses the write.
 fn fetch_and_index_json_for(
     install: u64,
     activity_id: &str,
@@ -577,8 +570,38 @@ fn settle(
     detail: Option<&str>,
     entry: Entry,
 ) -> String {
-    if !REPEAT_POSTS_NOTHING {
-        runs::record_for(install, activity_id, outcome, detail);
+    settle_with(
+        REPEAT_POSTS_NOTHING,
+        install,
+        activity_id,
+        outcome,
+        detail,
+        entry,
+    )
+}
+
+/// [`settle`] with the platform's choice passed in, so both are testable on
+/// the host. Where a repeat posts nothing, the run is compared against the
+/// tray and may be withheld. Where the handler delivers every entry it is
+/// handed, the entry is always posted, so it is recorded as posted and the
+/// answer never marks a repeat.
+fn settle_with(
+    repeat_posts_nothing: bool,
+    install: u64,
+    activity_id: &str,
+    outcome: PushRunOutcome,
+    detail: Option<&str>,
+    entry: Entry,
+) -> String {
+    if !repeat_posts_nothing {
+        runs::record_posted_for(
+            install,
+            activity_id,
+            outcome,
+            detail,
+            &entry.title,
+            &entry.body,
+        );
         return entry.json(false);
     }
     let posts = runs::settle_for(

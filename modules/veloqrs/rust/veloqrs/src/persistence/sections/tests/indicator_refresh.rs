@@ -390,3 +390,56 @@ fn a_refresh_inside_an_open_write_transaction_writes_the_rows() {
     refreshed.unwrap();
     assert_eq!(badges_on(&engine, &sid), earned);
 }
+
+/// A ride that leaves the line after `covered` of its `POINTS` points,
+/// timed at one second a point, so faster than every ride in the library.
+fn add_short_ride(engine: &mut PersistentEngine, id: &str, covered: usize) {
+    let track: Vec<GpsPoint> = (-i64::from(LEAD_IN)..covered as i64)
+        .map(|i| GpsPoint::new(LAT + i as f64 * STEP_DEG, LNG))
+        .collect();
+    engine
+        .add_activity(id.into(), track.clone(), "Ride".into())
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET start_date = ? WHERE id = ?",
+            params![1_702_000_000_i64, id],
+        )
+        .unwrap();
+    let times: Vec<u32> = (0..track.len() as u32).collect();
+    engine.set_time_streams_flat(&[id.to_string()], &times, &[0]);
+}
+
+fn coverage_of(engine: &PersistentEngine, activity_id: &str) -> Vec<Option<f64>> {
+    engine
+        .db
+        .prepare("SELECT coverage FROM section_activities WHERE activity_id = ?")
+        .unwrap()
+        .query_map([activity_id], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn a_hand_attached_ride_covering_part_of_a_section_holds_no_record_after_a_recount() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = library(true);
+    engine.set_detection_enabled(false).unwrap();
+    add_short_ride(&mut engine, "short", 164);
+    assert!(
+        engine
+            .rematch_activity_to_section("short", "auto-line")
+            .unwrap()
+    );
+    engine.backfill_section_performance_cache();
+
+    engine.recount_every_section(crate::persistence::engine_install());
+
+    assert!(
+        coverage_of(&engine, "short").iter().all(Option::is_some),
+        "coverage is measured before the indicators read it"
+    );
+    assert_eq!(record_holder(&engine, "auto-line"), vec!["sprint"]);
+}

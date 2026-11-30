@@ -86,7 +86,10 @@ describeWithChromium('the connect page draws its kit at the sizes the kit gives 
     'starts the feed summary tiles at the top of the feed',
     async () => {
       await connect.evaluate(`location.hash = '#/activities'`);
-      await connect.until(`document.querySelector('#summary .ui-stat-label') !== null`, TIMEOUT_MS);
+      await connect.until(
+        `document.querySelector('#summary [data-kit=stat-label]') !== null`,
+        TIMEOUT_MS
+      );
       const [summary, library] = await connect.evaluate<number[]>(
         `[document.getElementById('summary'), document.getElementById('library')].map(
           (el) => el.getBoundingClientRect().top

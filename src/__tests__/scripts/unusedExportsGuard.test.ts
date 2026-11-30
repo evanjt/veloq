@@ -14,8 +14,8 @@ function fixture(files: Record<string, string>): string {
     mkdirSync(join(full, '..'), { recursive: true });
     writeFileSync(full, contents);
   }
-  execFileSync('git', ['init', '-q'], { cwd: root });
-  execFileSync('git', ['add', '-A'], { cwd: root });
+  execFileSync('git', ['init', '-q'], { cwd: root, env: gitFreeEnv() });
+  execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   return root;
 }
 

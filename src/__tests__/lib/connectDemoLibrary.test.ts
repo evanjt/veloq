@@ -59,6 +59,8 @@ const PER_ACTIVITY = [
   'activity.sections',
   'activity.exerciseSets',
   'geo.track',
+  'export.activityGpx',
+  'export.activityFit',
   'geo.activityOverlay',
 ];
 

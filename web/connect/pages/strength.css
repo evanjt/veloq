@@ -19,6 +19,27 @@
   font-size: var(--web-type-body-size);
 }
 
+.strength-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-md);
+  align-items: start;
+  max-width: 125rem;
+}
+
+.strength-overview-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+@container content (max-width: 1100px) {
+  .strength-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .strength-overview .meta {
   margin: var(--space-sm) 0 0;
   font-size: var(--web-type-caption-size);
@@ -40,7 +61,7 @@
   min-width: 0;
 }
 
-.strength-table .ui-card-header {
+.strength-table > header {
   margin: var(--space-sm) 0 0;
 }
 
@@ -59,7 +80,7 @@
 }
 
 .body-figure-view {
-  height: clamp(280px, 19vw, 520px);
+  height: clamp(17.5rem, 19vw, 32.5rem);
   width: auto;
   min-width: 0;
 }
@@ -207,7 +228,7 @@
 
 .progression-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(9.375rem, 1fr));
   gap: var(--space-sm-plus);
 }
 
@@ -235,7 +256,7 @@
 
 .progression-line {
   width: 100%;
-  height: 32px;
+  height: 2rem;
   margin: var(--space-xs) 0;
 }
 
@@ -260,13 +281,63 @@
   font-variant-numeric: var(--web-numerals);
 }
 
-#exercise-chart {
-  margin-bottom: var(--space-md);
+#exercise {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+#exercise-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+#exercise-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+#exercise-muscles,
+#exercise-records {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+}
+
+#exercise-muscles li,
+#exercise-records > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+#exercise-muscles span,
+#exercise-records dt {
+  color: var(--colour-text-secondary);
+}
+
+#exercise-records dd {
+  margin: 0;
+  font-variant-numeric: var(--web-numerals);
+}
+
+#exercise-sessions {
+  max-width: 125rem;
 }
 
 #workouts {
   height: 100%;
-  min-height: 560px;
+  min-height: 35rem;
 }
 
 .workouts-library,
@@ -308,14 +379,14 @@
   order: -1;
 }
 
-.workouts-picker .ui-table-frame {
+.workouts-picker-frame {
   max-height: var(--web-size-table-max);
   overflow: auto;
 }
 
 @media (min-width: 1500px) {
   .workouts-editor-pane {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 22.5rem);
   }
 
   .workouts-picker {
@@ -324,7 +395,7 @@
     top: 0;
   }
 
-  .workouts-picker .ui-table-frame {
+  .workouts-picker-frame {
     max-height: none;
     overflow: visible;
   }
@@ -345,16 +416,22 @@
 }
 
 .workouts-name > :first-child {
-  flex: 1;
+  flex: 1 1 auto;
+  max-width: 30rem;
 }
 
 #workout-exercises {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* Two or three cards across: none narrower than 26rem, none more than a third of the row. */
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(26rem, calc((100% - 2 * var(--space-sm)) / 3)), 1fr)
+  );
   gap: var(--space-sm);
+  align-items: start;
 }
 
 .workout-exercise {
@@ -362,7 +439,19 @@
   border: var(--stroke-1) solid var(--colour-card-edge);
   border-radius: var(--web-radius-lg);
   background: var(--colour-surface-raised);
+}
+
+.workout-exercise-handle {
   cursor: grab;
+  user-select: none;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-title-size);
+  line-height: 1;
+  padding: var(--space-xxs);
+}
+
+.workout-exercise-head h3 {
+  flex: 1;
 }
 
 .workout-exercise[data-dragging='true'] {
@@ -419,14 +508,14 @@
 }
 
 .workout-sets input {
-  width: 72px;
+  width: 4.5rem;
 }
 
 .workout-exercise-tools select {
-  max-width: 220px;
+  max-width: 13.75rem;
 }
 
-.workouts-name .ui-button {
+.workouts-name button {
   white-space: nowrap;
 }
 

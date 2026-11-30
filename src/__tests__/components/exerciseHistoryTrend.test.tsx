@@ -13,6 +13,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
+import { formatEpochDayUtc } from '@/shared/format/format';
 import { CurveChart } from '@/shared/charts';
 import ExerciseDetailScreen from '@/features/strength/components/ExerciseDetailScreen';
 
@@ -58,6 +59,17 @@ function detail(estimates: number[]) {
       bestSet: { reps: 10, weightKg: 24 },
       estimatedOneRepMaxKg: estimate,
     })),
+    records: {
+      bestSet: {
+        activityId: 'swing-1',
+        activityName: 'Garage circuit 1',
+        date: START + 9 * DAY,
+        bestSet: { repetitions: 10, weightKg: 24 },
+        estimatedOneRepMaxKg: estimates[1] ?? null,
+      },
+      oneRepMax: { activityId: 'swing-1', date: START + 9 * DAY, value: 33.6 },
+      bestVolume: { activityId: 'swing-0', date: START, value: 480 },
+    },
   };
 }
 
@@ -92,6 +104,32 @@ describe('the exercise history trend', () => {
 
     expect(screen.getByTestId('insight-series-axis-top').props.children).toMatch(/\d lbs$/);
     expect(screen.getByTestId('insight-series-readout-value').props.children).toBe('74.1 lbs');
+  });
+
+  it('shows the records strip with each best and the day it was set', async () => {
+    await render(<ExerciseDetailScreen />);
+
+    expect(screen.getByTestId('exercise-record-best-set-value').props.children).toBe(
+      '24 kg · strength.repsCount'
+    );
+    expect(screen.getByTestId('exercise-record-one-rep-max-value').props.children).toBe('33.6 kg');
+    expect(screen.getByTestId('exercise-record-best-volume-value').props.children).toBe('480 kg');
+    expect(screen.getByTestId('exercise-record-best-volume-date').props.children).toBe(
+      formatEpochDayUtc(START)
+    );
+    expect(screen.getByTestId('exercise-record-one-rep-max-date').props.children).toBe(
+      formatEpochDayUtc(START + 9 * DAY)
+    );
+  });
+
+  it('shows no records strip when the engine found no records', async () => {
+    mockDetail = {
+      ...(detail([30, 33.6]) as object),
+      records: { bestSet: null, oneRepMax: null, bestVolume: null },
+    };
+    await render(<ExerciseDetailScreen />);
+
+    expect(screen.queryByTestId('exercise-records')).toBeNull();
   });
 
   it('places the sessions on their dates and draws no area under the line', async () => {

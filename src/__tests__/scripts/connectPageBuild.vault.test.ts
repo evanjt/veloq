@@ -89,6 +89,16 @@ function references(html: string): { script: string; style: string } {
   return { script, style };
 }
 
+/** The index of the brace that closes the block opened at `open`. */
+function blockEnd(css: string, open: number): number {
+  let depth = 0;
+  for (let at = open; at < css.length; at++) {
+    if (css[at] === '{') depth++;
+    if (css[at] === '}' && --depth === 0) return at;
+  }
+  throw new Error('the block is never closed');
+}
+
 describe('connect page build', () => {
   it('names every script and style by a hash of its content, and the page names those files', () => {
     const root = scratch();
@@ -104,6 +114,20 @@ describe('connect page build', () => {
     expect(built).toContain(style);
     expect(script).toMatch(/^boot-[A-Z0-9]{8}\.js$/);
     expect(existsSync(join(outputOf(root), 'qr.LICENSE.txt'))).toBe(true);
+  });
+
+  it("holds Mantine's styles in a layer, with the kit's rules outside it so they win", () => {
+    const root = scratch();
+    expect(build(root)).toMatchObject({ status: 0 });
+    const css = readFileSync(join(outputOf(root), references(page(root)).style), 'utf8');
+
+    const open = css.search(/@layer mantine\s*\{/);
+    expect(open).toBeGreaterThanOrEqual(0);
+    const close = blockEnd(css, css.indexOf('{', open));
+    const layer = css.slice(open, close + 1);
+    expect(layer).toContain('box-sizing:border-box');
+    expect(layer).not.toContain('data-kit=button');
+    expect(css.slice(close + 1)).toContain('data-kit=button');
   });
 
   it("ships the app's renderer, stylesheet and licence under hashed names and loads the renderer first", () => {

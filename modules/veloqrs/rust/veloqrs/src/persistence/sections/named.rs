@@ -44,7 +44,7 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, params};
 use tracematch::GpsPoint;
 use tracematch::sections::{
-    GROUND_TOL_M, NamedCandidate, score_named_candidate, select_candidate, shares_ground, trim_core,
+    GROUND_TOL_M, NamedCandidate, score_named_candidate, select_candidate, trim_core,
 };
 
 use super::super::PersistentEngine;
@@ -86,19 +86,15 @@ pub(crate) fn is_section_handle(name: &str) -> bool {
 }
 
 fn bbox(points: &[GpsPoint]) -> (f64, f64, f64, f64) {
-    let mut b = (
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-    );
-    for p in points {
-        b.0 = b.0.min(p.latitude);
-        b.1 = b.1.max(p.latitude);
-        b.2 = b.2.min(p.longitude);
-        b.3 = b.3.max(p.longitude);
-    }
-    b
+    tracematch::Bounds::from_points(points).map_or(
+        (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ),
+        |b| (b.min_lat, b.max_lat, b.min_lng, b.max_lng),
+    )
 }
 
 /// Whether two bboxes padded by the ground tolerance overlap. Cheap gate so
@@ -146,6 +142,21 @@ impl VisibleRow {
         .ok()
         .filter(|line| !line.is_empty())
     }
+}
+
+/// Whether a section on `line` would carry a named intent over `footprint`:
+/// the resolution predicate the overlay applies, so a dormant intent is only
+/// treated as this ground's own when resolution would bind it here.
+pub(crate) fn resolves_onto(line: &[GpsPoint], footprint: &[GpsPoint]) -> bool {
+    !line.is_empty()
+        && !footprint.is_empty()
+        && score_named_candidate(&trim_core(footprint), footprint, line).is_some()
+}
+
+/// A resolved corridor name and the named intent it came from.
+pub(crate) struct CorridorAdoption {
+    pub(crate) intent_id: String,
+    pub(crate) name: String,
 }
 
 impl PersistentEngine {
@@ -361,7 +372,7 @@ impl PersistentEngine {
                     overlay
                         .corridors
                         .iter()
-                        .find(|c| c.section_id.is_none() && shares_ground(&polyline, &c.footprint))
+                        .find(|c| c.section_id.is_none() && resolves_onto(&polyline, &c.footprint))
                         .map(|c| (c.intent_id.clone(), c.name.clone()))
                 })
         };
@@ -408,27 +419,57 @@ impl PersistentEngine {
     /// the intent retires so it cannot re-resolve onto neighbouring auto
     /// ground.
     pub(crate) fn adopt_corridor_name(&mut self, section_id: &str) {
+        let Some(adoption) = self.resolved_corridor_adoption(section_id) else {
+            return;
+        };
+        if let Err(error) = self.in_write_txn(|e| {
+            e.write_corridor_adoption(section_id, &adoption)
+                .map_err(|error| error.to_string())
+        }) {
+            log::warn!("veloqrs: [adopt_corridor_name] {section_id}: {error}");
+            return;
+        }
+        self.edit_section(section_id, |section| {
+            section.name = Some(adoption.name.clone());
+        });
+        self.invalidate_section_cache(section_id);
+    }
+
+    /// The corridor name currently resolving to a section, with the intent
+    /// that carries it.
+    pub(crate) fn resolved_corridor_adoption(
+        &mut self,
+        section_id: &str,
+    ) -> Option<CorridorAdoption> {
         self.ensure_named_overlay();
-        let adopted = self
-            .named_overlay
+        self.named_overlay
             .read_recover()
             .corridors
             .iter()
             .find(|c| c.primary && c.section_id.as_deref() == Some(section_id))
-            .map(|c| (c.intent_id.clone(), c.name.clone()));
-        let Some((intent_id, name)) = adopted else {
-            return;
-        };
-        let _ = self.db.execute(
+            .map(|c| CorridorAdoption {
+                intent_id: c.intent_id.clone(),
+                name: c.name.clone(),
+            })
+    }
+
+    /// The database half of an adoption: the name onto the row and the
+    /// intent's retirement, for a caller that holds the transaction so both
+    /// roll back together.
+    pub(crate) fn write_corridor_adoption(
+        &self,
+        section_id: &str,
+        adoption: &CorridorAdoption,
+    ) -> rusqlite::Result<()> {
+        self.db.execute(
             "UPDATE sections SET name = ? WHERE id = ?",
-            params![name, section_id],
-        );
-        let _ = self.db.execute(
+            params![adoption.name, section_id],
+        )?;
+        self.db.execute(
             "DELETE FROM section_intents WHERE id = ? AND kind = 'named'",
-            params![intent_id],
-        );
-        self.edit_section(section_id, |section| section.name = Some(name.clone()));
-        self.invalidate_section_cache(section_id);
+            params![adoption.intent_id],
+        )?;
+        Ok(())
     }
 
     /// Unname an auto section: delete the intent currently resolving to it,
@@ -456,6 +497,18 @@ impl PersistentEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bbox_spans_the_points_and_is_inverted_when_empty() {
+        let line = [
+            GpsPoint::new(46.5, 6.6),
+            GpsPoint::new(46.1, 6.9),
+            GpsPoint::new(46.3, 6.2),
+        ];
+        assert_eq!(bbox(&line), (46.1, 46.5, 6.2, 6.9));
+        let empty = bbox(&[]);
+        assert!(empty.0 > empty.1 && empty.2 > empty.3);
+    }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -696,6 +749,52 @@ mod tests {
         assert_eq!(promoted, 0);
         assert_eq!(named_intents(&engine), 0);
         assert_eq!(row_name(&engine).as_deref(), Some("Col des Planches"));
+    }
+
+    fn quay_line_east_by(metres: f64) -> Vec<GpsPoint> {
+        let dlon = metres / (111_320.0 * 46.5_f64.to_radians().cos());
+        (0..60)
+            .map(|i| GpsPoint::new(46.5 + f64::from(i) * 0.0002, 6.6 + dlon))
+            .collect()
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_line_resolves_onto_a_footprint_only_within_the_offset_ceiling() {
+        let footprint = quay_line();
+
+        assert!(resolves_onto(&quay_line_east_by(5.0), &footprint));
+        assert!(!resolves_onto(&quay_line_east_by(35.0), &footprint));
+        assert!(!resolves_onto(&[], &footprint));
+    }
+
+    /// Scenario: dormant intent 'Hill' sits on ground A; a parallel road B
+    /// 35 m away is renamed 'Ridge'.
+    /// Expected behaviour: B gets its own intent and shows 'Ridge'; A's
+    /// intent keeps 'Hill'.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn renaming_a_parallel_road_leaves_a_dormant_intent_on_the_other_ground_alone() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        insert_auto_with_line(&engine, "a", &quay_line());
+        engine.upsert_named_intent_for("a", "Hill").unwrap();
+        engine
+            .db
+            .execute("DELETE FROM sections WHERE id = 'a'", [])
+            .unwrap();
+        insert_auto_with_line(&engine, "b", &quay_line_east_by(35.0));
+
+        engine.upsert_named_intent_for("b", "Ridge").unwrap();
+
+        let names: Vec<String> = engine
+            .db
+            .prepare("SELECT name FROM section_intents WHERE kind = 'named' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(names, vec!["Hill".to_string(), "Ridge".to_string()]);
     }
 
     fn quay_line() -> Vec<GpsPoint> {

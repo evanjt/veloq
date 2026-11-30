@@ -14,6 +14,7 @@ import { GarminPullRow } from '@/features/settings/components/GarminPullRow';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 
 const mockPullNow = jest.fn();
+const mockRetryGivenUp = jest.fn();
 const mockUseGarminPull = jest.fn();
 jest.mock('@/features/settings/hooks/useGarminPull', () => ({
   useGarminPull: () => mockUseGarminPull(),
@@ -28,9 +29,11 @@ function pull(over: Partial<FfiGarminPull>) {
       stored: 42,
       reachedMonth: '2025-03',
       backfillDone: false,
+      givenUp: 0,
       ...over,
     },
     pullNow: mockPullNow,
+    retryGivenUp: mockRetryGivenUp,
   });
   return render(<GarminPullRow isDark={false} />);
 }
@@ -43,6 +46,7 @@ describe('GarminPullRow', () => {
   beforeEach(async () => {
     await changeLanguage('en-AU');
     mockPullNow.mockClear();
+    mockRetryGivenUp.mockClear();
     useDebugStore.setState({
       experimentalFeatures: { garminUpdate: true },
     });
@@ -100,5 +104,21 @@ describe('GarminPullRow', () => {
 
     expect(tree.getByTestId('settings-garmin-pull-status').props.children).toMatch(words);
     expect(tree.getByTestId('settings-garmin-pull-now')).toBeTruthy();
+  });
+
+  it('counts the rides given up and retries them on tap', () => {
+    const tree = pull({ phase: FfiGarminPullPhase.Done, backfillDone: true, givenUp: 2 });
+
+    expect(tree.getByTestId('settings-garmin-pull-detail').props.children).toContain('2 given up');
+    fireEvent.press(tree.getByTestId('settings-garmin-pull-retry'));
+    expect(mockRetryGivenUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no retry with nothing given up, or while a pass runs', () => {
+    expect(
+      pull({ phase: FfiGarminPullPhase.Done }).queryByTestId('settings-garmin-pull-retry')
+    ).toBeNull();
+    const running = pull({ phase: FfiGarminPullPhase.Running, givenUp: 3 });
+    expect(running.queryByTestId('settings-garmin-pull-retry')).toBeNull();
   });
 });

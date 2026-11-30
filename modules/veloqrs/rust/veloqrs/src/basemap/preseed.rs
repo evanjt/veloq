@@ -12,10 +12,12 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::ops::RangeInclusive;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use super::{TileFetchError, TileFetcher, TileStore, notfound, throttle};
+use crate::poison::Recover;
 use crate::tiles::tiles_for_bounds;
 use tracematch::Bounds;
 
@@ -362,15 +364,63 @@ fn ground_sources() -> Vec<PreseedSource> {
 
 /// Whether a pass is running. One at a time: two would fetch the same tiles
 /// twice and race each other onto one sidecar.
-static RUNNING: AtomicBool = AtomicBool::new(false);
+static GROUND_PASS: PassSlot = PassSlot::new();
 static TERRAIN_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The one-at-a-time slot of a pass, and whether a trigger arrived while it
+/// was taken. A trigger that finds the slot taken may be the segment change
+/// that made the running pass's plan stale, so it is remembered and the
+/// holder runs once more rather than the trigger being dropped.
+struct PassSlot {
+    state: Mutex<(bool, bool)>,
+}
+
+impl PassSlot {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new((false, false)),
+        }
+    }
+
+    /// Take the slot, answering `true`. When it is taken, remember a rerun and
+    /// answer `false`.
+    fn begin(&self) -> bool {
+        let mut state = self.state.lock_recover();
+        if state.0 {
+            state.1 = true;
+            false
+        } else {
+            state.0 = true;
+            true
+        }
+    }
+
+    /// The holder's pass ended. Answers `true`, keeping the slot, when a
+    /// trigger arrived meanwhile, and frees it otherwise.
+    fn rerun_or_release(&self) -> bool {
+        let mut state = self.state.lock_recover();
+        if state.1 {
+            state.1 = false;
+            true
+        } else {
+            state.0 = false;
+            false
+        }
+    }
+
+    /// Free the slot and forget any pending rerun, for a holder that ended
+    /// abnormally.
+    fn release(&self) {
+        *self.state.lock_recover() = (false, false);
+    }
+}
 
 /// Frees the slot however the pass ends, a panic included.
 struct RunningGuard;
 
 impl Drop for RunningGuard {
     fn drop(&mut self) {
-        RUNNING.store(false, Ordering::SeqCst);
+        GROUND_PASS.release();
     }
 }
 
@@ -457,64 +507,74 @@ pub fn start_ground_preseed() {
     if super::store().is_none() {
         return;
     }
-    if RUNNING.swap(true, Ordering::SeqCst) {
-        log::info!("[basemap] A ground pre-seed is already running - not starting another");
+    if !GROUND_PASS.begin() {
+        log::info!("[basemap] A ground pre-seed is already running - it runs once more after");
         return;
     }
     crate::threads::spawn_named("veloq-seed", move || {
         let _running = RunningGuard;
-        let Some(store) = super::store() else { return };
-        let bounds = crate::persistence::read_pool::with_read_conn(|conn| {
-            crate::persistence::activities::pooled::activity_bounds(conn)
-        });
-        let bounds = match bounds {
-            Some(Ok(bounds)) => bounds,
-            Some(Err(e)) => {
-                log::warn!("[basemap] pre-seed could not read the activity bounds: {e}");
-                return;
+        loop {
+            run_ground_pass();
+            if !GROUND_PASS.rerun_or_release() {
+                break;
             }
-            None => return,
-        };
-        if bounds.is_empty() {
-            return;
-        }
-        let sources = ground_sources();
-        if sources.is_empty() {
-            log::info!("[basemap] No ground template has been handed over, nothing to pre-seed");
-            return;
-        }
-        let fetcher = match TileFetcher::for_fill() {
-            Ok(fetcher) => fetcher,
-            Err(e) => {
-                log::warn!("[basemap] pre-seed has no tile client: {e}");
-                return;
-            }
-        };
-        let plan = plan_preseed(&bounds, &sources);
-        let outcome =
-            crate::runtime::block_on(seed_preseed(&store, &fetcher, &plan, GROUND_BUDGET_BYTES));
-        log::info!(
-            "[basemap] Ground pre-seed over {} tiles: {} fetched, {} kept, {} failed, {} bytes{}",
-            plan.len(),
-            outcome.fetched,
-            outcome.kept,
-            outcome.failed,
-            outcome.bytes,
-            if outcome.stopped_at_budget {
-                ", stopped at the budget"
-            } else {
-                ""
-            }
-        );
-        // The pass pins as it goes, so the sidecars are already on disk. This
-        // is for the read stamps the pins did not carry.
-        let _ = store.flush();
-        // Every put already holds the ceiling. A pin of a tile already held
-        // stores nothing, so the pass ends by checking it once more.
-        if let Err(e) = store.enforce_budget() {
-            log::warn!("[basemap] pre-seed could not bring the store under its budget: {e}");
         }
     });
+}
+
+/// One ground pass: plan from the activity bounds, fetch, pin.
+fn run_ground_pass() {
+    let Some(store) = super::store() else { return };
+    let bounds = crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::activities::pooled::activity_bounds(conn)
+    });
+    let bounds = match bounds {
+        Some(Ok(bounds)) => bounds,
+        Some(Err(e)) => {
+            log::warn!("[basemap] pre-seed could not read the activity bounds: {e}");
+            return;
+        }
+        None => return,
+    };
+    if bounds.is_empty() {
+        return;
+    }
+    let sources = ground_sources();
+    if sources.is_empty() {
+        log::info!("[basemap] No ground template has been handed over, nothing to pre-seed");
+        return;
+    }
+    let fetcher = match TileFetcher::for_fill() {
+        Ok(fetcher) => fetcher,
+        Err(e) => {
+            log::warn!("[basemap] pre-seed has no tile client: {e}");
+            return;
+        }
+    };
+    let plan = plan_preseed(&bounds, &sources);
+    let outcome =
+        crate::runtime::block_on(seed_preseed(&store, &fetcher, &plan, GROUND_BUDGET_BYTES));
+    log::info!(
+        "[basemap] Ground pre-seed over {} tiles: {} fetched, {} kept, {} failed, {} bytes{}",
+        plan.len(),
+        outcome.fetched,
+        outcome.kept,
+        outcome.failed,
+        outcome.bytes,
+        if outcome.stopped_at_budget {
+            ", stopped at the budget"
+        } else {
+            ""
+        }
+    );
+    // The pass pins as it goes, so the sidecars are already on disk. This
+    // is for the read stamps the pins did not carry.
+    let _ = store.flush();
+    // Every put already holds the ceiling. A pin of a tile already held
+    // stores nothing, so the pass ends by checking it once more.
+    if let Err(e) = store.enforce_budget() {
+        log::warn!("[basemap] pre-seed could not bring the store under its budget: {e}");
+    }
 }
 
 #[cfg(test)]
@@ -522,6 +582,27 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use tempfile::TempDir;
+
+    #[test]
+    fn a_trigger_during_a_pass_is_run_once_after_it_not_dropped() {
+        let slot = PassSlot::new();
+        assert!(slot.begin());
+        assert!(!slot.begin());
+        assert!(!slot.begin());
+        assert!(slot.rerun_or_release(), "one rerun for the triggers met");
+        assert!(!slot.rerun_or_release(), "the rerun met none");
+        assert!(slot.begin(), "the slot is free again");
+    }
+
+    #[test]
+    fn a_pass_that_ended_abnormally_leaves_no_rerun_behind() {
+        let slot = PassSlot::new();
+        assert!(slot.begin());
+        assert!(!slot.begin());
+        slot.release();
+        assert!(slot.begin());
+        assert!(!slot.rerun_or_release());
+    }
 
     fn planned(source: &str, count: u32) -> Vec<PlannedTile> {
         (0..count)

@@ -1,6 +1,8 @@
 // Two panes with a draggable divider. Dragging resizes the first pane, a
 // double-click resets it, the arrow keys nudge it, and the width is kept per
-// browser under `storageKey`.
+// browser under `storageKey`. `fill` gives it the height of its parent, and `stackBelow` puts the
+// second pane under the first, without the divider, when the content pane is narrower than that
+// many pixels. `collapsed` hides the first pane and the divider and gives the second the whole width.
 
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
@@ -25,6 +27,9 @@ export function SplitPane(props: {
   first: ReactNode;
   second: ReactNode;
   storage?: PaneStorage | null;
+  fill?: boolean;
+  stackBelow?: 900 | 1100;
+  collapsed?: boolean;
 }) {
   const { storageKey, defaultWidth, minWidth, maxWidth } = props;
   const storage = props.storage === undefined ? browserStorage() : props.storage;
@@ -43,8 +48,14 @@ export function SplitPane(props: {
     keep(next);
   }
   return (
-    <div className="ui-split" style={{ gridTemplateColumns: `${width}px auto 1fr` }}>
-      <div className="ui-split-pane">{props.first}</div>
+    <div
+      data-kit="split"
+      data-fill={props.fill || undefined}
+      data-stack={props.stackBelow}
+      data-collapsed={props.collapsed || undefined}
+      style={{ gridTemplateColumns: props.collapsed ? 'minmax(0, 1fr)' : `${width}px auto 1fr` }}
+    >
+      <div data-kit="split-pane">{props.first}</div>
       <div
         role="separator"
         aria-orientation="vertical"
@@ -53,7 +64,7 @@ export function SplitPane(props: {
         aria-valuemax={maxWidth}
         aria-valuenow={clampWidth(width, minWidth, maxWidth)}
         tabIndex={0}
-        className="ui-split-divider"
+        data-kit="split-divider"
         data-dragging={drag !== null || undefined}
         onPointerDown={(event: PointerEvent) => {
           event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -73,7 +84,7 @@ export function SplitPane(props: {
         }}
         onKeyDown={onKeyDown}
       />
-      <div className="ui-split-pane">{props.second}</div>
+      <div data-kit="split-pane">{props.second}</div>
     </div>
   );
 }

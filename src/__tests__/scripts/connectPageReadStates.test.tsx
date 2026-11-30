@@ -8,7 +8,7 @@
  * as a bare notice or empty line.
  */
 
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Calendar } from '../../../web/connect/charts/Calendar';
 import { Chart } from '../../../web/connect/charts/Chart';
@@ -22,6 +22,7 @@ import { Reading, ReadNotice } from '../../../web/connect/shell/StatePanes';
 import { fakePhone } from '../__shared__/connectPhone';
 import { demoScript } from '../__shared__/connectDemoLibrary';
 import { answerAsk } from '../__shared__/connectPhoneShim';
+import { createWithKit as create } from '../__shared__/connectKit';
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -42,8 +43,8 @@ async function mount(element: React.ReactElement) {
 }
 
 const classes = (node: ReactTestInstance) => String(node.props.className ?? '').split(' ');
-const withClass = (root: ReactTestRenderer, name: string) =>
-  root.root.findAll((node) => typeof node.type === 'string' && classes(node).includes(name));
+const withKit = (root: ReactTestRenderer, part: string) =>
+  root.root.findAll((node) => typeof node.type === 'string' && node.props['data-kit'] === part);
 const withRole = (root: ReactTestRenderer, role: string) =>
   root.root.findAll((node) => typeof node.type === 'string' && node.props.role === role);
 const bareLines = (root: ReactTestRenderer) =>
@@ -77,7 +78,7 @@ describe('a read that failed', () => {
   it('is an update notice, not an alert, when the phone lacks the method', async () => {
     const root = await mount(<ReadNotice error={new ReadError('unsupported', 'x')} />);
     expect(withRole(root, 'alert')).toHaveLength(0);
-    expect(withClass(root, 'ui-state')).toHaveLength(1);
+    expect(withKit(root, 'state')).toHaveLength(1);
     expect(
       root.root.findAll((node) => node.props['data-read-error'] === 'unsupported')
     ).not.toHaveLength(0);
@@ -94,7 +95,7 @@ describe('a read through Reading', () => {
         {answer}
       </Reading>
     );
-    expect(withClass(root, 'ui-skeleton')).toHaveLength(1);
+    expect(withKit(root, 'skeleton')).toHaveLength(1);
     expect(bareLines(root)).toHaveLength(0);
   });
 
@@ -175,7 +176,7 @@ describe('a chart with nothing to draw', () => {
     ],
   ])('says so through the empty state in %s', async (_name, chart) => {
     const root = await mount(chart);
-    expect(withClass(root, 'ui-state')).toHaveLength(1);
+    expect(withKit(root, 'state')).toHaveLength(1);
     expect(JSON.stringify(root.toJSON())).toContain('nothing');
     expect(bareLines(root)).toHaveLength(0);
   });
@@ -192,7 +193,7 @@ describe('a chart with nothing to draw', () => {
         none="-"
       />
     );
-    expect(withClass(root, 'ui-state')).toHaveLength(1);
+    expect(withKit(root, 'state')).toHaveLength(1);
     expect(bareLines(root)).toHaveLength(0);
   });
 });

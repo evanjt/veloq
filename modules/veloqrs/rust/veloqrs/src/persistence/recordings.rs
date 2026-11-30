@@ -588,11 +588,25 @@ impl PersistentEngine {
         Ok(())
     }
 
+    /// Whether a row under this key still waits for the server's id, with a
+    /// track or without one.
+    fn holds_provisional_row(&self, activity_id: &str) -> SqlResult<bool> {
+        self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?1 AND intervals_id IS NULL)
+                 OR EXISTS(SELECT 1 FROM activity_bodies
+                           WHERE activity_id = ?1 AND intervals_id IS NULL)",
+            [activity_id],
+            |row| row.get(0),
+        )
+    }
+
     /// Write the id intervals.icu gave a landed ride onto its provisional row,
     /// then mark the ride reconciled. True when it did both; false when the
-    /// ride has no key or no server id yet, or is already settled. False from
-    /// `record_upload` is settled too: the row already carries an id or has
-    /// gone. An interruption between the two writes leaves the ride owing its
+    /// ride has no key or no server id yet, or is already settled, or when the
+    /// provisional duplicate was kept because a section is cut from it: the
+    /// ride then stays unreconciled and the recording stays with it. False
+    /// from `record_upload` otherwise is settled: the row already carries an
+    /// id or has gone. An interruption between the two writes leaves the ride owing its
     /// reconcile, and the next call finds the row settled and marks it.
     pub fn reconcile_recording_upload(&mut self, id: &str) -> SqlResult<bool> {
         let Some(ride) = self.get_recording(id)? else {
@@ -607,7 +621,9 @@ impl PersistentEngine {
         if ride.engine_reconciled {
             return Ok(false);
         }
-        self.record_upload(engine_id, intervals_id)?;
+        if !self.record_upload(engine_id, intervals_id)? && self.holds_provisional_row(engine_id)? {
+            return Ok(false);
+        }
         self.set_recording_reconciled(id)?;
         Ok(true)
     }

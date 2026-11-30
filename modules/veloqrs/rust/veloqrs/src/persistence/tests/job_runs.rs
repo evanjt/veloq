@@ -351,12 +351,12 @@ fn a_lifted_day_cap_reads_no_day_figure_for_the_owed_queue() {
     lifted.set_backfill_cap_lifted(true);
     lifted.set_key_session(true);
     let lifted = lifted.snapshot(now).backfill;
-    let data = background_jobs_data_under(&engine.db, lifted, lifted.per_day).unwrap();
+    let data = background_jobs_data_under(&engine.db, lifted, (lifted.per_day, 0)).unwrap();
     assert_eq!(data.stream_days_to_finish, None);
     assert_eq!(data.backfill_day_share, None);
 
     let capped = Budget::new(0).snapshot(now).backfill;
-    let data = background_jobs_data_under(&engine.db, capped, capped.per_day).unwrap();
+    let data = background_jobs_data_under(&engine.db, capped, (capped.per_day, 0)).unwrap();
     assert_eq!(data.stream_days_to_finish, Some(3));
     assert_eq!(data.backfill_day_share, Some(800));
 }
@@ -505,4 +505,65 @@ fn a_staged_cut_names_the_days_its_history_needs() {
     assert_eq!(staged.done, 1);
     assert_eq!(staged.total, share + 2);
     assert_eq!(staged.days_to_finish, Some(2));
+}
+
+/// Scenario: 700 of today's 800 streams are drawn and 800 are owed.
+///
+/// Expected behaviour: today has 100 left, so the read says two days, and the
+/// same queue read against an untouched day says one.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_day_already_drawn_from_counts_only_what_is_left() {
+    use crate::governor::Budget;
+
+    let engine = PersistentEngine::in_memory().unwrap();
+    owe_streams(&engine, 800);
+    let allowance = Budget::new(0).snapshot(chrono::Utc::now()).backfill;
+
+    let fresh = background_jobs_data_under(&engine.db, allowance, (Some(800), 0)).unwrap();
+    assert_eq!(fresh.stream_days_to_finish, None);
+    let drawn = background_jobs_data_under(&engine.db, allowance, (Some(800), 700)).unwrap();
+    assert_eq!(drawn.stream_days_to_finish, Some(2));
+}
+
+/// Scenario: the upgrade day's share of 1,500 is in force and the athlete
+/// widens the range by 1,501 activities.
+///
+/// Expected behaviour: the read's share is the day's 1,500, and the range's
+/// day count is two, counted by the same rule as the queue.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_upgrade_day_share_is_what_the_read_and_the_range_count_against() {
+    use crate::governor::{Allowance, UPGRADE_DAY_BACKFILL_SHARE};
+    use crate::persistence::screens::history_range_estimate_under;
+
+    let engine = PersistentEngine::in_memory().unwrap();
+    let allowance = Allowance {
+        per_fifteen_minutes: None,
+        per_day: Some(800),
+    };
+    let today = (Some(UPGRADE_DAY_BACKFILL_SHARE), 0);
+    let data = background_jobs_data_under(&engine.db, allowance, today).unwrap();
+    assert_eq!(data.backfill_day_share, Some(1_500));
+
+    engine
+        .set_setting(
+            crate::objects::sync::ACTIVITY_YEAR_COUNTS_KEY,
+            r#"{"2025":1501}"#,
+        )
+        .unwrap();
+    let range =
+        history_range_estimate_under(&engine.db, "2025-01-01", "2026-01-01", allowance, today)
+            .unwrap();
+    assert_eq!(range.count, 1_501);
+    assert_eq!(range.days, Some(2));
+    let drawn = history_range_estimate_under(
+        &engine.db,
+        "2025-01-01",
+        "2026-01-01",
+        allowance,
+        (Some(1_500), 1_000),
+    )
+    .unwrap();
+    assert_eq!(drawn.days, Some(3));
 }

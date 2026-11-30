@@ -5,7 +5,7 @@
 
 import { NAV, type NavKey } from './pages';
 import { inField, type Press, type Route } from './router';
-import { withFilterText } from './ui/filterText';
+import { fold, withFilterText } from './ui/filterText';
 
 export type PaletteKeyPress = {
   key: string;
@@ -67,8 +67,8 @@ export const LOOSE = 2000;
  * inside a word, then a scattered one; a tighter match beats a looser one.
  */
 export function score(label: string, query: string): number | null {
-  const text = label.toLowerCase();
-  const needle = query.trim().toLowerCase();
+  const text = fold(label);
+  const needle = fold(query.trim());
   if (needle === '') return 0;
   const at = text.indexOf(needle);
   if (at === 0) return 0;

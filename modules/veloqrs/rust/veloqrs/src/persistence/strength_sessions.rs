@@ -15,7 +15,7 @@ use crate::persistence::sql::question_marks;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::PersistentEngine;
-use super::climb_bests::in_write_txn;
+use super::climb_bests::in_connection_write_txn;
 use super::strength::{FitOutcome, write_fit_outcome};
 use crate::fit::FitExerciseSet;
 use crate::strength::weight::WeightUnit;
@@ -209,15 +209,16 @@ impl StrengthSession {
             .collect()
     }
 
-    /// The session as the FIT writer takes it: done sets and the rests between them in the
-    /// order they happened, the readings, and the unit the athlete reads weights in.
+    /// The session as the FIT writer takes it: done working sets (warm-ups stay in the
+    /// session) and the rests between them in the order they happened, the readings, and
+    /// the unit the athlete reads weights in.
     pub fn fit_session(&self, unit: WeightUnit) -> crate::fit_strength::StrengthSession {
         use crate::fit_strength::{SetKind, WrittenSet};
         let start = self.started_at.unwrap_or(self.created_at);
         let offset = |at: i64| u32::try_from((at - start).max(0)).unwrap_or(u32::MAX);
         let mut sets: Vec<WrittenSet> = Vec::new();
         for exercise in &self.exercises {
-            for set in exercise.sets.iter().filter(|s| s.done) {
+            for set in exercise.sets.iter().filter(|s| s.done && !s.warm_up) {
                 let duration = set.duration_secs.unwrap_or(0.0);
                 let end = set.done_at.map_or(0, offset);
                 sets.push(WrittenSet {
@@ -534,6 +535,23 @@ pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<Stre
     }))
 }
 
+/// Delete every finished session held under `key`, with the rows it owns. The
+/// session tables name no activity by a foreign key, so the removal of an
+/// activity that left the server reaches them here and nowhere else.
+pub(super) fn erase_finished_sessions_under(conn: &Connection, key: &str) -> SqlResult<()> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM strength_sessions WHERE kind = 'finished' AND activity_key = ?1")?
+        .query_map([key], |row| row.get(0))?
+        .collect::<SqlResult<_>>()?;
+    for id in ids {
+        for table in &SESSION_TABLES[1..] {
+            conn.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [&id])?;
+        }
+        conn.execute("DELETE FROM strength_sessions WHERE id = ?1", [&id])?;
+    }
+    Ok(())
+}
+
 /// Replace the library's sets under `key` with the session's done working
 /// sets, and settle the FIT verdict so no download is owed for the key.
 fn project(engine: &PersistentEngine, key: &str, session: &StrengthSession) -> SqlResult<()> {
@@ -571,7 +589,7 @@ impl PersistentEngine {
     /// ride key writes its done working sets to the library at once, under
     /// that key, in the same transaction.
     pub fn save_strength_session(&self, session: &StrengthSession) -> SqlResult<()> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let before = read_session(&self.db, &session.id)?;
             write_session(&self.db, session)?;
             // A session that moved off a key, or stopped being finished, no
@@ -641,7 +659,7 @@ impl PersistentEngine {
     /// Safe to call again: the second call finds the session by the id the
     /// first gave it and writes the same rows.
     pub fn relink_recorded_session(&self, from_key: &str, intervals_id: &str) -> SqlResult<bool> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let Some(id) = self
                 .db
                 .query_row(
@@ -655,25 +673,56 @@ impl PersistentEngine {
             else {
                 return Ok(false);
             };
-            let Some(mut session) = read_session(&self.db, &id)? else {
-                return Ok(false);
-            };
             let target = super::activities::pooled::claiming_key(&self.db, intervals_id)
                 .unwrap_or_else(|| intervals_id.to_string());
-            if let Some(old) = session.activity_key.as_deref()
-                && old != target
-            {
-                super::strength::delete_exercise_sets(&self.db, old)?;
-            }
-            session.activity_key = Some(target.clone());
-            session.intervals_id = Some(intervals_id.to_string());
-            self.db.execute(
-                "UPDATE strength_sessions SET activity_key = ?1, intervals_id = ?2 WHERE id = ?3",
-                params![target, intervals_id, id],
-            )?;
-            project(self, &target, &session)?;
-            Ok(true)
+            self.rehome_session(&id, &target, intervals_id)
         })
+    }
+
+    /// Move one finished session to the key its ride is stored under, with
+    /// the id the server gave it, and write its sets under that key in place
+    /// of those under the old one.
+    fn rehome_session(&self, id: &str, target: &str, intervals_id: &str) -> SqlResult<bool> {
+        let Some(mut session) = read_session(&self.db, id)? else {
+            return Ok(false);
+        };
+        if let Some(old) = session.activity_key.as_deref()
+            && old != target
+        {
+            super::strength::delete_exercise_sets(&self.db, old)?;
+        }
+        session.activity_key = Some(target.to_string());
+        session.intervals_id = Some(intervals_id.to_string());
+        self.db.execute(
+            "UPDATE strength_sessions SET activity_key = ?1, intervals_id = ?2 WHERE id = ?3",
+            params![target, intervals_id, id],
+        )?;
+        project(self, target, &session)?;
+        Ok(true)
+    }
+
+    /// An activity key is about to leave the library for another that stands
+    /// for the same ride: the finished sessions held under `from` follow it to
+    /// `to`, so removing `from` cannot orphan them. Run inside the caller's
+    /// transaction, before the rows under `from` go.
+    pub(super) fn rehome_sessions_held_by(
+        &self,
+        from: &str,
+        to: &str,
+        intervals_id: &str,
+    ) -> SqlResult<()> {
+        let ids: Vec<String> = self
+            .db
+            .prepare(
+                "SELECT id FROM strength_sessions
+                 WHERE kind = 'finished' AND activity_key = ?1",
+            )?
+            .query_map([from], |row| row.get(0))?
+            .collect::<SqlResult<_>>()?;
+        for id in ids {
+            self.rehome_session(&id, to, intervals_id)?;
+        }
+        Ok(())
     }
 
     /// Place one row of a record backup's session tables, replacing the row
@@ -769,7 +818,7 @@ impl PersistentEngine {
     /// none, such as after a restore placed the session rows. Answers how many
     /// sessions it wrote.
     pub fn project_recorded_sessions(&self) -> SqlResult<usize> {
-        in_write_txn(&self.db, |_| {
+        in_connection_write_txn(&self.db, |_| {
             let owed: Vec<(String, String)> = self
                 .db
                 .prepare(
@@ -937,5 +986,59 @@ mod tests {
         restored.settle_exercise_sets("i700", &copy).unwrap();
 
         assert_eq!(restored.get_exercise_sets("i700").unwrap().len(), 2);
+    }
+
+    fn trackless(engine: &mut PersistentEngine, ids: &[&str]) {
+        let bodies: Vec<_> = ids
+            .iter()
+            .map(|id| (id.to_string(), 1_700_000_000, "{}".to_string()))
+            .collect();
+        engine.upsert_activity_bodies(&bodies).unwrap();
+    }
+
+    /// Scenario: a finished session is held under a ride that then leaves
+    /// intervals.icu.
+    ///
+    /// Expected behaviour: the session and its sets leave with the ride.
+    #[test]
+    fn a_session_held_by_a_departed_ride_is_deleted_with_it() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let mut engine =
+            PersistentEngine::new(dir.path().join("departed.db").to_str().unwrap()).unwrap();
+        trackless(&mut engine, &["i500"]);
+        engine.save_strength_session(&session("i500")).unwrap();
+        engine.save_strength_session(&saved_workout()).unwrap();
+
+        engine.remove_departed_activity("i500").unwrap();
+
+        assert_eq!(engine.get_strength_session("session-1").unwrap(), None);
+        assert!(engine.get_strength_session("workout-1").unwrap().is_some());
+        assert!(engine.get_exercise_sets("i500").unwrap().is_empty());
+    }
+
+    /// Scenario: a recorded ride's upload lands after the sync stored the
+    /// server's copy, so the provisional row is removed as a duplicate.
+    ///
+    /// Expected behaviour: the finished session moves to the server's copy
+    /// with its side and groups kept, and its sets sit under that key.
+    #[test]
+    fn a_duplicate_removed_after_upload_hands_its_session_to_the_kept_copy() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let mut engine =
+            PersistentEngine::new(dir.path().join("dedupe.db").to_str().unwrap()).unwrap();
+        trackless(&mut engine, &["local-r1", "i42"]);
+        engine.save_strength_session(&session("local-r1")).unwrap();
+
+        assert!(engine.record_upload("local-r1", "i42").unwrap());
+
+        let moved = engine.get_strength_session("session-1").unwrap().unwrap();
+        assert_eq!(moved.activity_key.as_deref(), Some("i42"));
+        assert_eq!(moved.intervals_id.as_deref(), Some("i42"));
+        assert_eq!(moved.exercises, session("local-r1").exercises);
+        assert_eq!(moved.groups, session("local-r1").groups);
+        assert_eq!(engine.get_exercise_sets("i42").unwrap().len(), 2);
+        assert!(engine.get_exercise_sets("local-r1").unwrap().is_empty());
     }
 }

@@ -210,3 +210,110 @@ fn an_id_dropped_and_readded_owes_its_download() {
 
     assert_eq!(engine.library_coverage("i1").fetched, 1);
 }
+
+/// A census row can name no upstream version. Its fetch mark is then the empty
+/// version rather than NULL, so the row reads as fetched and not as never
+/// marked.
+fn unversioned(id: &str, day: &str) -> ActivityCensusEntry {
+    ActivityCensusEntry {
+        icu_sync_date: None,
+        ..entry(id, day, "")
+    }
+}
+
+/// A March with one unversioned row and one versioned row, both downloaded.
+fn fetched_march_with_unversioned(dir: &TempDir) -> PersistentEngine {
+    let mut engine = engine(dir);
+    let census = [
+        unversioned("a1", "2026-03-02"),
+        entry("a2", "2026-03-09", "2026-03-09T00:10:00Z"),
+    ];
+    engine
+        .record_activity_census("i1", &census)
+        .expect("census");
+    for (i, e) in census.iter().enumerate() {
+        store_body(&mut engine, &e.id, 1_770_000_000 + i as i64);
+    }
+    engine
+}
+
+#[test]
+fn a_downloaded_row_with_no_upstream_version_is_not_owed_again() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = fetched_march_with_unversioned(&dir);
+
+    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
+    assert_eq!(
+        engine.range_coverage("i1", "2026-03-01", "2026-03-31"),
+        RangeCoverage::Loaded
+    );
+    assert_eq!(
+        engine.owed_dates_in_window("i1", "2026-03-01", "2026-03-31"),
+        Some(Vec::new())
+    );
+    assert_eq!(engine.library_coverage("i1").fetched, 2);
+}
+
+#[test]
+fn a_second_census_naming_no_version_again_leaves_the_row_fetched() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = fetched_march_with_unversioned(&dir);
+
+    engine
+        .record_activity_census(
+            "i1",
+            &[
+                unversioned("a1", "2026-03-02"),
+                entry("a2", "2026-03-09", "2026-03-09T00:10:00Z"),
+            ],
+        )
+        .expect("census");
+
+    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
+    assert_eq!(engine.library_coverage("i1").fetched, 2);
+}
+
+#[test]
+fn a_census_that_names_a_version_for_the_row_owes_its_day_once_more() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = fetched_march_with_unversioned(&dir);
+
+    engine
+        .record_activity_census(
+            "i1",
+            &[
+                entry("a1", "2026-03-02", "2026-03-04T09:00:00Z"),
+                entry("a2", "2026-03-09", "2026-03-09T00:10:00Z"),
+            ],
+        )
+        .expect("census");
+
+    assert_eq!(
+        engine.owed_dates_in_window("i1", "2026-03-01", "2026-03-31"),
+        Some(vec!["2026-03-02".to_string()])
+    );
+
+    store_body(&mut engine, "a1", 1_770_000_500);
+
+    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
+    assert_eq!(
+        engine.owed_dates_in_window("i1", "2026-03-01", "2026-03-31"),
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn a_row_with_no_upstream_version_and_no_body_is_owed() {
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = engine(&dir);
+    engine
+        .record_activity_census("i1", &[unversioned("a1", "2026-03-02")])
+        .expect("census");
+
+    assert!(!engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
+    assert_eq!(
+        engine.owed_dates_in_window("i1", "2026-03-01", "2026-03-31"),
+        Some(vec!["2026-03-02".to_string()])
+    );
+    assert_eq!(engine.library_coverage("i1").fetched, 0);
+}

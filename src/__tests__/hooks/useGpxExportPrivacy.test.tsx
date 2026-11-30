@@ -13,7 +13,6 @@ import { renderHook, act } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 import { useGpxExport } from '@/features/settings/hooks/useGpxExport';
-import { getEngine } from '@/shared/native/engine';
 import { shareFile, shareFileBytes } from '@/features/settings/lib/shareFile';
 import { settings } from 'veloqrs';
 
@@ -37,29 +36,13 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 const mockShare = shareFile as jest.MockedFunction<typeof shareFile>;
 const mockShareBytes = shareFileBytes as jest.MockedFunction<typeof shareFileBytes>;
 
-const door = { latitude: 46.2333, longitude: 7.36 };
-const away = { latitude: 46.25, longitude: 7.36 };
-const farther = { latitude: 46.26, longitude: 7.36 };
-
-function engineReturning(result: unknown) {
-  const buildGpxFile = jest.fn(() => result);
-  mockGetEngine.mockReturnValue({ buildGpxFile } as unknown as ReturnType<typeof getEngine>);
-  return buildGpxFile;
-}
-
-async function run(points: { latitude: number; longitude: number }[]) {
+async function run() {
   const { result } = await renderHook(() => useGpxExport());
   await act(async () => {
-    await result.current.exportGpx({
-      name: 'Morning ride',
-      points,
-      sport: 'Ride',
-      time: '2026-09-22T07:00:00',
-    });
+    await result.current.exportGpx({ id: 'a1' });
   });
 }
 
@@ -68,17 +51,14 @@ beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 });
 
-it('shares the file the engine built, named as the engine named it', async () => {
-  const build = engineReturning({ filename: 'Morning_ride.gpx', content: '<gpx/>' });
+it('shares the file the engine built for the activity id, named as the engine named it', async () => {
+  jest
+    .mocked(settings.buildActivityGpxFile)
+    .mockReturnValueOnce({ filename: 'Morning_ride.gpx', content: '<gpx/>' });
 
-  await run([door, away, farther, door]);
+  await run();
 
-  expect(build).toHaveBeenCalledWith('Morning ride', 'Ride', '2026-09-22T07:00:00', [
-    door,
-    away,
-    farther,
-    door,
-  ]);
+  expect(settings.buildActivityGpxFile).toHaveBeenCalledWith('a1');
   expect(mockShare).toHaveBeenCalledWith({
     content: '<gpx/>',
     name: 'Morning_ride.gpx',
@@ -88,9 +68,9 @@ it('shares the file the engine built, named as the engine named it', async () =>
 });
 
 it('shares nothing and says why when the trim leaves too little of the track', async () => {
-  engineReturning(null);
+  jest.mocked(settings.buildActivityGpxFile).mockReturnValueOnce(null);
 
-  await run([door, door]);
+  await run();
 
   expect(mockShare).not.toHaveBeenCalled();
   expect(Alert.alert).toHaveBeenCalledWith(
@@ -101,10 +81,12 @@ it('shares nothing and says why when the trim leaves too little of the track', a
   );
 });
 
-it('shares nothing when the engine is not there to apply the trim', async () => {
-  mockGetEngine.mockReturnValue(null);
+it('shares nothing when the engine cannot answer', async () => {
+  jest.mocked(settings.buildActivityGpxFile).mockImplementationOnce(() => {
+    throw new Error('Engine not ready');
+  });
 
-  await run([door, away]);
+  await run();
 
   expect(mockShare).not.toHaveBeenCalled();
   expect(Alert.alert).toHaveBeenCalledWith(
@@ -188,6 +170,62 @@ describe('a route or section FIT course shared by its id', () => {
     expect(Alert.alert).toHaveBeenCalledWith(
       'export.failedTitle',
       'export.gpxTrimmedAway',
+      undefined,
+      expect.objectContaining({ cancelable: true })
+    );
+  });
+});
+
+describe('an activity shared as FIT by its id', () => {
+  async function runFit() {
+    const { result } = await renderHook(() => useGpxExport());
+    await act(async () => {
+      await result.current.exportFit({ id: 'a1' });
+    });
+  }
+
+  it('shares the bytes the engine wrote, named as the engine named them', async () => {
+    const content = new Uint8Array([14, 16, 1, 2]).buffer;
+    jest
+      .mocked(settings.buildActivityFitFile)
+      .mockReturnValueOnce({ filename: 'Morning_ride.fit', content });
+
+    await runFit();
+
+    expect(settings.buildActivityFitFile).toHaveBeenCalledWith('a1');
+    expect(mockShareBytes).toHaveBeenCalledWith({
+      bytes: content,
+      name: 'Morning_ride.fit',
+      kind: 'fit',
+      anchor: undefined,
+    });
+  });
+
+  it('shares nothing when the engine builds no file, and says why', async () => {
+    jest.mocked(settings.buildActivityFitFile).mockReturnValueOnce(null);
+
+    await runFit();
+
+    expect(mockShareBytes).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'export.failedTitle',
+      'export.gpxTrimmedAway',
+      undefined,
+      expect.objectContaining({ cancelable: true })
+    );
+  });
+
+  it('reports the FIT failure when the engine cannot answer', async () => {
+    jest.mocked(settings.buildActivityFitFile).mockImplementationOnce(() => {
+      throw new Error('Engine not ready');
+    });
+
+    await runFit();
+
+    expect(mockShareBytes).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'export.failedTitle',
+      'export.fitError',
       undefined,
       expect.objectContaining({ cancelable: true })
     );

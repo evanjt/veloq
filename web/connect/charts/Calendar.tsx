@@ -1,4 +1,4 @@
-// A calendar heatmap: one block of week columns per year, Monday on the top row,
+// A calendar heatmap: one strip of up to 53 week columns, Monday on the top row,
 // a month label over each month's first week and a shade per day for its
 // intensity bracket. A pointer or the arrow keys read a day out and Enter or a
 // click picks it.
@@ -14,6 +14,7 @@ import {
   TEXT_PX,
   calendarCellSize,
   calendarLayout,
+  type CalendarCell,
   fitText,
 } from './scale';
 import { useMeasure, useWidth } from './useSize';
@@ -26,6 +27,10 @@ export type CalendarProps = {
   dayText: (date: string) => string;
   /** Called with a day's date when it is clicked or chosen with Enter. */
   onPick?: (date: string) => void;
+  /** How many week columns the strip draws, counted back from the newest day; 53 if unset. */
+  weeks?: number;
+  /** The words at the two ends of the intensity legend; the legend is left out if unset. */
+  legend?: { less: string; more: string };
   label: string;
   empty: string;
   locale?: string;
@@ -35,18 +40,20 @@ export type CalendarProps = {
 
 const WEEKDAYS = [0, 2, 4];
 
-type Block = { year: string; days: CalendarDay[] };
+const CALENDAR_WEEKS = 53;
+const LEVELS = [0, 1, 2, 3, 4];
 
-/** Days grouped by calendar year, newest first, each in date order. */
-function blocks(days: readonly CalendarDay[]): Block[] {
-  const byYear = new Map<string, CalendarDay[]>();
-  for (const day of days) {
-    const year = day.date.slice(0, 4);
-    byYear.set(year, [...(byYear.get(year) ?? []), day]);
-  }
-  return [...byYear.entries()]
-    .sort(([a], [b]) => (a < b ? 1 : -1))
-    .map(([year, held]) => ({ year, days: [...held].sort((a, b) => (a.date < b.date ? -1 : 1)) }));
+/** Room the legend's first word takes before its swatches, in pixels. */
+const legendRoom = (text: string) => text.length * 6 + 6;
+
+/** The days in the last `weeks` week columns, in date order. */
+function lastWeeks(days: readonly CalendarDay[], weeks: number): CalendarDay[] {
+  const sorted = [...days].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const last = sorted[sorted.length - 1];
+  if (!last) return [];
+  const cells = calendarLayout(sorted.map((day) => day.date));
+  const lastColumn = Math.max(...cells.map((cell) => cell.column));
+  return sorted.filter((_, i) => lastColumn - (cells[i]?.column ?? 0) < weeks);
 }
 
 const addDays = (date: string, n: number) =>
@@ -87,77 +94,89 @@ export function Calendar(props: CalendarProps) {
     timeZone: 'UTC',
   });
 
-  const years = blocks(props.days).map((block) => {
-    const cells = calendarLayout(block.days.map((day) => day.date));
-    return { block, cells, columns: Math.max(...cells.map((c) => c.column)) + 1 };
-  });
-  const size = calendarCellSize(
-    width,
-    years.map((year) => year.columns)
-  );
+  const shown = lastWeeks(props.days, props.weeks ?? CALENDAR_WEEKS);
+  const intensity = new Map(shown.map((day) => [day.date, day.intensity]));
+  const cells = calendarLayout(shown.map((day) => day.date));
+  const columns = Math.max(...cells.map((c) => c.column)) + 1;
+  const size = calendarCellSize(width, [columns]);
+  const pitch = size + GAP;
+  const top = TEXT_PX * 2 + 4;
+  const drawingWidth = WEEKDAY_ROOM + columns * pitch;
+  const legendTop = top + 7 * pitch + 6;
+  const drawingHeight = props.legend ? legendTop + size + 4 : top + 7 * pitch;
+  const monthOf = (date: string) => new Date(Date.parse(date)).getUTCMonth();
+  const labelled = cells.reduce<CalendarCell[]>((held, cell) => {
+    const previous = held[held.length - 1];
+    if (!previous || (cell.row === 0 && monthOf(cell.date) !== monthOf(previous.date))) {
+      held.push(cell);
+    }
+    return held;
+  }, []);
 
   return (
     <figure className="chart calendar" ref={ref}>
-      {years.map(({ block, cells, columns }) => {
-        const pitch = size + GAP;
-        const top = TEXT_PX * 2 + 4;
-        const drawingWidth = WEEKDAY_ROOM + columns * pitch;
-        const intensity = new Map(block.days.map((day) => [day.date, day.intensity]));
-        let lastMonth = -1;
-        return (
-          <svg
-            key={block.year}
-            width={drawingWidth}
-            height={top + 7 * pitch}
-            viewBox={`0 0 ${drawingWidth} ${top + 7 * pitch}`}
-            fontSize={TEXT_PX}
-            role="group"
-            aria-label={`${props.label} ${block.year}`}
-            tabIndex={0}
-            onKeyDown={key}
-            onPointerLeave={() => setAt(null)}
-          >
-            <g className="axis">
-              <text className="title" x={0} y={TEXT_PX} textAnchor="start">
-                {block.year}
+      <svg
+        width={drawingWidth}
+        height={drawingHeight}
+        viewBox={`0 0 ${drawingWidth} ${drawingHeight}`}
+        fontSize={TEXT_PX}
+        role="group"
+        aria-label={props.label}
+        tabIndex={0}
+        onKeyDown={key}
+        onPointerLeave={() => setAt(null)}
+      >
+        <g className="axis">
+          {labelled.map((cell) => (
+            <text key={cell.date} x={WEEKDAY_ROOM + cell.column * pitch} y={top - 6} textAnchor="start">
+              {fitText(month.format(Date.parse(cell.date)), drawingWidth, measure)}
+            </text>
+          ))}
+          {WEEKDAYS.map((row) => (
+            <text key={row} x={0} y={top + row * pitch + size - 1} textAnchor="start">
+              {weekday.format(Date.UTC(2024, 0, 1 + row))}
+            </text>
+          ))}
+          {props.legend ? (
+            <>
+              <text x={0} y={legendTop + size - 1} textAnchor="start">
+                {props.legend.less}
               </text>
-              {cells.map((cell) => {
-                const m = new Date(Date.parse(cell.date)).getUTCMonth();
-                if (cell.row !== 0 && lastMonth !== -1) return null;
-                if (m === lastMonth) return null;
-                lastMonth = m;
-                return (
-                  <text
-                    key={cell.date}
-                    x={WEEKDAY_ROOM + cell.column * pitch}
-                    y={top - 6}
-                    textAnchor="start"
-                  >
-                    {fitText(month.format(Date.parse(cell.date)), drawingWidth, measure)}
-                  </text>
-                );
-              })}
-              {WEEKDAYS.map((row) => (
-                <text key={row} x={0} y={top + row * pitch + size - 1} textAnchor="start">
-                  {weekday.format(Date.UTC(2024, 0, 1 + row))}
-                </text>
-              ))}
-            </g>
-            {cells.map((cell) => (
+              <text
+                x={WEEKDAY_ROOM + (LEVELS.length + 1) * pitch + legendRoom(props.legend.less)}
+                y={legendTop + size - 1}
+                textAnchor="start"
+              >
+                {props.legend.more}
+              </text>
+            </>
+          ) : null}
+        </g>
+        {cells.map((cell) => (
+          <rect
+            key={cell.date}
+            className={`day level-${Math.min(4, Math.max(0, intensity.get(cell.date) ?? 0))}${cell.date === at ? ' active' : ''}`}
+            x={WEEKDAY_ROOM + cell.column * pitch}
+            y={top + cell.row * pitch}
+            width={size}
+            height={size}
+            onPointerEnter={() => setAt(cell.date)}
+            onClick={() => props.onPick?.(cell.date)}
+          />
+        ))}
+        {props.legend
+          ? LEVELS.map((level) => (
               <rect
-                key={cell.date}
-                className={`day level-${Math.min(4, Math.max(0, intensity.get(cell.date) ?? 0))}${cell.date === at ? ' active' : ''}`}
-                x={WEEKDAY_ROOM + cell.column * pitch}
-                y={top + cell.row * pitch}
+                key={level}
+                className={`legend-swatch day level-${level}`}
+                x={WEEKDAY_ROOM + legendRoom(props.legend?.less ?? '') + level * pitch}
+                y={legendTop}
                 width={size}
                 height={size}
-                onPointerEnter={() => setAt(cell.date)}
-                onClick={() => props.onPick?.(cell.date)}
               />
-            ))}
-          </svg>
-        );
-      })}
+            ))
+          : null}
+      </svg>
       <p className="readout" aria-live="polite">
         {at ? props.dayText(at) : ' '}
       </p>

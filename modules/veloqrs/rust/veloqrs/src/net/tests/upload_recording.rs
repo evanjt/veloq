@@ -187,7 +187,7 @@ impl Uplink for Fake {
         answer(FfiCallKind::Ok, found.as_deref(), None)
     }
 
-    fn send_rpe(&self, intervals_id: &str, rpe: u32) -> FfiCallOutcome {
+    fn send_rpe(&self, _athlete: Option<&str>, intervals_id: &str, rpe: u32) -> FfiCallOutcome {
         self.rpe
             .lock()
             .unwrap()
@@ -195,7 +195,7 @@ impl Uplink for Fake {
         answer(self.rpe_answer, None, None)
     }
 
-    fn read_back(&self, intervals_id: &str) -> FfiCallOutcome {
+    fn read_back(&self, _athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome {
         self.read.lock().unwrap().push(intervals_id.to_string());
         if let Some(during) = &self.during_read_back {
             during();
@@ -1166,7 +1166,7 @@ fn a_manual_call_on_a_ride_in_flight_answers_that_runs_outcome() {
         std::thread::spawn(move || upload_ride("r1", true, &*fake, &now))
     };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while in_flight().get("r1").map_or(0, Vec::len) == 0 {
+    while in_flight().get("r1").map_or(0, |run| run.waiters.len()) == 0 {
         assert!(
             std::time::Instant::now() < deadline,
             "the manual call never joined the run"
@@ -2005,6 +2005,73 @@ fn a_refused_scope_parks_a_garmin_original_with_its_file() {
         "a staged copy is removed after the attempt"
     );
     assert_eq!(intervals_id_of_activity(&garmin_key()), None);
+}
+
+/// Scenario: one run holds a Garmin ride and has staged its FIT; a second,
+/// scheduled run for the same ride starts meanwhile.
+/// Expected behaviour: the second run is refused before it stages anything, so
+/// the first run's file is still there and nothing is sent.
+#[test]
+fn a_refused_run_leaves_the_running_rides_staged_file_alone() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_garmin_second_run.db");
+    store_garmin_original(&dir);
+    garmin_upload_switch(true);
+    a_sync_has_completed();
+    let fake = Fake::answering(vec![]);
+    sweep(&fake, &now);
+    let install = crate::persistence::engine_install();
+    let id = garmin_key();
+
+    let winner = Flight::begin(install, &id, &now).expect("the first run begins");
+    let live = with_live_paths(row(&id)).expect("live paths");
+    assert!(stage_original(install, &live));
+
+    let result = upload_ride_under(install, &id, false, &fake, &now);
+
+    assert_eq!(result.outcome, FfiUploadOutcome::NotStarted);
+    assert!(
+        garmin_file_left_behind(),
+        "the running ride's file is not the refused run's to delete"
+    );
+    assert!(fake.sent().is_empty());
+    drop(winner);
+}
+
+/// Scenario: a run holds a ride, the ride is put back to pending under it (a
+/// hold then a requeue), and a second run begins.
+/// Expected behaviour: the second begin is refused while the first run's entry
+/// stands, and the first run's end does not clear an entry that is not its own.
+#[test]
+fn a_second_begin_does_not_replace_a_live_runs_entry() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_second_begin.db");
+    store_garmin_original(&dir);
+    garmin_upload_switch(true);
+    a_sync_has_completed();
+    let fake = Fake::answering(vec![]);
+    sweep(&fake, &now);
+    let install = crate::persistence::engine_install();
+    let id = garmin_key();
+
+    let first = Flight::begin(install, &id, &now).expect("the first run begins");
+    let held = UploadTransition::Failed {
+        install: install as f64,
+        error: "held".to_string(),
+    };
+    assert!(moved(install, &id, held, now()));
+    assert!(moved(install, &id, UploadTransition::Requeue, now()));
+
+    assert!(
+        Flight::begin(install, &id, &now).is_none(),
+        "a ride with a live run is not begun again"
+    );
+    assert!(
+        in_flight().contains_key(&id),
+        "the first run's entry stands"
+    );
+    drop(first);
+    assert!(!in_flight().contains_key(&id));
 }
 
 /// Scenario: a Garmin original has uploaded, and intervals.icu answers the

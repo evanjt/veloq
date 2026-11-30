@@ -222,8 +222,8 @@ pub(crate) const SERVER_REFILLABLE_SQL: &str = server_refillable!();
 ///
 /// Whether a row is upstream is `origin::intervals_upstream` over
 /// `activities.intervals_id` alone, so a key minted here whose id sits only on
-/// its body waits. Demo rows are in, since that function names them: demo mode
-/// holds no credential and runs no backfill, so they cost nothing.
+/// its body waits. Demo rows are out: they carry no upstream copy and demo mode
+/// holds no credential, so nothing could fetch a series for them.
 pub(crate) const STREAM_GAP_FROM_WHERE: &str = concat!(
     "FROM activities a
                LEFT JOIN gps_tracks g ON g.activity_id = a.id
@@ -235,6 +235,7 @@ pub(crate) const STREAM_GAP_FROM_WHERE: &str = concat!(
                            AND c.has_series = 1 AND c.has_latlng = 0))
                 AND NOT EXISTS (
                         SELECT 1 FROM activity_streams s WHERE s.activity_id = a.id)
+                AND a.id NOT LIKE 'demo-%'
                 AND ",
     server_refillable!(),
     "
@@ -714,7 +715,7 @@ impl PersistentEngine {
         }
         let clock_moved =
             clock_fits && self.load_time_stream(activity_id).as_deref() != Some(times);
-        super::climb_bests::in_write_txn(&self.db, |conn| {
+        super::climb_bests::in_connection_write_txn(&self.db, |conn| {
             let climbs_moved = alongside(conn)?;
             if !streams.is_empty() {
                 self.write_activity_streams(activity_id, streams, SeriesIndex::Track)?;

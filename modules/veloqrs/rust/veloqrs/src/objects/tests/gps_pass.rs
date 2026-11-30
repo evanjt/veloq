@@ -509,3 +509,36 @@ fn a_pass_asked_while_a_lost_one_is_owed_to_a_retry_covers_both_ranges() {
 
     assert_eq!(h.started().last(), Some(&range("2024-02-01", "2024-05-31")));
 }
+
+/// Scenario: starting a pass panics after the slot was taken, and the panic is
+/// caught further up while the process carries on.
+///
+/// Expected behaviour: the slot is given back on the way out, so the next ask
+/// starts a pass rather than answering `Busy` for the life of the process.
+#[test]
+fn a_start_that_panics_gives_the_slot_back() {
+    let attempts = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&attempts);
+    let service = GpsPassService::new(
+        move |_: &PassRange| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("the start failed");
+            }
+            PassStart {
+                outcome: FfiStartOutcome::Started,
+                run: 7,
+                total: 1,
+            }
+        },
+        || false,
+    );
+
+    let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        service.request(range("2024-01-01", "2024-03-31"))
+    }));
+    assert!(first.is_err());
+
+    let second = service.request(range("2024-01-01", "2024-03-31"));
+    assert_eq!(second.outcome, FfiStartOutcome::Started);
+    assert_eq!(second.run, 7);
+}

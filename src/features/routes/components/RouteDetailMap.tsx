@@ -21,8 +21,9 @@ import {
 } from '@/shared/app/mapSheetStop';
 import { useContextPress, useInMapSurfaceSlot, visibleMapInset } from '@/features/maps';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
+import { useTheme } from '@/shared/app';
 import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
-import { getActivityColor } from '@/shared/activity/activityUtils';
+import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { useRouteDetailData } from '../hooks/useRouteDetailData';
 import { useRouteMapSignatures } from '../hooks';
 import {
@@ -57,6 +58,7 @@ export function RouteDetailMap({ routeId, pageActivityId }: RouteDetailMapProps)
   const { activityId, lapPoints, date } = useCardAttempt(hostKey);
   const sport = useCardSport(hostKey);
   const deltaLine = useCardDeltaLine(hostKey);
+  const { isDark } = useTheme();
   const scrubDistanceM = useCardScrub(hostKey);
   const { stop } = useMapSheetStop(hostKey);
 
@@ -91,7 +93,7 @@ export function RouteDetailMap({ routeId, pageActivityId }: RouteDetailMapProps)
 
   // The sport on screen colours the map placeholder and chooses the map's style.
   const displayType = toActivityType(sport);
-  const activityColor = getActivityColor(displayType);
+  const activityColor = sportMarkColour(displayType, isDark);
 
   return (
     <View

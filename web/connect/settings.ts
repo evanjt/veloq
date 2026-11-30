@@ -39,6 +39,9 @@ export const PROFILE_SCREEN = 'profile-settings';
 /** The screen whose table sets each sport's thresholds and shows the zones. */
 export const THRESHOLDS_SCREEN = 'thresholds-settings';
 
+/** The screen where the athlete pastes a Garmin key, which the phone checks and keeps. */
+export const GARMIN_SCREEN = 'garmin-settings';
+
 /** The screen whose choices write through `settings.set`. */
 export const DISPLAY_SCREEN = 'display-settings';
 
@@ -60,7 +63,10 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   },
   {
     title: 'connectPage.settings.groups.dataRecording',
-    rows: [{ screen: 'notification-settings', title: 'connectPage.settings.rows.notifications' }],
+    rows: [
+      { screen: 'notification-settings', title: 'connectPage.settings.rows.notifications' },
+      { screen: GARMIN_SCREEN, title: 'connectPage.settings.rows.garmin' },
+    ],
   },
   {
     title: 'connectPage.settings.groups.libraryBackup',
@@ -96,11 +102,6 @@ export const ON_THE_PHONE: PhoneOnly[] = [
     why: 'connectPage.settings.phoneOnly.backupRestore.why',
   },
   {
-    title: 'connectPage.settings.phoneOnly.garmin.title',
-    screen: 'garmin-settings',
-    why: 'connectPage.settings.phoneOnly.garmin.why',
-  },
-  {
     title: 'connectPage.settings.phoneOnly.clearCache.title',
     screen: 'clear-cache-settings',
     why: 'connectPage.settings.phoneOnly.clearCache.why',
@@ -109,7 +110,9 @@ export const ON_THE_PHONE: PhoneOnly[] = [
 
 /** The line a readable pane opens with, or null for a pane that writes everything it shows. */
 function noteOf(screen: string): ParseKeys | null {
-  if (screen === DETECTION_SCREEN || screen === THRESHOLDS_SCREEN) return null;
+  if (screen === DETECTION_SCREEN || screen === THRESHOLDS_SCREEN || screen === GARMIN_SCREEN) {
+    return null;
+  }
   return screen === DISPLAY_SCREEN ? DISPLAY_NOTE : PANE_NOTE;
 }
 
@@ -254,4 +257,5 @@ export const readsScreen = (screen: string) =>
   screen === DETECTION_SCREEN ||
   screen === PROFILE_SCREEN ||
   screen === THRESHOLDS_SCREEN ||
+  screen === GARMIN_SCREEN ||
   STATUS_SCREENS.has(screen);

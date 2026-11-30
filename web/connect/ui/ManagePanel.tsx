@@ -3,10 +3,13 @@
 // Undo stays in reach while it is open. Focus moves to its first switch when
 // it opens and returns to what opened it when it closes; Escape closes it.
 
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+
+import { Group, Paper, Stack } from '@mantine/core';
 
 import { Button } from './Button';
-import { Switch } from './Controls';
+import { CARD_SURFACE } from './Card';
+import { Switch, TextField } from './Controls';
 
 export type ManageRow = {
   id: string;
@@ -23,7 +26,11 @@ export function ManagePanel(props: {
   title: string;
   hint?: string;
   closeLabel: string;
+  /** Fields above the switches, such as a name. */
+  fields?: ReactNode;
   groups: readonly ManageGroup[];
+  /** The panel's actions, in a row under the switches: a change that is not a setting. */
+  actions?: ReactNode;
   /** The engine's refusal of the last change, shown until a change is accepted. */
   refusal?: string | null;
   onClose: () => void;
@@ -43,30 +50,42 @@ export function ManagePanel(props: {
     props.onClose();
   }
   return (
-    <section
+    <Paper
+      {...CARD_SURFACE}
+      component="section"
       ref={panel}
       id={props.id}
-      className="ui-manage"
+      data-kit="manage"
       role="region"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
     >
-      <header className="ui-manage-head">
-        <h2 id={titleId}>{props.title}</h2>
-        <Button size="sm" variant="ghost" onClick={props.onClose}>
-          {props.closeLabel}
-        </Button>
-      </header>
-      {props.hint ? <p className="ui-manage-hint">{props.hint}</p> : null}
-      {props.groups.map((group) => (
-        <ManageGroupRows key={group.id} group={group} />
-      ))}
-      {props.refusal ? (
-        <p className="ui-manage-refusal" role="alert">
-          {props.refusal}
-        </p>
-      ) : null}
-    </section>
+      <Stack gap="var(--space-sm)">
+        <Group component="header" justify="space-between" wrap="nowrap" gap="var(--space-sm)">
+          <h2 id={titleId} data-kit="manage-title">
+            {props.title}
+          </h2>
+          <Button size="sm" variant="ghost" onClick={props.onClose}>
+            {props.closeLabel}
+          </Button>
+        </Group>
+        {props.hint ? <p data-kit="manage-hint">{props.hint}</p> : null}
+        {props.fields}
+        {props.groups.map((group) => (
+          <ManageGroupRows key={group.id} group={group} />
+        ))}
+        {props.actions ? (
+          <Group align="flex-end" gap="var(--space-sm)">
+            {props.actions}
+          </Group>
+        ) : null}
+        {props.refusal ? (
+          <p data-kit="manage-refusal" role="alert">
+            {props.refusal}
+          </p>
+        ) : null}
+      </Stack>
+    </Paper>
   );
 }
 
@@ -74,8 +93,10 @@ function ManageGroupRows({ group }: { group: ManageGroup }) {
   const titleId = useId();
   if (group.rows.length === 0) return null;
   return (
-    <div role="group" aria-labelledby={titleId} className="ui-manage-group">
-      <h3 id={titleId}>{group.title}</h3>
+    <Stack role="group" aria-labelledby={titleId} gap="var(--space-xs)">
+      <h3 id={titleId} data-kit="manage-group-title">
+        {group.title}
+      </h3>
       {group.rows.map((row) => (
         <Switch
           key={row.id}
@@ -85,6 +106,43 @@ function ManageGroupRows({ group }: { group: ManageGroup }) {
           onChange={row.onChange}
         />
       ))}
-    </div>
+    </Stack>
+  );
+}
+
+/**
+ * A name as a field with its own save. The draft starts from `value`; a page that wants it reset
+ * when the saved name changes gives the field that name as its `key`.
+ */
+export function NameField(props: {
+  label: string;
+  saveLabel: string;
+  value: string;
+  placeholder?: string;
+  onSave: (name: string) => void;
+}) {
+  const [text, setText] = useState(props.value);
+  const next = text.trim();
+  const save = () => {
+    if (next !== '' && next !== props.value) props.onSave(next);
+  };
+  return (
+    <form
+      className="rename"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <TextField
+        label={props.label}
+        value={text}
+        {...(props.placeholder === undefined ? {} : { placeholder: props.placeholder })}
+        onChange={setText}
+      />
+      <Button type="submit" disabled={next === '' || next === props.value}>
+        {props.saveLabel}
+      </Button>
+    </form>
   );
 }

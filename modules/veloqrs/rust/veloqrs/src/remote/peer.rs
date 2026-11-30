@@ -45,11 +45,20 @@ const CHANGE_POLL: Duration = Duration::from_secs(1);
 /// its thread and socket would be held until the app is backgrounded.
 const SETUP_LIMIT: Duration = Duration::from_secs(15);
 
+/// The most bytes of messages the phone sends unasked (busy, refusals and
+/// change events) that may wait in the outbox. A browser that sends asks and
+/// never reads would otherwise grow them without bound, and past this the
+/// connection ends. Worker replies are bounded separately, by the ask limit.
+const MAX_UNASKED_BYTES: usize = 64 * 1024;
+
+/// One message waiting in the outbox: its channel, the message, whether it is
+/// the last of a worker's reply (the one whose leaving the queue releases the
+/// ask it answers), and whether the phone sent it unasked.
+type Frame = (ChannelId, super::protocol::Message, bool, bool);
+
 /// Reply messages waiting for room in a channel's send buffer, oldest first.
 struct Outbox {
-    /// Each message, and whether it is the last of a worker's reply, which is
-    /// the one whose leaving the queue releases the ask it answers.
-    frames: VecDeque<(ChannelId, super::protocol::Message, bool)>,
+    frames: VecDeque<Frame>,
     /// Replies that left the queue, written or dropped, since the connection
     /// last took the count with `take_released`.
     released: usize,
@@ -69,15 +78,36 @@ impl Default for Outbox {
 }
 
 impl Outbox {
-    /// Queue a worker's reply in the format of protocol `wire`. It is
-    /// released when its last message leaves the queue.
-    fn push_in(&mut self, channel: ChannelId, reply: &str, wire: u32) {
-        self.push_messages(channel, super::protocol::messages(reply, wire));
-    }
-
     /// Queue a worker's [`Answer`](super::protocol::Answer), text or raw bytes.
     fn push_answer(&mut self, channel: ChannelId, answer: &super::protocol::Answer, wire: u32) {
         self.push_messages(channel, answer.messages(wire));
+    }
+
+    /// Queue a refusal in the format of protocol `wire`. It answers no ask a
+    /// worker took, so its leaving releases nothing. False when the unasked
+    /// messages queued have reached [`MAX_UNASKED_BYTES`], and then nothing
+    /// was queued.
+    fn push_refusal(&mut self, channel: ChannelId, reply: &str, wire: u32) -> bool {
+        self.push_unasked(channel, reply, wire)
+    }
+
+    /// The bytes of unasked messages still waiting for room in the channel.
+    fn unasked_bytes(&self) -> usize {
+        self.frames
+            .iter()
+            .filter(|(_, _, _, unasked)| *unasked)
+            .map(|(_, message, _, _)| message.bytes.len())
+            .sum()
+    }
+
+    fn push_unasked(&mut self, channel: ChannelId, text: &str, wire: u32) -> bool {
+        if self.unasked_bytes() >= MAX_UNASKED_BYTES {
+            return false;
+        }
+        for message in super::protocol::messages(text, wire) {
+            self.frames.push_back((channel, message, false, true));
+        }
+        true
     }
 
     fn push_messages(&mut self, channel: ChannelId, messages: Vec<super::protocol::Message>) {
@@ -86,16 +116,16 @@ impl Outbox {
         }
         let last = messages.len().saturating_sub(1);
         for (at, message) in messages.into_iter().enumerate() {
-            self.frames.push_back((channel, message, at == last));
+            self.frames.push_back((channel, message, at == last, false));
         }
     }
 
     /// Queue a message the phone sends unasked, in the format the page last
-    /// asked in. It answers no ask, so its leaving releases nothing.
-    fn push(&mut self, channel: ChannelId, text: &str) {
-        for message in super::protocol::messages(text, self.wire) {
-            self.frames.push_back((channel, message, false));
-        }
+    /// asked in. It answers no ask, so its leaving releases nothing. False
+    /// when the unasked messages queued have reached [`MAX_UNASKED_BYTES`],
+    /// and then nothing was queued.
+    fn push(&mut self, channel: ChannelId, text: &str) -> bool {
+        self.push_unasked(channel, text, self.wire)
     }
 
     /// The replies that left the queue since the last call.
@@ -105,7 +135,7 @@ impl Outbox {
 
     /// Forget every queued message, counting the replies among them.
     fn clear(&mut self) {
-        self.released += self.frames.iter().filter(|(_, _, last)| *last).count();
+        self.released += self.frames.iter().filter(|(_, _, last, _)| *last).count();
         self.frames.clear();
     }
 
@@ -118,7 +148,7 @@ impl Outbox {
     fn queued_bytes(&self) -> usize {
         self.frames
             .iter()
-            .map(|(_, message, _)| message.bytes.len())
+            .map(|(_, message, _, _)| message.bytes.len())
             .sum()
     }
 
@@ -128,7 +158,7 @@ impl Outbox {
             return;
         };
         let mut released = 0;
-        self.frames.retain(|(_, message, last)| {
+        self.frames.retain(|(_, message, last, _)| {
             let drop = super::protocol::reply_id(message) == Some(id);
             if drop && *last {
                 released += 1;
@@ -143,7 +173,7 @@ impl Outbox {
     /// or an error when a channel is broken.
     fn flush(&mut self, rtc: &mut Rtc) -> Result<bool, ()> {
         let mut wrote = false;
-        while let Some((id, message, last)) = self.frames.front() {
+        while let Some((id, message, last, _)) = self.frames.front() {
             let last = *last;
             let Some(mut channel) = rtc.channel(*id) else {
                 self.released += usize::from(last);
@@ -681,18 +711,23 @@ fn on_event(
                 }
                 Incoming::Ask(id) => {
                     if let Some(refused) = protocol::refusal(request) {
-                        outbox.push_in(data.id, &refused, protocol::MIN_PROTOCOL_VERSION);
-                    } else {
-                        outbox.wire = protocol::wire_of(request);
-                        if !admitted.asks.submit(pool, data.id, id, request) {
-                            outbox.push(data.id, &protocol::busy(id));
-                        }
+                        return outbox.push_refusal(
+                            data.id,
+                            &refused,
+                            protocol::MIN_PROTOCOL_VERSION,
+                        );
+                    }
+                    outbox.wire = protocol::wire_of(request);
+                    if !admitted.asks.submit(pool, data.id, id, request)
+                        && !outbox.push(data.id, &protocol::busy(id))
+                    {
+                        return false;
                     }
                 }
                 Incoming::Refuse(id) => {
                     // A frame cannot hold this id, so the refusal is the one text reply.
                     outbox.wire = protocol::wire_of(request);
-                    outbox.push_in(
+                    return outbox.push_refusal(
                         data.id,
                         &protocol::refused(id),
                         protocol::MIN_PROTOCOL_VERSION,

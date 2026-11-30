@@ -3,9 +3,10 @@
  *
  * The folder is hidden from the Drive interface and reachable only by Veloq,
  * under the `drive.appdata` scope alone. Each run adds one
- * `veloq-<timestamp>.zip`, named as the folder carrier names them, and nothing
- * here deletes one on its own: what the folder keeps is the athlete's to
- * manage. A backup's id is its file name, as on every other carrier, since a
+ * `veloq-<timestamp>.zip`, named as the folder carrier names them. The folder
+ * counts against the account's one shared storage and the athlete cannot open
+ * it, so after a run is confirmed the zips outside the retention rule are
+ * deleted. A backup's id is its file name, as on every other carrier, since a
  * restore routes on the name; the Drive file id is looked up from it.
  *
  * The athlete signs in once, from the backup screen or the login screen's
@@ -35,6 +36,7 @@ import {
 } from '../googleDriveAccount';
 import { BackupTransferError, classifyStatus, transportFailure } from './errors';
 import { backupFileName, backupNameTimestamp } from './backupName';
+import { backupsToPrune } from './retention';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
 export { getGoogleDriveAccount, isGoogleDriveSupported, loadGoogleDriveAccount };
@@ -387,6 +389,27 @@ export const googleDriveBackend: BackupBackend = {
     const name = backupFileName(metadata.timestamp);
     await createWithContent(operation, name, localPath, 'application/zip');
     return name;
+  },
+
+  /**
+   * Delete the zips the retention rule drops. The listing is read after the
+   * write, so a zip that did not land deletes nothing.
+   */
+  async prune(writtenId: string): Promise<void> {
+    const operation = 'Delete old backups';
+    const doomed = backupsToPrune(await googleDriveBackend.listBackups(), writtenId);
+    if (doomed.length === 0) return;
+    const token = await accessToken(operation);
+    for (const name of doomed) {
+      const id = fileIds.get(name);
+      if (!id) continue;
+      const res = await request(operation, `${DRIVE}/files/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok && res.status !== 404) throw driveFailure(operation, res.status, res.body);
+      fileIds.delete(name);
+    }
   },
 
   async download(backupId: string, destPath: string): Promise<void> {

@@ -165,7 +165,6 @@
     "src/features/fitness/lib/fitness.ts": 1,
     "src/features/maps/lib/sectionLineCollection.ts": 1,
     "src/features/stats/lib/periodWindows.ts": 1,
-    "src/shared/activity/activityUtils.ts": 1,
     "src/shared/app/NavigationThemeProvider.tsx": 1,
     "src/shared/app/screenHeaders.ts": 1,
     "src/shared/format/trend.ts": 1,

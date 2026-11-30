@@ -1,0 +1,91 @@
+/**
+ * Scenario: an activity's GPX or FIT is saved from the phone's answer to its export method, by the
+ * activity's id, wherever the page offers it.
+ *
+ * Expected behaviour: the method is asked with the activity's id; a GPX is saved as the text the
+ * phone wrote and a FIT as the bytes its base64 text holds, with no text decoding over them; an
+ * answer that is not ready, a track the export privacy trim removed or an activity with no samples,
+ * saves nothing; a method the phone does not list is reported as absent so the page offers no action
+ * for it.
+ */
+
+import { activityFormatListed, exportActivityFile } from '../../../web/connect/activityFiles';
+import { saveBytes, saveText } from '../../../web/connect/download';
+import type { QueryClient } from '../../../web/connect/query';
+
+jest.mock('../../../web/connect/download', () => ({ saveText: jest.fn(), saveBytes: jest.fn() }));
+
+function queriesOf(
+  answers: Record<string, unknown>,
+  listed: readonly string[] = Object.keys(answers)
+) {
+  const asked: [string, object][] = [];
+  const queries = {
+    lists: (method: string) => listed.includes(method),
+    fetch: async (method: string, args: object) => {
+      asked.push([method, args]);
+      return answers[method];
+    },
+  } as unknown as QueryClient;
+  return { queries, asked };
+}
+
+beforeEach(() => {
+  jest.mocked(saveText).mockClear();
+  jest.mocked(saveBytes).mockClear();
+});
+
+describe('exporting an activity file', () => {
+  it('asks the GPX method with the activity id and saves the file as text', async () => {
+    const { queries, asked } = queriesOf({
+      'export.activityGpx': { outcome: 'ready', file: { filename: 'a1.gpx', content: '<gpx/>' } },
+    });
+    await exportActivityFile(queries, 'gpx', 'a1');
+    expect(asked).toEqual([['export.activityGpx', { id: 'a1' }]]);
+    expect(saveText).toHaveBeenCalledWith('a1.gpx', 'application/gpx+xml', '<gpx/>');
+    expect(saveBytes).not.toHaveBeenCalled();
+  });
+
+  it('saves a FIT as the bytes its base64 text holds, high bit included', async () => {
+    const { queries, asked } = queriesOf({
+      'export.activityFit': { outcome: 'ready', file: { filename: 'a1.fit', content: 'AP+A' } },
+    });
+    await exportActivityFile(queries, 'fit', 'a1');
+    expect(asked).toEqual([['export.activityFit', { id: 'a1' }]]);
+    expect(saveBytes).toHaveBeenCalledWith(
+      'a1.fit',
+      'application/vnd.ant.fit',
+      Uint8Array.from([0x00, 0xff, 0x80])
+    );
+    expect(saveText).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing for an answer that is not ready: no track, a track the trim removed, no samples', async () => {
+    const { queries } = queriesOf({
+      'export.activityGpx': { outcome: 'noTrack', file: null },
+      'export.activityFit': { outcome: 'noRows', file: null },
+    });
+    await exportActivityFile(queries, 'gpx', 'a1');
+    await exportActivityFile(queries, 'fit', 'a1');
+    const trimmed = queriesOf({
+      'export.activityGpx': { outcome: 'trimmedAway', file: null },
+      'export.activityFit': { outcome: 'trimmedAway', file: null },
+    });
+    await exportActivityFile(trimmed.queries, 'gpx', 'a1');
+    await exportActivityFile(trimmed.queries, 'fit', 'a1');
+    expect(saveText).not.toHaveBeenCalled();
+    expect(saveBytes).not.toHaveBeenCalled();
+  });
+});
+
+describe('whether an activity file export is offered', () => {
+  it('is true only for a method the phone lists', () => {
+    const { queries } = queriesOf({}, ['export.activityFit']);
+    expect(activityFormatListed(queries, 'fit')).toBe(true);
+    expect(activityFormatListed(queries, 'gpx')).toBe(false);
+  });
+
+  it('is false with no client before the page has one', () => {
+    expect(activityFormatListed(undefined, 'gpx')).toBe(false);
+  });
+});

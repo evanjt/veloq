@@ -2151,10 +2151,14 @@ fn splice_batch(
     }
     let (spliced, moved, stored) = with_persistent_engine_for(install, |engine| {
         let mut spliced = 0;
+        let mut spliced_ids = Vec::new();
         let mut moved = Vec::new();
         for (id, altitudes, series) in splice {
             match engine.splice_track_elevation(id, altitudes, *series) {
-                Ok(true) => spliced += 1,
+                Ok(true) => {
+                    spliced += 1;
+                    spliced_ids.push(id.clone());
+                }
                 Ok(false) => moved.push(id.clone()),
                 Err(e) => {
                     log::warn!("[Elevation] splice of {} failed: {}", id, e);
@@ -2162,11 +2166,14 @@ fn splice_batch(
                 }
             }
         }
-        (spliced, moved, store_wide_answers(engine, wide, sports))
+        let mut stored = store_wide_answers(engine, wide, sports);
+        stored.mutated.extend(spliced_ids);
+        (spliced, moved, stored)
     })
     .unwrap_or_default();
     // Outside the closure, so the reader this wakes is not woken into the
-    // engine lock this thread still holds.
+    // engine lock this thread still holds. An in-place splice replaces the
+    // points a preview line was drawn from, so it is announced like a re-ingest.
     announce(stored.mutated.clone(), stored.clocked.clone());
     (spliced, moved, stored)
 }
@@ -2327,6 +2334,7 @@ fn store_wide_answers(
                         answer.clock.to_store(),
                     )? {
                         settle(engine)?;
+                        mutated.push(id.clone());
                         return Ok((true, clock));
                     }
                     if answer.latlng.len() >= 2 {
@@ -2416,6 +2424,9 @@ pub struct SourceWalk {
     pub unanswered: u32,
     /// Whether the walk ended before its list did.
     pub stopped: bool,
+    /// Whether the walk ended on a rejected credential, as opposed to an
+    /// offline, paused or signed-out stop.
+    pub unauthorized: bool,
 }
 
 /// Settle the series of every fetched track the engine does not know it for.
@@ -2456,6 +2467,11 @@ fn resolve_sources(install: u64, session: &LiveSource) -> SourceWalk {
     if walk.handed_back > 0 {
         arm_resume_ladder(None);
     }
+    if walk.unauthorized {
+        // Nothing else asks upstream between syncs, so a credential rejected
+        // here is reported the way the drain reports one.
+        crate::runtime::block_on(crate::objects::park_auth_expired(session));
+    }
     walk
 }
 
@@ -2485,6 +2501,7 @@ fn resolve_sources_with(
             .any(|(_, f)| matches!(f, Fetched::Failed(NetError::Unauthorized)))
         {
             walk.stopped = true;
+            walk.unauthorized = true;
             return walk;
         }
 
@@ -2884,6 +2901,76 @@ mod tests {
 
         assert_eq!(spliced, 0, "the splice is lost, not applied");
         assert!(moved.is_empty(), "nothing is reported as moved either");
+    }
+
+    /// Scenario: a series of the stored length splices onto the points in
+    /// place, which re-ingests nothing.
+    ///
+    /// Expected behaviour: the track is still announced as mutated, because a
+    /// card drawn from its preview line holds the flat fallback until told.
+    #[test]
+    fn a_same_length_splice_announces_the_track() {
+        use crate::objects::observer::{recorder::Recorder, set_observer};
+        let _serial = serial_global_state();
+        let _dir = seeded_global_engine();
+        let recorder = Recorder::new();
+        set_observer(Some(recorder.clone()));
+
+        let (spliced, _, _) = splice_batch(
+            engine_install(),
+            &[(
+                "a0".to_string(),
+                vec![100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0],
+                ElevationSeries::Corrected,
+            )],
+            &[],
+            &Default::default(),
+        );
+        let events = recorder.events();
+        set_observer(None);
+
+        assert_eq!(spliced, 1);
+        assert!(
+            events.contains(&"gps_tracks_mutated:a0".to_string()),
+            "a spliced track must be announced: {events:?}"
+        );
+    }
+
+    /// Scenario: the whole-series answer carries the stored length, so the
+    /// track takes its elevation in place.
+    ///
+    /// Expected behaviour: it is announced like any other replaced track.
+    #[test]
+    fn a_same_length_wide_answer_announces_the_track() {
+        use crate::objects::observer::{recorder::Recorder, set_observer};
+        let _serial = serial_global_state();
+        let _dir = seeded_global_engine();
+        let recorder = Recorder::new();
+        set_observer(Some(recorder.clone()));
+
+        let answer = WideAnswer {
+            latlng: (0..8)
+                .map(|i| [46.2 + f64::from(i) * 0.001, 7.35])
+                .collect(),
+            altitude: (0..8).map(|i| 100.0 + f64::from(i)).collect(),
+            series: ElevationSeries::Corrected,
+            streams: Vec::new(),
+            clock: TrackClock::Absent,
+        };
+        let (_, _, stored) = splice_batch(
+            engine_install(),
+            &[],
+            &[("a0".to_string(), answer)],
+            &Default::default(),
+        );
+        let events = recorder.events();
+        set_observer(None);
+
+        assert_eq!(stored.elevated, 1);
+        assert!(
+            events.contains(&"gps_tracks_mutated:a0".to_string()),
+            "a spliced track must be announced: {events:?}"
+        );
     }
 
     /// The stamp must not refuse the pass it belongs to.
@@ -6120,9 +6207,11 @@ mod series {
 
         let walked = walk(|_| Fetched::Failed(NetError::Transport("reset".into())));
         assert_eq!(walked, SourceWalk::default());
+        assert!(!walked.unauthorized);
 
         let walked = walk(|_| Fetched::Failed(NetError::Unauthorized));
         assert!(walked.stopped);
+        assert!(walked.unauthorized);
         assert_eq!(owed(), vec!["offline".to_string()], "still owed");
         assert_eq!(source("offline"), ELEVATION_SOURCE_UNKNOWN);
     }

@@ -17,6 +17,7 @@ import {
   writeToSharedFolder,
 } from '@/shared/native/backupFolder';
 import { BACKUP_NAME_PREFIX } from './backupName';
+import { backupExtension, type BackupExtension } from '../../backupFileKind';
 
 /** Resolve the backup directory at call time (not module load time). */
 function getBackupDir(): string {
@@ -87,13 +88,23 @@ export function excludeLocalBackupsFromDeviceBackup(): void {
 }
 
 /** A file the move accounts for: a backup, or the sidecar that describes one. */
+/** The kinds the device copy keeps: a record zip, a sealed record and a database copy. */
+const STORED_EXTENSIONS: readonly BackupExtension[] = ['.zip', '.sealed', '.veloqdb'];
+
+function isStoredBackup(name: string): boolean {
+  const extension = backupExtension(name);
+  return extension !== null && STORED_EXTENSIONS.includes(extension);
+}
+
 function isMovableBackupFile(name: string): boolean {
-  return name.endsWith('.zip') || name.endsWith('.veloqdb') || name.endsWith('.meta.json');
+  return isStoredBackup(name) || name.endsWith('.meta.json');
 }
 
 function sharedMimeType(name: string): string {
-  if (name.endsWith('.zip')) return 'application/zip';
-  if (name.endsWith('.veloqdb')) return 'application/octet-stream';
+  const extension = backupExtension(name);
+  if (extension === '.zip') return 'application/zip';
+  // A sealed record is opaque bytes to the media store, as a database copy is.
+  if (extension === '.veloqdb' || extension === '.sealed') return 'application/octet-stream';
   return 'application/json';
 }
 
@@ -157,7 +168,7 @@ export const localBackend: BackupBackend = {
     const entries: BackupEntry[] = [];
 
     for (const file of files) {
-      if (!file.endsWith('.zip') && !file.endsWith('.veloqdb')) continue;
+      if (!isStoredBackup(file)) continue;
 
       const metaPath = `${dir}${file}.meta.json`;
       const metaInfo = await FileSystem.getInfoAsync(metaPath);

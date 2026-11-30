@@ -89,6 +89,27 @@ pub fn record_for(install: u64, activity_id: &str, outcome: PushRunOutcome, deta
     });
 }
 
+/// Record a run whose entry the handler posts unconditionally, with the title
+/// and body it was handed, so later readers of the tray see it as posted.
+pub fn record_posted_for(
+    install: u64,
+    activity_id: &str,
+    outcome: PushRunOutcome,
+    detail: Option<&str>,
+    title: &str,
+    body: &str,
+) {
+    writing(install, activity_id, |engine| {
+        engine.record_push_run(
+            activity_id,
+            outcome.as_str(),
+            detail,
+            Some((title, body)),
+            KEPT,
+        )
+    });
+}
+
 /// The one take of the engine every run record goes through, against the
 /// library the run started in, with the failure logged rather than returned.
 fn writing<T>(

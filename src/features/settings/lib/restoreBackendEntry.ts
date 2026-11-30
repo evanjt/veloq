@@ -11,6 +11,7 @@ import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupBackend, BackupEntry } from './autobackup';
 import { isBackupTransferError } from './autobackup/backends/errors';
 import { confirmRestore, restoreCheckedFile } from './checkedRestore';
+import { backupExtension } from './backupFileKind';
 import { discardHeldImport, holdImportWhileSignedOut } from './heldImport';
 import { RestoreRefusedError, restoreRefusal } from './restoreRefusal';
 import type { RestoreOutcome } from './restoreNotice';
@@ -26,7 +27,7 @@ export async function restoreBackendEntry(
   t: TFunction
 ): Promise<RestoreOutcome | 'declined'> {
   const destPath = await restoreCopyUri(
-    `restore-selected-${Date.now()}${entry.id.endsWith('.zip') ? '.zip' : '.veloqdb'}`
+    `restore-selected-${Date.now()}${backupExtension(entry.id) ?? '.veloqdb'}`
   ).catch(() => {
     throw new RestoreRefusedError('failed');
   });

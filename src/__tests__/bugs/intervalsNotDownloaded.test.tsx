@@ -154,6 +154,7 @@ function renderSection(props: {
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
       onExportGpx={() => {}}
+      onExportFit={() => {}}
       heatmapHidden={false}
       onToggleHeatmapHidden={() => {}}
     />

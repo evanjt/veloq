@@ -1,21 +1,23 @@
-import { settings, type FitCourseFile, type GpsPoint, type GpxFile } from 'veloqrs';
-import { getEngine } from './engine';
+import { settings, type FitCourseFile, type GpxFile } from 'veloqrs';
 
 /**
- * The GPX file for one shared track, written by the engine with the athlete's
- * export privacy trim applied. Null when the trim leaves too little to be a
- * track. Throws when the engine is not open, since sharing the untrimmed track
- * would ignore the setting.
+ * The GPX file for one stored activity, read by its id so the engine writes
+ * each point's elevation, the name, the sport and the start, through the
+ * export privacy trim. Null when the activity has no stored track or the trim
+ * leaves too little to be a track. Throws when the engine is not open.
  */
-export function buildGpxFile(
-  name: string,
-  sport: string | undefined,
-  time: string | undefined,
-  points: GpsPoint[]
-): GpxFile | null {
-  const engine = getEngine();
-  if (!engine) throw new Error('Engine not available');
-  return settings.buildGpxFile(name, sport, time, points);
+export function buildActivityGpxFile(activityId: string): GpxFile | null {
+  return settings.buildActivityGpxFile(activityId);
+}
+
+/**
+ * The FIT file for one stored activity, written by the engine from its stored
+ * samples through the export privacy trim. Null when the library holds no
+ * samples for it or the trim leaves too little of its track. The engine's
+ * bytes are returned unchanged.
+ */
+export function buildActivityFitFile(activityId: string): FitCourseFile | null {
+  return settings.buildActivityFitFile(activityId);
 }
 
 /**

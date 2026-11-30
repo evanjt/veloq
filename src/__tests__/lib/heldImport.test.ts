@@ -17,6 +17,7 @@ import {
   applyHeldImport,
   discardHeldImport,
   holdImportWhileSignedOut,
+  isHeldWhileSignedOut,
 } from '@/features/settings/lib/heldImport';
 
 const mockFiles = new Map<string, string>();
@@ -100,6 +101,9 @@ const PICKED_DB = 'file:///cache/DocumentPicker/older.veloqdb';
 const PICKED_ZIP = 'file:///cache/DocumentPicker/veloq-backup.zip';
 // A zip archive opens with the local file header signature, PK\x03\x04, read here as base64.
 const RECORD_ZIP = 'UEsDBBQAAAAIAA';
+const PICKED_SEALED = 'file:///cache/DocumentPicker/veloq-backup-2026-03-14-073005.sealed';
+// A sealed container opens with its VQSEALED magic, read here as base64.
+const SEALED = 'VlFTRUFMRUQAAQAAAAAAAA';
 
 function heldFiles(): string[] {
   return [...mockFiles.keys()].filter((uri) => uri.startsWith('file:///docs/'));
@@ -113,6 +117,7 @@ beforeEach(() => {
   mockFiles.set(PICKED_VELOQ, LEGACY_JSON);
   mockFiles.set(PICKED_DB, 'sqlite');
   mockFiles.set(PICKED_ZIP, RECORD_ZIP);
+  mockFiles.set(PICKED_SEALED, SEALED);
 });
 
 describe('a legacy backup picked while signed out', () => {
@@ -222,6 +227,76 @@ describe('a record zip picked or downloaded while signed out', () => {
       expect.objectContaining({ message: 'backup.recordRestored' })
     );
     expect(heldFiles()).toEqual([]);
+  });
+});
+
+describe('a sealed record picked or downloaded while signed out', () => {
+  const NAME = 'veloq-backup-2026-03-14-073005.sealed';
+
+  it('is held as a backup whatever its name says', () => {
+    expect(isHeldWhileSignedOut(NAME)).toBe(true);
+  });
+
+  it('keeps a copy under its own name, leaving the source for its owner to delete', async () => {
+    expect(await holdImportWhileSignedOut(PICKED_SEALED, NAME)).toBe(true);
+
+    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
+    expect(mockFiles.get('file:///docs/veloq-held-import.sealed')).toBe(SEALED);
+    expect(mockFiles.has(PICKED_SEALED)).toBe(true);
+    expect(mockRestoreRecordBackup).not.toHaveBeenCalled();
+    expect(mockConvert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sealed name whose bytes are not a sealed container, keeping nothing', async () => {
+    mockFiles.set(PICKED_SEALED, RECORD_ZIP);
+    await expect(holdImportWhileSignedOut(PICKED_SEALED, NAME)).rejects.toThrow(
+      'Invalid backup file format'
+    );
+    expect(heldFiles()).toEqual([]);
+  });
+
+  it('refuses a zip archive whose bytes are a sealed container, keeping nothing', async () => {
+    mockFiles.set(PICKED_ZIP, SEALED);
+    await expect(holdImportWhileSignedOut(PICKED_ZIP, 'veloq-backup.zip')).rejects.toThrow(
+      'Invalid backup file format'
+    );
+    expect(heldFiles()).toEqual([]);
+  });
+
+  it('replaces a held zip, and a held sealed file replaces a zip held before it', async () => {
+    await holdImportWhileSignedOut(PICKED_ZIP, 'veloq-backup.zip');
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+
+    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
+    await holdImportWhileSignedOut(PICKED_ZIP, 'veloq-backup.zip');
+    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.zip']);
+  });
+
+  it('is restored through the record path at the first signed-in launch', async () => {
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    mockEngineState.ready = true;
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+    const notice = jest.spyOn(Notice, 'showNotice');
+
+    expect(await applyHeldImport(t)).toBe(true);
+
+    expect(mockRestoreRecordBackup).toHaveBeenCalledWith('file:///docs/veloq-held-import.sealed');
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'backup.recordRestored' })
+    );
+    expect(heldFiles()).toEqual([]);
+  });
+
+  it('keeps the held file, and the offer open, when the engine cannot read it yet', async () => {
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup.mockRejectedValueOnce(new Error('invalid Zip archive'));
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+
+    expect(await applyHeldImport(t)).toBe(true);
+
+    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
+    expect(mockMarkAnswered).not.toHaveBeenCalled();
   });
 });
 
@@ -384,6 +459,15 @@ describe('discarding a held import', () => {
     expect(await applyHeldImport(t)).toBe(false);
     expect(mockRestoreBackup).not.toHaveBeenCalled();
     expect(mockRestoreRecordBackup).not.toHaveBeenCalled();
+  });
+
+  it('deletes a held sealed record', async () => {
+    await holdImportWhileSignedOut(PICKED_SEALED, 'veloq-backup-2026-03-14-073005.sealed');
+    expect(heldFiles()).toHaveLength(1);
+
+    await discardHeldImport();
+
+    expect(heldFiles()).toEqual([]);
   });
 
   it('resolves when nothing is held', async () => {

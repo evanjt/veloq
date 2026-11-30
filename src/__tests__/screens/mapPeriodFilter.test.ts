@@ -11,6 +11,7 @@
  */
 
 import { PERIOD_OPTIONS, getPeriodStart } from '@/features/maps/lib/mapPeriod';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { PERIOD_DAYS } from '@/shared/app/period';
 import { RANGE_DAYS } from '@/features/routes/constants';
 import en from '@/i18n/locales/en-GB.json';
@@ -49,7 +50,10 @@ describe('the map period picker', () => {
   ])('starts %s minus %s exactly that many days back', (now, period) => {
     const at = new Date(now);
     const start = getPeriodStart(period as '1m' | '3m' | '6m' | '7d', at);
-    const days = Math.round((at.getTime() - start.getTime()) / DAY_MS);
+    // The start is the local wall clock stamped as UTC, so it is measured
+    // against `now` stamped the same way, not against the true instant.
+    const stampedNow = localWallClockToEpochSeconds(at) * 1000;
+    const days = Math.round((stampedNow - start.getTime()) / DAY_MS);
 
     expect(days).toBe(PERIOD_DAYS[period as keyof typeof PERIOD_DAYS]);
   });
@@ -66,9 +70,7 @@ describe('the map period picker', () => {
   it('keeps `year` as the calendar year to date, which is not a span', () => {
     const start = getPeriodStart('year', new Date('2026-01-02T12:00:00Z'));
 
-    expect(start.getFullYear()).toBe(2026);
-    expect(start.getMonth()).toBe(0);
-    expect(start.getDate()).toBe(1);
+    expect(start.toISOString()).toBe('2026-01-01T00:00:00.000Z');
     expect(PERIOD_DAYS).not.toHaveProperty('year');
   });
 

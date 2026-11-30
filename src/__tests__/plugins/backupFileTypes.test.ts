@@ -70,7 +70,7 @@ describe('the iOS backup document types', () => {
       type.UTTypeTagSpecification['public.filename-extension'].includes(extension)
     );
 
-  it.each(['veloq', 'veloqdb'])('exports a type for the .%s backup', (extension) => {
+  it.each(['veloq', 'veloqdb', 'sealed'])('exports a type for the .%s backup', (extension) => {
     const type = declared(extension);
     expect(type).toBeDefined();
     expect(type!.UTTypeConformsTo).toContain('public.data');
@@ -82,6 +82,7 @@ describe('the iOS backup document types', () => {
       documents.find((doc) => doc.LSItemContentTypes.includes(uti))?.LSHandlerRank;
     expect(rankOf(declared('veloq')!.UTTypeIdentifier)).toBe('Owner');
     expect(rankOf(declared('veloqdb')!.UTTypeIdentifier)).toBe('Owner');
+    expect(rankOf(declared('sealed')!.UTTypeIdentifier)).toBe('Owner');
     expect(rankOf('public.zip-archive')).toBe('Alternate');
   });
 
@@ -108,7 +109,7 @@ describe('the Android backup intent filters', () => {
     expect(attribute(view!, 'scheme')).toEqual(expect.arrayContaining(['content', 'file']));
   });
 
-  it.each(['veloq', 'veloqdb'])('opens a file named .%s', (extension) => {
+  it.each(['veloq', 'veloqdb', 'sealed'])('opens a file named .%s', (extension) => {
     const view = withAction('android.intent.action.VIEW').find((filter) =>
       attribute(filter, 'pathPattern').some((pattern) => pattern.endsWith(`.${extension}`))
     );

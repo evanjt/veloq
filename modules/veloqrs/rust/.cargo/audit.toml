@@ -3,9 +3,21 @@
 # the reason it cannot be yet. Drop an entry once the crate behind it moves.
 [advisories]
 ignore = [
-    # atomic-polyfill is unmaintained. heapless 0.7, under postcard, takes it
-    # only on avr and riscv32i targets, which nothing here builds for.
-    "RUSTSEC-2023-0089",
+    # heapless 0.8 unsoundness, patched only in 0.9.4. rstar 0.12 takes 0.8
+    # under geo and tracematch, and every geo release still needs rstar 0.12.
+    # rstar uses only `heapless::BinaryHeap`, which none of these name.
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    # chrono is unmaintained with no patched release. veloqrs uses it in
+    # about seventy files, so moving to a maintained crate is its own change.
+    "RUSTSEC-2026-0543",
     # bincode 1 is unmaintained. Reached only through iai-callgrind, a
     # dev-dependency of tracematch for its benches.
     "RUSTSEC-2025-0141",

@@ -1,4 +1,5 @@
 import type { FtpTrend } from 'veloqrs';
+import { epochDayKeyUtc } from '@/shared/format/format';
 import type { TrendGlyph } from '@/shared/format/trend';
 
 /** One daily eFTP estimate, keyed by the local day it was stored for. */
@@ -34,7 +35,7 @@ export function ftpTrendView(trend: FtpTrend): FtpTrendView {
   return {
     series: trend.history.map((point) => ({
       // The engine dates a day at its midnight UTC, so the UTC day is the stored one.
-      date: new Date(Number(point.date) * 1000).toISOString().slice(0, 10),
+      date: epochDayKeyUtc(Number(point.date)),
       eftp: point.value,
     })),
     latest: trend.latestFtp ?? 0,

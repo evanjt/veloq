@@ -54,6 +54,14 @@ describe('engine date reads', () => {
     expect(output).toContain(`${SCREEN}:2`);
   });
 
+  it('fails a raw read whose argument holds a call', () => {
+    const { status, output } = runGuard({
+      [SCREEN]: 'const d = new Date(Math.floor(ride.date) * 1000);\n',
+    });
+    expect(status).toBe(1);
+    expect(output).toContain(`${SCREEN}:1`);
+  });
+
   it('fails a zoneless start_date_local turned into epoch seconds', () => {
     const { status, output } = runGuard({
       [SCREEN]: 'const t = Math.floor(new Date(a.start_date_local).getTime() / 1000);\n',

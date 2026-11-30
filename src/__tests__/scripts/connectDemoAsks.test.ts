@@ -135,6 +135,9 @@ describe('the fitness reads', () => {
 
     expect(cut.form).toHaveLength(cut.days.length);
     expect(cut.form).toEqual(whole.form.slice(whole.form.length - 90));
+    const beside = cut as unknown as Record<string, unknown[]>;
+    for (const field of ['formZone', 'formText', 'tsbText'])
+      expect(beside[field]).toHaveLength(cut.days.length);
     expect(typeof cut.formAsPercent).toBe('boolean');
     expect(cut.formZoneEdges.length).toBeGreaterThan(0);
     const empty = answerAsk(script, 'fitness.wellness', {

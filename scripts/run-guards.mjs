@@ -74,7 +74,7 @@ const GUARDS = [
   {
     name: 'check:bindings-fresh',
     kind: 'build',
-    paths: ['modules/veloqrs/', 'src/api/', 'src/__tests__/contracts/', 'package.json'],
+    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: node('check-bindings-fresh.mjs'),
     catches:
       'stale generated bindings after a Rust signature or doc comment changes its UniFFI checksum',
@@ -247,7 +247,7 @@ const GUARDS = [
   {
     name: 'ffi:reach',
     kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/api/', 'src/__tests__/contracts/', 'package.json'],
+    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: tsx('ffi-usage-report.ts', '--check'),
     catches:
       'an engine export no TypeScript caller reaches and no list accounts for, or a list row for an export that is now called or gone',
@@ -255,7 +255,7 @@ const GUARDS = [
   {
     name: 'ffi:client-reach',
     kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/api/', 'src/__tests__/contracts/', 'package.json'],
+    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: tsx('ffi-usage-report.ts', '--client', '--check'),
     catches:
       'an EngineClient method no production code calls, left for the next caller to reach for a fact a screen read already serves',
@@ -263,7 +263,7 @@ const GUARDS = [
   {
     name: 'ffi:orphans:check',
     kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/api/', 'src/__tests__/contracts/', 'package.json'],
+    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: node('engine-orphan-report.mjs', '--check'),
     catches:
       'an engine method only tests call, or none call, that the checked-in list does not account for',
@@ -294,7 +294,7 @@ const GUARDS = [
     paths: ['web/connect/', 'scripts/lint-connect-css-elements.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-css-elements.mjs'),
     catches:
-      'a page stylesheet naming a bare svg, section, table, td or th, which restyles every such element on the page, so a kit chart stretches to its card and a kit table shrink-wraps',
+      'a page stylesheet naming a kit `ui-` class, so a component is styled in two places, or a bare svg, section, table, td or th, which restyles every such element on the page, so a kit chart stretches to its card and a kit table shrink-wraps',
   },
   {
     name: 'lint:connect-contrast',
@@ -422,7 +422,7 @@ const GUARDS = [
   {
     name: 'lint:engine-surface',
     kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/api/', 'src/__tests__/contracts/', 'package.json'],
+    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     // Through npm, so the ceiling stays in the one place the ratchet tells you to
     // lower it.
     cmd: ['npm', 'run', '--silent', 'lint:engine-surface'],
@@ -634,6 +634,13 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-absent-mark.mjs'),
     catches: 'a missing value printed as its own hyphen, which a screen reader announces as minus',
+  },
+  {
+    name: 'lint:awake-deadlines',
+    kind: 'correctness',
+    cmd: node('lint-awake-deadlines.mjs'),
+    catches:
+      'a foreground deadline read off Date.now, which an iOS suspension expires over work still running',
   },
   {
     name: 'lint:engine-date-reads',
@@ -1307,6 +1314,14 @@ const GUARDS = [
     cmd: node('lint-connect-bare-controls.mjs'),
     catches:
       'a bare button, select or input in a connect page file instead of the kit in web/connect/ui, so controls differ page to page',
+  },
+  {
+    name: 'lint:connect-mantine',
+    kind: 'correctness',
+    paths: ['web/connect/', 'scripts/lint-connect-mantine.mjs', 'scripts/lib/'],
+    cmd: node('lint-connect-mantine.mjs'),
+    catches:
+      "a Mantine import outside web/connect/ui, or ColorSchemeScript, an inline script the page's strict script-src blocks so the page boots without its colour scheme",
   },
   {
     name: 'lint:hand-rolled-buttons',

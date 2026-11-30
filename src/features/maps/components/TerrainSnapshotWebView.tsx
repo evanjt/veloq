@@ -138,6 +138,25 @@ export const requestKey = (r: SnapshotRequest) =>
   `${r.activityId}_${r.mapStyle}_${r.standIn ? 's' : r.flat ? 'f' : 'd'}`;
 
 /**
+ * Whether two requests for one render key draw the same picture: the same
+ * track, camera, fit and pin. A changed track or camera under an unchanged key
+ * is a different render.
+ */
+function sameRenderInputs(a: SnapshotRequest, b: SnapshotRequest): boolean {
+  if (a.coordinates.length !== b.coordinates.length) return false;
+  for (let i = 0; i < a.coordinates.length; i++) {
+    const pa = a.coordinates[i];
+    const pb = b.coordinates[i];
+    if (!pa || !pb || pa[0] !== pb[0] || pa[1] !== pb[1]) return false;
+  }
+  return (
+    (a.cameraPinned ?? false) === (b.cameraPinned ?? false) &&
+    JSON.stringify(a.camera) === JSON.stringify(b.camera) &&
+    JSON.stringify(a.fitInset ?? null) === JSON.stringify(b.fitInset ?? null)
+  );
+}
+
+/**
  * A queued request, with the earliest epoch millisecond it may start. Only a
  * retry and a fallback carry one, and it is on the request rather than on a
  * timer so that nothing else which runs the pool can start it early.
@@ -928,8 +947,10 @@ export const TerrainSnapshotWebView = forwardRef<
           }
           worker.processingRef.current = false;
           worker.currentRequestRef.current = null;
-          rememberFailure(failedRequestsRef.current, request);
-          emitSnapshotFailed(request.activityId);
+          if (!request?._superseded) {
+            rememberFailure(failedRequestsRef.current, request);
+            emitSnapshotFailed(request.activityId);
+          }
           queueCompletedRef.current++;
           updateWatchdog();
           processNext();
@@ -946,16 +967,30 @@ export const TerrainSnapshotWebView = forwardRef<
       if (disposedRef.current) return;
       // Upgrades replace a cached stand-in; other requests stop at the cache.
       if (!request.upgrade && !request.backgroundUpgrade && isCached(request)) return;
-      if (queueRef.current.some((r) => requestKey(r) === requestKey(request))) return;
-      if (
-        (workersRef.current ?? []).some(
-          (w) =>
-            w.processingRef.current &&
-            w.currentRequestRef.current !== null &&
-            requestKey(w.currentRequestRef.current) === requestKey(request)
-        )
-      )
-        return;
+      const key = requestKey(request);
+      // A held record of this render made from other inputs would be retried
+      // or upgraded with them, so the newer request replaces it.
+      const failedBefore = failedRequestsRef.current.get(key);
+      if (failedBefore && !sameRenderInputs(failedBefore, request)) {
+        failedRequestsRef.current.delete(key);
+      }
+      const owedBefore = downgradedRef.current.get(key);
+      if (owedBefore && !sameRenderInputs(owedBefore, request)) {
+        downgradedRef.current.delete(key);
+      }
+      const queuedAt = queueRef.current.findIndex((r) => requestKey(r) === key);
+      if (queuedAt !== -1) {
+        const queued = queueRef.current[queuedAt];
+        if (queued && sameRenderInputs(queued, request)) return;
+        queueRef.current.splice(queuedAt, 1);
+        queueTotalRef.current--;
+      }
+      for (const w of workersRef.current ?? []) {
+        const inFlight = w.currentRequestRef.current;
+        if (!w.processingRef.current || inFlight === null || requestKey(inFlight) !== key) continue;
+        if (sameRenderInputs(inFlight, request)) return;
+        inFlight._superseded = true;
+      }
 
       const admission = admitToQueue(queueRef.current, request, MAX_QUEUE_SIZE);
       if (!admission.admit) {
@@ -1107,6 +1142,8 @@ export const TerrainSnapshotWebView = forwardRef<
         updateWatchdog();
         processNext(); // Start next render immediately
 
+        // Drawn from inputs a newer request has replaced: nothing to save.
+        if (completed?._superseded) return;
         const base64 = data.base64 as string;
         const activityId = data.activityId as string;
         if (__DEV__) {
@@ -1120,7 +1157,7 @@ export const TerrainSnapshotWebView = forwardRef<
             ? await saveTerrainPreview(activityId, style, true, base64, { downgradedTo: 'flat' })
             : await saveTerrainPreview(activityId, style, is3D, base64);
           if (__DEV__) log.log(`[TerrainSnapshot:${data.workerId}] Saved ${activityId} → ${uri}`);
-          emitSnapshotComplete(activityId, uri);
+          emitSnapshotComplete(activityId, uri, { mapStyle: style, is3D: standIn || is3D });
           // After the emit, because the card waking is the end of the stage:
           // the JPEG on disk is no use to anyone until something reads it.
           recordSnapshotTiming(SNAPSHOT_SAVE, capturedAt, Date.now());
@@ -1202,6 +1239,12 @@ export const TerrainSnapshotWebView = forwardRef<
         worker.currentRequestRef.current = null;
         const tileErrors = (data.tileErrors as number) ?? 0;
         const attempt = currentRequest?._retryAttempt ?? 0;
+        if (currentRequest?._superseded) {
+          queueCompletedRef.current++;
+          updateWatchdog();
+          processNext();
+          return;
+        }
 
         // A throttle is the server asking for time, so the whole pool takes it
         // rather than the one request that saw it. The floor only ever moves

@@ -118,10 +118,21 @@ describe('restoring an opened file', () => {
     expect(markPlatformRecordAnswered).toHaveBeenCalled();
   });
 
+  it('imports an opened sealed backup by its name and deletes both copies', async () => {
+    const inbox = 'file:///docs/Inbox/veloq-backup-2026-03-14-073005.sealed';
+    expect(receiveOpenedBackup(inbox)).toBe(true);
+
+    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+
+    expect(importedAs().name).toBe('veloq-backup-2026-03-14-073005.sealed');
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(inbox, { idempotent: true });
+  });
+
   it.each([
     ['UEsDBBQAAAAIAA', 'false.zip'],
     ['U1FMaXRlIGZvcm1hdCAzAA', 'false.veloqdb'],
     ['eyJ2ZXJzaW9uIjox', 'false.veloq'],
+    ['VlFTRUFMRUQAAQAAAAAAAA', 'false.sealed'],
   ])('names a file that does not name itself by its first bytes %s', async (head, expected) => {
     mockHead = head;
     receiveOpenedBackup('content://mail.provider/attachments/0.1/BEST/false');

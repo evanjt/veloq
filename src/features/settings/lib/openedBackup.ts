@@ -24,22 +24,10 @@ import { inform } from '@/shared/ui/dialog';
 import { markPlatformRecordAnswered } from './autobackup/autoBackup';
 import { importWaitsForSignIn } from './backup';
 import { importBackupFile } from './importBackupFile';
+import { backupExtension, extensionOfBytes, HEAD_BYTES } from './backupFileKind';
 import { takeSharedFile } from './shareFile';
 
 const log = debug.create('OpenedBackup');
-
-/** The extensions the import path tells apart. */
-const BACKUP_EXTENSIONS = ['.zip', '.veloq', '.veloqdb'];
-
-/** The first bytes of each kind, base64, and the name the import path reads it by. */
-const SIGNATURES: readonly [string, string][] = [
-  // PK\x03\x04, a zip archive's local file header.
-  ['UEsDB', '.zip'],
-  // "SQLite format 3", the database file header.
-  ['U1FMaXRlIGZvcm1hdCAz', '.veloqdb'],
-  // "{", the start of the JSON settings backup.
-  ['e', '.veloq'],
-];
 
 /** Where a file came in: opened at a URI, or shared and still held by expo-sharing. */
 type Opened = { kind: 'file'; uri: string } | { kind: 'share' };
@@ -64,18 +52,16 @@ export function fileNameOf(uri: string): string {
   return last.slice(Math.max(last.lastIndexOf('/'), last.lastIndexOf(':')) + 1);
 }
 
-const knownByName = (name: string) => BACKUP_EXTENSIONS.some((ext) => name.endsWith(ext));
-
 /** The name the import path reads a copy by: its own when it says the kind, else its first bytes'. */
 async function nameToImport(copyUri: string, name: string): Promise<string> {
-  if (knownByName(name)) return name;
+  if (backupExtension(name)) return name;
   const head = await FileSystem.readAsStringAsync(copyUri, {
     encoding: FileSystem.EncodingType.Base64,
     position: 0,
-    length: 16,
+    length: HEAD_BYTES,
   });
-  const match = SIGNATURES.find(([signature]) => head.startsWith(signature));
-  return match ? `${name || 'backup'}${match[1]}` : name;
+  const extension = extensionOfBytes(head);
+  return extension ? `${name || 'backup'}${extension}` : name;
 }
 
 /** iOS copies an opened file into the documents `Inbox`, where only the app deletes it. */

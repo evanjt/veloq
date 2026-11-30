@@ -243,3 +243,41 @@ fn the_shared_form_vectors_are_what_the_engine_decides() {
         path.display()
     );
 }
+
+// Fitness is known today but fatigue, and so form, is not: the sparklines carry the last
+// measured days forward, the headline reads "-", and nothing else may name a zone.
+fn data_with_a_ride_but_no_form_today() -> FfiWidgetSnapshotData {
+    let mut d = data();
+    d.sparklines.as_mut().unwrap().form = vec![-5, -5, -5, -5];
+    d.summary.wellness = WidgetWellnessSummary {
+        fitness: Some(50.0),
+        fatigue: None,
+        form: None,
+        ..Default::default()
+    };
+    d.latest = Some(FfiActivityMetrics {
+        activity_id: "i1".to_string(),
+        date: NOW as f64,
+        sport_type: "Ride".to_string(),
+        training_load: Some(40.0),
+        ..Default::default()
+    });
+    d
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn names_no_zone_anywhere_when_the_headline_form_has_no_reading() {
+    let s = snapshot(&data_with_a_ride_but_no_form_today(), false);
+    assert_eq!(s.metrics.form.text.as_deref(), Some("-"));
+    assert_eq!(s.display.form_zone, "");
+    let label = s.display.chart_labels.form.as_deref().unwrap_or_default();
+    assert!(
+        !label.contains("formZones"),
+        "the chart label names a zone: {label}"
+    );
+    let impact = s.impact.as_ref().expect("an impact");
+    assert_eq!(impact.form_after_text, "-");
+    assert_eq!(impact.form_after_zone, None);
+    assert_eq!(impact.form_after_zone_text, None);
+}

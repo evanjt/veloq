@@ -27,6 +27,7 @@ import { engineErrorTag } from '@/shared/native/engineError';
 import { inform } from '@/shared/ui/dialog';
 import { showRestoreNotice, type RestoreReport } from './restoreNotice';
 import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './restoreRefusal';
+import { HEAD_BYTES, backupExtension, hasMagic, type BackupExtension } from './backupFileKind';
 
 const log = debug.create('HeldImport');
 
@@ -34,8 +35,8 @@ const log = debug.create('HeldImport');
 const HELD_LEGACY_JSON = 'veloq-held-import.veloq';
 /** The record zip held as it came, or the one a held `.veloqdb` file converted to. */
 const HELD_RECORD_ZIP = 'veloq-held-import.zip';
-/** A zip archive's local file header signature, PK\x03\x04, as its first base64 characters. */
-const ZIP_SIGNATURE_BASE64 = 'UEsDB';
+/** A sealed record held as it came, its bytes unread until the engine opens it. */
+const HELD_SEALED_RECORD = 'veloq-held-import.sealed';
 
 function heldUri(name: string): string | null {
   const docDir = FileSystem.documentDirectory;
@@ -52,7 +53,7 @@ async function exists(uri: string): Promise<boolean> {
  * since a held backup restores into whoever signs in next.
  */
 export async function discardHeldImport(): Promise<void> {
-  for (const name of [HELD_LEGACY_JSON, HELD_RECORD_ZIP]) {
+  for (const name of [HELD_LEGACY_JSON, HELD_RECORD_ZIP, HELD_SEALED_RECORD]) {
     const uri = heldUri(name);
     if (uri) await FileSystem.deleteAsync(uri, { idempotent: true });
   }
@@ -60,17 +61,21 @@ export async function discardHeldImport(): Promise<void> {
 
 /** Whether a file of this name is held for sign-in rather than refused while signed out. */
 export function isHeldWhileSignedOut(fileName: string): boolean {
-  return fileName.endsWith('.veloq') || fileName.endsWith('.veloqdb') || fileName.endsWith('.zip');
+  return backupExtension(fileName) !== null;
 }
 
-/** Refuse a file that does not open as a zip archive, since only the engine can read further. */
-async function requireZipArchive(fileUri: string): Promise<void> {
+/**
+ * Refuse a record that does not open as its own kind, since only the engine
+ * can read further. A zip must start as a zip archive and a sealed file with
+ * its VQSEALED magic, so a file renamed to the other's name is refused here.
+ */
+async function requireRecordMagic(fileUri: string, extension: BackupExtension): Promise<void> {
   const head = await FileSystem.readAsStringAsync(fileUri, {
     encoding: FileSystem.EncodingType.Base64,
     position: 0,
-    length: 4,
+    length: HEAD_BYTES,
   });
-  if (!head.startsWith(ZIP_SIGNATURE_BASE64)) throw new Error('Invalid backup file format');
+  if (!hasMagic(head, extension)) throw new Error('Invalid backup file format');
 }
 
 /**
@@ -85,10 +90,14 @@ export async function holdImportWhileSignedOut(
   fileName: string
 ): Promise<boolean> {
   if (!importWaitsForSignIn() || !isHeldWhileSignedOut(fileName)) return false;
-  const legacyJson = fileName.endsWith('.veloq');
+  const extension = backupExtension(fileName);
+  const legacyJson = extension === '.veloq';
   const jsonUri = heldUri(HELD_LEGACY_JSON);
   const zipUri = heldUri(HELD_RECORD_ZIP);
-  if (!jsonUri || !zipUri) throw new Error('No documents directory to keep the backup in');
+  const sealedUri = heldUri(HELD_SEALED_RECORD);
+  if (!jsonUri || !zipUri || !sealedUri) {
+    throw new Error('No documents directory to keep the backup in');
+  }
 
   if (legacyJson) {
     const json = await FileSystem.readAsStringAsync(fileUri, {
@@ -100,16 +109,18 @@ export async function holdImportWhileSignedOut(
     return true;
   }
 
-  const recordUri = await restoreCopyUri(`hold-record-${Date.now()}.zip`);
+  // A sealed record is kept as it came, under its own name; a database is converted to a zip.
+  const sealed = extension === '.sealed';
+  const recordUri = await restoreCopyUri(`hold-record-${Date.now()}${sealed ? '.sealed' : '.zip'}`);
   try {
-    if (fileName.endsWith('.zip')) {
-      await requireZipArchive(fileUri);
+    if (extension === '.zip' || sealed) {
+      await requireRecordMagic(fileUri, extension);
       await FileSystem.copyAsync({ from: fileUri, to: recordUri });
     } else {
       await convertLegacyDatabaseFile(fileUri, recordUri);
     }
     await discardHeldImport();
-    await FileSystem.moveAsync({ from: recordUri, to: zipUri });
+    await FileSystem.moveAsync({ from: recordUri, to: sealed ? sealedUri : zipUri });
   } finally {
     await FileSystem.deleteAsync(recordUri, { idempotent: true }).catch(() => {});
   }
@@ -120,7 +131,11 @@ export async function holdImportWhileSignedOut(
  * What a held import's restore gave up on, or null when nothing is held. Rejects with the
  * restore's refusal.
  */
-async function restoreHeld(jsonUri: string, zipUri: string): Promise<RestoreReport | null> {
+async function restoreHeld(
+  jsonUri: string,
+  zipUri: string,
+  sealedUri: string
+): Promise<RestoreReport | null> {
   if (await exists(jsonUri)) {
     const json = await FileSystem.readAsStringAsync(jsonUri, {
       encoding: FileSystem.EncodingType.UTF8,
@@ -130,6 +145,7 @@ async function restoreHeld(jsonUri: string, zipUri: string): Promise<RestoreRepo
     return result.drops;
   }
   if (await exists(zipUri)) return restoreRecordBackup(zipUri);
+  if (await exists(sealedUri)) return restoreRecordBackup(sealedUri);
   return null;
 }
 
@@ -147,11 +163,12 @@ async function applyHeld(t: TFunction): Promise<boolean> {
   if (importWaitsForSignIn()) return false;
   const jsonUri = heldUri(HELD_LEGACY_JSON);
   const zipUri = heldUri(HELD_RECORD_ZIP);
-  if (!jsonUri || !zipUri) return false;
+  const sealedUri = heldUri(HELD_SEALED_RECORD);
+  if (!jsonUri || !zipUri || !sealedUri) return false;
 
   let drops: RestoreReport | null;
   try {
-    drops = await restoreHeld(jsonUri, zipUri);
+    drops = await restoreHeld(jsonUri, zipUri, sealedUri);
   } catch (error) {
     // A record the restore refused for what it holds is refused again on every
     // try, so it has had its one restore. A write failure, a closed engine or

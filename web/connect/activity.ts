@@ -237,6 +237,28 @@ export function statGroups(input: {
   });
 }
 
+const LEADING: readonly (readonly StatKey[])[] = [
+  ['distance'],
+  ['movingTime'],
+  ['climbing'],
+  ['averagePower', 'averageSpeed'],
+  ['averageHr'],
+  ['trainingLoad'],
+];
+
+/**
+ * The figures that lead the page, one tile each: distance, moving time,
+ * climbing, average power (average speed where there is none), average heart
+ * rate and load. A figure the activity does not carry is left out.
+ */
+export function keyFigures(groups: readonly StatGroup[]): { key: StatKey; value: string }[] {
+  const rows = new Map(groups.flatMap((group) => group.rows.map((row) => [row.key, row] as const)));
+  return LEADING.flatMap((choices) => {
+    const row = choices.map((key) => rows.get(key)).find((found) => found !== undefined);
+    return row ? [row] : [];
+  });
+}
+
 export type RangeReadout = {
   /** Samples the range covers, ends included. */
   samples: number;
@@ -281,34 +303,40 @@ export function rangeReadout(
   };
 }
 
-const xmlEscape = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** What the phone answers when asked for an activity's GPX file. */
+export interface ActivityGpxAnswer {
+  outcome: string;
+  file?: { filename: string; content: string } | null;
+}
 
 /**
- * A GPX 1.1 file holding one track: a point per position in order, with its
- * elevation where the stream has one. The activity's own clock is not written,
- * because the stored start has no zone.
+ * The file to save from the phone's GPX answer: only when it is ready. A track
+ * that is missing or that the export privacy trim removed saves nothing, and
+ * the file the phone wrote is saved as it is, so the browser's copy holds the
+ * same bytes as the phone's own share.
  */
-export function gpxOf(
-  name: string,
-  positions: readonly [number, number][],
-  elevations: readonly number[] = []
-): string {
-  const points = positions.map(([lng, lat], at) => {
-    const elevation = elevations[at];
-    const ele =
-      elevation !== undefined && Number.isFinite(elevation)
-        ? `<ele>${Math.round(elevation * 10) / 10}</ele>`
-        : '';
-    return `<trkpt lat="${lat}" lon="${lng}">${ele}</trkpt>`;
-  });
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Veloq" xmlns="http://www.topografix.com/GPX/1/1">',
-    `<trk><name>${xmlEscape(name)}</name><trkseg>${points.join('')}</trkseg></trk>`,
-    '</gpx>',
-    '',
-  ].join('\n');
+export function gpxToSave(
+  answer: ActivityGpxAnswer | null | undefined
+): { filename: string; content: string } | null {
+  if (answer?.outcome !== 'ready' || !answer.file) return null;
+  return answer.file;
+}
+
+/** What the phone answers when asked for an activity's FIT file; the bytes are base64. */
+export interface ActivityFitAnswer {
+  outcome: string;
+  file?: { filename: string; content: string } | null;
+}
+
+/**
+ * The file to save from the phone's FIT answer: only when it is ready. The
+ * bytes are the ones the phone wrote, so the browser's copy is the phone's own.
+ */
+export function fitToSave(
+  answer: ActivityFitAnswer | null | undefined
+): { filename: string; bytes: Uint8Array<ArrayBuffer> } | null {
+  if (answer?.outcome !== 'ready' || !answer.file) return null;
+  return { filename: answer.file.filename, bytes: bytesOf(answer.file.content) };
 }
 
 const rides = (count: number) => `${count} ${count === 1 ? 'ride' : 'rides'}`;

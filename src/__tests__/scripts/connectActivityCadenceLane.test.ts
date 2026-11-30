@@ -7,7 +7,7 @@
  * unit is not known yet. Other lanes keep their own units.
  */
 
-import { lanesFor } from '../../../web/connect/pages/ActivityPage';
+import { lanesFor } from '../../../web/connect/charts/ActivityLanes';
 
 const unitOf = (unit: Parameters<typeof lanesFor>[0], key: string) =>
   lanesFor(unit).find((lane) => lane.key === key)?.unit;

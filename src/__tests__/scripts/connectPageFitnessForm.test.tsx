@@ -1,6 +1,6 @@
 /**
  * Scenario: an athlete who reads form as a share of fitness opens the fitness
- * and insights pages. The engine sends form per day in that unit, the zone
+ * page. The engine sends form per day in that unit, the zone
  * edges, the period's total load, the eFTP days and the load line.
  *
  * Expected behaviour: the panes draw exactly what the read sends, with edges
@@ -13,12 +13,12 @@ import { act, create } from 'react-test-renderer';
 import { Chart } from '../../../web/connect/charts/Chart';
 import {
   EftpPanel,
+  FormNow,
   LoadDots,
   LoadsPanel,
   Tiles,
   WellnessPanel,
 } from '../../../web/connect/pages/FitnessPane';
-import { TodayStrip } from '../../../web/connect/pages/InsightsPane';
 import type { Methods } from '../../../web/connect/schema';
 
 jest.mock('react-i18next', () => ({
@@ -194,29 +194,17 @@ describe('the strip of activities by load', () => {
   });
 });
 
-describe('the insights page', () => {
-  const form = (value: number | null, formAsPercent: boolean) => ({
-    date: '2026-03-03',
-    ctl: 80,
-    atl: 60,
-    form: value,
-    formZone: null,
-    formText: null,
-    formAsPercent,
+describe('the fitness form now', () => {
+  it('prints the latest form the engine sent, with the percent unit', () => {
+    const text = textOf(<FormNow data={PERCENT_WELLNESS} />);
+    expect(text).toContain('30.0%');
+    expect(text).not.toContain('25.0%');
   });
 
-  it("prints today's form as the engine reads it, with the percent unit", () => {
-    expect(
-      textOf(<TodayStrip form={form(25.4, true)} planned={[]} today="2026-03-03" />)
-    ).toContain('25%');
-  });
-
-  it('prints absolute form with no unit, and a dash for a day with none', () => {
-    const absolute = textOf(<TodayStrip form={form(20, false)} planned={[]} today="2026-03-03" />);
-    expect(absolute).toContain('20');
-    expect(absolute).not.toContain('20%');
-    expect(
-      textOf(<TodayStrip form={form(null, true)} planned={[]} today="2026-03-03" />)
-    ).toContain('–');
+  it('prints absolute form with no unit', () => {
+    const absolute = { ...PERCENT_WELLNESS, form: [20, 25, null], formAsPercent: false };
+    const text = textOf(<FormNow data={absolute} />);
+    expect(text).toContain('25.0');
+    expect(text).not.toContain('25.0%');
   });
 });

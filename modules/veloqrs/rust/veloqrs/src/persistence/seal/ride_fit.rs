@@ -1,0 +1,161 @@
+//! A standard FIT file built from a ride's stored rows.
+//!
+//! A ride that keeps no original is held only as decoded rows, which nothing
+//! but this engine reads. [`activity_fit`] writes those rows through the
+//! engine's FIT writer, so the pack also carries a file other software opens.
+//!
+//! The file is an export. A restore reads `streams.bin` and never this file:
+//! FIT stores altitude in 0.2 m steps where the rows hold 0.1 m, and carries no
+//! census row.
+
+use super::ride_bytes::{PackedRide, StreamRow};
+use crate::fit_recording::{FfiRecordingFit, FfiRecordingLap, FfiRecordingStreams};
+use crate::persistence::codec;
+use crate::persistence::intervals::{FfiIntervalKind, parse_activity_intervals};
+
+/// The stored series named `kind`, one entry per sample.
+fn series(streams: &[StreamRow], kind: &str) -> Vec<Option<f64>> {
+    streams
+        .iter()
+        .find(|s| s.kind == kind)
+        .and_then(|s| codec::decode_series(&s.data))
+        .unwrap_or_default()
+}
+
+/// Seconds after the start of each sample, and the points when the ride has a
+/// track. The track's own count sets the number of samples; a ride with no
+/// track takes its count from the stored time index.
+fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crate::GpsPoint>)> {
+    let points = ride
+        .track
+        .as_ref()
+        .and_then(|t| codec::deserialize_points(&t.track_data).ok())
+        .unwrap_or_default();
+    let times: Option<Vec<f64>> = ride
+        .time_stream
+        .as_ref()
+        .and_then(|t| codec::deserialize::<Vec<u32>>(&t.times).ok())
+        .map(|t| t.into_iter().map(f64::from).collect::<Vec<f64>>())
+        .filter(|t| !t.is_empty());
+    let from_series: Vec<f64> = series(streams, "time")
+        .into_iter()
+        .map(|t| t.unwrap_or(f64::NAN))
+        .collect();
+    if !points.is_empty() {
+        let time = times
+            .filter(|t| t.len() == points.len())
+            .unwrap_or_else(|| (0..points.len()).map(|i| i as f64).collect());
+        return Some((time, points));
+    }
+    let time = times.or_else(|| (!from_series.is_empty()).then_some(from_series))?;
+    Some((time, Vec::new()))
+}
+
+/// A distance that accumulates: a sample with no reading keeps the last one.
+fn held(mut distance: Vec<f64>) -> Vec<f64> {
+    let mut last = 0.0;
+    for d in &mut distance {
+        if d.is_finite() {
+            last = *d;
+        } else {
+            *d = last;
+        }
+    }
+    distance
+}
+
+fn laps(ride: &PackedRide, streams: &FfiRecordingStreams) -> Vec<FfiRecordingLap> {
+    let Some(body) = ride
+        .interval_body
+        .as_deref()
+        .and_then(parse_activity_intervals)
+    else {
+        return Vec::new();
+    };
+    let found: Vec<_> = body
+        .intervals
+        .iter()
+        .filter(|i| i.kind == FfiIntervalKind::Lap)
+        .collect();
+    if found.len() < 2 {
+        return Vec::new();
+    }
+    let mut moving = 0.0;
+    let mut out = Vec::with_capacity(found.len());
+    for lap in found {
+        let (Some(start), Some(end)) = (lap.start_time, lap.end_time) else {
+            return Vec::new();
+        };
+        moving += lap.moving_time.unwrap_or(end - start);
+        out.push(FfiRecordingLap {
+            start_time: start,
+            end_time: end,
+            moving_end_time: moving,
+            distance: lap.distance.unwrap_or(0.0),
+            avg_speed: lap.average_speed.unwrap_or(0.0),
+            avg_heartrate: lap.average_heartrate,
+            avg_power: lap.average_watts,
+            avg_cadence: None,
+        });
+    }
+    let last = streams.time.last().copied().unwrap_or(0.0);
+    if out.iter().any(|l| l.end_time > last + 1.0) {
+        return Vec::new();
+    }
+    out
+}
+
+/// The FIT file for a ride's rows, or `None` when the rows hold no start or no
+/// samples to write.
+#[must_use]
+pub fn activity_fit(ride: &PackedRide) -> Option<Vec<u8>> {
+    activity_recording(ride).map(|recording| recording.to_fit())
+}
+
+/// A ride's rows as the recording the FIT writer takes, or `None` when the rows
+/// hold no start or no samples to write. The seal and the export both write
+/// their file from this, so the two cannot disagree on what a ride holds.
+#[must_use]
+pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
+    let start = ride.activity.as_ref().and_then(|a| a.start_date)?;
+    let sport = ride.activity.as_ref().map(|a| a.sport_type.clone())?;
+    let (time, points) = clock(ride, &ride.streams)?;
+    let count = time.len();
+    let column = |kind: &str, zero_for_none: bool| -> Vec<f64> {
+        series(&ride.streams, kind)
+            .into_iter()
+            .take(count)
+            .map(|v| v.unwrap_or(if zero_for_none { 0.0 } else { f64::NAN }))
+            .collect()
+    };
+    let altitude = if points.iter().any(|p| p.elevation.is_some()) {
+        points
+            .iter()
+            .map(|p| p.elevation.unwrap_or(f64::NAN))
+            .collect()
+    } else {
+        column("altitude", false)
+    };
+    let streams = FfiRecordingStreams {
+        latitude: points.iter().map(|p| p.latitude).collect(),
+        longitude: points.iter().map(|p| p.longitude).collect(),
+        altitude,
+        heartrate: column("heartrate", true),
+        power: series(&ride.streams, "watts")
+            .into_iter()
+            .take(count)
+            .collect(),
+        cadence: column("cadence", true),
+        speed: column("velocity_smooth", true),
+        distance: held(column("distance", false)),
+        time,
+    };
+    let laps = laps(ride, &streams);
+    Some(FfiRecordingFit {
+        activity_type: sport,
+        start_unix_millis: start as f64 * 1000.0,
+        streams,
+        laps,
+        paused_seconds: 0.0,
+    })
+}

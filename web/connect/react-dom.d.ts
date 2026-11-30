@@ -10,3 +10,9 @@ declare module 'react-dom/client' {
 
   export function createRoot(container: Element | DocumentFragment): Root;
 }
+
+declare module 'react-dom/server' {
+  import type { ReactNode } from 'react';
+
+  export function renderToStaticMarkup(children: ReactNode): string;
+}

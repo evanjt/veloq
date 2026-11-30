@@ -88,8 +88,8 @@ figure.calendar .day.active {
 }
 
 figure.chart svg:focus-visible {
-  outline: var(--stroke-2) solid var(--primary);
-  outline-offset: var(--stroke-2);
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 figure.chart .grid line {
@@ -148,8 +148,8 @@ figure.chart .legend {
 
 figure.chart .swatch {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: 0.625rem;
+  height: 0.625rem;
   margin-right: var(--space-xs-plus);
   border-radius: var(--web-radius-sm);
 }

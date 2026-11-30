@@ -192,6 +192,10 @@ impl PullStore for MemoryStore {
         }
     }
 
+    fn delete_setting(&self, key: &str) {
+        self.settings.lock().unwrap().remove(key);
+    }
+
     fn completed(&self, ids: &[i64]) -> HashSet<i64> {
         let held = self.held.lock().unwrap();
         ids.iter().copied().filter(|id| held.contains(id)).collect()
@@ -756,6 +760,79 @@ fn a_ride_that_never_downloads_is_given_up_after_a_bounded_number_of_passes() {
     failing.assert_calls(SKIPS_TO_GIVE_UP as usize);
 }
 
+/// Scenario: one ride's download fails on three passes, then Garmin serves
+/// it, and the athlete retries the given-up rides.
+///
+/// Expected behaviour: progress reports the ride as given up, the retry
+/// clears it and the checkpoints, and the next pass stores the ride once.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_given_up_ride_is_counted_and_a_retry_stores_it_once_garmin_serves_it() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[]);
+    garmin.lists("2026-09-01", "2026-09-24", &[31]);
+    garmin.lists_history(&[(31, "2026-09-10")]);
+    let mut failing = refuses_download(&garmin, 31);
+    garmin.lists_nothing_else();
+    let store = MemoryStore::default();
+
+    for _ in 0..SKIPS_TO_GIVE_UP {
+        assert_eq!(progress(&store).given_up, 0);
+        run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    }
+    assert_eq!(progress(&store).given_up, 1);
+    assert_eq!(report(&PullState::Done, &progress(&store)).given_up, 1);
+
+    failing.delete();
+    garmin.serves(31);
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    assert_eq!(store.ingested(), Vec::<i64>::new(), "given up, not tried");
+
+    clear_given_up(&store);
+    assert_eq!(progress(&store).given_up, 0);
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    assert_eq!(store.ingested(), vec![31]);
+    assert_eq!(progress(&store).given_up, 0);
+}
+
+/// Scenario: a ride is given up and another has failed once.
+///
+/// Expected behaviour: the retry clears only the given-up one, keeps the
+/// other's pass count and the stored count, and re-opens the walk.
+#[test]
+fn clearing_given_up_rides_keeps_the_count_of_those_still_being_tried() {
+    let store = MemoryStore::default();
+    store.set_setting(SKIPPED, &format!("5={SKIPS_TO_GIVE_UP},6=1"));
+    store.set_setting(STORED, "12");
+    store.set_setting(WATERMARK, "2026-10-25");
+    store.set_setting(CURSOR, "2026-01-01");
+    store.set_setting(FLOOR, "2025-01-01");
+    store.set_setting(BACKFILL_DONE, "1");
+    assert_eq!(progress(&store).given_up, 1);
+
+    clear_given_up(&store);
+
+    assert_eq!(read_skipped(&store), HashMap::from([(6, 1)]));
+    assert_eq!(progress(&store).given_up, 0);
+    assert_eq!(progress(&store).stored, 12);
+    assert_eq!(store.get(WATERMARK), None);
+    assert_eq!(store.get(BACKFILL_DONE), None);
+}
+
+/// Scenario: nothing is given up.
+///
+/// Expected behaviour: the retry changes nothing, so the checkpoints stay.
+#[test]
+fn clearing_with_nothing_given_up_leaves_the_checkpoints() {
+    let store = MemoryStore::with_backfill_done();
+    store.set_setting(WATERMARK, "2026-10-25");
+
+    clear_given_up(&store);
+
+    assert_eq!(store.get(WATERMARK).as_deref(), Some("2026-10-25"));
+    assert!(store.get(BACKFILL_DONE).is_some());
+}
+
 /// Scenario: a ride in the forward window fails to store.
 ///
 /// Expected behaviour: the watermark is not advanced past the window.
@@ -1036,4 +1113,70 @@ fn a_pull_asks_for_nothing_without_a_key_and_wakes_a_paused_pass() {
     CANCEL.store(false, Ordering::SeqCst);
     RESUME_NOW.store(false, Ordering::SeqCst);
     set_state(PullState::Idle);
+}
+
+/// Scenario: Garmin answers every download with a 503 for three passes, each
+/// of which halts after five failures, then recovers.
+///
+/// Expected behaviour: a halted pass does not count against the rides it did
+/// not get to try, so once Garmin recovers all five are stored and none is
+/// recorded as given up.
+#[test]
+fn an_outage_that_halts_each_pass_does_not_give_up_the_rides_it_hit() {
+    let garmin = Garmin::new();
+    let ids: Vec<i64> = (1..=5).collect();
+    garmin.lists("2026-09-25", "2026-10-25", &ids);
+    let mut outage = garmin.server.mock(|when, then| {
+        when.method(GET).path_matches("/download-service/");
+        then.status(503);
+    });
+    let store = MemoryStore::with_backfill_done();
+
+    for _ in 0..SKIPS_TO_GIVE_UP {
+        let ended = run(&garmin, &store, day(2026, 10, 25), &never());
+        assert_eq!(ended, Err(Halt::Unreachable));
+    }
+
+    outage.delete();
+    for id in &ids {
+        garmin.serves(*id);
+    }
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    assert_eq!(store.ingested(), ids);
+    assert!(read_skipped(&store).is_empty());
+}
+
+/// A pass thread that panics, or a thread the OS refuses, must not leave the
+/// lane marked running or the state reading Running for the rest of the process.
+#[test]
+fn a_pass_that_panics_frees_the_lane_and_stops_reading_as_running() {
+    let _serial = crate::test_globals::serial_global_state();
+    ACTIVE.store(false, Ordering::SeqCst);
+    set_state(PullState::Idle);
+
+    let held = Active::take().expect("the lane is free");
+    assert!(is_active());
+    assert!(Active::take().is_none(), "a second pass is refused");
+    drop(held);
+    assert!(!is_active());
+
+    set_state(PullState::Running);
+    let unwound = std::panic::catch_unwind(|| {
+        let _active = Active::take().expect("the lane is free");
+        panic!("pass failed");
+    });
+    assert!(unwound.is_err());
+    assert!(!is_active());
+    assert_eq!(state(), PullState::Idle);
+
+    set_state(PullState::Paused {
+        until: Utc::now() + Duration::minutes(5),
+    });
+    drop(Active::take().expect("the lane is free"));
+    assert_eq!(state(), PullState::Idle);
+
+    set_state(PullState::Done);
+    drop(Active::take().expect("the lane is free"));
+    assert_eq!(state(), PullState::Done);
 }

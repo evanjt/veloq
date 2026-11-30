@@ -7,6 +7,9 @@ mod accepted_bounds_dedup;
 #[path = "../apply_idempotency.rs"]
 mod apply_idempotency;
 
+#[path = "../apply_keeps_measures.rs"]
+mod apply_keeps_measures;
+
 #[path = "../apply_recounts_once.rs"]
 mod apply_recounts_once;
 

@@ -117,6 +117,12 @@ export interface SnapshotRequest {
   // A flat image saved under the terrain key with a downgrade marker.
   standIn?: boolean;
   _retryAttempt?: number;
+  /**
+   * A newer request for the same render, with different inputs, was accepted
+   * while this one was in flight. Its picture is drawn from stale inputs, so it
+   * is neither saved nor retried nor reported as a failure.
+   */
+  _superseded?: boolean;
   /** Epoch milliseconds the request entered the queue, for `snapshot.wait`. */
   _enqueuedAt?: number;
   /** Epoch milliseconds a worker took it, for `snapshot.render`. */

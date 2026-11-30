@@ -168,6 +168,11 @@ export class QueryClient {
 
   constructor(private readonly transport: Transport) {}
 
+  /** Whether the phone lists `method`: false until its hello is read. */
+  lists(method: string): boolean {
+    return this.transport.methods()?.includes(method) ?? false;
+  }
+
   /** Tell `listener` each write the phone answers or refuses, and each undo sent. */
   onWrite(listener: (event: WriteEvent) => void): () => void {
     this.writeListeners.add(listener);

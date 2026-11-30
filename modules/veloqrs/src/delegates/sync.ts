@@ -92,6 +92,15 @@ export function clearGarminKey(host: DelegateHost): void {
   host.write('clearGarminKey', () => host.engine.sync().clearGarminKey());
 }
 
+/** Retry the Garmin rides the pull gave up on: the next pass lists them again.
+ *  False when the engine is not open or no pass started, which it does not
+ *  while one runs. It refers to the athlete's tap, so it is not held and
+ *  replayed at open. */
+export function retryGarminGivenUp(host: DelegateHost): boolean {
+  if (!host.ready) return false;
+  return host.timed('retryGarminGivenUp', () => host.engine.sync().retryGarminGivenUp());
+}
+
 /** Pull Garmin's rides now: a paused pass goes on at once and a stopped one
  *  starts. False when the engine is not open or no pass is running after. It
  *  refers to the athlete's tap, so it is not held and replayed at open. */

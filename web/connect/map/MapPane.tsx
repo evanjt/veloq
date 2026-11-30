@@ -66,6 +66,10 @@ export interface MapPaneProps {
   /** Every pointer move over the map: what is under it and where, as `[lng, lat]`. */
   onMove?: (found: PickedFeature | null, at: [number, number]) => void;
   onClick?: (feature: PickedFeature) => void;
+  /** A double click on an interactive feature, which opens its page instead of zooming. */
+  onOpen?: (feature: PickedFeature) => void;
+  /** Enter pressed while the map has focus. */
+  onEnter?: () => void;
   /** A click on the map where no interactive feature lies, as `[lng, lat]`. */
   onPoint?: (at: [number, number]) => void;
   /** The elements drawn over the map, which a fit keeps clear of. */
@@ -429,6 +433,12 @@ export function MapPane(props: MapPaneProps) {
       if (found) latest.current.onClick?.(found);
       else latest.current.onPoint?.([event.lngLat.lng, event.lngLat.lat]);
     };
+    const open = (event: maplibregl.PointerEvent) => {
+      const found = pick(event.point);
+      if (!found) return;
+      event.preventDefault();
+      latest.current.onOpen?.(found);
+    };
     const leave = () => {
       if (hovered !== null) {
         hovered = null;
@@ -452,6 +462,7 @@ export function MapPane(props: MapPaneProps) {
     const drag = trackBox(element, map, (box) => latest.current.onBox?.(box));
     map.on('mousemove', move);
     map.on('click', click);
+    map.on('dblclick', open);
     map.getCanvas().addEventListener('mouseleave', leave);
     // The renderer follows every size at once. The request in force is framed again for a size
     // once it has held still, or what was fitted to the old size is cut off in the new one.
@@ -579,6 +590,10 @@ export function MapPane(props: MapPaneProps) {
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           latest.current.onEscape?.();
+          return;
+        }
+        if (event.key === 'Enter') {
+          latest.current.onEnter?.();
           return;
         }
         if (event.key === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {

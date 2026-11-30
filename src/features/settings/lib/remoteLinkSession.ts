@@ -1,8 +1,11 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Platform } from 'react-native';
 import { DisconnectReason, remote } from 'veloqrs';
+import { i18n } from '@/i18n';
+import { confirmAction } from '@/shared/ui/dialog';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { experimentalOn } from './experimental';
+import { answerNextGarminRequest } from './garminLinkRequests';
 import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLink';
 
 /** The link relay's rooms. Its worker shares the auth host and keeps nothing. */
@@ -66,7 +69,49 @@ remote.setDeviceName(
     : ''
 );
 
-link.subscribe(({ connected, rooms }) => useRemoteLinkStatus.setState({ connected, rooms }));
+/** How often a connected browser's waiting Garmin request is looked for. */
+const PHONE_REQUEST_POLL_MS = 500;
+
+/** Ask the athlete to allow a key from a linked browser. A dismissal is a refusal. */
+function allowGarminKey(browser: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    confirmAction({
+      title: i18n.t('remoteLink.garminAllowTitle', { name: browser }),
+      message: i18n.t('remoteLink.garminAllowMessage'),
+      confirmLabel: i18n.t('remoteLink.garminAllow'),
+      cancelLabel: i18n.t('remoteLink.garminRefuse'),
+      required: true,
+      onConfirm: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
+}
+
+let phonePoll: ReturnType<typeof setInterval> | null = null;
+let answering = false;
+
+function pollPhoneRequests(connected: number): void {
+  if (connected === 0) {
+    if (phonePoll !== null) clearInterval(phonePoll);
+    phonePoll = null;
+    return;
+  }
+  if (phonePoll !== null) return;
+  phonePoll = setInterval(() => {
+    if (answering) return;
+    answering = true;
+    answerNextGarminRequest({ engine: remote, allow: allowGarminKey })
+      .catch(() => {})
+      .finally(() => {
+        answering = false;
+      });
+  }, PHONE_REQUEST_POLL_MS);
+}
+
+link.subscribe(({ connected, rooms }) => {
+  useRemoteLinkStatus.setState({ connected, rooms });
+  pollPhoneRequests(connected);
+});
 
 function readLinked(): void {
   useRemoteLinkStatus.setState({ linked: remote.listLinkedDevices().length });

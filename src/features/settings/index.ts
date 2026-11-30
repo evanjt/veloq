@@ -75,6 +75,7 @@ export {
   ActivityHistoryRow,
   BackgroundJobsActivityBar,
   BackgroundJobsHeaderItem,
+  BackupHistoryScreen,
   BackupSection,
   CutoverStatus,
   DataAttribution,

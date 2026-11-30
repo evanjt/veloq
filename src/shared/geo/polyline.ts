@@ -1,11 +1,9 @@
 /**
- * Polyline encoding/decoding utilities
+ * Coordinate utilities
  *
- * Handles Google Polyline encoding format used by intervals.icu API.
- * Provides coordinate conversion and bounding box calculation.
+ * Provides coordinate format detection and conversion, and bounding box calculation.
  */
 
-import polyline from '@mapbox/polyline';
 import type { LatLng } from 'veloqrs';
 
 import type { LatLngShort } from '@/shared/geo/distance';
@@ -17,29 +15,6 @@ import type { LatLngShort } from '@/shared/geo/distance';
  * carrying elevation, and a coordinate list reaches TypeScript through it.
  */
 export type { LatLng };
-
-/**
- * Decode Google Polyline encoded string to coordinate array.
- *
- * Polyline encoding is a lossy compression algorithm for coordinate arrays.
- * Used by intervals.icu API to efficiently transmit GPS track data.
- * Returns an empty array if decoding fails.
- *
- * ```ts
- * decodePolyline("_p~iF~ps|U_ulLnnqC"); // [{lat: 39.0, lng: -105.0}, ...]
- * ```
- */
-export function decodePolyline(encoded: string): LatLng[] {
-  try {
-    const decoded = polyline.decode(encoded);
-    return decoded.map(([lat, lng]) => ({
-      latitude: lat,
-      longitude: lng,
-    }));
-  } catch {
-    return [];
-  }
-}
 
 /**
  * Calculate bounding box for a set of coordinates.

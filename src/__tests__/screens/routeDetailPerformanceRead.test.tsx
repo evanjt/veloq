@@ -504,7 +504,7 @@ describe('route page below the chart', () => {
       /^Jan 15, 2024 – May 28, 2026$/
     );
     const stats = peek.getByTestId('route-detail-stats');
-    expect(stats).toHaveTextContent(/^1\.9 mi·maps\.activitiesCount·routes\.prTime$/);
+    expect(stats).toHaveTextContent(/^1\.9 mi·maps\.activitiesCount·sections\.bestValue$/);
     expect(peek.queryByTestId('section-calendar')).toBeNull();
   });
 

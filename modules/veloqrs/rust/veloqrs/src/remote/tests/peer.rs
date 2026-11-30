@@ -787,7 +787,7 @@ fn an_outbox_behind_a_channel_that_never_drains_stays_within_sixteen_replies() {
     for id in 1..=16u64 {
         assert!(asks.submit(&pool, channel, Some(id), &blob(id, SIZE, "noise")));
     }
-    let queued = |outbox: &Outbox| outbox.frames.iter().filter(|(_, _, last)| *last).count();
+    let queued = |outbox: &Outbox| outbox.frames.iter().filter(|(_, _, last, _)| *last).count();
     for _ in 0..4000 {
         if queued(&outbox) == 16 {
             break;
@@ -827,12 +827,79 @@ fn an_outbox_behind_a_channel_that_never_drains_stays_within_sixteen_replies() {
 fn the_outbox_reports_each_reply_it_drops_unwritten() {
     let channel = some_channel();
     let mut outbox = Outbox::default();
-    outbox.push_in(channel, &echo_reply(1), 3);
-    outbox.push_in(channel, &echo_reply(2), 3);
+    outbox.push_answer(channel, &Answer::Text(echo_reply(1)), 3);
+    outbox.push_answer(channel, &Answer::Text(echo_reply(2)), 3);
     outbox.push(channel, &announcement(7));
     outbox.drop_reply(1);
     assert_eq!(outbox.take_released(), 1);
     assert_eq!(outbox.take_released(), 0);
+}
+
+/// Scenario: a browser sends a request the phone refuses, then withdraws it
+/// while the refusal is still queued. Expected behaviour: no worker took the
+/// ask, so no ask slot is released by the refusal leaving the queue.
+#[test]
+fn a_refusal_dropped_unwritten_releases_no_ask_slot() {
+    let channel = some_channel();
+    let mut outbox = Outbox::default();
+    assert!(outbox.push_refusal(
+        channel,
+        &protocol::refused(5),
+        protocol::MIN_PROTOCOL_VERSION
+    ));
+    outbox.drop_reply(5);
+    assert_eq!(outbox.take_released(), 0);
+    assert!(outbox.push_refusal(
+        channel,
+        &protocol::refused(6),
+        protocol::MIN_PROTOCOL_VERSION
+    ));
+    outbox.clear();
+    assert_eq!(outbox.take_released(), 0);
+}
+
+/// Scenario: a browser sends asks past the limit and never reads. Expected
+/// behaviour: the busy frames queued stay under a fixed cap and the push that
+/// would pass it reports overflow, so the connection can end.
+#[test]
+fn busy_frames_behind_a_channel_that_never_drains_report_overflow() {
+    let channel = some_channel();
+    let mut outbox = Outbox::default();
+    let mut overflowed = false;
+    for id in 0..200_000u64 {
+        if !outbox.push(channel, &protocol::busy(Some(id))) {
+            overflowed = true;
+            break;
+        }
+    }
+    assert!(overflowed, "the queue grew without bound");
+    assert!(
+        outbox.queued_bytes() <= 1024 * 1024,
+        "{}",
+        outbox.queued_bytes()
+    );
+}
+
+/// Scenario: refusals queue without being read. Expected behaviour: they
+/// share the cap with busy frames.
+#[test]
+fn refusals_behind_a_channel_that_never_drains_report_overflow() {
+    let channel = some_channel();
+    let mut outbox = Outbox::default();
+    let mut overflowed = false;
+    for id in 0..200_000u64 {
+        let refused = protocol::refused(id);
+        if !outbox.push_refusal(channel, &refused, protocol::MIN_PROTOCOL_VERSION) {
+            overflowed = true;
+            break;
+        }
+    }
+    assert!(overflowed, "the queue grew without bound");
+    assert!(
+        outbox.queued_bytes() <= 1024 * 1024,
+        "{}",
+        outbox.queued_bytes()
+    );
 }
 
 fn echo_reply(id: u64) -> String {

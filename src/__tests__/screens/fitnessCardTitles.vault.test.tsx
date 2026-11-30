@@ -61,10 +61,6 @@ jest.mock('@/features/wellness', () => ({
   ...jest.requireActual('@/features/wellness'),
   WellnessTrendsChart: () => null,
 }));
-jest.mock('@/features/fitness/hooks', () => ({
-  ...jest.requireActual('@/features/fitness/hooks'),
-  useAthleteSummary: () => ({ data: undefined, isLoading: false }),
-}));
 
 const totals = (count: number, hours: number) => ({
   count,

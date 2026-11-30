@@ -8,41 +8,15 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { IndexRange } from '../charts/scale';
-import { distanceUnit, distanceValue, km, metresOfDistance } from '../format';
+import { distanceUnit, km } from '../format';
 import type { QueryClient } from '../query';
 import { createAsk, indexAtDistance, keepsEnough, moved, type Handle } from '../sectionBounds';
-import { Button, TextField } from '../ui';
+import { Button, Card, TextField } from '../ui';
+import { DistanceField } from './DistanceField';
 import { useBatch } from '../useBatch';
 
 /** The range as the span helpers take it. */
 const spanOf = (range: IndexRange) => ({ start: range.from, end: range.to });
-
-/** The distance field a handle is typed into: what it shows, and what committing it does. */
-function DistanceField(props: {
-  label: string;
-  metres: number | undefined;
-  onCommit: (metres: number) => void;
-}) {
-  const shown = props.metres === undefined ? '' : distanceValue(props.metres);
-  const [typed, setTyped] = useState<string | null>(null);
-  const commit = () => {
-    const value = Number.parseFloat((typed ?? '').replace(',', '.'));
-    setTyped(null);
-    if (Number.isFinite(value)) props.onCommit(metresOfDistance(value));
-  };
-  return (
-    <TextField
-      label={props.label}
-      inputMode="decimal"
-      value={typed ?? shown}
-      onChange={setTyped}
-      onBlur={() => typed !== null && commit()}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') commit();
-      }}
-    />
-  );
-}
 
 export function CreateSectionPanel(props: {
   /** The activity the section is cut from. */
@@ -101,11 +75,7 @@ export function CreateSectionPanel(props: {
   }
 
   return (
-    <section
-      id="create-section"
-      className="ui-card"
-      aria-label={t('connectPage.activity.createSection')}
-    >
+    <Card id="create-section" label={t('connectPage.activity.createSection')}>
       <h2 className="panel-title">{t('connectPage.activity.createSection')}</h2>
       <p className="meta">{t('connectPage.activity.createHint')}</p>
       <div className="create-fields">
@@ -119,14 +89,14 @@ export function CreateSectionPanel(props: {
           metres={distance[range.to]}
           onCommit={(metres) => put('end', metres)}
         />
-        <TextField
-          label={t('connectPage.routes.name')}
-          value={name}
-          onChange={setName}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') void save();
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
           }}
-        />
+        >
+          <TextField label={t('connectPage.routes.name')} value={name} onChange={setName} />
+        </form>
         <p className="create-length">
           <span className="meta">{t('connectPage.routes.sortDistance')}</span>{' '}
           <output id="create-length">{km(long)}</output>
@@ -148,6 +118,6 @@ export function CreateSectionPanel(props: {
         </Button>
         <Button onClick={props.onClose}>{t('connectPage.sections.cancel')}</Button>
       </div>
-    </section>
+    </Card>
   );
 }

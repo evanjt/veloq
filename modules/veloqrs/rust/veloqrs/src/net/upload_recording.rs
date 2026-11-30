@@ -101,9 +101,11 @@ pub(crate) trait Uplink {
     /// Post a manual entry's body.
     fn send_manual(&self, ride: &FfiRecordingEntry, body: ManualActivityBody) -> FfiCallOutcome;
     /// Set the effort on the activity the upload created.
-    fn send_rpe(&self, intervals_id: &str, rpe: u32) -> FfiCallOutcome;
-    /// Read the activity an upload created back off intervals.icu.
-    fn read_back(&self, intervals_id: &str) -> FfiCallOutcome;
+    /// `athlete` is the ride's owner, refused when another account is signed in.
+    fn send_rpe(&self, athlete: Option<&str>, intervals_id: &str, rpe: u32) -> FfiCallOutcome;
+    /// Read the activity an upload created back off intervals.icu, for the
+    /// ride's owner `athlete`.
+    fn read_back(&self, athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome;
     /// Look on intervals.icu for the activity an earlier attempt at the ride
     /// may have created. `Ok` with an id is that activity, `Ok` with none says
     /// the server holds none, and anything else is no answer.
@@ -146,15 +148,17 @@ impl Uplink for Live {
         ))
     }
 
-    fn send_rpe(&self, intervals_id: &str, rpe: u32) -> FfiCallOutcome {
+    fn send_rpe(&self, athlete: Option<&str>, intervals_id: &str, rpe: u32) -> FfiCallOutcome {
         crate::runtime::block_on(crate::objects::sync::send_activity_rpe(
+            athlete.map(str::to_string),
             intervals_id.to_string(),
             rpe,
         ))
     }
 
-    fn read_back(&self, intervals_id: &str) -> FfiCallOutcome {
+    fn read_back(&self, athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome {
         crate::runtime::block_on(crate::objects::sync::read_back_activity(
+            athlete.map(str::to_string),
             intervals_id.to_string(),
         ))
     }
@@ -474,9 +478,14 @@ fn under<R>(install: u64, f: impl FnOnce(&mut PersistentEngine) -> R) -> Option<
 
 /// Apply one transition under the install, and answer whether it was written.
 fn moved(install: u64, id: &str, transition: UploadTransition, now_ms: i64) -> bool {
-    under(install, |e| e.transition_recording(id, &transition, now_ms))
-        .and_then(Result::ok)
-        .is_some_and(|answer| answer.applied)
+    match under(install, |e| e.transition_recording(id, &transition, now_ms)) {
+        Some(Ok(answer)) => answer.applied,
+        Some(Err(err)) => {
+            log::warn!("veloqrs: [upload] could not record a transition for {id}: {err}");
+            false
+        }
+        None => false,
+    }
 }
 
 /// Hold every ride that is not the signed-in athlete's, this one included.
@@ -558,25 +567,33 @@ fn upload_ride_under(
             None => return missing("Manual entry body missing on device"),
         }
     } else {
-        if ride.kind == GARMIN_KIND {
-            if !stage_original(install, &ride) {
-                return missing("FIT file missing on device");
-            }
-        } else if !fit_on_disk(&ride) {
+        if ride.kind != GARMIN_KIND && !fit_on_disk(&ride) {
             return missing("FIT file missing on device");
         }
         None
     };
-    let _staged = (ride.kind == GARMIN_KIND).then(|| StagedFit(ride.fit_path.clone()));
 
     // A refused begin means the ride is not pending, or another run has it:
-    // sending now would upload one ride twice.
+    // sending now would upload one ride twice. A Garmin ride's file is the
+    // running run's to write and delete, so it is staged only by the run that
+    // began.
     let Some(flight) = Flight::begin(install, id, now_ms) else {
         return if manual {
             join_or_read(install, id)
         } else {
             FfiUploadResult::bare(O::NotStarted)
         };
+    };
+    let _staged = if ride.kind == GARMIN_KIND {
+        let staged = StagedFit(ride.fit_path.clone());
+        if !stage_original(install, &ride) {
+            let result = missing("FIT file missing on device");
+            flight.land(&result);
+            return result;
+        }
+        Some(staged)
+    } else {
+        None
     };
     let ride = with_strength_description(install, ride);
     let result = send_and_settle(install, &ride, manual_body, uplink, now_ms);
@@ -590,32 +607,66 @@ fn upload_ride_under(
 /// Saving a ride wakes the schedule, which usually begins it before the review
 /// save asks, and the athlete is owed that run's outcome rather than being told
 /// nothing started.
-static IN_FLIGHT: LazyLock<Mutex<HashMap<String, Vec<mpsc::Sender<FfiUploadResult>>>>> =
+static IN_FLIGHT: LazyLock<Mutex<HashMap<String, Run>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn in_flight() -> std::sync::MutexGuard<'static, HashMap<String, Vec<mpsc::Sender<FfiUploadResult>>>>
-{
+/// One run's entry: whoever waits on it, and the token that tells it from a
+/// later run of the same ride.
+struct Run {
+    generation: u64,
+    waiters: Vec<mpsc::Sender<FfiUploadResult>>,
+}
+
+static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn in_flight() -> std::sync::MutexGuard<'static, HashMap<String, Run>> {
     IN_FLIGHT.lock_recover()
 }
 
 /// One run's hold on a ride between its begin and its outcome. Dropped without
 /// landing, a panic among them, it lets its waiters go with nothing to tell.
-struct Flight(String);
+struct Flight {
+    id: String,
+    generation: u64,
+}
 
 impl Flight {
     /// Begin the ride, and mark it in flight in the same step, so a manual call
-    /// refused by this begin always finds the run it was refused for.
+    /// refused by this begin always finds the run it was refused for. A ride
+    /// with a live entry is never begun again, whatever its row says.
     fn begin(install: u64, id: &str, now_ms: &dyn Fn() -> i64) -> Option<Self> {
         let mut flights = in_flight();
-        if !moved(install, id, UploadTransition::Begin, now_ms()) {
+        if flights.contains_key(id) || !moved(install, id, UploadTransition::Begin, now_ms()) {
             return None;
         }
-        flights.insert(id.to_string(), Vec::new());
-        Some(Self(id.to_string()))
+        let generation = NEXT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        flights.insert(
+            id.to_string(),
+            Run {
+                generation,
+                waiters: Vec::new(),
+            },
+        );
+        Some(Self {
+            id: id.to_string(),
+            generation,
+        })
+    }
+
+    /// Remove this run's own entry, and nobody else's.
+    fn leave(&self) -> Vec<mpsc::Sender<FfiUploadResult>> {
+        let mut flights = in_flight();
+        match flights.get(&self.id) {
+            Some(run) if run.generation == self.generation => flights
+                .remove(&self.id)
+                .map(|run| run.waiters)
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
     }
 
     fn land(self, result: &FfiUploadResult) {
-        for waiter in in_flight().remove(&self.0).unwrap_or_default() {
+        for waiter in self.leave() {
             let _ = waiter.send(result.clone());
         }
     }
@@ -623,7 +674,7 @@ impl Flight {
 
 impl Drop for Flight {
     fn drop(&mut self) {
-        in_flight().remove(&self.0);
+        self.leave();
     }
 }
 
@@ -631,9 +682,9 @@ impl Drop for Flight {
 /// it, what the row says: a ride already uploaded answers so, and anything else
 /// was not started by this call.
 fn join_or_read(install: u64, id: &str) -> FfiUploadResult {
-    let joined = in_flight().get_mut(id).map(|waiters| {
+    let joined = in_flight().get_mut(id).map(|run| {
         let (tx, rx) = mpsc::channel();
-        waiters.push(tx);
+        run.waiters.push(tx);
         rx
     });
     if let Some(rx) = joined {
@@ -671,12 +722,13 @@ fn with_strength_description(install: u64, mut ride: FfiRecordingEntry) -> FfiRe
             .flatten()
             .as_deref()
             != Some("0");
-        Some((session, summary))
+        let unit = e.athlete_weight_unit().ok()?;
+        Some((session, summary, unit))
     })
     .flatten();
-    if let Some((session, summary)) = found {
+    if let Some((session, summary, unit)) = found {
         ride.notes =
-            crate::strength::summary::description(&session, summary, ride.notes.as_deref());
+            crate::strength::summary::description(&session, summary, ride.notes.as_deref(), unit);
     }
     ride
 }
@@ -898,7 +950,11 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, intervals_id: &str, upl
     // failure leaves the ride owing it, and the sweep retries this request
     // alone: sending the file again would make a second activity.
     if let Some(rpe) = ride.rpe.filter(|_| !ride.rpe_sent) {
-        if uplink.send_rpe(intervals_id, rpe).kind == FfiCallKind::Ok {
+        if uplink
+            .send_rpe(ride.athlete_id.as_deref(), intervals_id, rpe)
+            .kind
+            == FfiCallKind::Ok
+        {
             under(install, |e| e.set_recording_rpe_sent(&ride.id));
         } else {
             log::warn!(
@@ -966,12 +1022,11 @@ pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
     let install = crate::persistence::engine_install();
     let mut owed = false;
     let mut changed = reconcile_landed(install, &mut owed);
+    // Read once: the requests below go under the credential held, so only that
+    // athlete's rides are asked about, and with nobody signed in there is
+    // nothing to ask with.
     if let Some(athlete) = uplink.signed_in() {
         changed |= offer_garmin_originals(install, &athlete, now_ms(), &mut owed);
-    }
-    // Both requests go under the credential held, so only that athlete's rides
-    // are asked about, and with nobody signed in there is nothing to ask with.
-    if let Some(athlete) = uplink.signed_in() {
         changed |= send_owed_efforts(install, &athlete, uplink, &mut owed);
         changed |= confirm_landed(install, &athlete, uplink, now_ms, &mut owed);
     }
@@ -1097,7 +1152,11 @@ fn send_owed_efforts(install: u64, athlete: &str, uplink: &dyn Uplink, owed: &mu
         else {
             continue;
         };
-        if uplink.send_rpe(intervals_id, rpe).kind != FfiCallKind::Ok {
+        if uplink
+            .send_rpe(ride.athlete_id.as_deref(), intervals_id, rpe)
+            .kind
+            != FfiCallKind::Ok
+        {
             *owed = true;
             log::warn!(
                 "veloqrs: [upload] could not set the effort of {}, the next sweep retries it",
@@ -1138,7 +1197,7 @@ fn confirm_landed(
         let Some(intervals_id) = ride.intervals_activity_id.as_deref() else {
             continue;
         };
-        match read_back_verdict(&uplink.read_back(intervals_id)) {
+        match read_back_verdict(&uplink.read_back(Some(athlete), intervals_id)) {
             ReadBack::Present if ride.rpe.is_some() && !ride.rpe_sent => {}
             ReadBack::Present => changed |= delete_confirmed(install, &ride.id, athlete),
             ReadBack::Gone => {

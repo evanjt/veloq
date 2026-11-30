@@ -1463,10 +1463,12 @@ pub static SYNC_SERVICE: LazyLock<SyncService> = LazyLock::new(|| {
 /// The connection came back. Pushed from the FFI on the online edge.
 ///
 /// The one place work the connection cost is asked again: the syncs and
-/// windows the service keeps, and the GPS track pass.
+/// windows the service keeps, the GPS track pass and a series pass the
+/// connection cut short.
 pub(crate) fn reconnected() {
     SYNC_SERVICE.reconnected();
     crate::objects::gps_pass::reconnected();
+    crate::net::stream_backfill::reconnected();
 }
 
 /// The short wait after a first transient failure has passed.
@@ -2491,9 +2493,18 @@ async fn landed_activity_job(
 
 /// Set the effort the athlete gave an uploaded ride, as its `icu_rpe`. It names
 /// the activity the upload created, so a failure never sends the file again.
-pub(crate) async fn send_activity_rpe(intervals_id: String, rpe: u32) -> FfiCallOutcome {
-    run_write(move |session| async move { activity_rpe_job(&session, intervals_id, rpe).await })
-        .await
+///
+/// `expected_athlete_id` is the athlete the ride belongs to: another account's
+/// credential never sets its effort.
+pub(crate) async fn send_activity_rpe(
+    expected_athlete_id: Option<String>,
+    intervals_id: String,
+    rpe: u32,
+) -> FfiCallOutcome {
+    run_write_for(expected_athlete_id, move |session| async move {
+        activity_rpe_job(&session, intervals_id, rpe).await
+    })
+    .await
 }
 
 /// Set the effort, the work behind [`send_activity_rpe`].
@@ -2517,11 +2528,15 @@ async fn activity_rpe_job(
 /// present, `Http` with 404 means gone, and everything else means unknown,
 /// which is not an answer and must not be treated as one.
 ///
-/// It goes through `run_write` for the credential handling rather than for the
-/// verb: a confirmation refused for a dead credential parks the service exactly
-/// as a refused upload does.
-pub(crate) async fn read_back_activity(intervals_id: String) -> FfiCallOutcome {
-    run_write(move |session| async move {
+/// It goes through `run_write_for` for the credential handling rather than for
+/// the verb: a confirmation refused for a dead credential parks the service
+/// exactly as a refused upload does, and one asked for another athlete than the
+/// one signed in is refused before any request leaves.
+pub(crate) async fn read_back_activity(
+    expected_athlete_id: Option<String>,
+    intervals_id: String,
+) -> FfiCallOutcome {
+    run_write_for(expected_athlete_id, move |session| async move {
         // Paced as backfill, but the recording waits on it to be deleted, so
         // it is the athlete's request and the budget always lets it go.
         session
@@ -2806,10 +2821,11 @@ pub(crate) async fn perform_sync_from<S: Source>(
     let today = chrono::Local::now().date_naive();
     let stored_wellness = stored_wellness_dates(today);
     let answered = answered_wellness(athlete_id);
-    let whole_year = wellness_oldest(&stored_wellness, answered, None, today);
+    let (whole_year, whole_year_answering) =
+        wellness_request(&stored_wellness, answered, None, today, force);
     let wellness_ahead = whole_year <= today - chrono::Duration::days(WELLNESS_DAYS);
     if wellness_ahead {
-        let answering = answered_after(&stored_wellness, answered, whole_year, today);
+        let answering = whole_year_answering;
         step!(
             FfiSyncStep::Wellness,
             sync_wellness(install, source, whole_year, Some(answering)).await
@@ -2830,8 +2846,13 @@ pub(crate) async fn perform_sync_from<S: Source>(
     let plan = owed_activity_windows(athlete_id, census_succeeded).await;
     let windows = &plan.windows;
     if !wellness_ahead {
-        let oldest = wellness_oldest(&stored_wellness, answered, plan.owed_from.as_deref(), today);
-        let answering = answered_after(&stored_wellness, answered, oldest, today);
+        let (oldest, answering) = wellness_request(
+            &stored_wellness,
+            answered,
+            plan.owed_from.as_deref(),
+            today,
+            force,
+        );
         step!(
             FfiSyncStep::Wellness,
             sync_wellness(install, source, oldest, Some(answering)).await
@@ -4924,6 +4945,24 @@ fn wellness_oldest(
     }
 }
 
+/// The oldest day to ask wellness from and the run that request answers.
+///
+/// A forced sync ignores the recorded run: upstream can fill a day after it
+/// answered empty for it, and the run would otherwise hold that day as asked
+/// for ever. The request then starts at the first day no stored row covers,
+/// and the run it records replaces the old one.
+fn wellness_request(
+    stored: &BTreeSet<chrono::NaiveDate>,
+    answered: Option<AnsweredDays>,
+    owed_from: Option<&str>,
+    today: chrono::NaiveDate,
+    force: bool,
+) -> (chrono::NaiveDate, AnsweredDays) {
+    let answered = answered.filter(|_| !force);
+    let oldest = wellness_oldest(stored, answered, owed_from, today);
+    (oldest, answered_after(stored, answered, oldest, today))
+}
+
 /// The days of the trailing year the device holds wellness for, read off the
 /// write lock. Empty when the read fails, which asks the whole year again
 /// rather than trusting rows nothing could see.
@@ -5262,6 +5301,13 @@ impl SyncManager {
     /// one starts. Returns whether a pass is running afterwards.
     fn pull_garmin_now(&self) -> bool {
         crate::net::garmin::pull::pull_now(crate::persistence::engine_install())
+    }
+
+    /// Retry the Garmin rides the pull gave up on: they are listed and tried
+    /// again by a new pass. Returns whether a pass started, which it does not
+    /// while one runs.
+    fn retry_garmin_given_up(&self) -> bool {
+        crate::net::garmin::pull::retry_given_up(crate::persistence::engine_install())
     }
 
     /// Import the FIT files at `path`: a file, a directory, a zip or a zip of
@@ -9136,6 +9182,45 @@ mod tests {
             "the events were: {:?}",
             recorder.events()
         );
+    }
+
+    /// Scenario: the recorded run covers the year, and a day inside it has no
+    /// stored row because upstream was empty for it when answered.
+    ///
+    /// Expected behaviour: an unforced sync asks the fortnight, a forced one
+    /// asks from the first unstored day and records the run again.
+    #[test]
+    fn force_ignores_the_answered_wellness_run() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 30).unwrap();
+        let year = today - chrono::Duration::days(WELLNESS_DAYS);
+        let stored: BTreeSet<_> = year
+            .iter_days()
+            .skip(1)
+            .take_while(|day| *day <= today)
+            .collect();
+        let answered = Some(AnsweredDays {
+            from: year,
+            through: today,
+        });
+
+        let (quiet, _) = wellness_request(&stored, answered, None, today, false);
+        assert_eq!(quiet, today - chrono::Duration::days(WELLNESS_REFRESH_DAYS));
+
+        let (forced, run) = wellness_request(&stored, answered, None, today, true);
+        assert_eq!(forced, year);
+        assert_eq!(
+            run,
+            AnsweredDays {
+                from: year,
+                through: today
+            }
+        );
+
+        let gap = year + chrono::Duration::days(40);
+        let mut holed: BTreeSet<_> = stored.iter().copied().filter(|d| *d != gap).collect();
+        holed.insert(year);
+        let (forced, _) = wellness_request(&holed, answered, None, today, true);
+        assert_eq!(forced, gap);
     }
 
     #[test]
@@ -13381,6 +13466,30 @@ mod write_auth_tests {
         restore_service();
     }
 
+    /// Scenario: the account changes between the upload and its follow-ups.
+    /// Expected behaviour: the read-back and the effort for the other athlete's
+    /// ride are refused before any request leaves.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_read_back_or_effort_for_another_athlete_is_refused_before_it_is_sent() {
+        let _guard = serial_global_state();
+        let server = MockServer::start();
+        let any = server.mock(|when, then| {
+            when.any_request();
+            then.status(200).json_body(serde_json::json!({"id": "x"}));
+        });
+        aim_service_at(&server);
+
+        let read = futures::executor::block_on(read_back_activity(Some("i2".into()), "a9".into()));
+        let effort =
+            futures::executor::block_on(send_activity_rpe(Some("i2".into()), "a9".into(), 7));
+
+        assert_eq!(read.kind, FfiCallKind::OtherAthlete);
+        assert_eq!(effort.kind, FfiCallKind::OtherAthlete);
+        any.assert_calls(0);
+        restore_service();
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_post_for_the_held_athlete_or_an_unstamped_ride_is_not_refused() {
@@ -13405,7 +13514,7 @@ mod write_auth_tests {
         aim_service_at(&server);
 
         let outcome =
-            off_the_runtime(|| futures::executor::block_on(read_back_activity("a9".into())));
+            off_the_runtime(|| futures::executor::block_on(read_back_activity(None, "a9".into())));
 
         assert_eq!(outcome.kind, FfiCallKind::Unauthorized);
         profile.assert();
@@ -13490,7 +13599,7 @@ mod write_auth_tests {
         aim_service_at(&server);
 
         let outcome =
-            off_the_runtime(|| futures::executor::block_on(read_back_activity("a9".into())));
+            off_the_runtime(|| futures::executor::block_on(read_back_activity(None, "a9".into())));
 
         assert_eq!(outcome.kind, FfiCallKind::Unauthorized);
         profile.assert();

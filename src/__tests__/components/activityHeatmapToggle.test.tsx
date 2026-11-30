@@ -76,6 +76,7 @@ function section(options: { hidden: boolean; withTrack?: boolean; onToggle?: () 
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
       onExportGpx={() => {}}
+      onExportFit={() => {}}
       heatmapHidden={options.hidden}
       onToggleHeatmapHidden={options.onToggle ?? (() => {})}
     />

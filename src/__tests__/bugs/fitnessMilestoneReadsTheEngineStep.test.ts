@@ -80,6 +80,15 @@ describe('generateFitnessMilestoneInsights', () => {
     expect(generateFitnessMilestoneInsights({}, pace({}), null, NOW, t)).toHaveLength(0);
   });
 
+  it('holds back a gain the engine arrow reads as flat, however large the percentage', () => {
+    const flat = pace({ gainPercent: 1.4, deltaSeconds: 2, glyph: '→' });
+
+    expect(generateFitnessMilestoneInsights({}, flat, null, NOW, t)).toHaveLength(0);
+    expect(
+      generateFitnessMilestoneInsights({}, { ...flat, glyph: '↑' }, null, NOW, t)
+    ).toHaveLength(1);
+  });
+
   it('paces the swim trend in the unit the engine measured it in', () => {
     const insight = generateFitnessMilestoneInsights(
       {},

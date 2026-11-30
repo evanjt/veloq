@@ -1619,8 +1619,11 @@ fn run_cutover_claimed_with(
     // twenty lines up already uses. A worker that hangs rather than dies never
     // closes its channel, and an unbounded read here held `CUTOVER_RUNNING` for
     // the life of the process, so every later launch was refused its cutover.
+    // The caller applies this run's result, after the wait has returned, so no
+    // worker apply can overtake a checkpoint and there is nothing to seal.
+    let unsealed = super::SectionDetectionProgress::new();
     let waited = wait_for_cutover_detect(&*handle, wait_limit, |checkpoint| {
-        crate::objects::detection::persist_checkpoint(install, checkpoint)
+        crate::objects::detection::persist_checkpoint(install, &unsealed, checkpoint)
     });
     // The detect may have regrouped and committed the groups on its own
     // connection, and it leaves the adopt to the caller it hands its result

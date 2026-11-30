@@ -502,6 +502,19 @@ fn serves_load(body: &Value) -> bool {
     body.get("icu_training_load").is_some_and(Value::is_number)
 }
 
+/// The mark a stored body gives its row: Veloq's when the body carries the
+/// mark, intervals.icu's when it serves a load without it, none otherwise.
+pub(crate) fn mark_of_body(raw: Option<&str>) -> Option<&'static str> {
+    let body = serde_json::from_str::<Value>(raw?).ok()?;
+    if body.get("metrics_source").and_then(Value::as_str) == Some(SOURCE_VELOQ) {
+        Some(SOURCE_VELOQ)
+    } else if serves_load(&body) {
+        Some(SOURCE_INTERVALS)
+    } else {
+        None
+    }
+}
+
 impl PersistentEngine {
     /// Work out a stored activity's load, intensity, normalised power, zone
     /// times, efficiency factor and decoupling from its streams and the

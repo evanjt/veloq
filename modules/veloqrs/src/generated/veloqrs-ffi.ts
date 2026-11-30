@@ -839,12 +839,6 @@ interface NativeModuleInterface {
     nowWallSeconds: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
-  ubrn_uniffi_veloqrs_fn_method_fitnessmanager_get_weekly_summaries(
-    uniffiSelf: bigint,
-    weekStarts: Uint8Array,
-    weekLengthSecs: number,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_fitnessmanager_get_wellness_days(
     uniffiSelf: bigint,
     oldest: Uint8Array,
@@ -1107,6 +1101,21 @@ interface NativeModuleInterface {
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_remotemanager_pairing_request(
     uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_remotemanager_phone_answer(
+    uniffiSelf: bigint,
+    id: number,
+    answer: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
+  ubrn_uniffi_veloqrs_fn_method_remotemanager_phone_request(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_remotemanager_phone_secret(
+    uniffiSelf: bigint,
+    id: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_remotemanager_recent_writes(
@@ -1476,12 +1485,14 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
-  ubrn_uniffi_veloqrs_fn_method_settingsmanager_build_gpx_file(
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_build_activity_fit_file(
     uniffiSelf: bigint,
-    name: Uint8Array,
-    sport: Uint8Array,
-    time: Uint8Array,
-    points: Uint8Array,
+    activityId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_build_activity_gpx_file(
+    uniffiSelf: bigint,
+    activityId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_build_route_fit_course(
@@ -1808,6 +1819,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     activityId: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_retry_garmin_given_up(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
   ubrn_uniffi_veloqrs_fn_method_syncmanager_search_remote_activities(
     uniffiSelf: bigint,
     query: Uint8Array,
@@ -2162,7 +2177,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_power_curve(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_startup_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_summary_card_data(): number;
-  ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_weekly_summaries(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_wellness_days(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_wellness_sparklines(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_zone_distribution(): number;
@@ -2214,6 +2228,9 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_linked_rooms(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_list_linked_devices(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_pairing_request(): number;
+  ubrn_uniffi_veloqrs_checksum_method_remotemanager_phone_answer(): number;
+  ubrn_uniffi_veloqrs_checksum_method_remotemanager_phone_request(): number;
+  ubrn_uniffi_veloqrs_checksum_method_remotemanager_phone_secret(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_recent_writes(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_remove_linked_device(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_rename_linked_device(): number;
@@ -2283,7 +2300,8 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_constructor_settingsmanager_new(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_background_jobs_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_screen_data(): number;
-  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_gpx_file(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_activity_fit_file(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_activity_gpx_file(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_route_fit_course(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_route_gpx_file(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_section_fit_course(): number;
@@ -2350,6 +2368,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_now(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_range_coverage(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_ready_activity_bodies(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_retry_garmin_given_up(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_search_remote_activities(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_backfill_cap_lifted(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_credentials(): number;

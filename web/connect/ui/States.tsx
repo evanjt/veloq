@@ -1,13 +1,14 @@
 // The three non-data states a page shows: nothing to show, loading, and failed.
 // Each says what it is in words; the error is an alert with an optional retry.
 
+import { Skeleton as KitSkeleton } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 import { Button } from './Button';
 
 export function EmptyState(props: { title: string; detail?: string; action?: ReactNode }) {
   return (
-    <div className="ui-state" role="status">
+    <div data-kit="state" role="status">
       <strong>{props.title}</strong>
       {props.detail ? <p>{props.detail}</p> : null}
       {props.action}
@@ -17,9 +18,9 @@ export function EmptyState(props: { title: string; detail?: string; action?: Rea
 
 export function Skeleton(props: { lines?: number; label: string }) {
   return (
-    <div className="ui-skeleton" role="status" aria-busy="true" aria-label={props.label}>
+    <div data-kit="skeleton" role="status" aria-busy="true" aria-label={props.label}>
       {Array.from({ length: props.lines ?? 3 }, (_, index) => (
-        <span key={index} aria-hidden="true" />
+        <KitSkeleton key={index} height="1em" aria-hidden="true" />
       ))}
     </div>
   );
@@ -32,7 +33,7 @@ export function ErrorState(props: {
   onRetry?: () => void;
 }) {
   return (
-    <div className="ui-state" data-tone="error" role="alert">
+    <div data-kit="state" data-tone="error" role="alert">
       <strong>
         <span aria-hidden="true">✕ </span>
         {props.title}

@@ -43,8 +43,8 @@
 }
 
 #settings-list a:focus-visible {
-  outline: var(--stroke-2) solid var(--colour-focus-ring);
-  outline-offset: -2px;
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset));
 }
 
 #settings-list a[aria-current='true'] {
@@ -120,7 +120,7 @@
   color: var(--colour-text-secondary);
 }
 
-.settings-source .ui-button {
+.settings-source button {
   margin-inline-start: var(--space-sm);
 }
 
@@ -154,8 +154,35 @@
   max-width: var(--web-layout-form-max);
 }
 
+@media (min-width: 1100px) {
+  .settings-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--web-layout-control-max));
+    column-gap: var(--space-xl);
+    align-items: start;
+  }
+
+  .settings-form > * {
+    grid-column: 1;
+  }
+
+  .settings-form > .note {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0;
+  }
+}
+
 @media (max-width: 720px) {
   .settings-page {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.settings-notice {
+  margin: var(--space-xs) 0 0;
+  color: var(--colour-error-text);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+  white-space: normal;
 }

@@ -9,7 +9,7 @@
 
 #fitness-page .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
   gap: var(--space-md);
 }
 
@@ -66,7 +66,7 @@
   display: flex;
   align-items: flex-end;
   gap: var(--stroke-1);
-  height: 140px;
+  height: 8.75rem;
 }
 
 #fitness-page .bars li {
@@ -84,7 +84,7 @@
 
 #fitness-page .zones li {
   display: grid;
-  grid-template-columns: 90px minmax(0, 1fr) 110px;
+  grid-template-columns: 5.625rem minmax(0, 1fr) 6.875rem;
   gap: var(--space-sm);
   align-items: center;
   margin: var(--space-xs) 0;
@@ -92,28 +92,16 @@
 
 #fitness-page .zones span:nth-child(2) {
   display: block;
-  height: 12px;
+  height: 0.75rem;
   background: var(--colour-chart-series);
 }
 
-#fitness-page [role='group'] button {
-  background: var(--card);
-  color: var(--text);
-  border: var(--stroke-1) solid var(--border);
-  border-radius: var(--web-radius-md);
-  padding: var(--space-xs) var(--space-sm-plus);
-}
-
-#fitness-page [role='group'] button[aria-pressed='true'] {
-  border-color: var(--primary);
-}
-
-#fitness-page .ui-table {
+:is(#fitness-page, #insights-page) .plain-table {
   width: 100%;
   border-collapse: collapse;
 }
 
-#fitness-page .ui-table :is(th, td) {
+:is(#fitness-page, #insights-page) .plain-table :is(th, td) {
   text-align: left;
   padding: var(--space-xs) var(--space-sm);
   border-bottom: var(--stroke-1) solid var(--border);
@@ -170,8 +158,8 @@
 }
 
 #fitness-page .day {
-  width: 10px;
-  height: 10px;
+  width: 0.625rem;
+  height: 0.625rem;
   padding: 0;
   border: 0;
   border-radius: var(--web-radius-sm);
@@ -201,7 +189,7 @@
   background: var(--colour-chart-series);
 }
 
-#fitness-page .ui-table th button {
+#fitness-page .plain-table th button {
   background: none;
   border: 0;
   color: inherit;
@@ -229,17 +217,6 @@
 #insights-page .readout {
   color: var(--text-muted);
   margin: var(--space-xs) 0 0;
-}
-
-#insights-page .ui-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-#insights-page .ui-table :is(th, td) {
-  text-align: left;
-  padding: var(--space-xs) var(--space-sm);
-  border-bottom: var(--stroke-1) solid var(--border);
 }
 
 #insights-page tbody tr {
@@ -276,21 +253,17 @@
   margin: var(--space-md) 0;
 }
 
-#fitness-page .ui-card-header h2 {
-  margin: 0;
-}
-
 #insights-cards-anchor {
   scroll-margin-top: var(--space-lg);
 }
 
-/* The insights page: today beside the planned events, a card grid, and a drawer. */
+/* The insights page: links to the detail pages, a card grid beside a drawer, and the planned
+   events. */
 
-#insights-page .today-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+#insights-page .insight-links {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-md);
-  align-items: start;
   margin-bottom: var(--space-md);
 }
 
@@ -303,37 +276,52 @@
 }
 
 #insights-page .cards-row.with-drawer {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 28rem);
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
 }
 
+/* Each category is one full-width row of the page: its heading, then its own grid of cards. */
 #insights-page .insight-cards {
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
-/* Each category is a column of the grid: its heading, then its cards one under another. */
 #insights-page .insight-cards > section {
   min-width: 0;
 }
 
 #insights-page .insight-cards > section > h3 {
   margin: 0 0 var(--space-sm);
-  font-size: var(--web-type-heading-size);
-  line-height: var(--web-type-heading-line);
 }
 
+/* Cards are 17.5 to 22.5 rem wide. An empty track collapses, so a row starts at the left and
+   only the last row of a category can be short. */
 #insights-page .insight-cards ul {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 22.5rem));
+  justify-content: start;
   gap: var(--space-sm-plus);
-  margin: 0;
+  margin: 0 0 var(--space-md);
   padding: 0;
   list-style: none;
 }
 
+#insights-page .insight-cards li {
+  display: flex;
+  min-width: 0;
+}
+
+/* Positioned, so the title button's overlay covers this card alone. */
 #insights-page .insight-cards article {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   border-radius: var(--web-radius-md);
   font-size: var(--web-type-body-size);
   line-height: var(--web-type-body-line);
+}
+
+#insights-page .insight-cards article:hover {
+  border-color: var(--primary);
 }
 
 #insights-page .insight-cards article[data-open] {
@@ -368,7 +356,7 @@
 
 #insights-page .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
   gap: var(--space-sm);
   margin: 0;
 }
@@ -384,17 +372,40 @@
   font-variant-numeric: tabular-nums;
 }
 
-#insights-page .tables {
+@media (max-width: 900px) {
+  #insights-page .cards-row.with-drawer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The overview: the timeline stack takes eight of twelve columns and the rail four, side by
+   side once the page is wide enough, one column under it. */
+#fitness-page .fitness-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   align-items: start;
+  max-width: 125rem;
+}
+
+#fitness-page .fitness-timeline,
+#fitness-page .fitness-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
   min-width: 0;
 }
 
-@media (max-width: 900px) {
-  #insights-page .today-row,
-  #insights-page .cards-row.with-drawer {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 1200px) {
+  #fitness-page .fitness-overview {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  #fitness-page .fitness-timeline {
+    grid-column: span 8;
+  }
+
+  #fitness-page .fitness-rail {
+    grid-column: span 4;
   }
 }

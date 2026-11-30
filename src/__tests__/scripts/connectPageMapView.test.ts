@@ -26,6 +26,8 @@ import {
   selectionRef,
   toggleFamily,
   monthMarks,
+  timelineDay,
+  timelineIndex,
   within,
   type LineFeature,
   type MapActivity,
@@ -335,5 +337,22 @@ describe('the distance bands', () => {
     expect(isMetricSetting('"imperial"')).toBe(false);
     expect(isMetricSetting('metric')).toBe(true);
     expect(isMetricSetting(null)).toBe(true);
+  });
+});
+
+describe('the timeline days', () => {
+  const FIRST = Date.UTC(2026, 6, 1, 20) / 1000;
+
+  it('gives each index back as the same index from its day, whatever hour the first activity starts', () => {
+    for (let index = 0; index <= 120; index++) {
+      expect(timelineIndex(FIRST, timelineDay(FIRST, index))).toBe(index);
+    }
+  });
+
+  it('counts whole days from the first day, not from the first activity', () => {
+    expect(timelineDay(FIRST, 0)).toBe('2026-07-01');
+    expect(timelineDay(FIRST, 10)).toBe('2026-07-11');
+    expect(timelineIndex(FIRST, '2026-07-01')).toBe(0);
+    expect(timelineIndex(FIRST, '2026-07-11')).toBe(10);
   });
 });

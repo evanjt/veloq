@@ -41,7 +41,7 @@ async function openSectionEditor(page: ConnectPage): Promise<void> {
     TIMEOUT_MS
   );
   await page.evaluate(`location.hash = '#/section/section-0'`);
-  await page.until(`document.querySelector('#section-body .section-name') !== null`, TIMEOUT_MS);
+  await page.until(`document.querySelector('#detail-header .section-name') !== null`, TIMEOUT_MS);
   await page.evaluate(
     `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click()`
   );

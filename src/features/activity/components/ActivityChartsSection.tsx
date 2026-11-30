@@ -151,6 +151,7 @@ interface ActivityChartsSectionProps {
   onInteractionChange: (isInteracting: boolean) => void;
   /** Takes the export button, which the share sheet points at on iPad. */
   onExportGpx: (anchor: React.RefObject<ViewInstance | null>) => void;
+  onExportFit: (anchor: React.RefObject<ViewInstance | null>) => void;
   /** Whether the athlete hid this activity from the heatmap, from the detail screen read */
   heatmapHidden: boolean;
   /** Hides the activity from the heatmap, or shows it again */
@@ -191,6 +192,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   onPointSelect,
   onInteractionChange,
   onExportGpx,
+  onExportFit,
   heatmapHidden,
   onToggleHeatmapHidden,
 }: ActivityChartsSectionProps) {
@@ -199,6 +201,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   const sport = toActivityType(activity.sportType);
   const { getPageMetrics } = useFFITimer();
   const exportAnchor = useRef<ViewInstance>(null);
+  const fitExportAnchor = useRef<ViewInstance>(null);
 
   // Chart state
   const [selectedCharts, setSelectedCharts] = useState<ChartTypeId[]>([]);
@@ -544,6 +547,20 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 onPress={() => onExportGpx(exportAnchor)}
                 loading={gpxExporting}
                 label={t('export.gpx')}
+                icon={{ chrome: 'share' }}
+              />
+            )}
+
+            {/* Export FIT button */}
+            {coordinates.length > 0 && (
+              <Button
+                ref={fitExportAnchor}
+                testID="activity-export-fit"
+                variant="secondary"
+                style={styles.exportGpxButton}
+                onPress={() => onExportFit(fitExportAnchor)}
+                loading={gpxExporting}
+                label={t('export.fit')}
                 icon={{ chrome: 'share' }}
               />
             )}

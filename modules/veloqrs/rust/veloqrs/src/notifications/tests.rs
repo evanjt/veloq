@@ -1522,6 +1522,53 @@ mod fitness_milestone {
         assert_eq!(fitness_milestone_pooled(&engine.db, "next-day"), None);
     }
 
+    /// Scenario: two rides on the day eFTP steps from 250 W to 256 W.
+    ///
+    /// Expected behaviour: only the earlier ride carries the milestone.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn only_the_earliest_ride_of_the_crossing_day_carries_the_ftp_step() {
+        let engine = engine_with_rides(&[
+            ("later", "Ride", RIDE_DATE + 7_200),
+            ("earlier", "Ride", RIDE_DATE + 3_600),
+        ]);
+        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
+
+        assert!(fitness_milestone_pooled(&engine.db, "earlier").is_some());
+        assert_eq!(fitness_milestone_pooled(&engine.db, "later"), None);
+    }
+
+    /// Scenario: a ride and a run on the crossing day, the run earlier.
+    ///
+    /// Expected behaviour: the run does not take the ride's milestone.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_earlier_activity_of_another_family_does_not_take_the_ftp_step() {
+        let engine = engine_with_rides(&[
+            ("run", "Run", RIDE_DATE + 1_800),
+            ("ride", "Ride", RIDE_DATE + 3_600),
+        ]);
+        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
+
+        assert!(fitness_milestone_pooled(&engine.db, "ride").is_some());
+    }
+
+    /// Expected behaviour: of two runs on the day of an improving snapshot,
+    /// only the earlier carries the pace step.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn only_the_earliest_run_of_the_snapshot_day_carries_the_pace_step() {
+        let engine = engine_with_rides(&[
+            ("later", "Run", RIDE_DATE + 7_200),
+            ("earlier", "Run", RIDE_DATE + 3_600),
+        ]);
+        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
+        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
+
+        assert!(fitness_milestone_pooled(&engine.db, "earlier").is_some());
+        assert_eq!(fitness_milestone_pooled(&engine.db, "later"), None);
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_rise_under_the_step_is_not_a_milestone() {
@@ -1635,6 +1682,27 @@ mod fitness_milestone {
             crate::notifications::notification_for(&highlight, "Pool Swim", &super::english()).body,
             "Pace improved 4s/100yd - Pool Swim"
         );
+    }
+
+    /// Scenario: critical speed rose 4.00 to 4.03 m/s, about 0.75 %, under the
+    /// trend table's three seconds a kilometre.
+    ///
+    /// Expected behaviour: the arrow reads flat, so no pace milestone is
+    /// pushed; a swim at the same relative gain likewise.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_gain_inside_the_trend_deadband_is_not_a_pace_milestone() {
+        let engine = engine_with_rides(&[
+            ("run", "Run", RIDE_DATE + 3_600),
+            ("swim", "Swim", RIDE_DATE + 3_600),
+        ]);
+        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
+        engine.save_pace_snapshot("Run", 4.03, None, None, RIDE_DATE + 1_800, 42);
+        engine.save_pace_snapshot("Swim", 1.00, None, None, RIDE_DATE - 7 * DAY, 42);
+        engine.save_pace_snapshot("Swim", 1.0075, None, None, RIDE_DATE + 1_800, 42);
+
+        assert_eq!(fitness_milestone_pooled(&engine.db, "run"), None);
+        assert_eq!(fitness_milestone_pooled(&engine.db, "swim"), None);
     }
 
     #[test]

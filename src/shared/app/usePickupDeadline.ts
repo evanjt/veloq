@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 
+import { createAwakeClock } from './awakeClock';
 import { useSyncDateRange } from './SyncDateRangeStore';
 import { PICKUP_DEADLINE_MS } from './extendedFetch';
+
+/** How often the awake budget is read; far shorter than the deadline. */
+const SAMPLE_MS = 1_000;
 
 export function usePickupDeadline(): void {
   const expirePickup = useSyncDateRange((state) => state.expirePickup);
@@ -10,8 +14,12 @@ export function usePickupDeadline(): void {
 
   useEffect(() => {
     if (phase !== 'awaitingPickup') return undefined;
-    const remaining = Math.max(0, PICKUP_DEADLINE_MS - (Date.now() - since));
-    const timer = setTimeout(expirePickup, remaining);
-    return () => clearTimeout(timer);
+    // Awake time, so an iOS suspension does not expire a pickup that was never given its wait.
+    const awake = createAwakeClock(SAMPLE_MS);
+    const deadline = awake() + PICKUP_DEADLINE_MS;
+    const timer = setInterval(() => {
+      if (awake() >= deadline) expirePickup();
+    }, SAMPLE_MS);
+    return () => clearInterval(timer);
   }, [expirePickup, phase, since]);
 }

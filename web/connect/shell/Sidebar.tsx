@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { NAV, type NavKey } from '../pages';
 import { RailGlyph } from '../RailGlyph';
-import { Button } from '../ui';
+import { Button, NavLink } from '../ui';
 
 /** Where the browser keeps whether the sidebar is collapsed. */
 export const SIDEBAR_KEY = 'veloq-connect-sidebar';
@@ -86,15 +86,14 @@ export function Sidebar({
               const selected = entry.key === current;
               return (
                 <li key={entry.key}>
-                  <a
+                  <NavLink
                     href={entry.href}
-                    data-tab={entry.key}
-                    aria-current={selected ? 'page' : undefined}
+                    tab={entry.key}
+                    current={selected}
                     title={collapsed ? t(entry.title) : undefined}
-                  >
-                    <RailGlyph icon={entry.icon} selected={selected} />
-                    <span className="label">{t(entry.title)}</span>
-                  </a>
+                    icon={<RailGlyph icon={entry.icon} selected={selected} />}
+                    label={<span className="label">{t(entry.title)}</span>}
+                  />
                 </li>
               );
             })}

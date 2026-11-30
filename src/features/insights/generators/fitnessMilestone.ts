@@ -97,14 +97,13 @@ function addPaceMilestoneInsight(
   );
   const gainPercent = Math.round(pace.gainPercent);
   const declining = pace.latestPace < pace.previousPace;
-  const minPercent = declining
-    ? INSIGHTS_CONFIG.thresholds.minPaceDeclinePercent
-    : INSIGHTS_CONFIG.thresholds.minPaceChangePercent;
 
   if (
     Math.sign(pace.gainPercent) !== (declining ? -1 : 1) ||
     Math.sign(pace.deltaSeconds) !== (declining ? -1 : 1) ||
-    Math.abs(pace.gainPercent) < minPercent ||
+    (declining && Math.abs(pace.gainPercent) < INSIGHTS_CONFIG.thresholds.minPaceDeclinePercent) ||
+    // The engine's arrow is the one judge of a gain: flat is inside the trend table's deadband.
+    pace.glyph === '→' ||
     deltaSecs === 0 ||
     gainPercent === 0
   )
