@@ -375,7 +375,7 @@ jobs:
       # than its mtime, and the inode cache keeps that to one read per run.
       - name: Setup ccache
         if: steps.apk-cache.outputs.cache-hit != 'true'
-        uses: hendrikmuhs/ccache-action@dbeefd73e8e2ffc1bbc412570072735eb4db3607 # v1.2.25
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
           key: android-ndk-v4-${{ runner.os }}-${{ steps.native.outputs.ndk }}
           restore-keys: |
