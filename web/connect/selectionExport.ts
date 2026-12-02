@@ -12,7 +12,8 @@ import { zipOf, type ZipEntry } from './zip';
 export type SelectionKind = 'activity' | 'route' | 'section';
 export type SelectionFormat = 'gpx' | 'fit';
 
-export type SelectionRow = { id: string; label: string };
+/** A row to export. A row with no id has no file the phone can answer, so it is skipped. */
+export type SelectionRow = { id: string | null; label: string };
 
 /**
  * How many files went into the zip, the labels of the rows the phone answered with no file, and
@@ -112,6 +113,11 @@ export async function exportSelection(
   });
   for (const [index, row] of rows.entries()) {
     if (run.signal?.aborted) return stopped();
+    if (row.id === null) {
+      noFile.push(row.label);
+      run.onProgress?.(index + 1, rows.length);
+      continue;
+    }
     try {
       const file = await fileOf(queries, kind, format, row.id);
       if (file) entries.push({ name: uniqueName(file.name, taken), bytes: file.bytes });

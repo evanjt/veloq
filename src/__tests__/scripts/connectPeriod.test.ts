@@ -5,7 +5,15 @@
  * bounds are the epoch seconds of those whole local days, both ends inclusive.
  */
 
-import { boundsOf, daysOf, periodQuery, readPeriod, PRESETS } from '../../../web/connect/period';
+import {
+  boundsOf,
+  daysOf,
+  periodQuery,
+  readPeriod,
+  windowOf,
+  PRESETS,
+} from '../../../web/connect/period';
+import { strengthAsk } from '../../../web/connect/strengthView';
 import { parse, queryValue } from '../../../web/connect/router';
 import { feedQuery, readFeedQuery } from '../../../web/connect/table';
 
@@ -87,5 +95,43 @@ describe('period', () => {
     expect(daysOf({ kind: 'preset', id: 'last30Days' }, today)).toBe(30);
     expect(daysOf({ kind: 'custom', from: '2026-03-01', to: '2026-03-31' }, today)).toBe(31);
     expect(daysOf({ kind: 'preset', id: 'allTime' }, today)).toBeNull();
+  });
+
+  it('names the last day of a window only when it ends before today', () => {
+    expect(windowOf({ kind: 'custom', from: '2026-03-01', to: '2026-03-31' }, today)).toEqual({
+      days: 31,
+      endTs: secs(2026, 2, 31, 23, 59, 59),
+    });
+    expect(windowOf({ kind: 'custom', from: '2026-11-01', to: '2026-11-12' }, today)).toEqual({
+      days: 12,
+      endTs: null,
+    });
+    expect(
+      windowOf({ kind: 'custom', from: '2026-11-01', to: '2027-01-01' }, today).endTs
+    ).toBeNull();
+    expect(windowOf({ kind: 'preset', id: 'lastYear' }, today)).toEqual({
+      days: 365,
+      endTs: secs(2025, 11, 31, 23, 59, 59),
+    });
+    expect(windowOf({ kind: 'preset', id: 'last30Days' }, today)).toEqual({
+      days: 30,
+      endTs: null,
+    });
+    expect(windowOf({ kind: 'preset', id: 'allTime' }, today)).toEqual({ days: 0, endTs: null });
+    expect(windowOf(null, today)).toEqual({ days: 0, endTs: null });
+  });
+
+  it('reads the strength screen as of the last day of a range that ended before today', () => {
+    const now = secs(2026, 10, 12, 15, 30);
+    expect(
+      strengthAsk({ kind: 'custom', from: '2026-03-01', to: '2026-03-31' }, today, now)
+    ).toEqual({
+      nowWallSeconds: secs(2026, 2, 31, 23, 59, 59),
+      periodDays: 31,
+    });
+    expect(strengthAsk({ kind: 'preset', id: 'last30Days' }, today, now)).toEqual({
+      nowWallSeconds: now,
+      periodDays: 30,
+    });
   });
 });

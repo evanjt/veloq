@@ -163,6 +163,7 @@ export function CompareFigures(props: {
           actions={
             <>
               <SegmentedControl<CompareAxis>
+                hideLabel
                 label={t('connectPage.compare.axis')}
                 value={axis}
                 options={[
@@ -173,6 +174,7 @@ export function CompareFigures(props: {
               />
               {available.length > 1 ? (
                 <SegmentedControl<string>
+                  hideLabel
                   label={t('connectPage.compare.series.label')}
                   value={key ?? ''}
                   options={available.map((name) => ({

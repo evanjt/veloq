@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { curveAreaSvg, curveLineSvg } from '@/shared/charts/curvePath';
 import { bandSvgPath, polylineSvgPath } from '@/shared/charts/svgPath';
 
-import { Button, EmptyState } from '../ui';
+import { Button, Chip, ChipGroup, EmptyState } from '../ui';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
   TEXT_PX,
@@ -31,6 +31,7 @@ import {
   type IndexRange,
   type Trend,
 } from './scale';
+import { legendEntries, showsLegend } from './legend';
 import { Readout, Tooltip } from './Tooltip';
 import { useBrush } from './useBrush';
 import { useMeasure, useWidth } from './useSize';
@@ -38,6 +39,8 @@ import { useMeasure, useWidth } from './useSize';
 export type Kind = 'line' | 'area' | 'bar' | 'stacked' | 'scatter';
 
 export type Series = {
+  /** What the series stands for, when it stands for one thing: an attempt's activity. Written on its line. */
+  id?: string;
   /** The legend entry and the readout's name for the series. */
   name: string;
   /** A CSS colour, normally one of the page's variables. */
@@ -153,7 +156,17 @@ function axisValues(kind: Kind, series: Series[], indexes: readonly number[]): n
 }
 
 export function Chart(props: ChartProps) {
-  const { kind, categories, series, format, label, empty, none } = props;
+  const { kind, categories, format, label, empty, none } = props;
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const entries = legendEntries({ series: props.series, steps: props.steps, bands: props.bands });
+  const toggle = (name: string) => {
+    const next = new Set(off);
+    if (!next.delete(name)) next.add(name);
+    setOff(next);
+  };
+  const series = props.series.filter((s) => !off.has(s.name));
+  const steps = props.steps && !off.has(props.steps.name) ? props.steps : undefined;
+  const bands = (props.bands ?? []).filter((b) => !off.has(b.name));
   const { t, i18n } = useTranslation();
   const ref = useRef<HTMLElement>(null);
   const width = useWidth(ref, props.width);
@@ -288,6 +301,20 @@ export function Chart(props: ChartProps) {
 
   return (
     <figure className="chart" ref={ref}>
+      {showsLegend(entries, kind === 'stacked') ? (
+        <ChipGroup label={t('connectPage.chart.legend')}>
+          {entries.map((entry) => (
+            <Chip
+              key={entry.name}
+              selected={!off.has(entry.name)}
+              onToggle={() => toggle(entry.name)}
+            >
+              <span className="swatch" style={{ background: entry.colour }} aria-hidden="true" />
+              {entry.name}
+            </Chip>
+          ))}
+        </ChipGroup>
+      ) : null}
       <svg
         width={width}
         height={height}
@@ -341,7 +368,7 @@ export function Chart(props: ChartProps) {
         />
         <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
         <g clipPath={`url(#${clip})`}>
-          {(props.bands ?? []).flatMap((b) => {
+          {bands.flatMap((b) => {
             const top = yOf(Math.min(b.to, axis.high), axis, box);
             const bottom = yOf(Math.max(b.from, axis.low), axis, box);
             return bottom > top
@@ -401,12 +428,12 @@ export function Chart(props: ChartProps) {
               />
             </>
           ) : null}
-          {props.steps && props.steps.points.length > 0 ? (
+          {steps && steps.points.length > 0 ? (
             <path
               className="mark-line mark-steps"
-              d={stepPath(props.steps.points, xScale, domain[1], axis, box)}
+              d={stepPath(steps.points, xScale, domain[1], axis, box)}
               fill="none"
-              stroke={props.steps.colour}
+              stroke={steps.colour}
             />
           ) : null}
           {kind === 'area'
@@ -423,7 +450,14 @@ export function Chart(props: ChartProps) {
                     ? polylineSvgPath(pts)
                     : (curveLineSvg(pts, 'monotone') ?? polylineSvgPath(pts));
                 return (
-                  <path key={s.name} className="mark-line" d={d} fill="none" stroke={s.colour} />
+                  <path
+                    key={s.id ?? s.name}
+                    className="mark-line"
+                    data-series={s.id}
+                    d={d}
+                    fill="none"
+                    stroke={s.colour}
+                  />
                 );
               })
             : null}
@@ -515,16 +549,6 @@ export function Chart(props: ChartProps) {
           />
         ) : null}
       </svg>
-      {series.length > 1 || kind === 'stacked' || props.steps ? (
-        <ul className="legend">
-          {[...series, ...(props.steps ? [props.steps] : [])].map((s) => (
-            <li key={s.name}>
-              <span className="swatch" style={{ background: s.colour }} />
-              {s.name}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       <Tooltip
         lines={tipLines}
         x={tipX}

@@ -78,6 +78,34 @@ export const compareColour = (at: number) => `line-${at % MAX_COMPARED}`;
 /** One compared id and the colour class its row, chart line and map track share. */
 export type Compared = { id: string; colour: string };
 
+/** The ids an `ids` query value names past the `max` a kind compares, which the page names as dropped. */
+export function droppedPast(value: string | null, max: number): string[] {
+  return (value ?? '')
+    .split(',')
+    .filter((part) => part !== '')
+    .slice(max);
+}
+
+/** The least a compared set holds; removing below it would leave nothing to compare. */
+export const MIN_COMPARED = 2;
+
+/**
+ * The set after `id` is taken out, with the elapsed seconds of the others kept at their places.
+ * A set at the least size is returned as it is.
+ */
+export function withoutCompared(
+  ids: readonly string[],
+  elapsed: readonly (number | null)[],
+  id: string
+): { ids: string[]; elapsed: (number | null)[] } {
+  const at = ids.indexOf(id);
+  if (at < 0 || ids.length <= MIN_COMPARED) return { ids: [...ids], elapsed: [...elapsed] };
+  return {
+    ids: ids.filter((_, place) => place !== at),
+    elapsed: elapsed.filter((_, place) => place !== at),
+  };
+}
+
 /** The ids past the tenth, which a set leaves out and the page names. */
 export const compareOverflow = (ids: readonly string[]): string[] => ids.slice(MAX_COMPARED);
 
@@ -85,6 +113,16 @@ export const compareOverflow = (ids: readonly string[]): string[] => ids.slice(M
 export function compareSet(ids: readonly string[]): Compared[] {
   if (ids.length < 2) return [];
   return ids.slice(0, MAX_COMPARED).map((id, at) => ({ id, colour: compareColour(at) }));
+}
+
+/**
+ * The colour class of `id` by its place in the selection, one or more: the chart
+ * line and the map track of an attempt share it, so a lone selected attempt has
+ * one colour in both. Null when the id is not among the first ten selected.
+ */
+export function attemptColour(id: string, selected: readonly string[]): string | null {
+  const at = selected.slice(0, MAX_COMPARED).indexOf(id);
+  return at < 0 ? null : compareColour(at);
 }
 
 /** An attempt on a route as the route's attempts answer lists it: its activity and its date in epoch seconds. */
@@ -274,10 +312,14 @@ export function compareRows(
   return rows.filter((row) => row.cells.some((cell) => cell.text !== null));
 }
 
-/** The address of the compare view for a set of ids, with the elapsed seconds of each when they are passes. */
+/**
+ * The address of the compare view for a set of ids, with the elapsed seconds of each when they are
+ * passes and the route the set was chosen on when there is one, so the page sits under it.
+ */
 export function compareHref(
   ids: readonly string[],
-  elapsed?: readonly (number | null)[]
+  elapsed?: readonly (number | null)[],
+  origin?: { route: string }
 ): string | null {
   const written = writeIds(ids.slice(0, MAX_COMPARED));
   if (written === null) return null;
@@ -288,7 +330,8 @@ export function compareHref(
           .map((value) => (value == null || !Number.isFinite(value) ? '' : String(value)))
           .join(',')}`
       : '';
-  return `#/compare?ids=${written}${times}`;
+  const from = origin ? `&from=${encodeURIComponent(`route:${origin.route}`)}` : '';
+  return `#/compare?ids=${written}${times}${from}`;
 }
 
 /** The elapsed seconds the address gives each of `count` ids, null where none is given. */

@@ -138,8 +138,8 @@
     "activity": {
       "compareLast": "Comparar con los tres últimos intentos de esta ruta",
       "compareClose": "Cerrar la comparación",
-      "compareNone": "No hay ningún intento previo en esta ruta con el que comparar.",
-      "compareFailed": "No se han podido leer los intentos de la ruta, así que no se ha comparado nada.",
+      "compareNone": "No hay ninguna actividad previa en esta ruta con la que comparar.",
+      "compareFailed": "No se han podido leer las actividades de la ruta, así que no se ha comparado nada.",
       "maxHr": "Frecuencia cardíaca máxima {{bpm}} lpm, de {{source}}",
       "group": {
         "heartRate": "Frecuencia cardíaca"
@@ -151,7 +151,7 @@
     "fitness": {
       "fitnessFatigue": "Forma física y fatiga",
       "restingHr": "Frecuencia cardíaca en reposo",
-      "noDecoupling": "No hay ninguna salida de media hora o más con potencia y frecuencia cardíaca en estos periodos.",
+      "noDecoupling": "No hay ninguna actividad de media hora o más con potencia y frecuencia cardíaca en estos periodos.",
       "heartRateZones": "Zonas de frecuencia cardíaca"
     },
     "settings": {
@@ -191,7 +191,7 @@
       "liftChanged": "Se cambió la marca de terreno de remonte",
       "liftGround": "Terreno de remonte",
       "unflagLift": "¿Quitar la marca de remonte?",
-      "unflagLiftBody": "El detector marcó esto como terreno de remonte. Quitar la marca no se puede deshacer.",
+      "unflagLiftBody": "Veloq marcó esto como terreno de remonte. Quitar la marca no se puede deshacer.",
       "boundsDiscardBody": "Los extremos que has movido no se han guardado.",
       "boundsDiscardTitle": "¿Descartar los nuevos extremos?",
       "boundsLaps_one": "Vueltas medidas de nuevo al guardar: {{count}}.",

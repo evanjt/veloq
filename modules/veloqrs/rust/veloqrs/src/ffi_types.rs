@@ -2153,6 +2153,14 @@ pub enum FfiGroupSort {
     Name,
 }
 
+impl FfiGroupSort {
+    /// Whether the order runs high to low when the query names no direction:
+    /// the biggest and longest first, the nearest and the first name first.
+    pub fn descending_by_default(self) -> bool {
+        matches!(self, Self::Activities | Self::Distance)
+    }
+}
+
 /// The order the sections list is in. `Signature` is the engine's
 /// interestingness percentile, pooled or within one sport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
@@ -2163,6 +2171,15 @@ pub enum FfiSectionSort {
     Visits,
     Distance,
     Name,
+}
+
+impl FfiSectionSort {
+    /// Whether the order runs high to low when the query names no direction:
+    /// the most visited, highest ranked and longest first, the nearest and the
+    /// first name first.
+    pub fn descending_by_default(self) -> bool {
+        matches!(self, Self::Signature | Self::Visits | Self::Distance)
+    }
 }
 
 /// The four kinds the sections list can hide, and the recent-record narrowing.
@@ -2201,9 +2218,17 @@ pub struct FfiRoutesScreenQuery {
     /// Unit: count.
     pub min_group_activity_count: u32,
     pub group_sort: FfiGroupSort,
+    /// Whether the group order runs high to low. `None` is the order's own
+    /// direction (`FfiGroupSort::descending_by_default`).
+    pub group_descending: Option<bool>,
     /// Case-insensitive substring of the group name. Empty matches everything.
     pub group_search: String,
     pub section_sort: FfiSectionSort,
+    /// Whether the section order runs high to low. `None` is the order's own
+    /// direction (`FfiSectionSort::descending_by_default`). A section with no
+    /// rank stays last in either direction, and a removed section follows every
+    /// shown one.
+    pub section_descending: Option<bool>,
     /// Case-insensitive substring of the section name. Empty matches everything.
     pub section_search: String,
     pub section_filters: FfiSectionFilters,
@@ -2219,6 +2244,39 @@ pub struct FfiRoutesScreenQuery {
     pub user_lng: f64,
 }
 
+impl FfiRoutesScreenQuery {
+    fn has_user_location(&self) -> bool {
+        self.user_lat.is_finite() && self.user_lng.is_finite()
+    }
+
+    /// The group order the read applies and whether it runs high to low.
+    /// `Nearby` with no place to measure from is the count order, as the list
+    /// always read it.
+    pub(crate) fn group_order(&self) -> (FfiGroupSort, bool) {
+        let sort = match self.group_sort {
+            FfiGroupSort::Nearby if !self.has_user_location() => FfiGroupSort::Activities,
+            sort => sort,
+        };
+        let descending = self
+            .group_descending
+            .unwrap_or_else(|| sort.descending_by_default());
+        (sort, descending)
+    }
+
+    /// The section order the read applies and whether it runs high to low.
+    /// `Nearby` with no place to measure from is the visit order.
+    pub(crate) fn section_order(&self) -> (FfiSectionSort, bool) {
+        let sort = match self.section_sort {
+            FfiSectionSort::Nearby if !self.has_user_location() => FfiSectionSort::Visits,
+            sort => sort,
+        };
+        let descending = self
+            .section_descending
+            .unwrap_or_else(|| sort.descending_by_default());
+        (sort, descending)
+    }
+}
+
 impl Default for FfiRoutesScreenQuery {
     /// The screen's own defaults: a page of fifty in the order the lists open
     /// in, nothing searched and nothing hidden.
@@ -2230,8 +2288,10 @@ impl Default for FfiRoutesScreenQuery {
             section_offset: 0,
             min_group_activity_count: 0,
             group_sort: FfiGroupSort::Activities,
+            group_descending: None,
             group_search: String::new(),
             section_sort: FfiSectionSort::Visits,
+            section_descending: None,
             section_search: String::new(),
             section_filters: FfiSectionFilters {
                 hide_custom: false,

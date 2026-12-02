@@ -24,7 +24,7 @@ const HANDLE_AREA_HEIGHT = spacing.md + spacing.xs + spacing.sm;
 export function MapSheetHandle({ sheetKey, drawn }: { sheetKey: string; drawn: boolean }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { stop, step, tapHandle } = useMapSheetStop(sheetKey);
+  const { stop, step, pressHandle, tapHandle } = useMapSheetStop(sheetKey);
   const palette = isDark ? darkColors : colors;
   const name = mapSheetStopName(stop);
   const stopValue =
@@ -46,6 +46,7 @@ export function MapSheetHandle({ sheetKey, drawn }: { sheetKey: string; drawn: b
     <PressTarget
       testID="map-sheet-handle"
       style={[styles.handleArea, !drawn && styles.undrawn]}
+      onPressIn={pressHandle}
       onPress={tapHandle}
       hitSlop={drawn ? slopToMinTapTarget(HANDLE_AREA_HEIGHT) : undefined}
       accessible

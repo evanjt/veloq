@@ -15173,12 +15173,34 @@
         "groupSort": {
           "$ref": "#/$defs/FfiGroupSort"
         },
+        "groupDescending": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the group order runs high to low. `None` is the order's own\ndirection (`FfiGroupSort::descending_by_default`)."
+        },
         "groupSearch": {
           "type": "string",
           "description": "Case-insensitive substring of the group name. Empty matches everything."
         },
         "sectionSort": {
           "$ref": "#/$defs/FfiSectionSort"
+        },
+        "sectionDescending": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the section order runs high to low. `None` is the order's own\ndirection (`FfiSectionSort::descending_by_default`). A section with no\nrank stays last in either direction, and a removed section follows every\nshown one."
         },
         "sectionSearch": {
           "type": "string",
@@ -15225,8 +15247,10 @@
         "sectionOffset",
         "minGroupActivityCount",
         "groupSort",
+        "groupDescending",
         "groupSearch",
         "sectionSort",
+        "sectionDescending",
         "sectionSearch",
         "sectionFilters",
         "groupSportType",

@@ -63,6 +63,7 @@ import {
   chartConfigsFor,
   CHART_CONFIGS,
 } from '@/features/activity/lib/chartConfig';
+import { engineLaneAverages } from '@/features/activity/lib/laneAverages';
 import { fullscreenPlotFrame } from '@/features/activity/lib/fullscreenPlotFrame';
 import {
   fullscreenPlotOrientation,
@@ -225,6 +226,8 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
     [activity, sport, summary?.cadenceUnit]
   );
 
+  const laneAverages = useMemo(() => engineLaneAverages(activity, summary), [activity, summary]);
+
   // The streams this activity has data for, with speed or pace as its sport reads it.
   const availableCharts = useMemo(
     () => (activity ? getAvailableCharts(streams || {}, sport, effectiveChartConfigs) : []),
@@ -379,6 +382,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                         <ActivityStreams
                           streams={streams}
                           elevationGain={activity.elevationGain}
+                          engineAverages={laneAverages}
                           selectedCharts={selectedCharts}
                           chartConfigs={effectiveChartConfigs}
                           onPointSelect={onPointSelect}
@@ -712,6 +716,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                   <ActivityStreams
                     streams={streams}
                     elevationGain={activity.elevationGain}
+                    engineAverages={laneAverages}
                     selectedCharts={selectedCharts}
                     chartConfigs={effectiveChartConfigs}
                     height={plotHeight}

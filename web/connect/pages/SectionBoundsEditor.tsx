@@ -204,6 +204,7 @@ export function useBoundsEditing(args: {
       ) : null}
       {extension.data ? (
         <SegmentedControl
+          hideLabel
           className="editor-choice"
           label={t('connectPage.sections.boundsShow')}
           value={mode}

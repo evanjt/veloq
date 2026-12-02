@@ -60,7 +60,6 @@
 
 [data-kit='table-bar'] [data-kit='chip'] {
   padding-inline: var(--space-sm);
-  border-radius: var(--web-radius-sm);
 }
 
 [data-kit='table-bulk'] {
@@ -178,10 +177,12 @@
 }
 
 /* A clipped cell takes the width the other columns leave it, so its text ends in an
-   ellipsis rather than widening the table past its pane. */
+   ellipsis rather than widening the table past its pane. It never goes below the name column,
+   so a name stays readable, and a table wider than its pane scrolls sideways. */
 [data-kit='table'] :is(th, td)[data-clip] {
   width: 100%;
   max-width: 0;
+  min-width: var(--web-layout-name-column);
   overflow: hidden;
   text-overflow: ellipsis;
 }

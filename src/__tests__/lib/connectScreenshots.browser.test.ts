@@ -205,6 +205,42 @@ describeWithChromium('the connect screenshot tool', () => {
     expect(violations.map((violation: { id: string }) => violation.id)).toContain('button-name');
   }, 120_000);
 
+  it('fails the run, by name, when a badge cuts its label short', async () => {
+    const scratch: Capture = {
+      hash: '#/feed',
+      ready: ROUTES.feed?.ready as string,
+      then: {
+        do: `(() => { const box = document.createElement('span'); box.setAttribute('data-kit', 'badge'); box.className = 'scratch-clipped'; box.textContent = 'Clipped status label far too long for its box'; box.style.cssText = 'display:inline-block;width:40px;white-space:nowrap;overflow:hidden'; document.querySelector('#feed-scroll').append(box); })()`,
+        until: `document.querySelector('.scratch-clipped') !== null`,
+      },
+    };
+    const report = await captureScreenshots({
+      out,
+      routes: ['scratch'],
+      captures: { scratch },
+      sizes: [{ width: 1280, height: 800 }],
+      chromium: chromium as string,
+    });
+    expect(report.failed.map((failure) => `${failure.name} ${failure.scheme}`)).toEqual([
+      'scratch light',
+      'scratch dark',
+    ]);
+    expect(report.failed[0]?.message).toContain('Clipped status label');
+    expect(exitStatus(report)).toBe(1);
+  }, 120_000);
+
+  it('keeps every badge whole on the recordings and activities tables at a large screen', async () => {
+    const report = await captureScreenshots({
+      out,
+      routes: ['recordings', 'feed'],
+      sizes: [{ width: 1440, height: 900 }],
+      chromium: chromium as string,
+    });
+    expect(report.failed.filter((failure) => failure.message.includes('cuts its label'))).toEqual(
+      []
+    );
+  }, 240_000);
+
   it.each([
     ['a console error', `console.error('scratch failure')`, 'scratch failure'],
     [

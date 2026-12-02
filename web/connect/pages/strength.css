@@ -38,6 +38,10 @@
   .strength-overview {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .strength-tables {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .strength-overview .meta {
@@ -521,18 +525,4 @@
 
 .workout-exercise-head h3 {
   min-width: 0;
-}
-
-@media (max-width: 1500px) {
-  .strength-overview {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .strength-overview > :last-child {
-    grid-column: 1 / -1;
-  }
-
-  .strength-tables {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

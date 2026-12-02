@@ -28,7 +28,7 @@ import {
   useCardSport,
 } from '../lib/detailCardState';
 import { mapSheetHostKey } from '@/shared/app/mapSheetHost';
-import { useMapSheetHost, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
+import { useMapSheetHost } from '@/shared/app/MapSheetHost';
 import { useContextPress, useInMapSurfaceSlot, useMapSurfaceSlotLive } from '@/features/maps';
 import {
   mapSheetCoveredCorner,
@@ -40,9 +40,6 @@ import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { useAfterNavigationTransition } from '@/shared/async/useAfterNavigationTransition';
 import { Shimmer, SkeletonGroup } from '@/shared/ui';
 import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
-
-/** The header while a tool runs: the tool's bar is the one way out, so the overflow menu goes. */
-const TOOL_HEADER = { headerRight: () => null };
 
 interface SectionDetailMapProps {
   /** The section's id. */
@@ -131,8 +128,6 @@ export function SectionDetailMap({
     }
     startTrim();
   }, [toolActive, isTrimming, canEdit, startTrim, leaveTool]);
-
-  useMapSheetHostHeader(isTrimming ? TOOL_HEADER : null);
 
   const sheetWindow = useSheetWindow();
   const { width, height } = sheetWindow;

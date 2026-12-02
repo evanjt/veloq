@@ -1129,23 +1129,23 @@ describe('the over-time chart', () => {
   const DAY_SECONDS = 86_400;
   beforeEach(() => addressIs('#/section/section-0'));
 
-  it("draws the engine's speed trend band for the direction shown, with no fit of its own", async () => {
+  it("draws the engine's time trend band for the direction shown, with no fit of its own", async () => {
     const base = SCRIPT.results['section.performance'] as never as {
       chartData: { points: { activityDate: number }[] };
     };
     const first = Math.min(...base.chartData.points.map((point) => point.activityDate));
-    const speedBand = [0, 1, 2, 3, 4].map((day) => ({
+    const timeBand = [0, 1, 2, 3, 4].map((day) => ({
       time: first + day * DAY_SECONDS,
-      value: 5 + day * 0.1,
-      lower: 4.5 + day * 0.1,
-      upper: 5.5 + day * 0.1,
+      value: 500 + day * 5,
+      lower: 480 + day * 5,
+      upper: 520 + day * 5,
     }));
     const { phone } = demoPhone({
       'section.performance': {
         ...base,
         trendCurves: {
-          forwardSpeed: speedBand,
-          forwardTime: null,
+          forwardSpeed: null,
+          forwardTime: timeBand,
           reverseSpeed: null,
           reverseTime: null,
         },
@@ -1159,11 +1159,52 @@ describe('the over-time chart', () => {
       (node) => node.type === 'path' && node.props.className === 'curve-line'
     );
     expect(curves).toHaveLength(1);
-    expect(String(curves[0]!.props.d).match(/[ML]/g)).toHaveLength(speedBand.length);
+    expect(String(curves[0]!.props.d).match(/[ML]/g)).toHaveLength(timeBand.length);
     expect(
       root.root.findAll((node) => node.type === 'line' && node.props.className === 'trend-line')
     ).toHaveLength(0);
     root.unmount();
+  });
+});
+
+describe('the ahead or behind chart', () => {
+  const deltaRoute: Route = { screen: 'section', id: 'section-0', query: [['view', 'delta']] };
+  beforeEach(() => {
+    addressIs('#/section/section-0?view=delta');
+    (globalThis as { location?: unknown }).location = { hash: '' };
+  });
+  afterEach(() => delete (globalThis as { location?: unknown }).location);
+
+  const plotted = (root: ReactTestRenderer) =>
+    root.root
+      .findAll((node) => node.type === 'path' && node.props['data-series'] !== undefined)
+      .map((node) => String(node.props['data-series']));
+
+  it('plots one line for each selected lap, named by its activity, and links the reference', async () => {
+    const { phone } = demoPhone();
+    const root = await mount(phone.wrap(<SectionDetailPage route={deltaRoute} />));
+    await click(rows(root)[0]!);
+    await click(rows(root)[1]!, { ctrlKey: true });
+    const chosen = root.root.findByType(SectionMap).props.selected as string[];
+    expect(chosen).toHaveLength(2);
+    expect(plotted(root)).toEqual(chosen);
+
+    const reference = root.root.findAllByProps({ 'data-testid': 'delta-reference' })[0]!;
+    const link = reference.findAll((node) => node.type === 'a')[0]!;
+    expect(String(link.props.href)).toMatch(/^#\/activity\/.+/);
+    await unmount(root);
+  });
+
+  it('plots the latest lap alone with nothing selected, and opens Manage from the reference line', async () => {
+    const { phone } = demoPhone();
+    const root = await mount(phone.wrap(<SectionDetailPage route={deltaRoute} />));
+    expect(plotted(root)).toHaveLength(1);
+    await act(async () => {
+      button(root, 'connectPage.sections.referenceConfirm').props.onClick({});
+    });
+    await settle();
+    expect(root.root.findAllByProps({ id: 'section-manage' }).length).toBeGreaterThan(0);
+    await unmount(root);
   });
 });
 

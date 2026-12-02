@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { ExportOptions } from './exportArchive';
 import type { LibraryExport } from './session';
-import { Alert, Button, Switch, TextField } from './ui';
+import { Alert, Button, Checkbox, TextField } from './ui';
 
 const PHASE_KEY = {
   building: 'connectPage.export.building',
@@ -53,7 +53,7 @@ export function ExportPane({
         value={since}
         onChange={setSince}
       />
-      <Switch
+      <Checkbox
         id="export-originals"
         label={t('connectPage.export.originals')}
         checked={originals}

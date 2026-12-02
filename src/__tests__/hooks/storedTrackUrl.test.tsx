@@ -193,6 +193,7 @@ describe('a regional tap on an activity', () => {
         currentZoomLevel: { current: 8 },
         markUserInteracted: jest.fn(),
         setSpider: jest.fn(),
+        fitPadding: null,
       });
       // As RegionalMapView takes it: every listed activity is a catalogue row.
       const selectedTrackUrl = useStoredTrackUrl(selected?.activity.id, !!selected);

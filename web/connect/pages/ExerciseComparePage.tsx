@@ -6,8 +6,10 @@ import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
 import { compareLineColour } from '../charts/colours';
-import { compareColour } from '../compare';
+import { CompareLegend } from '../CompareLegend';
+import { compareColour, droppedPast, withoutCompared, writeIds } from '../compare';
 import {
+  MAX_EXERCISES,
   exerciseSeries,
   interleaveSessions,
   readExerciseIds,
@@ -15,7 +17,7 @@ import {
   type ExerciseHistory,
   type ExerciseLine,
 } from '../exerciseCompare';
-import { queryValue, write } from '../router';
+import { queryValue, replaceRoute, withQuery, write } from '../router';
 import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
@@ -31,6 +33,7 @@ export function ExerciseComparePage({ route }: PageProps) {
   const { t } = useTranslation();
   const labels = useTableLabels();
   const ids = readExerciseIds(queryValue(route, 'ids'));
+  const dropped = droppedPast(queryValue(route, 'ids'), MAX_EXERCISES);
   const reads = useReads(
     ids.map((id) => ({ method: 'strength.exercise', args: { exerciseCategory: Number(id) } }))
   );
@@ -38,7 +41,7 @@ export function ExerciseComparePage({ route }: PageProps) {
   if (ids.length < 2) {
     return (
       <section id="compare-page">
-        <EmptyState title={t('connectPage.compare.needTwo')} />
+        <EmptyState title={t('connectPage.compare.needTwoExercises')} />
       </section>
     );
   }
@@ -107,14 +110,22 @@ export function ExerciseComparePage({ route }: PageProps) {
 
   return (
     <section id="compare-page" data-compare-kind="exercises">
-      <ul id="compare-swatches" aria-label={t('connectPage.compare.legend')}>
-        {ids.map((id, at) => (
-          <li key={id} data-compared={id}>
-            <span className={`swatch ${compareColour(at)}`} aria-hidden="true" />
-            {history[at]?.name ?? id}
-          </li>
-        ))}
-      </ul>
+      {dropped.length ? (
+        <p id="compare-note" role="status">
+          {t('connectPage.compare.droppedItems', { names: dropped.join(', '), max: MAX_EXERCISES })}
+        </p>
+      ) : null}
+      <CompareLegend
+        entries={ids.map((id, at) => ({
+          id,
+          name: history[at]?.name ?? id,
+          colour: compareColour(at),
+          href: write({ screen: 'exercise', id, query: [] }),
+        }))}
+        onRemove={(id) =>
+          replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
+        }
+      />
       {failed?.error ? <ReadNotice error={failed.error} /> : null}
       {chart(t('connectPage.strength.colOneRepMax'), oneRep)}
       {chart(t('connectPage.strength.colBestSet'), weight)}

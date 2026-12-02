@@ -16,6 +16,7 @@ import {
   indexRange,
   linearX,
   nearestIndex,
+  LANE_GAP,
   stackLayout,
   tickWriter,
   valueAxis,
@@ -276,6 +277,15 @@ export function Lanes(props: LanesProps) {
           const dot = at === null ? undefined : lane.values[at];
           return (
             <g key={lane.key} className="lane" data-lane={lane.key}>
+              {n > 0 ? (
+                <line
+                  className="divider"
+                  x1={0}
+                  x2={width}
+                  y1={box.top - LANE_GAP / 2}
+                  y2={box.top - LANE_GAP / 2}
+                />
+              ) : null}
               <ValueGrid
                 axis={axis}
                 box={box}

@@ -141,8 +141,10 @@ fn query() -> FfiRoutesScreenQuery {
         section_offset: 0,
         min_group_activity_count: 0,
         group_sort: FfiGroupSort::Activities,
+        group_descending: None,
         group_search: String::new(),
         section_sort: FfiSectionSort::Visits,
+        section_descending: None,
         section_search: String::new(),
         section_filters: FfiSectionFilters {
             hide_custom: false,

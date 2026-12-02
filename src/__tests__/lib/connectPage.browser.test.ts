@@ -23,7 +23,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 
 import { normaliseFingerprint, proof } from '../../../web/connect/link';
-import { LIST_PANE_WIDTH } from '../../../web/connect/ui/listPane';
+import { LIST_PANE_REM } from '../../../web/connect/ui/listPane';
 import vectors from '../../../modules/veloqrs/rust/veloqrs/tests/fixtures/track_codec_vectors.json';
 import { greyPng } from '../__shared__/headlessMapPage';
 import {
@@ -844,7 +844,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         `[...document.querySelectorAll('#range button')].find((b) => b.textContent === '180 days').click()`
       );
       await connect.until(
-        `document.querySelector('#range button[aria-pressed="true"]').textContent === '180 days'`
+        `document.querySelector('#range button[aria-checked="true"]').textContent === '180 days'`
       );
       await connect.until(
         `window.__fake.channel.sent.filter((ask) => ask.method === 'fitness.wellness').length === 2`
@@ -1040,7 +1040,8 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       );
       // The list is the first pane of a split beside the map: flush to the pane's left edge at its
       // full height, with the map taking the rest of the width to the right edge.
-      expect(panel).toEqual({ left: 0, top: 0, width: LIST_PANE_WIDTH, height: contentHeight });
+      expect(panel).toEqual({ left: 0, top: 0, width: panel.width, height: contentHeight });
+      expect(panel.width).toBeCloseTo(LIST_PANE_REM.width * boxes.rem, 0);
       expect(canvasTop).toBe(contentTop);
       expect(canvasHeight).toBe(contentHeight);
       expect(canvasLeft).toBeGreaterThanOrEqual(contentLeft + panel.width);

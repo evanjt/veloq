@@ -19,7 +19,7 @@ import type { Session } from './session';
 import { unitSystem } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
-import { PAIRING, isLinking } from './connection';
+import { PAIRING, isLinking, pairView } from './connection';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
 import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
 import { CommandPalette } from './shell/CommandPalette';
@@ -27,7 +27,7 @@ import { documentTitle } from './shell/documentTitle';
 import { KeysPane } from './shell/KeysPane';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
-import { LinkBanner, PairPane, UpdatePane } from './shell/StatePanes';
+import { LinkBanner, PairPane, UnsupportedPane, UpdatePane } from './shell/StatePanes';
 import { TopBar } from './shell/TopBar';
 import { ShellFrame } from './ui';
 import { useTranslation } from 'react-i18next';
@@ -70,6 +70,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   const { state } = snapshot;
   const connected = state.name === 'connected';
   const pairing = PAIRING.has(state.name);
+  const view = pairView(snapshot);
   const linking = isLinking(state);
   // A page is on view once the link has connected: live while connected, and held
   // under the banner while the link tries again. The session says whether it is held.
@@ -258,12 +259,10 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       }
     >
       <div id="content" tabIndex={-1}>
-        {snapshot.failed ? (
-          <p className="notice" role="status">
-            {t('connectPage.unsupported')}
-          </p>
+        {view === 'failed' ? <UnsupportedPane onRetry={() => void session.start()} /> : null}
+        {pairing && view !== 'failed' ? (
+          <PairPane state={state} code={snapshot.code} view={view} />
         ) : null}
-        {pairing ? <PairPane state={state} code={snapshot.code} /> : null}
         {linking ? <LinkBanner state={state} onRetry={session.retry} /> : null}
         {snapshot.writeNotice ? (
           <p id="write-notice" className="notice" role="status">

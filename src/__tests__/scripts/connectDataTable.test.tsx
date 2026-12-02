@@ -18,6 +18,7 @@ import {
   menuTargets,
   MIN_COLUMN_WIDTH,
   moveActive,
+  offerMatching,
   readHidden,
   readWidths,
   rowIntent,
@@ -667,5 +668,21 @@ describe('saving a table as CSV', () => {
       'exercise-sessions-bench-press.csv'
     );
     expect(tableFileName('planned-events', null, '')).toBe('planned-events.csv');
+  });
+});
+
+describe('offering every matching row', () => {
+  it('offers the wider scope when every held row is selected and more match', () => {
+    expect(offerMatching(100, 100, 109)).toBe(true);
+  });
+
+  it('does not offer it when the match count equals the held rows or is unknown', () => {
+    expect(offerMatching(100, 100, 100)).toBe(false);
+    expect(offerMatching(100, 100, undefined)).toBe(false);
+  });
+
+  it('does not offer it when some held row is unselected or nothing is held', () => {
+    expect(offerMatching(40, 100, 109)).toBe(false);
+    expect(offerMatching(0, 0, 109)).toBe(false);
   });
 });

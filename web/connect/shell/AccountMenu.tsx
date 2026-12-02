@@ -83,6 +83,7 @@ export function AccountMenu({
           {phone !== null ? <h2 id="account-phone">{phone}</h2> : null}
           <LanguageMenu onChange={onLanguage} />
           <SegmentedControl
+            hideLabel
             id="theme"
             label={t('connectPage.settings.scope.computer', {
               setting: t('connectPage.settings.values.theme'),
@@ -96,6 +97,7 @@ export function AccountMenu({
             onChange={onTheme}
           />
           <SegmentedControl<TextSizeChoice>
+            hideLabel
             id="text-size"
             label={t('connectPage.settings.values.textSize')}
             value={textSize}

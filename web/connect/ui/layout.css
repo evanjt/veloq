@@ -56,6 +56,11 @@
   padding: var(--space-md);
 }
 
+[data-kit='skeleton'][data-fill] {
+  height: 100%;
+  padding: 0;
+}
+
 [data-kit='manage-title'] {
   margin: 0;
   font-size: var(--web-type-title-size);
@@ -127,6 +132,15 @@
 
 [data-kit='grid-cell'] {
   min-width: 0;
+}
+
+/* At two tracks, a last card that starts its row takes both tracks, so no track is left empty.
+   It starts its row when the cards before it that span one track are an even number, provided
+   each card that spans two tracks began a row of its own. */
+@container (min-width: 976px) and (max-width: 1471px) {
+  [data-kit='grid-cell']:last-child:nth-child(odd of :not([data-span='2'])) {
+    grid-column: span 2;
+  }
 }
 
 /* The stat strip and its tiles. A tile is as tall as its label, figure and delta need. */

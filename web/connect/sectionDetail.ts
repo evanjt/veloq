@@ -4,7 +4,6 @@
 // lap's delta curve. The engine computes every figure; this only selects and
 // lays out what it answered. Pure, so a test drives it without a browser.
 
-import { floatsOf } from './link';
 import type { Methods } from './schema';
 
 export type Performance = Methods['section.performance']['result'];
@@ -71,9 +70,14 @@ export function pointsOf(performance: Performance, direction: Direction): Scatte
 
 export type Bin = { low: number; high: number; count: number };
 
-/** The engine's speed trend band over a direction's counted attempts; none when it answered none. */
-export function trendSpeedOf(performance: Performance, direction: Direction) {
-  return performance.trendCurves[direction === 'forward' ? 'forwardSpeed' : 'reverseSpeed'];
+/** The engine's time trend band over a direction's counted attempts; none when it answered none. */
+export function trendTimeOf(performance: Performance, direction: Direction) {
+  return performance.trendCurves[direction === 'forward' ? 'forwardTime' : 'reverseTime'];
+}
+
+/** The record steps of one direction, as the engine's progression lists them. */
+export function recordStepsOf(performance: Performance, direction: Direction) {
+  return performance.recordProgression[direction];
 }
 
 /** The engine's histogram of section times for one direction, as bins; none when it has none. */
@@ -136,36 +140,15 @@ export function statsOf(performance: Performance): DirectionStats[] {
   );
 }
 
-export type DeltaCurve = {
-  /** The lap's key, as the laps table keys its rows: the activity and where the lap starts. */
-  key: string;
-  date: number;
-  /** Seconds behind (positive) or ahead of (negative) the reference at each grid point; null outside the lap. */
-  values: (number | null)[];
-};
-
-export type DeltaCurves = {
-  /** Metres from the start at each grid point. */
-  metres: number[];
-  curves: DeltaCurve[];
-};
-
-/** Every lap's time lost or won against the reference along the section, for one direction. */
-export function deltaCurvesOf(performance: Performance, direction: Direction): DeltaCurves | null {
+/**
+ * One direction's laps against the reference, as the shared ahead-or-behind builder reads them,
+ * with the grid step that places them. None for a direction with no curves, and while the engine
+ * has none.
+ */
+export function deltasOf(performance: Performance, direction: Direction) {
   const set = performance.curves?.[direction];
   if (!set || set.laps.length === 0) return null;
-  const step = performance.curves?.gridStepM ?? 0;
-  const curves = set.laps
-    .map((lap) => ({
-      key: `${lap.activityId}:${lap.startIndex}`,
-      date: lap.activityDate,
-      values: Array.from(floatsOf(lap.deltaSecs), (value) =>
-        Number.isFinite(value) ? value : null
-      ),
-    }))
-    .sort((a, b) => a.date - b.date);
-  const length = Math.max(...curves.map((curve) => curve.values.length));
-  return { metres: Array.from({ length }, (_, at) => at * step), curves };
+  return { direction: set, gridStepM: performance.curves?.gridStepM ?? 0 };
 }
 
 export type Candidate = Detail['mergeCandidates'][number];

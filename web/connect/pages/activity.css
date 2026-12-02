@@ -309,6 +309,27 @@
   aspect-ratio: 1;
 }
 
+#compare-swatches li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.compare-remove {
+  min-width: var(--ui-chip-min-height, 0);
+  min-height: var(--ui-chip-min-height, 0);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.compare-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 #compare-swatches li[data-lit] {
   font-weight: 600;
 }

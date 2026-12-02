@@ -8,6 +8,7 @@
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
 
+import { LIST_PANE_REM } from '../../../web/connect/ui/listPane';
 import { phoneScript } from '../__shared__/connectPhoneScripts';
 import {
   buildPage,
@@ -80,7 +81,7 @@ describeWithChromium('the map page at 1920 by 1080', () => {
     ['#/sections', '#sections-list', '#sections-map'],
     ['#/routes', '#routes-list', '#map-slot'],
   ])(
-    'gives %s a 340 px list pane beside a map that fills the rest',
+    'gives %s a list pane of 28.5 rem beside a map that fills the rest',
     async (hash, list, map) => {
       await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
       await connect.until(`document.querySelector(${JSON.stringify(map)}) !== null`, TIMEOUT_MS);
@@ -90,7 +91,10 @@ describeWithChromium('the map page at 1920 by 1080', () => {
           .concat(' })')
       );
       const stage = await connect.evaluate<Box>(boxOf(map));
-      expect(pane.width).toBe(340);
+      const rem = await connect.evaluate<number>(
+        `parseFloat(getComputedStyle(document.documentElement).fontSize)`
+      );
+      expect(pane.width).toBeCloseTo(LIST_PANE_REM.width * rem, 0);
       expect(stage.width).toBeGreaterThan(600);
     },
     TIMEOUT_MS
@@ -103,7 +107,10 @@ describeWithChromium('the map page at 1920 by 1080', () => {
       const map = await connect.evaluate<number>(
         `document.querySelector('#map-list').closest('[data-kit=split-pane]').getBoundingClientRect().width`
       );
-      expect(map).toBe(340);
+      const rem = await connect.evaluate<number>(
+        `parseFloat(getComputedStyle(document.documentElement).fontSize)`
+      );
+      expect(map).toBeCloseTo(LIST_PANE_REM.width * rem, 0);
     },
     TIMEOUT_MS
   );

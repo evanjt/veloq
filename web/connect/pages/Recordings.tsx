@@ -18,6 +18,7 @@ import { useSportName, useUploadStatusName } from '../names';
 import { knownStatus, uploadTone } from '../recordingStatus';
 import { Reading } from '../shell/StatePanes';
 import { Badge, DataTable, EmptyState, type Column } from '../ui';
+import { useSelectionExport } from '../useSelectionExport';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
 import { useTableLabels } from '../tableLabels';
@@ -39,6 +40,10 @@ function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
   const labels = useTableLabels();
   const sportName = useSportName();
   const statusName = useUploadStatusName();
+  const exports = useSelectionExport<Recording>('activity', (row) => ({
+    id: row.engineActivityId,
+    label: row.name,
+  }));
   const order = readTableOrder(route, 'recordings', COLUMNS, DEFAULT);
   const text = readFilterText(route);
   const [draft, setDraft] = useFilterDraft(text, (next) =>
@@ -108,6 +113,7 @@ function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
       header: t('connectPage.recordings.lastError'),
       sortable: true,
       clip: true,
+      defaultHidden: true,
       cell: (row) => row.lastError ?? '',
     },
   ];
@@ -125,6 +131,8 @@ function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
         count: filterCount(shown.length, rows.length),
         countText: (count) => t('connectPage.filter.count', count),
       }}
+      selectable
+      bulkActions={exports}
       columns={columns}
       rows={orderRows(shown, order, (row, column) => values[column](row))}
       rowKey={(row) => row.id}

@@ -21,6 +21,8 @@ import {
   passes,
   pressed,
   queryFor,
+  readSort,
+  sortedBy,
   toRoute,
   toggled,
   type ListState,
@@ -83,24 +85,47 @@ describe('the engine query', () => {
     });
   });
 
-  vaultIt('hides the removed sections until the chip shows them, as the phone does', () => {
-    expect(queryFor(pageOpening()).sectionFilters).toEqual({
-      hideCustom: false,
-      hideAuto: false,
-      hideDisabled: true,
-      hideUnaccepted: false,
-      recentRecordDays: 0,
-      recentRecordMinOutings: 0,
-    });
-    const all = CHIPS.reduce(toggled, opening('sections'));
-    expect(queryFor(withList('sections', { chips: all.chips })).sectionFilters).toEqual({
-      hideCustom: false,
-      hideAuto: true,
-      hideDisabled: false,
-      hideUnaccepted: true,
-      recentRecordDays: 0,
-      recentRecordMinOutings: 0,
-    });
+  vaultIt(
+    'hides the removed sections until the status choice shows them, as the phone does',
+    () => {
+      expect(queryFor(pageOpening()).sectionFilters).toEqual({
+        hideCustom: false,
+        hideAuto: false,
+        hideDisabled: true,
+        hideUnaccepted: false,
+        recentRecordDays: 0,
+        recentRecordMinOutings: 0,
+      });
+      const all = CHIPS.reduce(toggled, opening('sections'));
+      expect(
+        queryFor(withList('sections', { chips: all.chips, status: 'removed' })).sectionFilters
+      ).toEqual({
+        hideCustom: false,
+        hideAuto: true,
+        hideDisabled: false,
+        hideUnaccepted: true,
+        recentRecordDays: 0,
+        recentRecordMinOutings: 0,
+      });
+    }
+  );
+
+  vaultIt('never widens the list when a chip is added', () => {
+    for (const status of ['active', 'removed'] as const) {
+      const before = queryFor(withList('sections', { status })).sectionFilters;
+      for (const chip of CHIPS) {
+        const after = queryFor(
+          withList('sections', { status, chips: toggled(opening('sections'), chip).chips })
+        ).sectionFilters;
+        for (const flag of ['hideCustom', 'hideAuto', 'hideDisabled', 'hideUnaccepted'] as const) {
+          if (before[flag]) expect(after[flag]).toBe(true);
+        }
+      }
+    }
+  });
+
+  vaultIt('offers no chip that shows removed sections', () => {
+    expect(CHIPS as readonly string[]).not.toContain('removed');
   });
 
   vaultIt('sends no place, so the engine reads its default', () => {
@@ -121,7 +146,7 @@ describe('the address', () => {
     {
       ...pageOpening(),
       focus: 'sections',
-      sections: { ...opening('sections', 's/1'), chips: ['removed'] },
+      sections: { ...opening('sections', 's/1'), status: 'removed' },
     },
     {
       ...pageOpening(),
@@ -167,6 +192,50 @@ describe('the address', () => {
     const on = toggled(opening('sections'), 'custom');
     expect(on.chips).toEqual(['custom']);
     expect(toggled(on, 'custom').chips).toEqual([]);
+  });
+});
+
+describe('the direction of a list', () => {
+  it('opens each list in its own first direction', () => {
+    expect(opening('routes')).toMatchObject({ sort: 'activities', descending: true });
+    expect(opening('sections')).toMatchObject({ sort: 'visits', descending: true });
+    expect(queryFor(pageOpening())).toMatchObject({
+      groupDescending: true,
+      sectionDescending: true,
+    });
+  });
+
+  it('sorts a measure high to low first and a name low to high first', () => {
+    const distance = sortedBy(opening('routes'), 'distance');
+    expect(distance).toMatchObject({ sort: 'distance', descending: true });
+    expect(sortedBy(opening('routes'), 'name')).toMatchObject({ sort: 'name', descending: false });
+  });
+
+  it('reverses on a second press of the same column and asks the engine for it', () => {
+    const first = withList('routes', sortedBy(opening('routes'), 'distance'));
+    expect(write(toRoute(first))).toBe('#/routes?rsort=distance%3Adesc');
+    const second = withList('routes', sortedBy(first.routes, 'distance'));
+    expect(write(toRoute(second))).toBe('#/routes?rsort=distance%3Aasc');
+    expect(queryFor(second)).toMatchObject({ groupSort: 'distance', groupDescending: false });
+    expect(fromRoute(parse(write(toRoute(second))))?.routes).toMatchObject({
+      sort: 'distance',
+      descending: false,
+    });
+  });
+
+  it('writes the opening order in neither direction', () => {
+    const reversed = withList('routes', sortedBy(opening('routes'), 'activities'));
+    expect(reversed.routes.descending).toBe(false);
+    expect(write(toRoute(reversed))).toBe('#/routes?rsort=activities%3Aasc');
+    expect(write(toRoute(pageOpening()))).toBe('#/routes');
+  });
+
+  it('reads a bare column as its first direction and refuses a direction it does not know', () => {
+    expect(readSort('routes', 'name')).toEqual({ column: 'name', descending: false });
+    expect(readSort('sections', 'signature')).toEqual({ column: 'signature', descending: true });
+    expect(readSort('routes', 'name:sideways')).toEqual({ column: 'activities', descending: true });
+    expect(readSort('routes', 'visits:asc')).toEqual({ column: 'activities', descending: true });
+    expect(readSort('routes', null)).toEqual({ column: 'activities', descending: true });
   });
 });
 

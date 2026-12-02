@@ -53,6 +53,7 @@ import {
   ROW_HEIGHT,
   rowIntent,
   scrollToRow,
+  offerMatching,
   selectAll,
   selectRow,
   storedHidden,
@@ -161,6 +162,14 @@ export type TableLabels = {
   selected: (count: number) => string;
   clearSelection: string;
   selectAll: string;
+  /** The bar's count when every held row is selected and more match: "100 of 109 selected". */
+  selectedOfMatching?: (selected: number, matched: number) => string;
+  /** The button that widens the selection to every match: "Select all 109 matching". */
+  selectMatching?: (matched: number) => string;
+  /** The bar's count once the selection is every match: "All 109 matching selected". */
+  allMatchingSelected?: (matched: number) => string;
+  /** The text of a bulk action once it acts on every match: "Export GPX (109)". */
+  actionOnMatching?: (action: string, matched: number) => string;
   columns: string;
   /** The name of a row's checkbox, given the row's own name. */
   selectRow?: (name: string) => string;
@@ -298,6 +307,17 @@ export function DataTable<Row>(props: {
   selectedKeys?: readonly string[];
   bulkActions?: readonly BulkAction<Row>[];
   /**
+   * For a table that loads its rows in pages: how many rows the filter matches, and how to read
+   * them all. The bar then offers every match once every held row is selected, and a bulk action
+   * on that scope runs over what `collect` returns, or nothing when it returns null. `scope`
+   * names the filter, so a new filter drops the choice.
+   */
+  matching?: {
+    count: number | undefined;
+    scope: string;
+    collect: () => Promise<readonly Row[] | null>;
+  };
+  /**
    * The actions of one row, shown in a right-click menu on it above the bulk actions. Giving
    * this turns the menu on; the bulk actions then run on the selection when the row is in it.
    */
@@ -347,6 +367,8 @@ export function DataTable<Row>(props: {
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const menuTarget = useRef<string | null>(null);
   const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
+  const [wideScope, setWideScope] = useState<string | null>(null);
+  const [collecting, setCollecting] = useState(false);
   const indexOfKey = (key: string | null | undefined): number | null => {
     if (key === undefined || key === null) return null;
     const at = rows.findIndex((row) => props.rowKey(row) === key);
@@ -464,7 +486,18 @@ export function DataTable<Row>(props: {
     if (box && box.scrollTop !== scrollTop) box.scrollTop = scrollTop;
   }, [scrollTop]);
 
+  // The wider scope holds only while it is the filter it was chosen under and every held row is
+  // still selected; any other change of selection goes back to explicit keys.
+  const matchedCount = props.matching?.count;
+  const wide =
+    props.matching !== undefined &&
+    wideScope === props.matching.scope &&
+    matchedCount !== undefined &&
+    rows.length > 0 &&
+    kept.keys.length === rows.length;
+
   const choose = (next: RowSelection) => {
+    setWideScope(null);
     setSelection(next);
     const keys = new Set(next.keys);
     props.onSelectionChange?.(rows.filter((row, at) => keys.has(keyAt(at))));
@@ -963,7 +996,31 @@ export function DataTable<Row>(props: {
     }
   };
 
-  const bulkBusy = (props.bulkActions ?? []).some((action) => action.busy);
+  const bulkBusy = collecting || (props.bulkActions ?? []).some((action) => action.busy);
+  const barCount =
+    wide && matchedCount !== undefined && labels?.allMatchingSelected
+      ? labels.allMatchingSelected(matchedCount)
+      : labels
+        ? offerMatching(kept.keys.length, rows.length, matchedCount) &&
+          matchedCount !== undefined &&
+          labels.selectedOfMatching
+          ? labels.selectedOfMatching(kept.keys.length, matchedCount)
+          : labels.selected(kept.keys.length)
+        : '';
+  const runBulk = async (action: BulkAction<Row>) => {
+    if (bulkBusy) return;
+    if (!wide || !props.matching) {
+      void action.run?.(selectedRows);
+      return;
+    }
+    setCollecting(true);
+    try {
+      const every = await props.matching.collect();
+      if (every) await action.run?.(every);
+    } finally {
+      setCollecting(false);
+    }
+  };
   const bulkRunning = (props.bulkActions ?? []).find(
     (action) => action.busy,
   )?.running;
@@ -983,9 +1040,18 @@ export function DataTable<Row>(props: {
             <div
               data-kit="table-bulk"
               role="toolbar"
-              aria-label={labels.selected(kept.keys.length)}
+              aria-label={barCount}
             >
-              <strong>{labels.selected(kept.keys.length)}</strong>
+              <strong>{barCount}</strong>
+              {!wide &&
+              props.selectable &&
+              matchedCount !== undefined &&
+              labels.selectMatching &&
+              offerMatching(kept.keys.length, rows.length, matchedCount) ? (
+                <Button size="sm" onClick={() => setWideScope(props.matching?.scope ?? null)}>
+                  {labels.selectMatching(matchedCount)}
+                </Button>
+              ) : null}
               {(props.bulkActions ?? [])
                 .filter((action) => !action.when || action.when(selectedRows))
                 .map((action) => {
@@ -996,11 +1062,11 @@ export function DataTable<Row>(props: {
                         size="sm"
                         busy={action.busy === true}
                         disabled={bulkBusy ? action.busy !== true : false}
-                        onClick={() => {
-                          if (!bulkBusy) void action.run?.(selectedRows);
-                        }}
+                        onClick={() => void runBulk(action)}
                       >
-                        {action.label}
+                        {wide && matchedCount !== undefined && labels.actionOnMatching
+                          ? labels.actionOnMatching(action.label, matchedCount)
+                          : action.label}
                       </Button>
                     );
                   }

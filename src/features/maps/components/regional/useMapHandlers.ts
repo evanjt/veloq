@@ -9,6 +9,7 @@ import { useLocateUser } from '@/features/maps/hooks/useLocateUser';
 import { normaliseBounds } from '@/shared/geo/polyline';
 import { planClusterZoom, stackedOn } from '@/features/maps/lib/clusterZoom';
 import type { LngLatBounds } from '@/features/maps/lib/coordinates';
+import type { MapEdgeInset } from '@/features/maps/lib/activityCamera';
 import { sectionIdsAtTap } from '@/features/maps/lib/sectionIdsAtTap';
 import { UNDER_POINT_MIN_ZOOM } from '@/features/maps/lib/underPoint';
 import { saveMapCameraState } from '@/features/maps/lib/storage/mapCameraState';
@@ -64,6 +65,8 @@ interface UseMapHandlersOptions {
   heatmapShown: boolean;
   /** Lists the activities under a tap on the heatmap. */
   lookUpUnderPoint: (latitude: number, longitude: number, zoom: number) => void;
+  /** What the sheet and the popup leave clear, or null before the map is measured. */
+  fitPadding: MapEdgeInset | null;
 }
 
 interface UseMapHandlersResult {
@@ -117,6 +120,7 @@ export function useMapHandlers({
   setSpider,
   heatmapShown,
   lookUpUnderPoint,
+  fitPadding,
 }: UseMapHandlersOptions): UseMapHandlersResult {
   // Ref to access current selected without adding it as callback dependency
   // This keeps callbacks stable for React.memo optimisation
@@ -174,17 +178,18 @@ export function useMapHandlers({
 
   const fitToActivity = useCallback(
     (activity: ActivityBoundsItem) => {
+      if (!fitPadding) return;
       const normalised = normaliseBounds(activity.bounds);
       surfaceRef.current?.fitBounds(
         {
           sw: [normalised.minLng, normalised.minLat],
           ne: [normalised.maxLng, normalised.maxLat],
         },
-        REGIONAL_FIT_PADDING,
+        fitPadding,
         cameraMove.move
       );
     },
-    [surfaceRef]
+    [surfaceRef, fitPadding]
   );
 
   // Zoom to selected activity bounds - uses ref for stable callback

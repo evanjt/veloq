@@ -1,14 +1,16 @@
-// A single-choice group drawn as joined segments, the web form of the app's ToggleButton, from
-// the component kit's joined buttons. The chosen segment carries `aria-pressed` and a filled
-// ground, so the choice is readable without colour.
+// A single-choice group drawn as a track with a raised thumb under the chosen segment. It is a
+// radio group: the group is named by a visible label (`hideLabel` keeps the name for assistive
+// technology only), the chosen segment is `aria-checked`, and the arrow keys move the choice.
 
-import { Button as KitButton } from '@mantine/core';
+import { useId, useRef, type KeyboardEvent } from 'react';
 
 export type Segment<T extends string> = { value: T; label: string };
 
 export function SegmentedControl<T extends string>(props: {
   id?: string;
   label: string;
+  /** Keep the label for assistive technology and draw none, for a group whose options explain themselves. */
+  hideLabel?: boolean;
   value: T;
   options: readonly Segment<T>[];
   onChange: (value: T) => void;
@@ -17,27 +19,59 @@ export function SegmentedControl<T extends string>(props: {
   /** The segments share the row's width equally. */
   fill?: boolean;
 }) {
+  const labelId = useId();
+  const group = useRef<HTMLDivElement>(null);
+  const chosen = props.options.findIndex((option) => option.value === props.value);
+  const move = (event: KeyboardEvent, from: number) => {
+    const step =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? -1
+          : 0;
+    if (step === 0 || props.options.length === 0) return;
+    event.preventDefault();
+    const next = props.options[(from + step + props.options.length) % props.options.length];
+    if (!next) return;
+    props.onChange(next.value);
+    const buttons = group.current?.querySelectorAll<HTMLElement>('[role="radio"]');
+    buttons?.[props.options.indexOf(next)]?.focus();
+  };
   // The group draws a plain element, which takes an id the kit's props do not name.
   const identity: object = props.id === undefined ? {} : { id: props.id };
   return (
-    <KitButton.Group
-      {...identity}
-      className={props.className}
-      data-kit="segmented"
-      data-fill={props.fill || undefined}
-      aria-label={props.label}
-    >
-      {props.options.map((option) => (
-        <KitButton
-          key={option.value}
-          size="xs"
-          variant={option.value === props.value ? 'filled' : 'default'}
-          aria-pressed={option.value === props.value}
-          onClick={() => props.onChange(option.value)}
-        >
-          {option.label}
-        </KitButton>
-      ))}
-    </KitButton.Group>
+    <>
+      {props.hideLabel ? null : (
+        <span id={labelId} data-kit="control-label">
+          {props.label}
+        </span>
+      )}
+      <div
+        {...identity}
+        ref={group}
+        role="radiogroup"
+        className={props.className}
+        data-kit="segmented"
+        data-fill={props.fill || undefined}
+        {...(props.hideLabel ? { 'aria-label': props.label } : { 'aria-labelledby': labelId })}
+      >
+        {props.options.map((option, at) => {
+          const on = option.value === props.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              tabIndex={on || (chosen === -1 && at === 0) ? 0 : -1}
+              onClick={() => props.onChange(option.value)}
+              onKeyDown={(event) => move(event, at)}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import type { LngLatBounds } from './coordinates';
 import type { MapCameraSpec } from './htmlBuilders/mapSurface';
-import type { MapEdgeInset } from './activityCamera';
+import { visibleMapInset, type MapEdgeInset } from './activityCamera';
+import { mapTopControlsBottom, popupBottom } from './filterSheet';
 
 /** MapLibre's tile size, which the world measures in at zoom 0. */
 const WORLD_TILE = 512;
@@ -24,6 +25,40 @@ type SettleCameraAction =
  */
 export function paddedFit(bounds: LngLatBounds, inset: MapEdgeInset): MapCameraSpec {
   return { bounds, padding: inset, padCamera: true };
+}
+
+/** What the map tab's fits leave clear: its sheet, the popup it opens and the top controls. */
+interface MapTabFitInput {
+  /** The map's size, in pixels. */
+  width: number;
+  height: number;
+  /** The sheet's settled height, which covers the foot of the map. */
+  sheetHeight: number;
+  /** The popup's height, or 0 when no popup is open. */
+  popupHeight: number;
+  insetTop: number;
+  insetBottom: number;
+}
+
+/**
+ * The padding a fit of the map tab takes. The bottom edge clears the popup, which stands on the
+ * sheet's floor, and the top clears the map's top controls. A fit that would leave less than a
+ * third of the map visible shrinks both sides of the covered axis, as `visibleMapInset` does.
+ */
+export function mapTabFitInset({
+  width,
+  height,
+  sheetHeight,
+  popupHeight,
+  insetTop,
+  insetBottom,
+}: MapTabFitInput): MapEdgeInset {
+  return visibleMapInset({
+    width,
+    height,
+    coveredTop: mapTopControlsBottom(insetTop),
+    coveredBottom: popupBottom(sheetHeight, insetBottom) + popupHeight,
+  });
 }
 
 function sameInset(a: MapEdgeInset, b: MapEdgeInset): boolean {

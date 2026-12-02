@@ -18,6 +18,7 @@ import { localDateTime } from '../../../web/connect/format';
 import { ActivityMap } from '../../../web/connect/map/ActivityMap';
 import { RecordingPage } from '../../../web/connect/pages/Recording';
 import { RecordingsPage } from '../../../web/connect/pages/Recordings';
+import { ACTIVITIES, streams } from '../__shared__/connectDemoBase';
 import { demoResults } from '../__shared__/connectDemoLibrary';
 import { fakePhone } from '../__shared__/connectPhone';
 import { textContent } from '../__shared__/connectKit';
@@ -72,6 +73,10 @@ function fakeSession(list: Recording[] = EVERYTHING, methods?: readonly string[]
         return { recording: list.find((row) => row.id === id) ?? null };
       case 'geo.track':
         return { text: RIDE_TRACK };
+      case 'activity.streams':
+        return streams(ACTIVITIES.find((a) => a.route !== null)!);
+      case 'activity.summary':
+        return null;
       case 'geo.activityOverlay':
         return { text: EMPTY_OVERLAY };
       case 'export.activityGpx':
@@ -127,6 +132,22 @@ const cellTexts = (root: ReactTestRenderer) =>
     .findAll((node) => node.type === 'td' && node.props['data-row'] === undefined)
     .map((node) => textOf(node));
 
+const headTexts = (root: ReactTestRenderer) =>
+  root.root.findAll((node) => node.type === 'th').map((node) => textOf(node));
+
+const hrefsOf = (root: ReactTestRenderer) =>
+  root.root.findAll((node) => node.type === 'a').map((node) => node.props.href as string);
+
+const rowBox = (root: ReactTestRenderer, key: string) => {
+  const row = root.root.findAll((node) => node.type === 'tr' && node.props['data-row'] === key)[0];
+  if (!row) throw new Error(`no row ${key}`);
+  return row.findAll(
+    (node) => node.type === 'input' && node.props['data-row-box'] !== undefined
+  )[0]!;
+};
+
+const ENGINE_RIDE = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
+
 function route(
   screen: 'recordings' | 'recording',
   id: string | null = null,
@@ -166,6 +187,56 @@ describe('the recordings list', () => {
     const sorted = route('recordings', null, [['sort-recordings', 'name:asc']]);
     const root = await mount(fakeSession().wrap(<RecordingsPage route={sorted} />));
     expect(rowKeys(root)).toEqual(['recording-2', 'recording-3', 'failed-ride', 'recording-1']);
+  });
+});
+
+describe('the recordings list columns and selection', () => {
+  beforeEach(() => {
+    jest.mocked(saveBytes).mockClear();
+  });
+
+  it('hides the last error column by default, and keeps the status column', async () => {
+    const root = await mount(fakeSession().wrap(<RecordingsPage route={route('recordings')} />));
+    const heads = headTexts(root);
+    expect(heads.some((head) => head.startsWith('connectPage.recordings.upload'))).toBe(true);
+    expect(heads.some((head) => head.startsWith('connectPage.recordings.lastError'))).toBe(false);
+  });
+
+  it('exports the GPX of every selected recording that has an engine activity, in one zip', async () => {
+    const phone = fakeSession(ENGINE_RIDE);
+    const root = await mount(phone.wrap(<RecordingsPage route={route('recordings')} />));
+    await act(async () => {
+      buttonNamed(root, 'connectPage.table.selectAll').props.onClick();
+    });
+    await settle();
+    await act(async () => {
+      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('export.activityGpx').map((call) => call.params)).toEqual([
+      { id: 'engine-ride-1' },
+    ]);
+    expect(saveBytes).toHaveBeenCalledTimes(1);
+    expect(saveBytes).toHaveBeenCalledWith(
+      'veloq-activities-gpx.zip',
+      'application/zip',
+      expect.any(Uint8Array)
+    );
+  });
+
+  it('saves nothing when the selection holds only a recording with no engine activity', async () => {
+    const phone = fakeSession(ENGINE_RIDE);
+    const root = await mount(phone.wrap(<RecordingsPage route={route('recordings')} />));
+    await act(async () => {
+      rowBox(root, 'recording-2').props.onChange();
+    });
+    await settle();
+    await act(async () => {
+      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('export.activityGpx')).toHaveLength(0);
+    expect(saveBytes).not.toHaveBeenCalled();
   });
 });
 
@@ -219,6 +290,26 @@ describe('the recording page', () => {
     expect(phone.callsOf('geo.track').map((call) => call.params)).toEqual([
       { id: 'engine-ride-1' },
     ]);
+  });
+
+  it('moves the map marker to the sample under the lanes pointer', async () => {
+    const reconciled = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
+    const root = await mount(
+      fakeSession(reconciled).wrap(<RecordingPage route={route('recording', 'recording-1')} />)
+    );
+    expect(root.root.findByType(ActivityMap).props.position).toBeNull();
+    const svg = root.root.find((node) => node.type === 'svg' && node.props.role === 'group');
+    const plot = svg.findAll((node) => node.type === 'rect')[0];
+    const x = Number(plot.props.x) + 0.5 * Number(plot.props.width);
+    await act(async () => {
+      svg.props.onPointerMove({
+        clientX: x,
+        button: 0,
+        pointerId: 1,
+        currentTarget: { getBoundingClientRect: () => ({ left: 0 }) },
+      });
+    });
+    expect(root.root.findByType(ActivityMap).props.position).not.toBeNull();
   });
 
   it('asks for no track, and says so in the map, where the recording has no engine key', async () => {
@@ -300,5 +391,17 @@ describe('the recording page', () => {
     const panel = textOf(root.root.findByProps({ id: 'recording-status' }));
     expect(panel).toContain('recording.library.status.pending');
     expect(panel).toContain('connectPage.recordings.next.pending');
+  });
+
+  it('links to the activity the recording was written under, and to none where it has no key', async () => {
+    const linked = await mount(
+      fakeSession(ENGINE_RIDE).wrap(<RecordingPage route={route('recording', 'recording-1')} />)
+    );
+    expect(hrefsOf(linked)).toContain('#/activity/engine-ride-1');
+
+    const bare = await mount(
+      fakeSession().wrap(<RecordingPage route={route('recording', 'recording-1')} />)
+    );
+    expect(hrefsOf(bare).filter((href) => href.startsWith('#/activity/'))).toEqual([]);
   });
 });

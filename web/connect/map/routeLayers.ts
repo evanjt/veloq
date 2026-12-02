@@ -6,7 +6,7 @@ import { divergingRamp, routePaletteExpression, sectionPalette } from '@/theme/c
 import { colourIndexExpression } from '@/theme/palette';
 
 import { compareColoursOn } from './activityLayers';
-import { compareSet } from '../compare';
+import { attemptColour, compareSet } from '../compare';
 import type { Side } from '../routesDetail';
 import type { PickedFeature } from './hit';
 import { pagePalette, toneOf, type PageBase } from './style';
@@ -182,6 +182,7 @@ export function routeDetailSpec(
   ]) {
     const source = `track-${id}`;
     const member = together.find((entry) => entry.id === id);
+    const chosen = attemptColour(id, compared);
     sources[source] = { kind: 'geojson', data: geo('track', id) };
     layers.push({
       id: source,
@@ -189,8 +190,8 @@ export function routeDetailSpec(
       source,
       layout: { ...ROUND },
       paint: {
-        'line-color': member
-          ? (compareColoursOn(base)[member.colour] ?? compareColoursOn(base)['line-1'])
+        'line-color': chosen
+          ? (compareColoursOn(base)[chosen] ?? compareColoursOn(base)['line-1'])
           : picked?.id === id
             ? sideColour(picked.side, base)
             : compareColoursOn(base)['line-1'],

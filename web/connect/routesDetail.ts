@@ -4,7 +4,6 @@
 // computes every figure; this only places and orders what it answered.
 
 import type { CurveBandPoint } from './charts/Chart';
-import { floatsOf } from './link';
 import type { FfiTrendBandPoint, Methods } from './schema';
 
 export type Performance = Methods['section.performance']['result'];
@@ -158,52 +157,6 @@ export function spreadBins(
   }));
 }
 
-/** The date and time of each record step, in the order the engine gave; a step with no time is skipped. */
-export function recordSteps(
-  steps: readonly { activityDate: number; sectionTime: number }[]
-): [date: number, seconds: number][] {
-  return steps
-    .filter((step) => Number.isFinite(step.sectionTime) && Number.isFinite(step.activityDate))
-    .map((step) => [step.activityDate, step.sectionTime]);
-}
-
-export type DeltaSeries = {
-  /** Metres along the route of each grid point. */
-  metres: number[];
-  /** Seconds behind (positive) or ahead of (negative) the reference; null where the attempt does not reach. */
-  selected: (number | null)[] | null;
-  /** The typical attempt's delta; null where too few reach. */
-  typical: (number | null)[] | null;
-};
-
-const finiteOrNull = (value: number) => (Number.isFinite(value) ? value : null);
-
-/**
- * The ahead or behind lines of one direction: the selected attempt's and the typical attempt's
- * against the reference, on the engine's grid. Empty with no direction.
- */
-export function deltaSeriesOf(
-  direction: {
-    laps: readonly { activityId: string; deltaSecs: string }[];
-    typicalDeltaSecs: string | null;
-  } | null,
-  selectedId: string | null,
-  gridStepM: number
-): DeltaSeries {
-  if (!direction) return { metres: [], selected: null, typical: null };
-  const lap = direction.laps.find((candidate) => candidate.activityId === selectedId);
-  const selected = lap ? Array.from(floatsOf(lap.deltaSecs), finiteOrNull) : null;
-  const typical = direction.typicalDeltaSecs
-    ? Array.from(floatsOf(direction.typicalDeltaSecs), finiteOrNull)
-    : null;
-  const points = Math.max(selected?.length ?? 0, typical?.length ?? 0);
-  return {
-    metres: Array.from({ length: points }, (_, at) => at * gridStepM),
-    selected,
-    typical,
-  };
-}
-
 export type HistoryRow = {
   id: number;
   at: string;
@@ -230,4 +183,18 @@ export function historyRowsOf(history: History): HistoryRow[] {
       pinned: event.geometryVersion !== null && event.geometryVersion === history.pinnedVersion,
       activities: (event.details?.around ?? []).map((id) => names.get(id) ?? id),
     }));
+}
+
+/**
+ * Which side of the reference the picked attempt finished, for the map's colouring. Null with no
+ * attempt picked, no such attempt or no attempts.
+ */
+export function pickedSideOf(
+  rows: readonly Attempt[],
+  reference: { id: string } | null,
+  picked: string | null
+): Side | null {
+  const row = rows.find((candidate) => candidate.activityId === picked);
+  const time = referenceTimeOf(rows, reference?.id ?? null);
+  return row && time !== null ? sideOf(row.movingTime, time) : null;
 }

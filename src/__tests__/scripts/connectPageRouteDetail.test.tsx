@@ -408,7 +408,7 @@ describe('the attempts bulk bar', () => {
     const rows = (table.props.rows as { activityId: string }[]).filter((row) =>
       ['p1', 'p3'].includes(row.activityId)
     );
-    expect(actions[0]?.href?.(rows)).toBe('#/compare?ids=p3,p1&elapsed=650,700');
+    expect(actions[0]?.href?.(rows)).toBe('#/compare?ids=p3,p1&elapsed=650,700&from=route%3Ar1');
     root.unmount();
   });
 });
@@ -449,7 +449,7 @@ describe('the attempts table row menu', () => {
     const root = await mount(page(session));
     const item = itemsFor(root, 'p3').find((entry) => entry.id === 'compareLast');
     expect(item?.disabled).toBeFalsy();
-    expect(item?.href).toBe('#/compare?ids=p3,p2,p1&elapsed=650,600,700');
+    expect(item?.href).toBe('#/compare?ids=p3,p2,p1&elapsed=650,600,700&from=route%3Ar1');
     root.unmount();
   });
 
@@ -457,7 +457,7 @@ describe('the attempts table row menu', () => {
     const session = fakeSession();
     const root = await mount(page(session));
     expect(itemsFor(root, 'p4').find((entry) => entry.id === 'compareLast')?.href).toBe(
-      '#/compare?ids=p4,p3,p2,p1&elapsed=680,650,600,700'
+      '#/compare?ids=p4,p3,p2,p1&elapsed=680,650,600,700&from=route%3Ar1'
     );
     root.unmount();
   });

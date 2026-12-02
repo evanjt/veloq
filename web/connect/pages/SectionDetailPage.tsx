@@ -11,8 +11,13 @@ import { changeCopy } from "@/features/routes/lib/sectionChangeCopy";
 
 import { Chart } from "../charts/Chart";
 import { Histogram } from "../charts/Histogram";
-import { curveColour, directionColour } from "../charts/colours";
 import {
+  ACHIEVEMENT_COLOUR,
+  compareLineColour,
+  directionColour,
+} from "../charts/colours";
+import {
+  attemptTime,
   distanceUnit,
   distanceValue,
   elapsed,
@@ -20,7 +25,6 @@ import {
   kmh,
   metricUnits,
   signedDuration,
-  speedAxisUnit,
 } from "../format";
 import { pointsOf as trackPoints } from "../preview";
 import {
@@ -34,19 +38,20 @@ import { compareAction } from "../compareAction";
 import { SectionMap } from "../map/SectionMap";
 import { refusalText } from "../link";
 import { go, queryValue, withQuery, type Route } from "../router";
+import { deltaLinesOf, directionOf, overTimeOf } from "../detailChart";
 import { historyRowsOf, trendBandOf } from "../routesDetail";
 import {
   askOf,
   binsOf,
   candidatesByOverlap,
-  deltaCurvesOf,
-  directionsOf,
+  deltasOf,
+  recordStepsOf,
   isRange,
   OPENING_RANGE,
   pointsOf,
   RANGES,
   statsOf,
-  trendSpeedOf,
+  trendTimeOf,
   type Candidate,
   type Direction,
   type Performance,
@@ -324,7 +329,15 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
                 choose: chooseDirection,
               };
               if (view === "spread") return <Spread {...props} />;
-              if (view === "delta") return <AheadBehind {...props} />;
+              if (view === "delta") {
+                return (
+                  <AheadBehind
+                    {...props}
+                    selected={compared}
+                    onChangeReference={() => setManaging(true)}
+                  />
+                );
+              }
               return <OverTime {...props} onAt={setHoveredActivity} />;
             }}
           </Reading>
@@ -744,19 +757,7 @@ const DIRECTION_COLOURS: Record<Direction, string> = {
   reverse: directionColour("reverse"),
 };
 
-/** The direction a view shows: the one the address names when the section has it, else forward. */
-function directionOf(
-  performance: Performance,
-  asked: string | null,
-): [Direction, Direction[]] {
-  const directions = directionsOf(performance);
-  return [
-    directions.find((candidate) => candidate === asked) ?? "forward",
-    directions,
-  ];
-}
-
-function DirectionControl({
+export function DirectionControl({
   direction,
   directions,
   onChange,
@@ -796,6 +797,7 @@ function OverTime({
   const [direction, directions] = directionOf(performance, asked);
   const [picked, setPicked] = useState<number | null>(null);
   const points = pointsOf(performance, direction);
+  const steps = overTimeOf([], recordStepsOf(performance, direction)).steps;
   const named = picked === null ? null : points[picked];
   return (
     <div className="section-view">
@@ -819,15 +821,18 @@ function OverTime({
           {
             name: t(`connectPage.sections.${direction}`),
             colour: DIRECTION_COLOURS[direction],
-            values: points.map((point) => point.speed),
+            values: points.map((point) => point.seconds),
           },
         ]}
-        format={(value) => kmh(value) ?? ""}
-        unit={speedAxisUnit()}
+        format={attemptTime}
+        unit={{ kind: "duration" }}
         xTitle={t("connectPage.strength.colDate")}
-        yTitle={t("connectPage.routes.speed")}
-        curveBand={{
-          points: trendBandOf(trendSpeedOf(performance, direction)),
+        yTitle={t("connectPage.routes.axisTime")}
+        curveBand={{ points: trendBandOf(trendTimeOf(performance, direction)) }}
+        steps={{
+          name: t("connectPage.routes.records"),
+          colour: ACHIEVEMENT_COLOUR,
+          points: steps,
         }}
         picked={picked}
         onPick={setPicked}
@@ -889,22 +894,40 @@ function Spread({
   );
 }
 
-/** How many laps' curves are drawn: the newest, each in a step of the sequential palette. */
-const CURVE_LAPS = 5;
-
 function AheadBehind({
   performance,
   asked,
   choose,
+  selected,
+  onChangeReference,
 }: {
   performance: Performance;
   asked: string | null;
   choose: (next: Direction) => void;
+  /** The activities selected in the laps table, in selection order. */
+  selected: readonly string[];
+  /** Opens the reference action in Manage. */
+  onChangeReference: () => void;
 }) {
   const { t } = useTranslation();
   const [direction, directions] = directionOf(performance, asked);
-  const set = deltaCurvesOf(performance, direction);
-  const shown = set?.curves.slice(-CURVE_LAPS) ?? [];
+  const found = deltasOf(performance, direction);
+  const series = deltaLinesOf(
+    found?.direction ?? null,
+    selected,
+    found?.gridStepM ?? 0,
+  );
+  const known = performance.chartData.points.find(
+    (point) => point.activityId === series.referenceId,
+  );
+  const nameOf = (activityId: string) => {
+    const point = performance.chartData.points.find(
+      (entry) => entry.activityId === activityId,
+    );
+    return point
+      ? `${dateOf(point.activityDate)} ${point.activityName}`
+      : activityId;
+  };
   return (
     <div className="section-view">
       <DirectionControl
@@ -915,35 +938,66 @@ function AheadBehind({
       {performance.curvesPending ? (
         <Skeleton lines={1} label={t("connectPage.sections.curvesPending")} />
       ) : null}
-      {set === null || shown.length === 0 ? (
+      {series.metres.length === 0 ? (
         <EmptyState title={t("connectPage.sections.noCurves")} />
       ) : (
-        <Chart
-          kind="line"
-          label={t("connectPage.sections.deltaChart")}
-          empty={t("connectPage.sections.noCurves")}
-          none={t("connectPage.sections.noValue")}
-          categories={set.metres.map(
-            (metres) => `${distanceValue(metres)} ${distanceUnit()}`,
-          )}
-          x={{
-            values: set.metres,
-            kind: "number",
-            format: (metres) => `${distanceValue(metres)} ${distanceUnit()}`,
-          }}
-          series={shown.map((curve, at) => ({
-            name: dateOf(curve.date),
-            colour: curveColour(at),
-            values: curve.values,
-          }))}
-          format={signedDuration}
-          unit={{ kind: "duration", signed: true }}
-          xTitle={t("connectPage.sections.alongSection", {
-            unit: distanceUnit(),
-          })}
-          yTitle={t("connectPage.sections.behindReference")}
-          height={CHART_HEIGHT}
-        />
+        <>
+          <p className="reference" data-testid="delta-reference">
+            {series.referenceId !== null ? (
+              <a href={`#/activity/${encodeURIComponent(series.referenceId)}`}>
+                {known
+                  ? t("connectPage.routes.referenceIs", {
+                      date: dateOf(known.activityDate),
+                      time: attemptTime(known.sectionTime),
+                    })
+                  : t("connectPage.sections.behindReference")}
+              </a>
+            ) : (
+              t("connectPage.routes.referenceNone")
+            )}{" "}
+            <Button size="sm" variant="ghost" onClick={onChangeReference}>
+              {t("connectPage.sections.referenceConfirm")}
+            </Button>
+          </p>
+          <Chart
+            kind="line"
+            label={t("connectPage.sections.deltaChart")}
+            empty={t("connectPage.sections.noCurves")}
+            none={t("connectPage.sections.noValue")}
+            categories={series.metres.map(
+              (metres) => `${distanceValue(metres)} ${distanceUnit()}`,
+            )}
+            x={{
+              values: series.metres,
+              kind: "number",
+              format: (metres) => `${distanceValue(metres)} ${distanceUnit()}`,
+            }}
+            series={[
+              ...series.lines.map((line) => ({
+                id: line.id,
+                name: nameOf(line.id),
+                colour: compareLineColour(line.colour),
+                values: line.values,
+              })),
+              ...(series.typical
+                ? [
+                    {
+                      name: t("connectPage.routes.typicalAttempt"),
+                      colour: "var(--colour-chart-reference)",
+                      values: series.typical,
+                    },
+                  ]
+                : []),
+            ]}
+            format={signedDuration}
+            unit={{ kind: "duration", signed: true }}
+            xTitle={t("connectPage.sections.alongSection", {
+              unit: distanceUnit(),
+            })}
+            yTitle={t("connectPage.sections.behindReference")}
+            height={CHART_HEIGHT}
+          />
+        </>
       )}
     </div>
   );

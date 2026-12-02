@@ -13,13 +13,14 @@
 
 import React from 'react';
 import * as Notifications from 'expo-notifications';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
 import { Platform, ScrollView } from 'react-native';
 import { FfiNearbyKind, routes as mockEngineRoutes } from 'veloqrs';
 
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
 import { sheetScrollHandsOff } from '../__shared__/sheetScrollPlacement';
-import { topCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import { mapSheetHostKey, topCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import { useMapSheetStop, useMapSheetStops } from '@/shared/app/mapSheetStop';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 
@@ -713,5 +714,48 @@ describe('section detail send to watch', () => {
     expect(menu).toBeDefined();
     expect(menu?.onSendToWatch).toBeUndefined();
     expect(mockWatchModule.sendSection).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Scenario: Edit bounds runs on the map with the sheet put away, and the header above the map
+ * still named the section and offered its overflow menu, Delete included.
+ *
+ * Expected behaviour: while the tool runs the header is titled for the tool and has no overflow
+ * menu, and the section's own header returns when the tool ends.
+ */
+describe('section detail header while a tool runs', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockScreenOptions = {};
+    mockSearchParams = { id: 'sec-1' };
+    mockSection.polyline = [
+      { lat: 46.5, lng: 6.6 },
+      { lat: 46.501, lng: 6.6 },
+    ];
+  });
+
+  afterEach(() => {
+    mockSection.polyline = [];
+    act(() => useMapSheetStops.setState({ sheets: {}, presenters: {} }));
+  });
+
+  it('titles the header for the tool and drops the overflow menu, then restores both', async () => {
+    await render(<SectionDetailScreen />);
+    await act(async () => {});
+    const stop = renderHook(() => useMapSheetStop(mapSheetHostKey('section', 'sec-1')));
+    const menuBefore = (mockScreenOptions.headerRight as () => unknown)();
+    expect(mockScreenOptions.title).toBe('Ridge climb');
+    expect(menuBefore).not.toBeNull();
+
+    await act(async () => stop.result.current.enterTool());
+
+    expect(mockScreenOptions.title).toBe('sections.editBounds');
+    expect((mockScreenOptions.headerRight as () => unknown)()).toBeNull();
+
+    await act(async () => stop.result.current.leaveTool());
+
+    expect(mockScreenOptions.title).toBe('Ridge climb');
+    expect((mockScreenOptions.headerRight as () => unknown)()).not.toBeNull();
   });
 });

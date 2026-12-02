@@ -60,6 +60,7 @@ import {
   type SeriesInfo,
 } from '@/features/stats';
 import { ChartXAxisLabel, type ChartXAxisLabelHandle } from './ChartXAxisLabel';
+import type { LaneAverages } from '../lib/laneAverages';
 import { ABSENT } from '@/shared/format/absent';
 import { formatDecimal } from '@/shared/format';
 import { formatDuration } from '@/shared/format/format';
@@ -67,6 +68,8 @@ import { formatDuration } from '@/shared/format/format';
 interface ActivityStreamsProps {
   streams: Streams;
   elevationGain: number | null | undefined;
+  /** The engine's average per stream; a lane without one reads the mean of its samples */
+  engineAverages?: LaneAverages | undefined;
   selectedCharts: ChartTypeId[];
   chartConfigs: Record<ChartTypeId, ChartConfig>;
   /**
@@ -135,6 +138,7 @@ const READOUT_MARK_KEYS = {
 export const ActivityStreams = React.memo(function ActivityStreams({
   streams,
   elevationGain,
+  engineAverages,
   selectedCharts,
   chartConfigs,
   height,
@@ -324,6 +328,7 @@ export const ActivityStreams = React.memo(function ActivityStreams({
                   isMetric={isMetric}
                   isDark={isDark}
                   elevationGain={elevationGain}
+                  engineAverage={engineAverages?.[lane.id]}
                   scrubSample={scrubSample}
                   titleHeight={titleHeight}
                   plotHeight={stack.plotHeight}
@@ -367,6 +372,7 @@ interface StreamLaneProps {
   isMetric: boolean;
   isDark: boolean;
   elevationGain: number | null | undefined;
+  engineAverage: number | undefined;
   /** The raw sample a scrub reads, null at rest. */
   scrubSample: number | null;
   titleHeight: number;
@@ -387,6 +393,7 @@ function StreamLane({
   isMetric,
   isDark,
   elevationGain,
+  engineAverage,
   scrubSample,
   titleHeight,
   plotHeight,
@@ -399,21 +406,22 @@ function StreamLane({
 }: StreamLaneProps) {
   const [bottom, top] = lane.domain;
   const average = useMemo(
-    () => (lane.kind === 'line' ? seriesAverage(lane.config, lane.rawData) : null),
-    [lane]
+    () =>
+      lane.kind === 'line' ? (engineAverage ?? seriesAverage(lane.config, lane.rawData)) : null,
+    [lane, engineAverage]
   );
   const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
   const strongStyle = [chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark];
   const { t } = useTranslation();
   // The rest value reads the whole stream, so it is taken once rather than per scrub tick.
   const atRest = useMemo(
-    () => laneReadout(lane.config, lane.rawData, null, isMetric, elevationGain),
-    [lane, isMetric, elevationGain]
+    () => laneReadout(lane.config, lane.rawData, null, isMetric, elevationGain, engineAverage),
+    [lane, isMetric, elevationGain, engineAverage]
   );
   const readout =
     scrubSample === null
       ? atRest
-      : laneReadout(lane.config, lane.rawData, scrubSample, isMetric, elevationGain);
+      : laneReadout(lane.config, lane.rawData, scrubSample, isMetric, elevationGain, engineAverage);
   const mark = readout.mark ? READOUT_MARK_KEYS[readout.mark] : null;
   const spokenValue =
     readout.unit && readout.value !== ABSENT ? `${readout.value} ${readout.unit}` : readout.value;

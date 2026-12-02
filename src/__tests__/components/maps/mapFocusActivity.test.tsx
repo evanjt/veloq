@@ -61,10 +61,13 @@ async function mount(surface: Partial<MapSurfaceRef>, setSelected = jest.fn()) {
       currentZoomLevel: { current: 8 },
       markUserInteracted: jest.fn(),
       setSpider: jest.fn(),
+      fitPadding: FIT_PADDING,
     } as never)
   );
   return { rendered, ref, setSelected };
 }
+
+const FIT_PADDING = { top: 150, right: 48, bottom: 420, left: 48 };
 
 describe('handleFocusActivity', () => {
   it('opens the popup and fits the camera to the activity bounds', async () => {
@@ -82,5 +85,6 @@ describe('handleFocusActivity', () => {
       sw: [5.2, 44.1],
       ne: [5.3, 44.2],
     });
+    expect((ref.fitBounds as jest.Mock).mock.calls[0][1]).toEqual(FIT_PADDING);
   });
 });

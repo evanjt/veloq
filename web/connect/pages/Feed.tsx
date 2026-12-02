@@ -20,6 +20,7 @@ import type { FeedFilter, SportFamily } from "../link";
 import { sportMark, THUMB, trackShape } from "../preview";
 import { go, queryValue, replaceRoute, type Route } from "../router";
 import {
+  collectMatching,
   useDetails,
   useFeed,
   type Card,
@@ -30,7 +31,7 @@ import {
 import { Preview } from "../ObjectPreview";
 import { boundsOf } from "../period";
 import { ReadNotice } from "../shell/StatePanes";
-import { useRead, type Read } from "../useRead";
+import { useQueries, useRead, type Read } from "../useRead";
 import { useSelectionExport } from "../useSelectionExport";
 import { SportGlyph } from "../SportGlyph";
 import {
@@ -55,6 +56,7 @@ import {
   Skeleton,
   StatStrip,
   StatTile,
+  useToast,
   type Column,
 } from "../ui";
 import { useTableLabels } from "../tableLabels";
@@ -119,6 +121,7 @@ export function FeedPage({ route }: PageProps) {
       familyCounts={feed.familyCounts}
       matched={feed.matched}
       total={feed.total}
+      filter={filter}
       sparklines={feed.sparklines.data ?? null}
       highlights={feed.highlights}
       previews={feed.previews}
@@ -141,6 +144,7 @@ function Library(props: {
   familyCounts: Readonly<Partial<Record<string, number>>>;
   matched: number | undefined;
   total: number | undefined;
+  filter: FeedFilter;
   sparklines: Sparklines | null;
   highlights: Readonly<Record<string, string[]>>;
   previews: Readonly<Record<string, string>>;
@@ -205,6 +209,7 @@ function Library(props: {
               rows={rows}
               matched={matched}
               total={total}
+              filter={props.filter}
               highlights={props.highlights}
               previews={props.previews}
               query={props.query}
@@ -417,6 +422,7 @@ function FilterBar({
               <Chip
                 key={family}
                 selected={on}
+                count={counts[family] ?? 0}
                 onToggle={() =>
                   goFeed({
                     ...query,
@@ -427,7 +433,6 @@ function FilterBar({
                 }
               >
                 {t(label)}
-                <span className="chip-count"> {counts[family] ?? 0}</span>
               </Chip>
             );
           })}
@@ -561,6 +566,7 @@ function FeedTable({
   rows,
   matched,
   total,
+  filter,
   highlights,
   previews,
   query,
@@ -572,6 +578,7 @@ function FeedTable({
   rows: Card[];
   matched: number | undefined;
   total: number | undefined;
+  filter: FeedFilter;
   highlights: Readonly<Record<string, string[]>>;
   previews: Readonly<Record<string, string>>;
   query: FeedQuery;
@@ -601,6 +608,17 @@ function FeedTable({
     id: card.id,
     label: card.name,
   }));
+  const queries = useQueries();
+  const toast = useToast();
+  const filterKey = JSON.stringify(filter);
+  const collect = async () => {
+    try {
+      return await collectMatching(queries, filter);
+    } catch {
+      toast(t('connectPage.table.matchingFailed'));
+      return null;
+    }
+  };
   const shown = columnsForWidth(useWindowWidth());
   const columns: Column<Card>[] = COLUMNS.filter((column) =>
     shown.includes(column.key),
@@ -670,6 +688,7 @@ function FeedTable({
           }),
           ...exports,
         ]}
+        matching={{ count: matched, scope: filterKey, collect }}
         rowActions={() => []}
         rowName={(card) => card.name}
         toolbar={<FilterBar query={query} counts={counts} />}

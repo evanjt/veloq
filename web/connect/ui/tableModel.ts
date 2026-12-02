@@ -89,6 +89,18 @@ export function selectAll(order: readonly string[]): RowSelection {
   return { keys: [...order], anchor: order[0] ?? null };
 }
 
+/**
+ * Whether the bar offers every row the filter matches, as a table that loads in pages holds only
+ * some of them. It does when each held row is selected and the match count is known to be larger.
+ */
+export function offerMatching(
+  selected: number,
+  held: number,
+  matched: number | undefined
+): boolean {
+  return matched !== undefined && held > 0 && selected === held && matched > held;
+}
+
 /** The selection narrowed to rows still in the table, as a filter or a sort can drop some. */
 export function keepPresent(current: RowSelection, order: readonly string[]): RowSelection {
   const present = new Set(order);

@@ -74,7 +74,7 @@ const rowsIn = (root: ReactTestRenderer, pane: string) =>
     )
     .map((row) => row.props['data-row']);
 
-const ADDRESS = '#/routes?rsort=name&q=loop&ssort=distance&sq=col&chips=custom';
+const ADDRESS = '#/routes?rsort=name:asc&q=loop&ssort=distance:desc&sq=col&chips=custom';
 
 describe('the routes and sections pages', () => {
   it('draws the list of the page it is on from one read carrying both queries', async () => {
@@ -95,6 +95,44 @@ describe('the routes and sections pages', () => {
       sectionFilters: { hideAuto: true, hideDisabled: true },
     });
     root.unmount();
+  });
+});
+
+describe('the routes list header sort', () => {
+  const header = (root: ReactTestRenderer, name: string) =>
+    root.root
+      .findAll((node) => node.type === 'th')
+      .find((th) => th.findAll((n) => n.children.includes(name)).length > 0)!;
+
+  it('reverses the order in the address when the sorted header is pressed again', async () => {
+    const stand = { hash: '' };
+    (globalThis as { location?: unknown }).location = stand;
+    try {
+      const session = fakeSession();
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(session.wrap(<RoutesPage route={parse('#/routes?rsort=distance:desc')} />));
+      });
+      await settle();
+      expect(header(root, 'connectPage.routes.sortDistance').props['aria-sort']).toBe('descending');
+
+      act(() =>
+        header(root, 'connectPage.routes.sortDistance')
+          .findByProps({ 'data-kit': 'sort' })
+          .props.onClick()
+      );
+      expect(stand.hash).toBe('#/routes?rsort=distance%3Aasc');
+
+      act(() =>
+        header(root, 'connectPage.routes.sortName')
+          .findByProps({ 'data-kit': 'sort' })
+          .props.onClick()
+      );
+      expect(stand.hash).toBe('#/routes?rsort=name%3Aasc');
+      root.unmount();
+    } finally {
+      delete (globalThis as { location?: unknown }).location;
+    }
   });
 });
 

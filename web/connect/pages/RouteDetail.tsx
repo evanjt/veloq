@@ -13,6 +13,7 @@ import { ACHIEVEMENT_COLOUR, compareLineColour } from "../charts/colours";
 import {
   compareColour,
   compareHref,
+  attemptColour,
   compareSet,
   lastAttemptIds,
   MAX_COMPARED,
@@ -30,16 +31,12 @@ import {
 } from "../format";
 import {
   ATTEMPT_COLUMNS,
-  RANGE_DAYS,
   attemptsAsk,
   attemptsOf,
-  deltaSeriesOf,
   performanceAsk,
   pressedAttempts,
   rankedAttempts,
-  recordSteps,
-  referenceTimeOf,
-  sideOf,
+  pickedSideOf,
   spreadBins,
   trendBandOf,
   type Attempt,
@@ -61,6 +58,22 @@ import {
   type Route,
 } from "../router";
 import { callOf } from "../routesEdits";
+import {
+  deltaLinesOf,
+  directionOf,
+  overTimeOf,
+  pointsInDirection,
+  referenceIn,
+} from "../detailChart";
+import {
+  isRange,
+  OPENING_RANGE,
+  RANGES,
+  trendTimeOf,
+  type Direction,
+  type RangeId,
+} from "../sectionDetail";
+import { DirectionControl } from "./SectionDetailPage";
 import type { Write } from "../useBatch";
 import type { Methods } from "../schema";
 import { usePageName } from "../shell/pageName";
@@ -92,15 +105,18 @@ import { useSingleExport } from "../useSingleExport";
 
 type RouteDetailResult = Methods["route.detail"]["result"];
 
+/** What stands for a read not yet answered: no reverse runs, so the page opens on forward. */
+const EMPTY_READ = { chartData: { hasReverseRuns: false } } as Performance;
+
 const DEFAULT_ORDER = { column: "rank", descending: false } as const;
 
 /** The three reads a route's detail is drawn from, asked once for the page and the pane alike. */
-export function useRouteModel(id: string | null) {
+export function useRouteModel(id: string | null, timeRangeDays: number) {
   return {
     detail: useRouteRead<RouteDetailResult>("route.detail", id ? { id } : null),
     performance: useRouteRead<Performance>(
       "route.performance",
-      id ? performanceAsk(id, RANGE_DAYS) : null,
+      id ? performanceAsk(id, timeRangeDays) : null,
     ),
     attempts: useRouteRead<RouteAttempts>(
       "route.attempts",
@@ -123,28 +139,28 @@ export function attemptsOfModel(model: RouteModel): Attempt[] {
   }));
 }
 
-/** The activity the engine measures attempts against, when it has named one. */
+/** The activity the engine measures one direction's attempts against, when it has named one. */
 export function referenceOf(
   model: RouteModel,
+  direction: Direction,
 ): { id: string; source: string } | null {
-  const forward = model.performance.value?.curves?.forward;
-  return forward
-    ? { id: forward.referenceActivityId, source: forward.referenceSource }
-    : null;
+  return referenceIn(model.performance.value, direction);
 }
 
 /**
- * Which side of the reference the picked attempt finished, for the map's colouring. Null with no
- * attempt picked or no attempts.
+ * Which side of the chosen direction's reference the picked attempt finished, for the map's
+ * colouring. Null with no attempt picked or no attempts.
  */
 export function pickedSide(
   model: RouteModel,
   picked: string | null,
+  direction: Direction,
 ): Side | null {
-  const rows = attemptsOfModel(model);
-  const row = rows.find((candidate) => candidate.activityId === picked);
-  const reference = referenceTimeOf(rows, referenceOf(model)?.id ?? null);
-  return row && reference !== null ? sideOf(row.movingTime, reference) : null;
+  return pickedSideOf(
+    attemptsOfModel(model),
+    referenceOf(model, direction),
+    picked,
+  );
 }
 
 /** A duration as the table writes it; empty for none. */
@@ -166,6 +182,7 @@ export const viewOf = (route: Route): View => {
 function RouteChart({
   model,
   view,
+  direction,
   selected,
   picked,
   onPick,
@@ -174,6 +191,7 @@ function RouteChart({
 }: {
   model: RouteModel;
   view: View;
+  direction: Direction;
   selected: readonly string[];
   picked: string | null;
   onPick: (activityId: string) => void;
@@ -194,21 +212,23 @@ function RouteChart({
     );
   }
   if (!performance) return <Skeleton label={t("connectPage.routes.reading")} />;
-  const points = [...performance.chartData.points].sort(
+  const points = pointsInDirection(performance, direction).sort(
     (a, b) => a.activityDate - b.activityDate,
   );
   const pickedAt = points.findIndex((point) => point.activityId === picked);
   // Each selected attempt is a series of its own, drawn at its own date in its compare colour.
   const selectedSeries = selected
     .slice(0, MAX_COMPARED)
-    .flatMap((activityId, order) => {
+    .flatMap((activityId) => {
       const at = points.findIndex((point) => point.activityId === activityId);
       const point = points[at];
       if (!point) return [];
       return [
         {
           name: `${dateOf(point.activityDate)} ${point.activityName}`,
-          colour: compareLineColour(compareColour(order)),
+          colour: compareLineColour(
+            attemptColour(activityId, selected) ?? compareColour(0),
+          ),
           values: points.map((_, index) =>
             index === at ? point.sectionTime : null,
           ),
@@ -216,7 +236,7 @@ function RouteChart({
       ];
     });
   if (view === "spread") {
-    const bins = spreadBins(performance.histograms.forward);
+    const bins = spreadBins(performance.histograms[direction]);
     return (
       <Histogram
         binned={bins}
@@ -233,7 +253,9 @@ function RouteChart({
     );
   }
   if (view === "delta") {
-    return <DeltaView model={model} picked={picked} />;
+    return (
+      <DeltaView model={model} direction={direction} selected={selected} />
+    );
   }
   return (
     <Chart
@@ -269,13 +291,11 @@ function RouteChart({
       unit={{ kind: "duration" }}
       xTitle={t("connectPage.routes.axisDate")}
       yTitle={t("connectPage.routes.axisTime")}
-      curveBand={{ points: trendBandOf(performance.trendCurves.forwardTime) }}
+      curveBand={{ points: trendBandOf(trendTimeOf(performance, direction)) }}
       steps={{
         name: t("connectPage.routes.records"),
         colour: ACHIEVEMENT_COLOUR,
-        points: recordSteps(performance.recordProgression.forward).map(
-          ([date, seconds]) => [date * 1000, seconds] as const,
-        ),
+        points: overTimeOf([], performance.recordProgression[direction]).steps,
       }}
       picked={pickedAt >= 0 ? pickedAt : null}
       onPick={(at) => {
@@ -291,31 +311,45 @@ function RouteChart({
 /** The plot's height in the hero row, which also holds the view switch and a reference line. */
 const CHART_HEIGHT = 250;
 
-/** The selected attempt's time ahead of or behind the reference along the route, and the typical attempt's. */
+/**
+ * Each selected attempt's time ahead of or behind the reference along the route, in its compare
+ * colour, with the typical attempt's. With nothing selected the latest attempt is drawn.
+ */
 function DeltaView({
   model,
-  picked,
+  direction: side,
+  selected,
 }: {
   model: RouteModel;
-  picked: string | null;
+  direction: Direction;
+  selected: readonly string[];
 }) {
   const { t } = useTranslation();
   const performance = model.performance.value;
   const curves = performance?.curves;
-  const direction = curves?.forward ?? null;
-  const reference = referenceOf(model);
+  const direction = curves?.[side] ?? null;
   const attempts = attemptsOfModel(model);
-  const referenceRow = attempts.find((row) => row.activityId === reference?.id);
-  const series = deltaSeriesOf(direction, picked, curves?.gridStepM ?? 0);
+  const series = deltaLinesOf(direction, selected, curves?.gridStepM ?? 0);
+  const referenceRow = attempts.find(
+    (row) => row.activityId === series.referenceId,
+  );
+  const nameOf = (activityId: string) => {
+    const row = attempts.find((attempt) => attempt.activityId === activityId);
+    return row ? `${dateOf(row.date)} ${row.name}` : activityId;
+  };
   return (
     <>
-      <p className="reference">
-        {referenceRow
-          ? t("connectPage.routes.referenceIs", {
+      <p className="reference" data-testid="delta-reference">
+        {referenceRow ? (
+          <a href={`#/activity/${encodeURIComponent(referenceRow.activityId)}`}>
+            {t("connectPage.routes.referenceIs", {
               date: dateOf(referenceRow.date),
               time: attemptTime(referenceRow.movingTime),
-            })
-          : t("connectPage.routes.referenceNone")}
+            })}
+          </a>
+        ) : (
+          t("connectPage.routes.referenceNone")
+        )}
       </p>
       {series.metres.length === 0 ? (
         <p className="meta">
@@ -336,15 +370,12 @@ function DeltaView({
           none={t("connectPage.routes.none")}
           categories={series.metres.map((metres) => km(metres) ?? "")}
           series={[
-            ...(series.selected
-              ? [
-                  {
-                    name: t("connectPage.routes.selectedAttempt"),
-                    colour: "var(--colour-data-div-cool-2)",
-                    values: series.selected,
-                  },
-                ]
-              : []),
+            ...series.lines.map((line) => ({
+              id: line.id,
+              name: nameOf(line.id),
+              colour: compareLineColour(line.colour),
+              values: line.values,
+            })),
             ...(series.typical
               ? [
                   {
@@ -367,9 +398,6 @@ function DeltaView({
           height={CHART_HEIGHT - 40}
         />
       )}
-      {picked === null ? (
-        <p className="meta">{t("connectPage.routes.deltaPick")}</p>
-      ) : null}
     </>
   );
 }
@@ -447,6 +475,7 @@ function AttemptsTable({
           rows.find((entry) => entry.activityId === activityId)?.movingTime ??
           null,
       ),
+      { route: id },
     );
     return [
       {
@@ -515,6 +544,7 @@ function AttemptsTable({
               compareHref(
                 chosen.map((row) => row.activityId),
                 chosen.map((row) => row.movingTime),
+                { route: id },
               ),
           }),
           {
@@ -674,7 +704,12 @@ export function RoutePage({ route }: { route: Route }) {
 function RouteBody({ route, id }: { route: Route; id: string }) {
   const { t } = useTranslation();
   const queries = useQueries();
-  const model = useRouteModel(id);
+  const rangeParam = queryValue(route, "range");
+  const range: RangeId = isRange(rangeParam) ? rangeParam : OPENING_RANGE;
+  const model = useRouteModel(
+    id,
+    RANGES.find((entry) => entry.id === range)?.days ?? 365,
+  );
   const naming = useEdit();
   const editing = useEdit();
   const batch = useBatch(queries, t("connectPage.routes.editFailed"));
@@ -688,7 +723,11 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
     readIds(queryValue(route, "ids")),
   );
   const picked = selected[selected.length - 1] ?? null;
-  const side = pickedSide(model, picked);
+  const [direction, directions] = directionOf(
+    model.performance.value ?? EMPTY_READ,
+    queryValue(route, "dir"),
+  );
+  const side = pickedSide(model, picked, direction);
   const compared =
     selected.length >= 2 && selected.length <= MAX_COMPARED ? selected : [];
   const set = compareSet(compared);
@@ -852,6 +891,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
         <>
           <ChartControls>
             <SegmentedControl
+              hideLabel
               id="route-views"
               label={t("connectPage.routes.views")}
               value={view}
@@ -863,10 +903,33 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
                 go(withQuery(route, { view: next === "time" ? null : next }))
               }
             />
+            <SegmentedControl
+              label={t("connectPage.sections.range")}
+              value={range}
+              options={RANGES.map((entry) => ({
+                value: entry.id,
+                label: t(`connectPage.sections.range_${entry.id}` as never),
+              }))}
+              onChange={(next) =>
+                go(
+                  withQuery(route, {
+                    range: next === OPENING_RANGE ? null : next,
+                  }),
+                )
+              }
+            />
+            <DirectionControl
+              direction={direction}
+              directions={directions}
+              onChange={(next) =>
+                go(withQuery(route, { dir: next === "forward" ? null : next }))
+              }
+            />
           </ChartControls>
           <RouteChart
             model={model}
             view={view}
+            direction={direction}
             selected={selected}
             picked={picked}
             onPick={(activityId) => select([activityId])}

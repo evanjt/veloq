@@ -55,6 +55,8 @@ export function TextField(
 export function Checkbox(
   props: Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'type' | 'onChange' | 'size'> & {
     onChange: (checked: boolean) => void;
+    /** The visible name beside the box. */
+    label?: string;
   }
 ) {
   const { onChange, ...rest } = props;

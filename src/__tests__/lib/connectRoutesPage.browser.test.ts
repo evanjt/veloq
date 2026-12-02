@@ -53,6 +53,7 @@ const apart = (a: Box, b: Box) =>
 
 const SIZES = [
   { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
   { width: 1600, height: 1000 },
 ];
 
@@ -107,6 +108,48 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
       expect(map.right).toBeLessThanOrEqual(size.width);
       // Nothing else is drawn in the page body: the map has the room right of the list.
       expect(map.width).toBeGreaterThan(list.width);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'keeps every list name at least a name column wide and the Sections status cell inside its pane',
+    async () => {
+      const rem = await connect.evaluate<number>(
+        `parseFloat(getComputedStyle(document.documentElement).fontSize)`
+      );
+      const nameColumn =
+        (await connect.evaluate<number>(
+          `parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--web-layout-name-column'))`
+        )) * rem;
+
+      await open('#/routes', `document.querySelector('#routes-list tbody tr') !== null`);
+      const routesScroll = await connect.evaluate<number>(`(() => {
+        const scroll = document.querySelector('#routes-list [data-kit=table-scroll]');
+        return scroll.scrollWidth - scroll.clientWidth;
+      })()`);
+      expect(routesScroll).toBeLessThanOrEqual(1);
+      const routesName = await connect.evaluate<number>(
+        `document.querySelector('#routes-list tbody tr td[data-clip]').getBoundingClientRect().width`
+      );
+      expect(routesName).toBeGreaterThanOrEqual(nameColumn);
+
+      await open('#/sections', `document.querySelector('#sections-list tbody tr') !== null`);
+      const sectionsScroll = await connect.evaluate<number>(`(() => {
+        const scroll = document.querySelector('#sections-list [data-kit=table-scroll]');
+        return scroll.scrollWidth - scroll.clientWidth;
+      })()`);
+      expect(sectionsScroll).toBeLessThanOrEqual(1);
+      const sectionsName = await connect.evaluate<number>(
+        `document.querySelector('#sections-list tbody tr td[data-clip]').getBoundingClientRect().width`
+      );
+      expect(sectionsName).toBeGreaterThanOrEqual(nameColumn);
+      const statusInside = await connect.evaluate<boolean>(`(() => {
+        const pane = document.querySelector('#sections-list').closest('[data-kit=split-pane]').getBoundingClientRect();
+        const heads = document.querySelectorAll('#sections-list thead th');
+        return heads[heads.length - 1].getBoundingClientRect().right <= pane.right + 0.5;
+      })()`);
+      expect(statusInside).toBe(true);
     },
     TIMEOUT_MS
   );

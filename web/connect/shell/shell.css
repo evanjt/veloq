@@ -535,6 +535,19 @@ a {
   color: var(--text-muted);
 }
 
+.pair-loading {
+  width: 22.5rem;
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+
+.pair-status {
+  display: grid;
+  gap: var(--space-sm);
+  width: 22.5rem;
+  max-width: 100%;
+}
+
 #update {
   max-width: 45rem;
 }

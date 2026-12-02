@@ -25,7 +25,15 @@ import {
   type RetiredRow,
   type SectionsView,
 } from '../sectionsList';
-import { CHIPS, SECTION_SORTS, opening, toggled, type Chip } from '../routesList';
+import {
+  CHIPS,
+  COLUMNLESS_SORTS,
+  STATUSES,
+  opening,
+  sortedBy,
+  toggled,
+  type Chip,
+} from '../routesList';
 import { Reading } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
 import { filterCount } from '../ui/filterText';
@@ -39,12 +47,12 @@ import {
   ConfirmDialog,
   DataTable,
   EmptyState,
+  Menu,
   SegmentedControl,
-  Select,
   SplitPane,
   type Column,
 } from '../ui';
-import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from '../ui/listPane';
+import { listPaneWidths } from '../ui/listPane';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
 import { useSelectionExport } from '../useSelectionExport';
@@ -55,12 +63,9 @@ import { StatusBadges, Trend } from './SectionParts';
 
 const CHIP_KEYS: Record<
   Chip,
-  | 'connectPage.routes.chipCustom'
-  | 'connectPage.routes.chipRemoved'
-  | 'connectPage.routes.chipAccepted'
+  'connectPage.routes.chipCustom' | 'connectPage.routes.chipAccepted'
 > = {
   custom: 'connectPage.routes.chipCustom',
-  removed: 'connectPage.routes.chipRemoved',
   accepted: 'connectPage.routes.chipAccepted',
 };
 
@@ -194,11 +199,9 @@ function Sections({ view }: { view: SectionsView }) {
         <SplitPane
           label={t('connectPage.routes.sections')}
           storageKey="connect.sections.listWidth"
-          defaultWidth={LIST_PANE_WIDTH}
+          {...listPaneWidths()}
           fill
           stackBelow={1100}
-          minWidth={LIST_PANE_MIN}
-          maxWidth={LIST_PANE_MAX}
           first={listPane}
           second={mapPane}
         />
@@ -243,6 +246,7 @@ function Toolbar({
   return (
     <div className="filter-bar">
       <SegmentedControl
+        hideLabel
         label={t('connectPage.sections.view')}
         value={view.retired ? 'retired' : 'sections'}
         options={[
@@ -253,14 +257,18 @@ function Toolbar({
       />
       {view.retired ? null : (
         <>
-          <Select
-            label={t('connectPage.routes.sort')}
-            value={view.sort}
-            options={SECTION_SORTS.filter((sort) => sort !== 'nearby').map((sort) => ({
-              value: sort,
-              label: t(SORT_KEYS[sort as keyof typeof SORT_KEYS]),
+          <SegmentedControl
+            label={t('connectPage.routes.statusLabel')}
+            value={view.status}
+            options={STATUSES.map((status) => ({
+              value: status,
+              label: t(
+                status === 'removed'
+                  ? 'connectPage.routes.chipRemoved'
+                  : 'connectPage.routes.statusActive'
+              ),
             }))}
-            onChange={(sort) => onChange({ sort, selected: null })}
+            onChange={(status) => onChange({ status, selected: null })}
           />
           <ChipGroup label={t('connectPage.routes.show')}>
             {CHIPS.map((chip) => (
@@ -333,6 +341,10 @@ function SectionTable({
   const [draft, setDraft] = useFilterDraft(view.search, (search) =>
     onChange({ search, selected: null })
   );
+  const sortBy = (sort: string) => {
+    const next = sortedBy(view, sort);
+    onChange({ sort: next.sort, descending: next.descending, selected: null });
+  };
   const columns: Column<ListRow>[] = [
     {
       key: 'name',
@@ -352,6 +364,7 @@ function SectionTable({
       key: 'grade',
       header: t('connectPage.sections.grade'),
       numeric: true,
+      defaultHidden: true,
       cell: (row) => (row.grade === null ? null : `${row.grade.toFixed(1)} %`),
     },
     {
@@ -364,6 +377,7 @@ function SectionTable({
     {
       key: 'trend',
       header: t('connectPage.sections.trend'),
+      defaultHidden: true,
       cell: (row) => <Trend value={row.trend} />,
     },
     {
@@ -396,8 +410,19 @@ function SectionTable({
         rowAction="preview"
         onActiveChange={(row) => onChange({ selected: row.id })}
         href={(row) => `#/section/${encodeURIComponent(row.id)}`}
-        sort={{ key: view.sort, direction: view.sort === 'name' ? 'asc' : 'desc' }}
-        onSort={(sort) => onChange({ sort, selected: null })}
+        sort={{ key: view.sort, direction: view.descending ? 'desc' : 'asc' }}
+        onSort={sortBy}
+        toolbar={
+          <Menu
+            label={t('connectPage.routes.sort')}
+            trigger={t('connectPage.routes.sort')}
+            items={COLUMNLESS_SORTS.sections.map((sort) => ({
+              id: sort,
+              label: t(SORT_KEYS[sort as keyof typeof SORT_KEYS]),
+              onSelect: () => sortBy(sort),
+            }))}
+          />
+        }
         selectedKey={view.selected}
         selectable
         rowActions={() => []}

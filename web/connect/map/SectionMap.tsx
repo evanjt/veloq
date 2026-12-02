@@ -12,6 +12,7 @@ import { boundsOf } from './activityLayers';
 import { boundsOfGeoText, rowOfFeature } from './routeLayers';
 import {
   boundsEditorSpec,
+  sectionEndsOfGeoText,
   sectionMapSpec,
   type BoundsEditorView,
   type CandidateLine,
@@ -69,6 +70,25 @@ export function SectionMap(props: {
     };
   }, [queries, id]);
 
+  // The start and finish of the section's line, from the same text the map draws it from.
+  const [ends, setEnds] = useState<{ id: string; marks: GeoJSON.FeatureCollection } | null>(null);
+  useEffect(() => {
+    let current = true;
+    queries.fetch('geo.section', { sectionId: id, maxPoints: 0, packed: false } as never).then(
+      (answer) => {
+        const text = (answer as { text?: unknown } | null)?.text;
+        if (current && typeof text === 'string') {
+          setEnds({ id, marks: sectionEndsOfGeoText(text) });
+        }
+      },
+      () => undefined
+    );
+    return () => {
+      current = false;
+    };
+  }, [queries, id]);
+  const marks = ends?.id === id ? ends.marks : null;
+
   const selectedKey = props.selected.join('\n');
   const versionsKey = props.versions.join(',');
   const editorView = props.editor?.view ?? null;
@@ -81,7 +101,8 @@ export function SectionMap(props: {
         props.selected,
         props.candidates,
         props.litCandidate,
-        props.versions
+        props.versions,
+        marks
       );
       return editorView ? boundsEditorSpec(drawn, editorView, base) : drawn;
     },
@@ -96,6 +117,7 @@ export function SectionMap(props: {
       props.litCandidate,
       versionsKey,
       editorView,
+      marks,
     ]
   );
   const editor = props.editor ?? null;

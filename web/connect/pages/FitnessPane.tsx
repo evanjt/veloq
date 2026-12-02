@@ -747,6 +747,7 @@ function Choices({
 }) {
   return (
     <SegmentedControl
+      hideLabel
       id={id}
       label={label}
       value={String(current)}

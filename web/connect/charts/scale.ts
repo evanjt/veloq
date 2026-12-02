@@ -70,8 +70,14 @@ export function drawingHeight(width: number, margins: Margins, fixed?: number): 
   );
 }
 
-/** Below a lane's plot. With the top margin it keeps a lane's lowest tick label clear of the next lane's highest. */
-const LANE_PAD = 12;
+/**
+ * Between one lane's plot and the next. It holds the lowest tick label of the
+ * upper lane (which hangs about 9 px below its tick), the next lane's title
+ * above its plot, and its highest tick label.
+ */
+export const LANE_GAP = 24;
+/** A lane title's baseline, above its plot's top edge; its box clears the upper lane's plot. */
+export const LANE_TITLE_RISE = 6;
 
 /** The width of a string in pixels at the chart's text size. */
 export type Measure = (text: string) => number;
@@ -485,7 +491,7 @@ export type Stack = { height: number; lanes: Lane[] };
 
 /**
  * Lanes one under another, every one with the same left and right so a sample
- * has the same x in each. Each lane keeps its own top margin for its title;
+ * has the same x in each. Each lane keeps a strip above its plot for its title;
  * the bottom margin, for the axis labels and title, sits once under the last.
  */
 export function stackLayout(input: {
@@ -500,9 +506,9 @@ export function stackLayout(input: {
   const lanes: Lane[] = [];
   let top = 0;
   for (let i = 0; i < input.lanes; i++) {
-    const plotTop = top + margins.top;
+    const plotTop = i === 0 ? Math.max(margins.top, LANE_GAP) : top + LANE_GAP;
     lanes.push({ box: { left, right, top: plotTop, bottom: plotTop + input.laneHeight } });
-    top = plotTop + input.laneHeight + LANE_PAD;
+    top = plotTop + input.laneHeight;
   }
   const bottom = lanes[lanes.length - 1]?.box.bottom ?? 0;
   return { height: bottom + margins.bottom, lanes };

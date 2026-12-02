@@ -25,6 +25,7 @@ import {
   boundsOfGeoText,
 } from '../../../web/connect/map/routeLayers';
 import { compareColoursOn } from '../../../web/connect/map/activityLayers';
+import { attemptColour } from '../../../web/connect/compare';
 import { divergingRamp } from '../../../src/theme/colors';
 
 const BASE = 'light';
@@ -272,5 +273,20 @@ describe('fit', () => {
     expect(boundsOfGeoText(text)).toEqual([-1, 0, 3, 5]);
     expect(boundsOfGeoText('{"type":"FeatureCollection","features":[]}')).toBeNull();
     expect(boundsOfGeoText('not json')).toBeNull();
+  });
+});
+
+describe('a lone selected attempt', () => {
+  it('is the same colour on the chart and on the map', () => {
+    const chart = compareColoursOn('light')[attemptColour('a1', ['a1']) ?? ''];
+    const spec = routeDetailSpec('light', 'g1', [], null, null, ['a1'], ['a1']);
+    const layer = spec.layers.find((candidate) => candidate.id === 'track-a1');
+    expect(chart).toBeDefined();
+    expect(layer?.paint?.['line-color']).toBe(chart);
+  });
+
+  it('keeps the place of an attempt in a larger selection', () => {
+    expect(attemptColour('a2', ['a1', 'a2'])).toBe('line-1');
+    expect(attemptColour('zz', ['a1', 'a2'])).toBeNull();
   });
 });

@@ -114,11 +114,6 @@
   border-radius: 0;
 }
 
-.map-chip-count {
-  color: var(--colour-text-secondary);
-  font-variant-numeric: var(--web-numerals);
-}
-
 .map-list-head {
   display: flex;
   flex-direction: column;

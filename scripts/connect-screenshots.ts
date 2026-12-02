@@ -238,7 +238,7 @@ export const ROUTES: Record<string, Capture> = {
     then: {
       do: `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click();
         setTimeout(() => [...document.querySelectorAll('#section-editor button')].find((b) => b.textContent === 'Beyond the ends')?.click(), 400)`,
-      until: `document.querySelector('#section-editor [aria-pressed="true"]')?.textContent === 'Beyond the ends'`,
+      until: `document.querySelector('#section-editor [role="radio"][aria-checked="true"]')?.textContent === 'Beyond the ends'`,
     },
   },
   // A neighbour chosen to merge, drawn beside the section in its own colour.
@@ -339,6 +339,19 @@ const AXE_RUN = `axe.run(document).then((result) => result.violations.map((viola
 export async function audit(page: ConnectPage): Promise<Violation[]> {
   await page.evaluate(`${AXE_SOURCE}\n;true`);
   return page.evaluate<Violation[]>(AXE_RUN);
+}
+
+/**
+ * The labels of the kit's badges that cut their text short. A badge and each element inside it
+ * is measured, so a label clipped inside its own box is caught as well as the box itself.
+ */
+const CLIPPED_BADGES = `[...new Set([...document.querySelectorAll('[data-kit="badge"], [data-kit="badge"] *')]
+  .filter((element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth)
+  .map((element) => element.closest('[data-kit="badge"]').textContent.trim()))]`;
+
+/** Reads the page as it is now, and returns the text of each badge that truncates its label. */
+export async function clippedBadges(page: ConnectPage): Promise<string[]> {
+  return page.evaluate<string[]>(CLIPPED_BADGES);
 }
 
 const describeViolation = (violation: Violation) =>
@@ -448,6 +461,15 @@ export async function captureScreenshots(options: Options): Promise<Report> {
             writeFileSync(resolve(options.out, `${stem}.png`), png);
             report.written.push(`${stem}.png`);
             if (problem !== null) report.failed.push({ name, size, scheme, message: problem });
+            const clipped = await clippedBadges(page);
+            if (clipped.length > 0) {
+              report.failed.push({
+                name,
+                size,
+                scheme,
+                message: `a badge cuts its label short: ${clipped.join('; ')}`,
+              });
+            }
             const violations = await audit(page);
             writeFileSync(
               resolve(options.out, `${stem}.axe.json`),

@@ -30,7 +30,7 @@ export function CompareTable(props: {
     },
     ...props.cards.map((card, at) => ({
       key: card.id,
-      header: card.name,
+      header: <a href={`#/activity/${encodeURIComponent(card.id)}`}>{card.name}</a>,
       label: card.name,
       clip: true,
       headerClass: `compare-${compareColour(at)}`,

@@ -12,7 +12,7 @@ import {
   askOf,
   binsOf,
   candidatesByOverlap,
-  deltaCurvesOf,
+  deltasOf,
   directionsOf,
   pointsOf,
   statsOf,
@@ -51,6 +51,7 @@ const PERFORMANCE = {
   curves: {
     gridStepM: 25,
     forward: {
+      referenceActivityId: 'a',
       laps: [
         { activityId: 'b', startIndex: 7, activityDate: 20, deltaSecs: singles([0, 1.5, NaN]) },
         { activityId: 'a', startIndex: 3, activityDate: 10, deltaSecs: singles([0, -2]) },
@@ -110,19 +111,17 @@ describe('the directions', () => {
   });
 });
 
-describe('the ahead or behind curves', () => {
-  it('reads each lap oldest first with a gap where the engine has none', () => {
-    const set = deltaCurvesOf(PERFORMANCE, 'forward');
-    expect(set?.metres).toEqual([0, 25, 50]);
-    expect(set?.curves.map((curve) => [curve.key, curve.values])).toEqual([
-      ['a:3', [0, -2]],
-      ['b:7', [0, 1.5, null]],
-    ]);
+describe('the ahead or behind laps', () => {
+  it('hands one direction its laps and the grid step', () => {
+    const set = deltasOf(PERFORMANCE, 'forward');
+    expect(set?.gridStepM).toBe(25);
+    expect(set?.direction.laps.map((lap) => lap.activityId)).toEqual(['b', 'a']);
+    expect(set?.direction.referenceActivityId).toBe('a');
   });
 
   it('is none for a direction with no curves, and while the engine has none', () => {
-    expect(deltaCurvesOf(PERFORMANCE, 'reverse')).toBeNull();
-    expect(deltaCurvesOf({ curves: null } as never, 'forward')).toBeNull();
+    expect(deltasOf(PERFORMANCE, 'reverse')).toBeNull();
+    expect(deltasOf({ curves: null } as never, 'forward')).toBeNull();
   });
 });
 

@@ -1,5 +1,15 @@
 import { visibleMapInset } from '@/features/maps/lib/activityCamera';
 import {
+  focusFitInset,
+  selectionCameraSpec,
+  selectionFrame,
+} from '@/features/maps/lib/selectionFrame';
+import {
+  MAP_SHEET_HALF_STOP,
+  MAP_SHEET_PEEK_STOP,
+  mapSheetCoveredHeight,
+} from '@/shared/app/mapSheetStop';
+import {
   fitZoom,
   openingCamera,
   paddedFit,
@@ -115,5 +125,71 @@ describe('detail map cameras', () => {
   it('keeps a plain margin and no padded camera when no inset is given', () => {
     expect(sectionCameraSpec(bounds).padCamera).toBeUndefined();
     expect(routeCameraSpec(bounds, undefined)).toEqual({ bounds, padding: ROUTE_MAP_FIT_PADDING });
+  });
+});
+
+describe('selection frame', () => {
+  const track: [number, number][] = [
+    [6.9, 46.2],
+    [6.92, 46.21],
+    [6.94, 46.22],
+    [6.96, 46.23],
+    [6.98, 46.24],
+    [7.0, 46.25],
+  ];
+
+  it('is the bounds of the points in a section range, ends included', () => {
+    expect(
+      selectionFrame({ kind: 'section', id: 'g_harbour', range: { start: 1, end: 3 } }, track)
+    ).toEqual({ sw: [6.92, 46.21], ne: [6.96, 46.23] });
+  });
+
+  it('is the whole geometry for a selection with no range', () => {
+    expect(selectionFrame({ kind: 'route', id: 'g_ridge' }, track)).toEqual(bounds);
+  });
+
+  it('clamps a range that runs past either end and swaps one given backwards', () => {
+    expect(
+      selectionFrame({ kind: 'effort', id: 'a', range: { start: -4, end: 99 } }, track)
+    ).toEqual(bounds);
+    expect(selectionFrame({ kind: 'effort', id: 'a', range: { start: 3, end: 1 } }, track)).toEqual(
+      { sw: [6.92, 46.21], ne: [6.96, 46.23] }
+    );
+  });
+
+  it('is a single point for a one-point range, and null when there is nothing to frame', () => {
+    expect(
+      selectionFrame({ kind: 'interval', id: 'a', range: { start: 2, end: 2 } }, track)
+    ).toEqual({ sw: [6.94, 46.22], ne: [6.94, 46.22] });
+    expect(selectionFrame({ kind: 'route', id: 'a' }, [])).toBeNull();
+    expect(
+      selectionFrame({ kind: 'effort', id: 'a', range: { start: 8, end: 9 } }, track)
+    ).toBeNull();
+  });
+
+  describe('fit', () => {
+    const window = { width: 400, height: 800, topInset: 40, bottomInset: 20 };
+
+    it('uses the Peek inset whichever stop the sheet is at as the pick is made', () => {
+      const atPeek = focusFitInset('android', 35, window);
+      const half = visibleMapInset({
+        ...window,
+        coveredBottom: mapSheetCoveredHeight('android', 35, window, MAP_SHEET_HALF_STOP),
+      });
+      const peek = visibleMapInset({
+        ...window,
+        coveredBottom: mapSheetCoveredHeight('android', 35, window, MAP_SHEET_PEEK_STOP),
+      });
+      expect(atPeek).toEqual(peek);
+      expect(peek.bottom).toBeLessThan(half.bottom);
+    });
+
+    it('is a padded fit of the frame to that inset', () => {
+      const inset = focusFitInset('android', 35, window);
+      expect(
+        selectionCameraSpec({ kind: 'section', id: 'a', range: { start: 1, end: 3 } }, track, inset)
+      ).toEqual(paddedFit({ sw: [6.92, 46.21], ne: [6.96, 46.23] }, inset));
+      expect(selectionCameraSpec({ kind: 'route', id: 'a' }, [], inset)).toBeNull();
+    });
   });
 });

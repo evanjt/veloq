@@ -4,8 +4,9 @@
 // the list; this only says which question to ask it.
 
 import { readIds, writeIds } from './compare';
-import { queryValue, type Route } from './router';
+import { formatOrder, parseOrder, queryValue, type Ordering, type Route } from './router';
 import type { Methods } from './schema';
+import { nextOrder } from './tableOrder';
 import { FILTER_KEY } from './ui/filterText';
 
 /** The ask: every field the engine's query has, bar the place `nearby` needs, which the page has none of. */
@@ -22,18 +23,39 @@ export type RouteSort = (typeof ROUTE_SORTS)[number];
 export type SectionSort = (typeof SECTION_SORTS)[number];
 
 /**
- * The sections chips. `custom` keeps only the athlete's own sections,
- * `removed` shows the ones taken out of the list (the phone hides them), and
- * `accepted` keeps only the auto sections the athlete has accepted.
+ * The sections chips, each of which only narrows the list. `custom` keeps only the athlete's own
+ * sections and `accepted` keeps only the auto sections the athlete has accepted.
  */
-export const CHIPS = ['custom', 'removed', 'accepted'] as const;
+export const CHIPS = ['custom', 'accepted'] as const;
 export type Chip = (typeof CHIPS)[number];
+
+/**
+ * The sections status, one choice. `active` is the list as the phone draws it and `removed` shows
+ * the sections taken out of the list, which the phone hides.
+ */
+export const STATUSES = ['active', 'removed'] as const;
+export type Status = (typeof STATUSES)[number];
+
+/**
+ * Whether an order runs high to low the first time its header is pressed, which is the engine's
+ * own direction for it: the biggest, longest and best ranked first, the first name first.
+ */
+export const firstDescending = (sort: string) => sort !== 'name' && sort !== 'nearby';
+
+/** The orders with no column to press: the list offers them in a menu in its toolbar. */
+export const COLUMNLESS_SORTS: Record<Kind, readonly string[]> = {
+  routes: [],
+  sections: ['signature'],
+};
 
 export type ListState = {
   kind: Kind;
   sort: string;
+  /** Whether `sort` runs high to low; the address and the engine's query both carry it. */
+  descending: boolean;
   search: string;
   chips: Chip[];
+  status: Status;
   selected: string | null;
   /** The passes the athlete selected to compare, in selection order; fewer than two is none. */
   ids: string[];
@@ -48,11 +70,55 @@ const defaultSort = (kind: Kind) => (kind === 'routes' ? ROUTE_SORTS[0] : SECTIO
 
 /** The list as it opens: the phone's first order, nothing searched, no chip on. */
 export function opening(kind: Kind, selected: string | null = null): ListState {
-  return { kind, sort: defaultSort(kind), search: '', chips: [], selected, ids: [] };
+  const sort = defaultSort(kind);
+  return {
+    kind,
+    sort,
+    descending: firstDescending(sort),
+    search: '',
+    chips: [],
+    status: 'active',
+    selected,
+    ids: [],
+  };
+}
+
+/** The order a list is in, as the address writes it. */
+const orderOf = (state: ListState): Ordering<string> => ({
+  column: state.sort,
+  descending: state.descending,
+});
+
+const openingOrder = (kind: Kind): Ordering<string> => orderOf(opening(kind));
+
+/** The list ordered by `sort` as pressing its header asks: the other way when it is already in it. */
+export function sortedBy<S extends { sort: string; descending: boolean }>(
+  state: S,
+  sort: string
+): S {
+  const next = nextOrder(
+    { column: state.sort, descending: state.descending },
+    sort,
+    firstDescending(sort)
+  );
+  return { ...state, sort: next.column, descending: next.descending };
 }
 
 const isSort = (kind: Kind, sort: string) =>
   (kind === 'routes' ? (ROUTE_SORTS as readonly string[]) : SECTION_SORTS).includes(sort);
+
+/**
+ * The order an address names for a list: `column:asc` or `column:desc`, or a bare column, which
+ * is that column's own first direction. An order the list does not have is its opening order.
+ */
+export function readSort(kind: Kind, text: string | null): Ordering<string> {
+  const columns = kind === 'routes' ? ROUTE_SORTS : SECTION_SORTS;
+  const opened = openingOrder(kind);
+  if (text !== null && !text.includes(':')) {
+    return isSort(kind, text) ? { column: text, descending: firstDescending(text) } : opened;
+  }
+  return parseOrder(text, columns, opened);
+}
 
 /** Both lists as the page draws them, and the one the detail pane follows. */
 export type PageState = {
@@ -83,13 +149,15 @@ export function queryFor(page: PageState, at = 0): Query {
     sectionOffset: at * MAX_PAGE,
     minGroupActivityCount: 0,
     groupSort: routes.sort as RouteSort,
+    groupDescending: routes.descending,
     groupSearch: routes.search,
     sectionSort: sections.sort as SectionSort,
+    sectionDescending: sections.descending,
     sectionSearch: sections.search,
     sectionFilters: {
       hideCustom: false,
       hideAuto: sections.chips.includes('custom'),
-      hideDisabled: !sections.chips.includes('removed'),
+      hideDisabled: sections.status !== 'removed',
       hideUnaccepted: sections.chips.includes('accepted'),
       recentRecordDays: 0,
       recentRecordMinOutings: 0,
@@ -138,15 +206,18 @@ export function toggled(state: ListState, chip: Chip): ListState {
 export function toRoute(page: PageState): Route {
   const { routes, sections, focus } = page;
   const query: [string, string][] = [];
-  if (routes.sort !== defaultSort('routes')) query.push(['rsort', routes.sort]);
+  const rsort = formatOrder(orderOf(routes), openingOrder('routes'));
+  if (rsort !== null) query.push(['rsort', rsort]);
   if (routes.search !== '') query.push([focus === 'routes' ? FILTER_KEY : 'rq', routes.search]);
-  if (sections.sort !== defaultSort('sections')) query.push(['ssort', sections.sort]);
+  const ssort = formatOrder(orderOf(sections), openingOrder('sections'));
+  if (ssort !== null) query.push(['ssort', ssort]);
   if (sections.search !== '') {
     query.push([focus === 'sections' ? FILTER_KEY : 'sq', sections.search]);
   }
   if (sections.chips.length > 0) {
     query.push(['chips', CHIPS.filter((chip) => sections.chips.includes(chip)).join(',')]);
   }
+  if (sections.status === 'removed') query.push(['status', 'removed']);
   if (page.order) query.push(['psort', page.order]);
   const focused = page[focus];
   const ids = writeIds(focused.ids);
@@ -169,11 +240,14 @@ export function fromRoute(route: Route): PageState | null {
         : null;
   if (!focus) return null;
   const value = (key: string) => queryValue(route, key);
-  const sortOf = (kind: Kind, key: string) => {
-    const sort = value(key);
-    return sort !== null && isSort(kind, sort) ? sort : defaultSort(kind);
+  const sortState = (kind: Kind, key: string) => {
+    const order = readSort(kind, value(key));
+    return { sort: order.column, descending: order.descending };
   };
   const named = (value('chips') ?? '').split(',');
+  // An address written when `removed` was a chip still opens the removed sections.
+  const status: Status =
+    value('status') === 'removed' || named.includes('removed') ? 'removed' : 'active';
   const ids = readIds(value('ids'));
   const selected = (kind: Kind) =>
     kind === focus ? route.id : value(kind === 'routes' ? 'route' : 'section');
@@ -182,17 +256,19 @@ export function fromRoute(route: Route): PageState | null {
     order: value('psort'),
     routes: {
       kind: 'routes',
-      sort: sortOf('routes', 'rsort'),
+      ...sortState('routes', 'rsort'),
       search: value(focus === 'routes' ? FILTER_KEY : 'rq') ?? '',
       chips: [],
+      status: 'active',
       selected: selected('routes'),
       ids: focus === 'routes' && ids.length >= 2 ? ids : [],
     },
     sections: {
       kind: 'sections',
-      sort: sortOf('sections', 'ssort'),
+      ...sortState('sections', 'ssort'),
       search: value(focus === 'sections' ? FILTER_KEY : 'sq') ?? '',
       chips: CHIPS.filter((chip) => named.includes(chip)),
+      status,
       selected: selected('sections'),
       ids: focus === 'sections' && ids.length >= 2 ? ids : [],
     },

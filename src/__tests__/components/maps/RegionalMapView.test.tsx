@@ -13,6 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RegionalMapView } from '@/features/maps/components/RegionalMapView';
 import { TERRAIN_UNAVAILABLE_TEST_ID } from '@/features/maps/components/TerrainUnavailableNotice';
 import { decodeCoords } from 'veloqrs';
+import { mapTabFitInset } from '@/features/maps/lib/cameraPadding';
 import type { ActivityBoundsItem } from '@/types';
 import { stubHardwareBack } from '../../__shared__/hardwareBack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
@@ -45,6 +46,26 @@ jest.mock('@/features/maps/lib/mapSurfacePatch', () => {
         },
       };
     },
+  };
+});
+
+/** Every camera fit the map surface was asked for, with its padding. */
+const mockFitBounds = jest.fn();
+
+jest.mock('@/features/maps/components/MapSurface', () => {
+  const ReactLocal = require('react');
+  const actual = jest.requireActual('@/features/maps/components/MapSurface');
+  return {
+    ...actual,
+    MapSurface: ReactLocal.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+      const inner = ReactLocal.useRef(null);
+      ReactLocal.useImperativeHandle(ref, () => ({
+        fitBounds: (...args: unknown[]) => mockFitBounds(...args),
+        getClusterLeaves: (...args: unknown[]) => inner.current?.getClusterLeaves?.(...args),
+        setCamera: (...args: unknown[]) => inner.current?.setCamera?.(...args),
+      }));
+      return ReactLocal.createElement(actual.MapSurface, { ...props, ref: inner });
+    }),
   };
 });
 
@@ -239,6 +260,42 @@ describe('RegionalMapView', () => {
     );
 
     expect(screen.getByTestId('section-popup')).toBeTruthy();
+  });
+
+  /**
+   * Scenario: a link names a section while the sheet is raised over the foot of the map.
+   *
+   * Expected behaviour: the camera fits the section with the padding the map tab uses for its
+   * sheet and popup, so the section is not centred under them.
+   */
+  it('fits the camera to a linked section with the map tab padding', async () => {
+    const view = await renderRegional({ bottomClearance: 140 });
+    await fireEvent(screen.getByTestId('maplibre-map', MAP_PAGE), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
+    });
+
+    await view.rerender(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <RegionalMapView
+          activities={[activity('a1'), activity('a2')]}
+          selectSectionId="sec-1"
+          bottomClearance={140}
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    const [, padding] = mockFitBounds.mock.calls[0] as [unknown, unknown];
+    expect(padding).toEqual(
+      mapTabFitInset({
+        width: 390,
+        height: 844,
+        sheetHeight: 140,
+        popupHeight: 844 - 148 - 107,
+        insetTop: METRICS.insets.top,
+        insetBottom: METRICS.insets.bottom,
+      })
+    );
   });
 
   vaultIt('opens no section popup without a section in the link', async () => {

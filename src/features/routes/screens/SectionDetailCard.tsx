@@ -109,7 +109,7 @@ function SectionDetailCardContent({
   const pageScroll = usePagerPageScrollProps();
   const { hostKey, index: cardIndex } = useMapSheetCardAddress('section', id);
   const card = useMemo(() => detailCardWriter(hostKey, cardIndex), [hostKey, cardIndex]);
-  const { enterTool } = useMapSheetStop(hostKey);
+  const { enterTool, toolActive } = useMapSheetStop(hostKey);
   const openDetail = useOpenDetail();
 
   // Everything the card can paint before its time streams land, in one call.
@@ -311,6 +311,14 @@ function SectionDetailCardContent({
     };
   }, [sectionLine, id, watchLinkOn]);
   const headerOptions = useMemo(() => {
+    // While Edit bounds runs the header names the tool and offers no menu: the tool's own bar is
+    // the one way out, and back is its Cancel.
+    if (toolActive) {
+      return {
+        ...overMapHeaderOptions({ title: t('sections.editBounds'), isDark }),
+        headerRight: () => null,
+      };
+    }
     const options = overMapHeaderOptions({ title: heroTitle, isDark });
     if (sectionType === undefined) return { ...options, headerRight: () => null };
     return {
@@ -332,6 +340,8 @@ function SectionDetailCardContent({
       ),
     };
   }, [
+    toolActive,
+    t,
     heroTitle,
     isDark,
     sectionType,

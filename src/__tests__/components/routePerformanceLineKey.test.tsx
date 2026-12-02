@@ -34,6 +34,9 @@ jest.mock('@/features/routes/components/section', () => ({
   PerformanceChartPanel: () => null,
 }));
 let mockStanding: Record<string, unknown> = { currentRank: null, attemptCount: 0 };
+jest.mock('@/features/routes/hooks/useSectionDetailData', () => ({
+  useRouteDetailPerformance: () => ({ data: null, error: undefined }),
+}));
 jest.mock('@/features/routes/hooks/useRoutePerformances', () => ({
   useRoutePerformances: () => ({
     routeGroup: { id: 'r_1', name: 'Lake loop', activityCount: 4 },

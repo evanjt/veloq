@@ -78,15 +78,3 @@ export const directionColour = (direction: 'forward' | 'reverse') =>
 /** The colour of a wellness metric on its lane. */
 export const wellnessColour = (metric: 'hrv' | 'restingHr') =>
   metric === 'hrv' ? 'var(--colour-wellness-hrv)' : 'var(--colour-wellness-rhr)';
-
-/** The colour of the nth line of a comparison or a multi-curve chart, from a distinct hue per line. */
-export const curveColour = (n: number) => `var(--colour-${CURVE_TOKENS[n % CURVE_TOKENS.length]})`;
-
-const CURVE_TOKENS = [
-  'chart-series',
-  'sport-foot',
-  'fatigue-atl',
-  'stream-speed',
-  'sport-ride',
-  'stream-power',
-] as const;

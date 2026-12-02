@@ -268,7 +268,12 @@ export function ActivityDetailCard({
   // the opaque header over the strength diagrams, or the opaque one. Either way the navigation
   // item carries the name once it is known, for screen readers and for the next screen's back.
   const overDiagrams = !error && !!activity && isStrength && !hasGpsData;
-  const headerTitle = !error ? activity?.name : undefined;
+  // While the section tool runs the header names it, as the tool's bar does.
+  const headerTitle = sectionCreationMode
+    ? t('maps.newSection')
+    : !error
+      ? activity?.name
+      : undefined;
   const headerOptions = useMemo(
     () =>
       inSheet || overDiagrams || isLoading || streamsLoading

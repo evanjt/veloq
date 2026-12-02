@@ -51,7 +51,6 @@
 [data-kit='title-button'] {
   margin: 0;
   background: transparent;
-  border: 0;
   color: inherit;
   cursor: pointer;
   font: inherit;
@@ -142,25 +141,118 @@
   min-height: var(--ui-button-min-height, 0);
 }
 
-/* A segmented control that fills its row: each segment takes an equal share. A dense panel sets
-   `--ui-segment-min-height` and `--ui-segment-padding`. */
-[data-kit='segmented'][data-fill] {
-  display: flex;
+/* A filter chip: a tonal pill that reads as a toggle. Its ground is the input surface, and on
+   it the secondary action ground, so neither matches a button's fill. */
+[data-kit='chip'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--web-size-control-small);
+  padding-inline: var(--space-sm-plus);
+  color: var(--colour-text-primary);
+  font: inherit;
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--colour-surface-input);
+  border: var(--stroke-1) solid transparent;
+  border-radius: var(--web-radius-full);
 }
 
-[data-kit='segmented'][data-fill] button {
-  flex: 1;
-  min-height: var(--ui-segment-min-height, 0);
-  padding-inline: var(--ui-segment-padding, var(--space-xs));
-  white-space: nowrap;
+[data-kit='chip']:hover:not(:disabled) {
+  background: var(--colour-state-pressed);
+}
+
+[data-kit='chip'][data-selected] {
+  background: var(--colour-action-secondary);
+  border-color: var(--colour-action-primary);
+}
+
+[data-kit='chip']:disabled {
+  color: var(--colour-text-disabled);
+  cursor: default;
+}
+
+[data-kit='chip']:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* The count sits apart from the label and reads as secondary. */
+[data-kit='chip-count'] {
+  margin-inline-start: var(--space-xs);
+  color: var(--colour-text-secondary);
+  font-variant-numeric: var(--web-numerals);
 }
 
 /* A short chip: the height comes from `--ui-chip-min-height`. */
 [data-kit='chip'][data-compact] {
   min-height: var(--ui-chip-min-height, 0);
   padding-block: 0;
+}
+
+/* A segmented control: a track with a raised thumb under the chosen segment. The thumb is the
+   raised surface, not the primary action's fill. */
+[data-kit='segmented'] {
+  display: inline-flex;
+  gap: var(--space-xxs);
+  padding: var(--space-xxs);
+  background: var(--colour-surface-input);
+  border-radius: var(--web-radius-md);
+}
+
+[data-kit='segmented'] > button {
+  border: var(--stroke-1) solid transparent;
+  min-height: var(--web-size-control-small);
+  padding-inline: var(--space-sm-plus);
+  color: var(--colour-text-secondary);
+  font: inherit;
+  font-size: var(--web-type-small-size);
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border-radius: var(--web-radius-sm);
+}
+
+[data-kit='segmented'] > button[aria-checked='true'] {
+  color: var(--colour-text-primary);
+  background: var(--colour-surface-raised);
+  border-color: var(--colour-border-strong);
+}
+
+[data-kit='segmented'] > button:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* A segmented control that fills its row: each segment takes an equal share. A dense panel sets
+   `--ui-segment-min-height` and `--ui-segment-padding`. */
+[data-kit='segmented'][data-fill] {
+  display: flex;
+}
+
+[data-kit='segmented'][data-fill] > button {
+  flex: 1;
+  min-height: var(--ui-segment-min-height, 0);
+  padding-inline: var(--ui-segment-padding, var(--space-xs));
+}
+
+/* The visible name of a control group, set apart from the options it names. */
+[data-kit='control-label'] {
+  color: var(--colour-text-secondary);
   font-size: var(--web-type-small-size);
   line-height: var(--web-type-small-line);
+}
+
+/* Text for assistive technology only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The good-tone badge draws in the success text and background roles. The kit's tinted variant
@@ -168,6 +260,20 @@
 [data-kit='badge'][data-tone='good'][data-variant='light'] {
   color: var(--colour-success-text);
   background: var(--colour-success-bg);
+}
+
+/* A status label is data, so a badge keeps its natural width and never cuts its text short. The
+   table or row gives the squeeze to the free text beside it. */
+[data-kit='badge'],
+[data-kit='badge'] * {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+[data-kit='badge'] {
+  flex: none;
+  width: max-content;
+  max-width: none;
 }
 
 /* In a narrow pane the map sits over the chart, each at the hero's height. */

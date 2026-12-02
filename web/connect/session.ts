@@ -576,6 +576,8 @@ export function createSession(env: Environment): Session {
     get: () => snapshot,
     dispatch,
     async start() {
+      // A retry clears the failure, which comes back only if the start fails again.
+      change({ failed: false });
       try {
         certificate = await keptCertificate();
         browserFingerprint = await fingerprintOf(certificate);

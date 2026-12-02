@@ -17,11 +17,17 @@ export function EmptyState(props: { title: string; detail?: string; action?: Rea
   );
 }
 
-export function Skeleton(props: { lines?: number; label: string }) {
+export function Skeleton(props: { lines?: number; fill?: boolean; label: string }) {
   return (
-    <div data-kit="skeleton" role="status" aria-busy="true" aria-label={props.label}>
+    <div
+      data-kit="skeleton"
+      data-fill={props.fill || undefined}
+      role="status"
+      aria-busy="true"
+      aria-label={props.label}
+    >
       {Array.from({ length: props.lines ?? 3 }, (_, index) => (
-        <KitSkeleton key={index} height="1em" aria-hidden="true" />
+        <KitSkeleton key={index} height={props.fill ? '100%' : '1em'} aria-hidden="true" />
       ))}
     </div>
   );

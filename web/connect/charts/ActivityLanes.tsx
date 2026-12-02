@@ -244,6 +244,7 @@ export function ActivityLanes(props: {
             <span id="crosshair-reading">{reading}</span>
             {hasDistance ? (
               <SegmentedControl
+                hideLabel
                 id="activity-axis"
                 label={t('connectPage.chart.axis')}
                 value={shown}

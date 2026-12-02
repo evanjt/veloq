@@ -33,6 +33,7 @@ export function MapControls(props: {
     <div id="map-layers" className="map-float" role="group" aria-label={t('maps.layers')}>
       {props.before}
       <SegmentedControl
+        hideLabel
         fill
         label={t('maps.toggleStyle')}
         value={props.base}

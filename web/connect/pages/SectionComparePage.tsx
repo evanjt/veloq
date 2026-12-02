@@ -6,12 +6,14 @@ import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
 import { compareLineColour } from '../charts/colours';
-import { compareColour } from '../compare';
+import { CompareExport, CompareLegend } from '../CompareLegend';
+import { compareColour, droppedPast, withoutCompared, writeIds } from '../compare';
 import { SectionMap } from '../map/SectionMap';
-import { queryValue } from '../router';
+import { queryValue, replaceRoute, withQuery, write } from '../router';
 import { ReadNotice } from '../shell/StatePanes';
 import { askOf, pointsOf, type Performance } from '../sectionDetail';
 import {
+  MAX_SECTIONS,
   readSectionIds,
   sectionChartPoints,
   sectionFactsOf,
@@ -29,6 +31,7 @@ export function SectionComparePage({ route }: PageProps) {
   const { t } = useTranslation();
   const queries = useQueries();
   const ids = readSectionIds(queryValue(route, 'ids'));
+  const dropped = droppedPast(queryValue(route, 'ids'), MAX_SECTIONS);
   const details = useReads(ids.map((id) => ({ method: 'section.detail', args: { id } })));
   const performances = useReads(
     ids.map((id) => ({ method: 'section.performance', args: askOf(id, 'all', null) }))
@@ -37,7 +40,7 @@ export function SectionComparePage({ route }: PageProps) {
   if (ids.length < 2) {
     return (
       <section id="compare-page">
-        <EmptyState title={t('connectPage.compare.needTwo')} />
+        <EmptyState title={t('connectPage.compare.needTwoSections')} />
       </section>
     );
   }
@@ -56,6 +59,26 @@ export function SectionComparePage({ route }: PageProps) {
 
   return (
     <section id="compare-page" data-compare-kind="sections">
+      {dropped.length ? (
+        <p id="compare-note" role="status">
+          {t('connectPage.compare.droppedItems', { names: dropped.join(', '), max: MAX_SECTIONS })}
+        </p>
+      ) : null}
+      <CompareLegend
+        entries={facts.map((section, at) => ({
+          id: section.id,
+          name: section.name ?? t(NO_NAME),
+          colour: compareColour(at),
+          href: write({ screen: 'section', id: section.id, query: [] }),
+        }))}
+        onRemove={(id) =>
+          replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
+        }
+      />
+      <CompareExport
+        kind="section"
+        rows={facts.map((section) => ({ id: section.id, label: section.name ?? section.id }))}
+      />
       {failed?.error ? <ReadNotice error={failed.error} /> : null}
       <div id="section-compare-tiles">
         {facts.map((section, at) => {

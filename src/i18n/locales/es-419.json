@@ -261,8 +261,8 @@
     "activity": {
       "compareLast": "Comparar con los últimos tres intentos de esta ruta",
       "compareClose": "Cerrar comparativa",
-      "compareNone": "No hay ningún intento anterior en esta ruta para comparar.",
-      "compareFailed": "No se pudieron leer los intentos de esta ruta, así que no se comparó nada.",
+      "compareNone": "No hay ninguna actividad anterior en esta ruta para comparar.",
+      "compareFailed": "No se pudieron leer las actividades de esta ruta, así que no se comparó nada.",
       "average": "Promedio",
       "maxHr": "Frecuencia cardiaca máxima {{bpm}} lpm, de {{source}}",
       "maxHrSource": {
@@ -271,7 +271,7 @@
     },
     "fitness": {
       "fitnessFatigue": "Condición física y fatiga",
-      "noDecoupling": "No hay ninguna salida de media hora o más con potencia y frecuencia cardiaca en estos periodos."
+      "noDecoupling": "No hay ninguna actividad de media hora o más con potencia y frecuencia cardiaca en estos periodos."
     },
     "settings": {
       "notOnBrowserBody": "Esta configuración aún no está en el navegador. Ábrela en tu teléfono.",
@@ -331,7 +331,7 @@
       "liftGround": "Terreno de remonte",
       "stats": "Vueltas, mejor, promedio y última para cada sentido",
       "unflagLift": "¿Quitar la marca de remonte?",
-      "unflagLiftBody": "El detector marcó esto como terreno de remonte. Quitar la marca no se puede deshacer."
+      "unflagLiftBody": "Veloq marcó esto como terreno de remonte. Quitar la marca no se puede deshacer."
     },
     "insights": {
       "category": {

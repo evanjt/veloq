@@ -174,7 +174,7 @@ describe('the compare page', () => {
     const byTime = all(
       root,
       (node) =>
-        node.props['aria-pressed'] === false &&
+        node.props['aria-checked'] === false &&
         typeof node.props.onClick === 'function' &&
         text(node) === 'connectPage.compare.byTime'
     )[0]!;
@@ -186,6 +186,55 @@ describe('the compare page', () => {
     const again = await mount(`#/compare?ids=a1,a2,a3&axis=time`);
     const chart = all(again, (node) => node.props.id === 'compare-chart')[0];
     expect(chart?.props['data-axis']).toBe('time');
+  });
+
+  it('links each legend name to its activity', async () => {
+    const root = await mount('#/compare?ids=a1,a2,a3');
+    const links = all(
+      root,
+      (node) =>
+        node.type === 'a' &&
+        typeof node.props.href === 'string' &&
+        node.props.href.startsWith('#/activity/')
+    );
+    expect(links.map((link) => link.props.href)).toEqual(
+      expect.arrayContaining(['#/activity/a1', '#/activity/a2', '#/activity/a3'])
+    );
+  });
+
+  it('removes one of three compared activities through the address and disables removal at two', async () => {
+    const replace = jest.spyOn(router, 'replaceRoute').mockImplementation(() => undefined);
+    const root = await mount('#/compare?ids=a1,a2,a3');
+    const removers = all(
+      root,
+      (node) =>
+        node.props.className === 'compare-remove' &&
+        typeof node.props.onClick === 'function' &&
+        node.props.variant === 'ghost'
+    );
+    expect(removers).toHaveLength(3);
+    expect(removers.every((button) => button.props.disabled === false)).toBe(true);
+    await act(async () => removers[1]!.props.onClick());
+    const written = replace.mock.calls[0]?.[0];
+    expect(written && router.queryValue(written, 'ids')).toBe('a1,a3');
+    replace.mockRestore();
+
+    const two = await mount('#/compare?ids=a1,a3');
+    const left = all(
+      two,
+      (node) =>
+        node.props.className === 'compare-remove' &&
+        typeof node.props.onClick === 'function' &&
+        node.props.variant === 'ghost'
+    );
+    expect(left).toHaveLength(2);
+    expect(left.every((button) => button.props.disabled === true)).toBe(true);
+  });
+
+  it('offers an Export menu for the compared set', async () => {
+    const root = await mount('#/compare?ids=a1,a2,a3');
+    const menu = all(root, (node) => node.props['aria-haspopup'] === 'menu');
+    expect(menu.length).toBeGreaterThan(0);
   });
 
   it('asks nothing with fewer than two ids', async () => {

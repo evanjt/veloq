@@ -351,8 +351,10 @@ describe('a scatter by date', () => {
     const path = hosts(root, 'path').find((p) => String(p.props.className).includes('mark-steps'));
     // Move to the first step, hold across to the second date, drop to its value, hold to the end.
     expect(String(path?.props.d)).toMatch(/^M[\d.]+ [\d.]+H[\d.]+V[\d.]+H[\d.]+$/);
-    const legend = hosts(root, 'li').flatMap((li) =>
-      li.children.filter((child) => typeof child === 'string')
+    const legend = hosts(root, 'button').flatMap((button) =>
+      button
+        .findAll(() => true)
+        .flatMap((node) => node.children.filter((child) => typeof child === 'string'))
     );
     expect(legend).toContain('Record');
     const none = await mount(
@@ -653,29 +655,24 @@ describe('the laps follow a brush on the lanes', () => {
 });
 
 describe('a lane title', () => {
-  it('is written inside its plot at the top left, and takes no row above the plot', async () => {
+  it('is written above its plot at the top left, in a strip the plot above does not reach', async () => {
     const root = await mount(page());
-    const titles = hosts(root, 'text').filter((n) => n.props.className === 'title');
-    const plots = hosts(root, 'rect').filter((r) => r.props.className === 'plot');
-    const lanes = plots.filter((_, i) => i < LANE_KEYS.length);
-    expect(lanes).toHaveLength(LANE_KEYS.length);
-    const inside = titles
-      .filter((t) => t.props.textAnchor === 'start')
-      .map((t) =>
-        LANE_KEYS.some((_, i) => {
-          const box = lanes[i]!.props;
-          return (
-            num(t.props.x) >= num(box.x) &&
-            num(t.props.x) <= num(box.x) + 12 &&
-            num(t.props.y) > num(box.y) &&
-            num(t.props.y) < num(box.y) + 24
-          );
-        })
-      );
-    expect(inside).toHaveLength(LANE_KEYS.length);
-    expect(inside.every(Boolean)).toBe(true);
-    // The first plot starts just under the drawing's top edge rather than below a title row.
-    expect(num(lanes[0]!.props.y)).toBeLessThanOrEqual(12);
+    const titles = hosts(root, 'text')
+      .filter((n) => n.props.className === 'title' && n.props.textAnchor === 'start')
+      .map((t) => ({ x: num(t.props.x), y: num(t.props.y) }));
+    const lanes = hosts(root, 'rect')
+      .filter((r) => r.props.className === 'plot')
+      .map((r) => ({ x: num(r.props.x), y: num(r.props.y), height: num(r.props.height) }));
+    expect(lanes.length).toBeGreaterThan(1);
+    expect(titles).toHaveLength(lanes.length);
+    lanes.forEach((box, at) => {
+      const title = titles[at]!;
+      expect(title.x).toBeGreaterThan(box.x);
+      expect(title.y).toBeLessThan(box.y);
+      const above = lanes[at - 1];
+      const strip = title.y - 13;
+      expect(strip).toBeGreaterThanOrEqual(above ? above.y + above.height : 0);
+    });
   });
 });
 

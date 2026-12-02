@@ -9,9 +9,7 @@
  */
 
 import {
-  deltaSeriesOf,
   rankedAttempts,
-  recordSteps,
   referenceTimeOf,
   sideOf,
   spreadBins,
@@ -26,14 +24,6 @@ const attempt = (activityId: string, movingTime: number, date = 0): Attempt => (
   movingTime,
   isBest: false,
 });
-
-/** Little-endian 32-bit floats as the engine sends them, in base64. */
-function floatsText(values: number[]): string {
-  const bytes = new Uint8Array(values.length * 4);
-  const view = new DataView(bytes.buffer);
-  values.forEach((value, at) => view.setFloat32(at * 4, value, true));
-  return Buffer.from(bytes).toString('base64');
-}
 
 describe('the ranked attempts', () => {
   it('gives each attempt its gap to the fastest and its place, ties sharing one', () => {
@@ -88,64 +78,5 @@ describe('the spread bins', () => {
 
   it('has no bins for a direction with fewer than three attempts', () => {
     expect(spreadBins(null)).toEqual([]);
-  });
-});
-
-describe('the record steps', () => {
-  it('lists the date and time of each step in the order given', () => {
-    expect(
-      recordSteps([
-        { activityDate: 10, sectionTime: 700 },
-        { activityDate: 20, sectionTime: 650 },
-      ])
-    ).toEqual([
-      [10, 700],
-      [20, 650],
-    ]);
-  });
-
-  it('skips a step whose time is not finite', () => {
-    expect(
-      recordSteps([
-        { activityDate: 10, sectionTime: Number.NaN },
-        { activityDate: 20, sectionTime: 650 },
-      ])
-    ).toEqual([[20, 650]]);
-  });
-});
-
-describe('the delta lines', () => {
-  const direction = {
-    laps: [
-      {
-        activityId: 'a',
-        deltaSecs: floatsText([0, 2, Number.NaN, 5]),
-      },
-      { activityId: 'b', deltaSecs: floatsText([0, -1, -2, -3]) },
-    ],
-    typicalDeltaSecs: floatsText([0, 1, 1, 2]),
-  };
-
-  it('places each grid point by the grid step and leaves a gap where the lap is not covered', () => {
-    const series = deltaSeriesOf(direction, 'a', 25);
-    expect(series.metres).toEqual([0, 25, 50, 75]);
-    expect(series.selected).toEqual([0, 2, null, 5]);
-    expect(series.typical).toEqual([0, 1, 1, 2]);
-  });
-
-  it('has no selected line when the selected attempt has no curve', () => {
-    const series = deltaSeriesOf(direction, 'gone', 25);
-    expect(series.selected).toBeNull();
-    expect(series.typical).toEqual([0, 1, 1, 2]);
-  });
-
-  it('has no typical line when the engine sent none', () => {
-    const series = deltaSeriesOf({ ...direction, typicalDeltaSecs: null }, 'b', 25);
-    expect(series.typical).toBeNull();
-    expect(series.selected).toEqual([0, -1, -2, -3]);
-  });
-
-  it('has nothing to draw with no direction', () => {
-    expect(deltaSeriesOf(null, 'a', 25)).toEqual({ metres: [], selected: null, typical: null });
   });
 });

@@ -81,9 +81,7 @@ const hostsWhere = (root: ReactTestInstance, test: (node: ReactTestInstance) => 
 const counts = (root: ReactTestRenderer) =>
   hostsWhere(
     root.root,
-    (node) =>
-      /\bchip-count\b/.test(String(node.props.className ?? '')) ||
-      node.props['data-kit'] === 'table-count'
+    (node) => node.props['data-kit'] === 'chip-count' || node.props['data-kit'] === 'table-count'
   ).map(textOf);
 
 const alerts = (root: ReactTestRenderer) =>
@@ -122,10 +120,10 @@ describe('the activities page when the phone cannot answer', () => {
     root.unmount();
   });
 
-  it('keeps the zero counts of an answered empty library', async () => {
+  it('offers no sport chip for a family an answered empty library has none of', async () => {
     const { root } = await mount((method) => (method === 'feed.page' ? EMPTY_LIBRARY : undefined));
     expect(alerts(root)).toEqual([]);
-    expect(counts(root)).toEqual(expect.arrayContaining([' 0']));
+    expect(hostsWhere(root.root, (node) => node.props['data-kit'] === 'chip')).toEqual([]);
     root.unmount();
   });
 });

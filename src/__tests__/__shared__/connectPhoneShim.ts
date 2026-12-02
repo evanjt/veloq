@@ -41,6 +41,8 @@ export interface Script {
   device?: string;
   /** How long the phone takes to answer each ask, in milliseconds; none when absent. */
   delayMs?: number;
+  /** Methods the phone takes and never answers, so the page waits on them where it stands. */
+  silent?: string[];
   /** The protocol the phone's hello names; the page's newest when absent. */
   protocol?: number;
   /** The rows the browser's own `getStats()` report holds for the open connection. */
@@ -411,6 +413,7 @@ export function instrument(script: Script): string {
   FakeChannel.prototype.send = function(text) {
     var ask = JSON.parse(text);
     this.sent.push(ask);
+    if ((script.silent || []).indexOf(ask.method) !== -1) return;
     var channel = this;
     setTimeout(function() {
       var answer;

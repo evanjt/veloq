@@ -156,15 +156,6 @@
   margin: var(--space-sm) 0 0;
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 #section-page .rename {
   min-width: 0;
 }

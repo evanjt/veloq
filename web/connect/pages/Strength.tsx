@@ -168,6 +168,10 @@ function StrengthPane({
   const muscle = chosenMuscle(queryValue(route, 'muscle'), volumes);
   const choose = (slug: string) => go(withQuery(base, { muscle: slug === muscle ? null : slug }));
   const split = muscleSplit(screen?.exercises ?? [], muscle);
+  const exercisesTitle =
+    muscle === null
+      ? t('connectPage.strength.exercises')
+      : t('strength.exercisesTargeting', { muscle: names(muscle) });
   const owed = screen?.owedCount ?? 0;
 
   const muscleOrder = readTableOrder<MuscleColumn>(
@@ -351,6 +355,7 @@ function StrengthPane({
     <section id="strength">
       <div className="strength-toolbar">
         <SegmentedControl
+          hideLabel
           id="strength-periods"
           label={t('connectPage.strength.period')}
           value={period}
@@ -433,14 +438,8 @@ function StrengthPane({
       </div>
 
       <div className="strength-tables">
-        <div className="strength-table">
-          <CardHeader
-            title={
-              muscle === null
-                ? t('connectPage.strength.exercises')
-                : t('strength.exercisesTargeting', { muscle: names(muscle) })
-            }
-          />
+        <Card className="strength-table" label={exercisesTitle}>
+          <CardHeader title={exercisesTitle} />
           {split === null ? null : (
             <p
               id="strength-muscle-split"
@@ -482,8 +481,8 @@ function StrengthPane({
               'volume',
             ])}
           />
-        </div>
-        <div className="strength-table">
+        </Card>
+        <Card className="strength-table" label={t('connectPage.strength.muscles')}>
           <CardHeader title={t('connectPage.strength.muscles')} />
           <DataTable
             label={t('connectPage.strength.muscles')}
@@ -523,7 +522,7 @@ function StrengthPane({
               />
             ))}
           </ul>
-        </div>
+        </Card>
       </div>
     </section>
   );

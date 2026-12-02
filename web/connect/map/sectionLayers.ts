@@ -7,7 +7,9 @@ import type { MapSurfaceSpec } from '@/features/maps/lib/htmlBuilders/mapSurface
 
 import type { LatLng } from '../fit';
 import { pagePalette, type PageBase } from './style';
-import { compareColoursOn, type LngLat } from './activityLayers';
+import { compareColoursOn, endpointsData, type LngLat } from './activityLayers';
+import { BUNDLED_TEXT_FONT } from '@/features/maps/lib/bundledGlyphs';
+import { buildEndpointLayers, ENDPOINT_IMAGES } from '@/features/maps/lib/endpointLayers';
 import type { Span } from '../sectionBounds';
 import { sectionDetailSpec } from './routeLayers';
 
@@ -29,6 +31,29 @@ export function candidateCollection(lines: readonly CandidateLine[]): GeoJSON.Fe
         },
       })),
   };
+}
+
+/**
+ * The start and finish of the section's line, read from the GeoJSON text the engine serves it as:
+ * its first and last positions. None for text that holds no line of two positions.
+ */
+export function sectionEndsOfGeoText(text: string): GeoJSON.FeatureCollection {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return endpointsData([]);
+  }
+  const features = (parsed as { features?: unknown })?.features;
+  if (!Array.isArray(features)) return endpointsData([]);
+  for (const feature of features) {
+    const geometry = (feature as { geometry?: { type?: string; coordinates?: unknown } })?.geometry;
+    if (geometry?.type === 'LineString' && Array.isArray(geometry.coordinates)) {
+      const positions = geometry.coordinates as LngLat[];
+      return positions.length >= 2 ? endpointsData(positions) : endpointsData([]);
+    }
+  }
+  return endpointsData([]);
 }
 
 const ROUND = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -68,6 +93,45 @@ function withVersions(
   return { ...spec, sources, layers };
 }
 
+/** The spec with the line's start and finish marked and a direction arrow along it; unchanged without ends. */
+function withEnds(
+  base: PageBase,
+  spec: MapSurfaceSpec,
+  ends: GeoJSON.FeatureCollection | null
+): MapSurfaceSpec {
+  if (!ends || ends.features.length === 0) return spec;
+  const palette = pagePalette(base);
+  return {
+    ...spec,
+    sources: { ...spec.sources, 'section-ends': { kind: 'geojson', data: ends } },
+    layers: [
+      ...spec.layers,
+      {
+        id: 'section-direction',
+        type: 'symbol',
+        source: 'section',
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 120,
+          'text-field': '›',
+          'text-font': BUNDLED_TEXT_FONT,
+          'text-size': 22,
+          'text-keep-upright': false,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': palette.casing,
+          'text-halo-color': palette.route,
+          'text-halo-width': 1,
+        },
+      },
+      ...buildEndpointLayers(palette, { source: 'section-ends', idPrefix: 'section-end' }),
+    ],
+    images: [...(spec.images ?? []), ...ENDPOINT_IMAGES],
+  };
+}
+
 /**
  * The section's own spec with the merge candidates laid over it. With no
  * candidates the spec is the routes page's own, unchanged.
@@ -79,13 +143,18 @@ export function sectionMapSpec(
   selected: readonly string[],
   candidates: readonly CandidateLine[],
   litCandidate: string | null,
-  versions: readonly number[] = []
+  versions: readonly number[] = [],
+  ends: GeoJSON.FeatureCollection | null = null
 ): MapSurfaceSpec {
-  const spec = withVersions(
+  const spec = withEnds(
     base,
-    sectionDetailSpec(base, sectionId, hoveredActivity, selected),
-    sectionId,
-    versions
+    withVersions(
+      base,
+      sectionDetailSpec(base, sectionId, hoveredActivity, selected),
+      sectionId,
+      versions
+    ),
+    ends
   );
   if (candidates.length === 0) return spec;
   return {

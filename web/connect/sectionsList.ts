@@ -6,16 +6,17 @@
 
 import {
   CHIPS,
-  SECTION_SORTS,
+  type Status as ListStatus,
   opening,
   pageOpening,
   queryFor,
+  readSort,
   type Chip,
   type Query,
 } from './routesList';
 import { insightsParamsFor } from '@/features/insights/lib/insightsParamsFor';
 
-import { queryValue, type Route } from './router';
+import { formatOrder, queryValue, type Route } from './router';
 import { FILTER_KEY, readFilterText } from './ui/filterText';
 import type { Methods } from './schema';
 
@@ -24,8 +25,11 @@ export type Retired = Methods['sections.retired']['result'];
 
 export type SectionsView = {
   sort: string;
+  /** Whether `sort` runs high to low. */
+  descending: boolean;
   search: string;
   chips: Chip[];
+  status: ListStatus;
   selected: string | null;
   /** The retired list in place of the sections. */
   retired: boolean;
@@ -37,8 +41,10 @@ const OPEN = opening('sections');
 
 export const OPENING: SectionsView = {
   sort: OPEN.sort,
+  descending: OPEN.descending,
   search: '',
   chips: [],
+  status: 'active',
   selected: null,
   retired: false,
   recent: 0,
@@ -49,13 +55,15 @@ const wholeDays = (text: string | null) =>
 
 /** The view an address names; an unknown sort or chip is left out. */
 export function viewOf(route: Route): SectionsView {
-  const sort = queryValue(route, 'ssort');
+  const order = readSort('sections', queryValue(route, 'ssort'));
   const named = (queryValue(route, 'chips') ?? '').split(',');
   return {
-    sort:
-      sort !== null && (SECTION_SORTS as readonly string[]).includes(sort) ? sort : OPENING.sort,
+    sort: order.column,
+    descending: order.descending,
     search: readFilterText(route),
     chips: CHIPS.filter((chip) => named.includes(chip)),
+    status:
+      queryValue(route, 'status') === 'removed' || named.includes('removed') ? 'removed' : 'active',
     selected: queryValue(route, 'selected'),
     retired: queryValue(route, 'view') === 'retired',
     recent: wholeDays(queryValue(route, 'recent')),
@@ -65,11 +73,16 @@ export function viewOf(route: Route): SectionsView {
 /** The address of a view; a value at its default is not written. */
 export function routeOf(view: SectionsView): Route {
   const query: [string, string][] = [];
-  if (view.sort !== OPENING.sort) query.push(['ssort', view.sort]);
+  const order = formatOrder(
+    { column: view.sort, descending: view.descending },
+    { column: OPENING.sort, descending: OPENING.descending }
+  );
+  if (order !== null) query.push(['ssort', order]);
   if (view.search !== '') query.push([FILTER_KEY, view.search]);
   if (view.chips.length > 0) {
     query.push(['chips', CHIPS.filter((chip) => view.chips.includes(chip)).join(',')]);
   }
+  if (view.status === 'removed') query.push(['status', 'removed']);
   if (view.selected) query.push(['selected', view.selected]);
   if (view.retired) query.push(['view', 'retired']);
   if (view.recent > 0) query.push(['recent', String(view.recent)]);
@@ -82,7 +95,14 @@ export function queryOf(view: SectionsView, at = 0): Query {
   const query = queryFor(
     {
       ...page,
-      sections: { ...page.sections, sort: view.sort, search: view.search, chips: view.chips },
+      sections: {
+        ...page.sections,
+        sort: view.sort,
+        descending: view.descending,
+        search: view.search,
+        chips: view.chips,
+        status: view.status,
+      },
     },
     at
   );

@@ -7258,10 +7258,22 @@ export type FfiRoutesScreenQuery = {
   minGroupActivityCount: number;
   groupSort: FfiGroupSort;
   /**
+   * Whether the group order runs high to low. `None` is the order's own
+   * direction (`FfiGroupSort::descending_by_default`).
+   */
+  groupDescending: boolean | null;
+  /**
    * Case-insensitive substring of the group name. Empty matches everything.
    */
   groupSearch: string;
   sectionSort: FfiSectionSort;
+  /**
+   * Whether the section order runs high to low. `None` is the order's own
+   * direction (`FfiSectionSort::descending_by_default`). A section with no
+   * rank stays last in either direction, and a removed section follows every
+   * shown one.
+   */
+  sectionDescending: boolean | null;
   /**
    * Case-insensitive substring of the section name. Empty matches everything.
    */

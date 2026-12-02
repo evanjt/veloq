@@ -58,7 +58,7 @@ import {
   SplitPane,
   type Column,
 } from "../ui";
-import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from "../ui/listPane";
+import { listPaneWidths } from "../ui/listPane";
 import { MapControls } from "./MapControls";
 import { MapPane } from "./MapPane";
 import { MapTimeline } from "./MapTimeline";
@@ -898,9 +898,7 @@ export function MapScreen({
       <SplitPane
         label={t("maps.layerActivities")}
         storageKey="connect.map.listWidth"
-        defaultWidth={LIST_PANE_WIDTH}
-        minWidth={LIST_PANE_MIN}
-        maxWidth={LIST_PANE_MAX}
+        {...listPaneWidths()}
         fill
         stackBelow={1100}
         collapsed={!state.panel}
@@ -924,6 +922,7 @@ export function MapScreen({
                   onChange={setNeedle}
                 />
                 <SegmentedControl
+                  hideLabel
                   fill
                   label={t("connectPage.library.range")}
                   value={state.range ?? ("" as RangePreset)}
@@ -938,6 +937,7 @@ export function MapScreen({
                     return (
                       <Chip
                         compact
+                        count={count}
                         key={family}
                         selected={familyChipOn(state.sports, name, available)}
                         onToggle={() =>
@@ -947,12 +947,12 @@ export function MapScreen({
                         }
                       >
                         {t(`connectPage.families.${family}` as ParseKeys)}
-                        <span className="map-chip-count">{String(count)}</span>
                       </Chip>
                     );
                   })}
                 </ChipGroup>
                 <SegmentedControl
+                  hideLabel
                   fill
                   label={t("connectPage.columns.distance")}
                   value={state.band}
@@ -962,6 +962,7 @@ export function MapScreen({
               </div>
               <div className="map-list-head">
                 <SegmentedControl
+                  hideLabel
                   fill
                   label={t("maps.layers")}
                   value={state.list}
@@ -1162,6 +1163,7 @@ export function MapScreen({
                     ))}
                   </ChipGroup>
                   <SegmentedControl
+                    hideLabel
                     fill
                     label={t("maps.layerActivities")}
                     value={state.colour}
@@ -1439,6 +1441,7 @@ function UnderPointList({
     <>
       {options.length > 0 ? (
         <SegmentedControl
+          hideLabel
           id="map-under-kind"
           label={t("maps.layerActivities")}
           value={shown}

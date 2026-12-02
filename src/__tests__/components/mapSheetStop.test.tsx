@@ -315,6 +315,39 @@ describe('MapSheetHandle', () => {
     expect(present).toHaveBeenCalledWith(MAP_SHEET_PEEK_STOP);
   });
 
+  it('steps nothing when the sheet reports it is moving between the touch landing and lifting', async () => {
+    const present = jest.fn();
+    const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+    await render(<MapSheetHandle sheetKey={KEY} drawn />);
+    fireEvent(element(), 'pressIn');
+    act(() => screenHook.result.current.onDetentChanged({ index: 1, isStable: false }));
+    fireEvent.press(element());
+    expect(present).not.toHaveBeenCalled();
+  });
+
+  it('steps up on a plain tap, and again on the next tap after a drag', async () => {
+    const present = jest.fn();
+    const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+    await render(<MapSheetHandle sheetKey={KEY} drawn />);
+    fireEvent(element(), 'pressIn');
+    act(() => screenHook.result.current.onDetentChanged({ index: 1, isStable: false }));
+    fireEvent.press(element());
+    fireEvent(element(), 'pressIn');
+    fireEvent.press(element());
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(present).toHaveBeenCalledWith(MAP_SHEET_FULL_STOP);
+  });
+
+  it('ignores a moving detent that arrives with no press in progress', async () => {
+    const present = jest.fn();
+    const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+    await render(<MapSheetHandle sheetKey={KEY} drawn />);
+    act(() => screenHook.result.current.onDetentChanged({ index: 1, isStable: false }));
+    fireEvent(element(), 'pressIn');
+    fireEvent.press(element());
+    expect(present).toHaveBeenCalledWith(MAP_SHEET_FULL_STOP);
+  });
+
   vaultIt('draws the bar only where the platform draws no grabber of its own', async () => {
     await render(<MapSheetHandle sheetKey={KEY} drawn={false} />);
     expect(screen.queryByTestId('map-sheet-handle-bar')).toBeNull();

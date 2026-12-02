@@ -92,7 +92,8 @@ function mean(values: readonly number[]): number {
 }
 
 /**
- * A series' average in its own units, or null with nothing to average. A
+ * The mean of a series' own samples, for a stream the engine stores no average
+ * for. A
  * speed averages over moving samples, and a pace is the pace of that mean
  * speed rather than the mean of the paces, which a stop would pull towards 0.
  */
@@ -342,7 +343,8 @@ export interface LaneReadout {
 }
 
 /**
- * A lane's readout. Idle, a lane reads its stream's average, and elevation
+ * A lane's readout. Idle, a lane reads its stream's average (the engine's
+ * when it has one, else the mean of the samples), and elevation
  * reads the activity's gain with a `+`, each with a mark saying so, and the
  * absent mark when the activity stores no gain. Scrubbed, it reads the sample
  * at `sample` with no mark, and the absent mark where the stream has no sample
@@ -354,7 +356,8 @@ export function laneReadout(
   rawData: ArrayLike<number>,
   sample: number | null,
   isMetric: boolean,
-  elevationGain: number | null | undefined
+  elevationGain: number | null | undefined,
+  engineAverage?: number | null
 ): LaneReadout {
   const unit = seriesUnit(config, isMetric);
   if (sample !== null) {
@@ -368,7 +371,7 @@ export function laneReadout(
         : ABSENT;
     return { mark: 'gain', value: isolateNumeric(value), unit };
   }
-  const average = seriesAverage(config, rawData);
+  const average = engineAverage ?? seriesAverage(config, rawData);
   return {
     mark: 'average',
     value: isolateNumeric(formatScrubValue(config, average ?? undefined, isMetric)),

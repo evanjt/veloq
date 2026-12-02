@@ -22,17 +22,19 @@ import {
   ChipGroup,
   DataTable,
   EmptyState,
-  Select,
+  Menu,
+  SegmentedControl,
   Skeleton,
   SplitPane,
   type Column,
 } from '../ui';
 import {
   CHIPS,
-  ROUTE_SORTS,
-  SECTION_SORTS,
+  COLUMNLESS_SORTS,
+  STATUSES,
   fromRoute,
   queryFor,
+  sortedBy,
   toRoute,
   toggled,
   type Chip,
@@ -49,7 +51,7 @@ import { SelectionCard } from '../SelectionCard';
 import { RoutePage } from './RouteDetail';
 import { Refused } from './routePanes';
 
-import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from '../ui/listPane';
+import { listPaneWidths } from '../ui/listPane';
 
 type Screen = Methods['routes.screen']['result'];
 
@@ -66,7 +68,6 @@ const sortName = (key: string): ParseKeys => SORT_NAMES[key] ?? 'connectPage.rou
 
 const CHIP_NAMES: Record<Chip, ParseKeys> = {
   custom: 'connectPage.routes.chipCustom',
-  removed: 'connectPage.routes.chipRemoved',
   accepted: 'connectPage.routes.chipAccepted',
 };
 
@@ -195,25 +196,35 @@ function ListColumn({
       cell: (row) => row.sports,
     },
   ];
-  const sorts: readonly string[] = sections ? SECTION_SORTS : ROUTE_SORTS;
-  const sortOptions = sorts
-    .filter((sort) => sort !== 'nearby')
-    .map((sort) => ({
-      value: sort,
-      label: SORT_NAMES[sort] ? t(SORT_NAMES[sort]) : sort,
-    }));
+  const sortBy = (sort: string) => {
+    const next = sortedBy(state, sort);
+    onChange({ sort: next.sort, descending: next.descending, selected: null });
+  };
+  const columnless = COLUMNLESS_SORTS[state.kind].map((sort) => ({
+    id: sort,
+    label: t(sortName(sort)),
+    onSelect: () => sortBy(sort),
+  }));
 
   return (
     <div id={`${state.kind}-list`} className="pane">
       <Card label={label}>
         <div className="filter-bar">
-          <Select
-            label={t('connectPage.routes.sort')}
-            value={state.sort}
-            options={sortOptions}
-            onChange={(sort) => onChange({ sort, selected: null })}
-          />
           {sections ? (
+            <>
+              <SegmentedControl
+                label={t('connectPage.routes.statusLabel')}
+                value={state.status}
+                options={STATUSES.map((status) => ({
+                  value: status,
+                  label: t(
+                    status === 'removed'
+                      ? 'connectPage.routes.chipRemoved'
+                      : 'connectPage.routes.statusActive'
+                  ),
+                }))}
+                onChange={(status) => onChange({ ...state, status, selected: null })}
+              />
             <ChipGroup label={t('connectPage.routes.show')}>
               {CHIPS.map((chip) => (
                 <ChipToggle
@@ -225,6 +236,7 @@ function ListColumn({
                 </ChipToggle>
               ))}
             </ChipGroup>
+            </>
           ) : null}
         </div>
         {read.failed && read.error ? (
@@ -259,11 +271,17 @@ function ListColumn({
             columns={columns}
             rows={rows}
             rowKey={(row) => row.id}
-            sort={{
-              key: state.sort,
-              direction: state.sort === 'name' ? 'asc' : 'desc',
-            }}
-            onSort={(key) => onChange({ sort: key, selected: null })}
+            sort={{ key: state.sort, direction: state.descending ? 'desc' : 'asc' }}
+            onSort={sortBy}
+            toolbar={
+              columnless.length > 0 ? (
+                <Menu
+                  label={t('connectPage.routes.sort')}
+                  trigger={t('connectPage.routes.sort')}
+                  items={columnless}
+                />
+              ) : undefined
+            }
             selectedKey={state.selected}
             rowAction="preview"
             onActiveChange={(row) => onChange({ selected: row.id })}
@@ -333,11 +351,9 @@ function RoutesList({ route }: { route: Route }) {
       <SplitPane
         label={t('connectPage.routes.routes')}
         storageKey="connect.routes.listWidth"
-        defaultWidth={LIST_PANE_WIDTH}
+        {...listPaneWidths()}
         fill
         stackBelow={900}
-        minWidth={LIST_PANE_MIN}
-        maxWidth={LIST_PANE_MAX}
         first={
           <ListColumn
             state={{ ...page.routes, selected }}

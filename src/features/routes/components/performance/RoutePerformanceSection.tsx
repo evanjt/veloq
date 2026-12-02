@@ -17,6 +17,8 @@ import { useRoutePerformances } from '@/features/routes/hooks/useRoutePerformanc
 import { useDrawnMapStyle } from '@/features/maps';
 import { useMapPreferences } from '@/features/settings';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
+import { useRouteDetailPerformance } from '@/features/routes/hooks/useSectionDetailData';
+import { useSectionChartData } from '@/features/routes/hooks/useSectionChartData';
 import { formatDuration } from '@/shared/format/format';
 import {
   colors,
@@ -29,12 +31,15 @@ import {
   stroke,
   themePalette,
 } from '@/theme';
-import type { ActivityType, PerformanceDataPoint } from '@/types';
+import type { ActivityType } from '@/types';
 import { PerformanceChartPanel } from '@/features/routes/components/section';
 import { formatRouteStanding } from '@/features/routes/lib/routeStanding';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import type { RouteGroup as EngineRouteGroup } from 'veloqrs';
 import { NameText } from '@/shared/ui/NameText';
+
+/** The engine's day count for the whole history. */
+const ALL_TIME_DAYS = 0;
 
 interface RoutePerformanceSectionProps {
   activityId: string;
@@ -60,7 +65,6 @@ export function RoutePerformanceSection({
 
   const {
     routeGroup,
-    performances,
     bestForwardRecord,
     bestReverseRecord,
     bestForwardIsRecord,
@@ -82,24 +86,18 @@ export function RoutePerformanceSection({
   const mapColours = mapPalette(useDrawnMapStyle(getStyleForActivity(activityType, activityId)));
   const activityColor = sportMarkColour(activityType, isDark);
 
-  const chartData = useMemo((): (PerformanceDataPoint & { x: number })[] => {
-    const valid = performances.filter(
-      (p) => p.direction !== 'partial' && Number.isFinite(p.speed) && p.speed > 0
-    );
-    return valid.map((perf, idx) => ({
-      x: idx,
-      id: perf.activityId,
-      activityId: perf.activityId,
-      speed: perf.speed,
-      date: perf.date,
-      activityName: perf.name,
-      direction: perf.direction as 'same' | 'reverse',
-      matchPercentage: perf.matchPercentage,
-      sectionTime: Math.round(perf.duration),
-      outsideDistanceBand: perf.outsideDistanceBand,
-      isBest: perf.isRecord,
-    }));
-  }, [performances]);
+  // The chart points and the record flag are the engine's route read, the one
+  // the route card draws, so both surfaces show the same attempts and times.
+  const { data: routeRead } = useRouteDetailPerformance(
+    routeGroup?.id,
+    ALL_TIME_DAYS,
+    undefined,
+    0,
+    true,
+    activityId
+  );
+  const { chartData } = useSectionChartData({ preComputedChart: routeRead?.chartData ?? null });
+  const isRecord = chartData.some((p) => p.activityId === activityId && p.isBest === true);
 
   // The exact times are the route highlight's, so the page spells out the
   // number the feed card's chip shows; the rank and percentile are the page's.
@@ -133,9 +131,9 @@ export function RoutePerformanceSection({
     currentDirectionBest &&
     Number.isFinite(currentDirectionBest.bestTime) &&
     currentDirectionBest.bestTime > 0
-      ? formatDuration(currentDirectionBest.bestTime)
+      ? formatDuration(Math.round(currentDirectionBest.bestTime))
       : null;
-  const isCurrentBest = !!currentDirectionBest && currentRank === 1;
+  const isCurrentBest = !!currentDirectionBest && isRecord;
   const standingText = formatRouteStanding(standing, t);
 
   return (
@@ -161,7 +159,7 @@ export function RoutePerformanceSection({
             </NameText>
             <View style={styles.metaRow}>
               <Text style={[styles.meta, isDark && styles.textSecondary]}>
-                {t('maps.activitiesCount', { count: routeGroup.activityCount })}
+                {t('maps.activitiesCount', { count: attemptCount })}
               </Text>
               {bestTimeDisplay ? (
                 <>

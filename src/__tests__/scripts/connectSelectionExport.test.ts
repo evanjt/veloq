@@ -130,6 +130,27 @@ describe('exporting a selection', () => {
     expect(saved().files.map((file) => file.name)).toEqual(['s1.gpx']);
   });
 
+  it('names a row with no id as skipped, and never asks the phone for it', async () => {
+    const { queries, asked } = phoneOf({
+      'export.activityGpx': ({ id }) => ({
+        outcome: 'ready',
+        file: { filename: `${id}.gpx`, content: '<gpx/>' },
+      }),
+    });
+    const result = await exportSelection(queries, 'activity', 'gpx', [
+      { id: 'a1', label: 'Morning ride' },
+      { id: null, label: 'Harbour ride' },
+    ]);
+    expect(asked.map(([, args]) => args)).toEqual([{ id: 'a1' }]);
+    expect(result).toEqual({
+      saved: 1,
+      noFile: ['Harbour ride'],
+      failed: [],
+      failedRows: [],
+      cancelled: false,
+    });
+  });
+
   it('keeps two files of one name apart in the zip', async () => {
     const { queries } = phoneOf({
       'export.routeGpx': () => ({ file: { filename: 'same.gpx', content: '<gpx/>' } }),

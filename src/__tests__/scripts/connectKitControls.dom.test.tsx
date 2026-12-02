@@ -119,7 +119,7 @@ describe('Badge, Card and Skeleton', () => {
 });
 
 describe('Chip and ChipGroup', () => {
-  it('toggles, with the check mark and aria-pressed together', () => {
+  it('toggles, with the check mark and aria-pressed together, and is not a kit button', () => {
     const onToggle = jest.fn();
     renderConnect(
       <ChipGroup label="Sport">
@@ -138,7 +138,9 @@ describe('Chip and ChipGroup', () => {
     expect(ride.textContent).toBe('✓Ride');
     expect(run.getAttribute('aria-pressed')).toBe('false');
     expect(run.textContent).toBe('Run');
-    expect(ride.classList.contains('mantine-Button-root')).toBe(true);
+    expect(ride.classList.contains('mantine-Button-root')).toBe(false);
+    expect(run.classList.contains('mantine-Button-root')).toBe(false);
+    expect(run.getAttribute('data-kit')).toBe('chip');
     fireEvent.click(run);
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
@@ -152,6 +154,27 @@ describe('Chip and ChipGroup', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Swim' }));
     expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('keeps the count apart from the label in its name and offers nothing at zero', () => {
+    const { container, rerender } = renderConnect(
+      <Chip selected={false} count={109} onToggle={jest.fn()}>
+        Ride
+      </Chip>
+    );
+    expect(screen.getByRole('button', { name: 'Ride, 109' })).toBeTruthy();
+    rerender(
+      <Chip selected={false} count={0} onToggle={jest.fn()}>
+        Ride
+      </Chip>
+    );
+    expect(container.querySelector('[data-kit="chip"]')).toBeNull();
+    rerender(
+      <Chip selected count={0} onToggle={jest.fn()}>
+        Ride
+      </Chip>
+    );
+    expect(screen.getByRole('button', { name: /Ride/ })).toBeTruthy();
   });
 });
 
@@ -219,28 +242,54 @@ describe('Select', () => {
 });
 
 describe('SegmentedControl', () => {
-  it('is a labelled group whose chosen segment is pressed and whose click picks one', () => {
+  const OPTIONS = [
+    { value: 'km', label: 'Kilometres' },
+    { value: 'mi', label: 'Miles' },
+    { value: 'nm', label: 'Nautical miles' },
+  ] as const;
+
+  it('is a radio group named by a visible label, and a click picks one', () => {
     const onChange = jest.fn();
     renderConnect(
-      <SegmentedControl
-        label="Units"
-        value="km"
-        options={[
-          { value: 'km', label: 'Kilometres' },
-          { value: 'mi', label: 'Miles' },
-        ]}
-        onChange={onChange}
-      />
+      <SegmentedControl label="Units" value="km" options={OPTIONS} onChange={onChange} />
     );
-    expect(screen.getByRole('group', { name: 'Units' })).toBeTruthy();
-    expect(kit('ButtonGroup-group')).not.toBeNull();
-    const km = screen.getByRole('button', { name: 'Kilometres' });
-    const mi = screen.getByRole('button', { name: 'Miles' });
-    expect(km.getAttribute('aria-pressed')).toBe('true');
-    expect(mi.getAttribute('aria-pressed')).toBe('false');
-    expect(km.classList.contains('mantine-Button-root')).toBe(true);
+    const group = screen.getByRole('radiogroup', { name: 'Units' });
+    const label = screen.getByText('Units');
+    expect(group.getAttribute('aria-labelledby')).toBe(label.id);
+    const km = screen.getByRole('radio', { name: 'Kilometres' });
+    const mi = screen.getByRole('radio', { name: 'Miles' });
+    expect(km.getAttribute('aria-checked')).toBe('true');
+    expect(mi.getAttribute('aria-checked')).toBe('false');
+    expect(km.classList.contains('mantine-Button-root')).toBe(false);
     fireEvent.click(mi);
     expect(onChange).toHaveBeenCalledWith('mi');
+  });
+
+  it('draws no label when asked, and keeps the name', () => {
+    renderConnect(
+      <SegmentedControl hideLabel label="Units" value="km" options={OPTIONS} onChange={jest.fn()} />
+    );
+    expect(screen.queryByText('Units')).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Units' })).toBeTruthy();
+  });
+
+  it('moves the choice with the arrow keys, wrapping at the ends', () => {
+    const onChange = jest.fn();
+    renderConnect(
+      <SegmentedControl label="Units" value="km" options={OPTIONS} onChange={onChange} />
+    );
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Kilometres' }), { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith('mi');
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'Kilometres' }), { key: 'ArrowLeft' });
+    expect(onChange).toHaveBeenLastCalledWith('nm');
+  });
+
+  it('puts only the chosen segment in the tab order', () => {
+    renderConnect(
+      <SegmentedControl label="Units" value="mi" options={OPTIONS} onChange={jest.fn()} />
+    );
+    expect(screen.getByRole('radio', { name: 'Miles' }).tabIndex).toBe(0);
+    expect(screen.getByRole('radio', { name: 'Kilometres' }).tabIndex).toBe(-1);
   });
 });
 

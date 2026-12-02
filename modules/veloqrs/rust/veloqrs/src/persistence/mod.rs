@@ -2632,12 +2632,10 @@ fn paged_group_page(
     conn: &Connection,
     query: &crate::FfiRoutesScreenQuery,
 ) -> Option<PooledGroupPage> {
-    let has_user_location = query.user_lat.is_finite() && query.user_lng.is_finite();
-    let by_count = match query.group_sort {
-        crate::FfiGroupSort::Activities => true,
-        crate::FfiGroupSort::Nearby => !has_user_location,
-        crate::FfiGroupSort::Distance | crate::FfiGroupSort::Name => false,
-    };
+    // The count index is laid out most members first, so the other direction
+    // is walked.
+    let (sort, descending) = query.group_order();
+    let by_count = sort == crate::FfiGroupSort::Activities && descending;
     if !by_count || !query.group_search.trim().is_empty() || query.group_sport_type.is_some() {
         return None;
     }
@@ -2669,7 +2667,7 @@ fn paged_group_page(
 fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> PooledGroupPage {
     let min_group_activity_count = query.min_group_activity_count;
     let group_needle = name_fold::fold_name(query.group_search.trim());
-    let group_sort = query.group_sort;
+    let (group_sort, group_descending) = query.group_order();
     let group_offset = query.group_offset;
     let group_limit = query.group_limit;
     let user_lat = query.user_lat;
@@ -2704,7 +2702,13 @@ fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> 
     }
     // The representative's distance is what the list shows, so it is what
     // the distance order has to read, and the summary carries it.
-    sort_pooled_groups(&mut raw_summaries, group_sort, user_lat, user_lng);
+    sort_pooled_groups(
+        &mut raw_summaries,
+        group_sort,
+        group_descending,
+        user_lat,
+        user_lng,
+    );
     let filtered_group_count = raw_summaries.len();
     let paged_summaries: Vec<_> = raw_summaries
         .into_iter()
@@ -2805,10 +2809,13 @@ fn stored_section_order(
     query: &crate::FfiRoutesScreenQuery,
 ) -> Option<sections::queries::pooled::StoredSectionOrder> {
     use sections::queries::pooled::StoredSectionOrder;
-    let has_user_location = query.user_lat.is_finite() && query.user_lng.is_finite();
-    match query.section_sort {
+    // The indexes are laid out high to low, so the other direction is walked.
+    let (sort, descending) = query.section_order();
+    if descending != sort.descending_by_default() {
+        return None;
+    }
+    match sort {
         crate::FfiSectionSort::Visits => Some(StoredSectionOrder::Visits),
-        crate::FfiSectionSort::Nearby if !has_user_location => Some(StoredSectionOrder::Visits),
         crate::FfiSectionSort::Distance => Some(StoredSectionOrder::Distance),
         crate::FfiSectionSort::Signature if query.section_sport_type.is_none() => {
             Some(StoredSectionOrder::Signature)
@@ -2874,7 +2881,7 @@ fn walked_section_page(
 ) -> PooledSectionPage {
     use sections::queries::pooled::SectionKind;
     let section_needle = name_fold::fold_name(query.section_search.trim());
-    let section_sort = query.section_sort;
+    let (section_sort, section_descending) = query.section_order();
     let section_filters = &query.section_filters;
     let section_offset = query.section_offset;
     let section_limit = query.section_limit;
@@ -2922,6 +2929,7 @@ fn walked_section_page(
     sort_pooled_sections(
         &mut raw_sections,
         section_sort,
+        section_descending,
         within_sport,
         user_lat,
         user_lng,
@@ -3068,49 +3076,75 @@ fn pooled_section_rows(
     sections
 }
 
+/// `ord` as is, or reversed when the list runs against its order's own
+/// direction.
+fn directed(ord: std::cmp::Ordering, against_default: bool) -> std::cmp::Ordering {
+    if against_default { ord.reverse() } else { ord }
+}
+
+/// Orders sections by `sort` in the direction asked. The direction reverses the
+/// order as a whole, ties included, except that a section with nothing to
+/// order by (no rank, no bounds to measure from) stays last either way.
 fn sort_pooled_sections(
     sections: &mut [SectionSummary],
-    section_sort: crate::FfiSectionSort,
+    sort: crate::FfiSectionSort,
+    descending: bool,
     within_sport: bool,
     user_lat: f64,
     user_lng: f64,
 ) {
-    let has_user_location = user_lat.is_finite() && user_lng.is_finite();
-    match section_sort {
-        crate::FfiSectionSort::Nearby if has_user_location => {
-            sections.sort_by(|a, b| {
-                let dist_a = bounds_center_distance_meters(a.bounds.as_ref(), user_lat, user_lng);
-                let dist_b = bounds_center_distance_meters(b.bounds.as_ref(), user_lat, user_lng);
-                dist_a
-                    .partial_cmp(&dist_b)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| b.visit_count.cmp(&a.visit_count))
+    use std::cmp::Ordering;
+    let against = descending != sort.descending_by_default();
+    let by_id = |a: &SectionSummary, b: &SectionSummary| a.id.cmp(&b.id);
+    match sort {
+        crate::FfiSectionSort::Nearby => {
+            let near = |s: &SectionSummary| {
+                s.bounds
+                    .as_ref()
+                    .map(|b| bounds_center_distance_meters(Some(b), user_lat, user_lng))
+            };
+            sections.sort_by(|a, b| match (near(a), near(b)) {
+                (None, None) => by_id(a, b),
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(da), Some(db)) => directed(
+                    da.partial_cmp(&db)
+                        .unwrap_or(Ordering::Equal)
+                        .then_with(|| b.visit_count.cmp(&a.visit_count))
+                        .then_with(|| by_id(a, b)),
+                    against,
+                ),
             });
         }
         crate::FfiSectionSort::Signature => {
-            // A section the engine has not ranked sorts last, which is what
-            // the list did with -1.
-            let score = |s: &SectionSummary| -> f64 {
-                let pooled = s.rank_score;
+            let score = |s: &SectionSummary| -> Option<f64> {
                 if within_sport {
-                    s.sport_rank_score.or(pooled).unwrap_or(-1.0)
+                    s.sport_rank_score.or(s.rank_score)
                 } else {
-                    pooled.unwrap_or(-1.0)
+                    s.rank_score
                 }
             };
-            sections.sort_by(|a, b| {
-                score(b)
-                    .partial_cmp(&score(a))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.id.cmp(&b.id))
+            sections.sort_by(|a, b| match (score(a), score(b)) {
+                (None, None) => by_id(a, b),
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(sa), Some(sb)) => directed(
+                    sb.partial_cmp(&sa)
+                        .unwrap_or(Ordering::Equal)
+                        .then_with(|| by_id(a, b)),
+                    against,
+                ),
             });
         }
         crate::FfiSectionSort::Distance => {
             sections.sort_by(|a, b| {
-                b.distance_meters
-                    .partial_cmp(&a.distance_meters)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.id.cmp(&b.id))
+                directed(
+                    b.distance_meters
+                        .partial_cmp(&a.distance_meters)
+                        .unwrap_or(Ordering::Equal)
+                        .then_with(|| by_id(a, b)),
+                    against,
+                )
             });
         }
         // The name the list shows, which is the id where there is none,
@@ -3122,47 +3156,80 @@ fn sort_pooled_sections(
                     s.id.clone(),
                 )
             });
+            if against {
+                sections.reverse();
+            }
         }
-        _ => sections.sort_by(|a, b| {
-            b.visit_count
-                .cmp(&a.visit_count)
-                .then_with(|| a.id.cmp(&b.id))
-        }),
+        crate::FfiSectionSort::Visits => {
+            sections.sort_by(|a, b| {
+                directed(
+                    b.visit_count.cmp(&a.visit_count).then_with(|| by_id(a, b)),
+                    against,
+                )
+            });
+        }
     }
 }
 
+/// Orders groups by `sort` in the direction asked, as `sort_pooled_sections`
+/// does: the direction reverses the order as a whole, and a group with no
+/// bounds stays last in the nearness order either way.
 fn sort_pooled_groups(
     groups: &mut [GroupSummary],
     sort: crate::FfiGroupSort,
+    descending: bool,
     user_lat: f64,
     user_lng: f64,
 ) {
+    use std::cmp::Ordering;
+    let against = descending != sort.descending_by_default();
     match sort {
-        crate::FfiGroupSort::Nearby if user_lat.is_finite() && user_lng.is_finite() => {
-            groups.sort_by(|a, b| {
-                let a_distance =
-                    bounds_center_distance_meters(a.bounds.as_ref(), user_lat, user_lng);
-                let b_distance =
-                    bounds_center_distance_meters(b.bounds.as_ref(), user_lat, user_lng);
-                a_distance
-                    .partial_cmp(&b_distance)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| b.activity_count.cmp(&a.activity_count))
+        crate::FfiGroupSort::Nearby => {
+            let near = |g: &GroupSummary| {
+                g.bounds
+                    .as_ref()
+                    .map(|b| bounds_center_distance_meters(Some(b), user_lat, user_lng))
+            };
+            groups.sort_by(|a, b| match (near(a), near(b)) {
+                (None, None) => a.group_id.cmp(&b.group_id),
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(da), Some(db)) => directed(
+                    da.partial_cmp(&db)
+                        .unwrap_or(Ordering::Equal)
+                        .then_with(|| b.activity_count.cmp(&a.activity_count)),
+                    against,
+                ),
             });
         }
         crate::FfiGroupSort::Distance => groups.sort_by(|a, b| {
-            b.distance_meters
-                .partial_cmp(&a.distance_meters)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.group_id.cmp(&b.group_id))
-        }),
-        crate::FfiGroupSort::Name => groups.sort_by_cached_key(|g| {
-            (
-                name_fold::fold_name(g.custom_name.as_deref().unwrap_or(&g.group_id)),
-                g.group_id.clone(),
+            directed(
+                b.distance_meters
+                    .partial_cmp(&a.distance_meters)
+                    .unwrap_or(Ordering::Equal)
+                    .then_with(|| a.group_id.cmp(&b.group_id)),
+                against,
             )
         }),
-        _ => groups.sort_by_key(|group| std::cmp::Reverse(group.activity_count)),
+        crate::FfiGroupSort::Name => {
+            groups.sort_by_cached_key(|g| {
+                (
+                    name_fold::fold_name(g.custom_name.as_deref().unwrap_or(&g.group_id)),
+                    g.group_id.clone(),
+                )
+            });
+            if against {
+                groups.reverse();
+            }
+        }
+        // Ties keep the order the groups were written in, and the other
+        // direction reverses it with the rest.
+        crate::FfiGroupSort::Activities => {
+            groups.sort_by_key(|group| std::cmp::Reverse(group.activity_count));
+            if against {
+                groups.reverse();
+            }
+        }
     }
 }
 
@@ -6361,6 +6428,7 @@ mod sport_filter_tests {
             sort_pooled_sections(
                 &mut list,
                 FfiSectionSort::Signature,
+                true,
                 within_sport,
                 f64::NAN,
                 f64::NAN,
@@ -6390,6 +6458,7 @@ mod sport_filter_tests {
             &mut list,
             FfiSectionSort::Signature,
             true,
+            true,
             f64::NAN,
             f64::NAN,
         );
@@ -6411,6 +6480,7 @@ mod sport_filter_tests {
         sort_pooled_sections(
             &mut list,
             FfiSectionSort::Signature,
+            true,
             false,
             f64::NAN,
             f64::NAN,
@@ -6434,6 +6504,7 @@ mod sport_filter_tests {
         sort_pooled_sections(
             &mut list,
             FfiSectionSort::Distance,
+            true,
             false,
             f64::NAN,
             f64::NAN,

@@ -4,9 +4,9 @@
 // drawing.
 
 import {
-  TEXT_PX,
   TICK_ROW,
   X_TITLE_ROW,
+  LANE_TITLE_RISE,
   Y_TITLE_RISE,
   fitText,
   yOf,
@@ -54,8 +54,8 @@ export function ValueGrid(props: {
           </text>
         ))}
         {props.title && props.inline ? (
-          <text className="title" x={box.left + INLINE_INSET} y={box.top + TEXT_PX + INLINE_INSET} textAnchor="start">
-            {fitText(props.title, box.right - box.left - 2 * INLINE_INSET, props.measure)}
+          <text className="title" x={box.left + INLINE_INSET} y={box.top - LANE_TITLE_RISE} textAnchor="start">
+            {fitText(props.title, box.right - box.left - INLINE_INSET, props.measure)}
           </text>
         ) : props.title ? (
           <text className="title" x={0} y={box.top - Y_TITLE_RISE} textAnchor="start">

@@ -66,6 +66,7 @@ import {
   type LngLatBounds,
 } from '../lib/coordinates';
 import { mapTopControlsBottom, popupBottom, popupMaxHeight } from '../lib/filterSheet';
+import { mapTabFitInset } from '../lib/cameraPadding';
 import { useInitialRegionalCamera } from '../hooks/useInitialRegionalCamera';
 import { useStoredTrackUrl } from '../hooks/useStoredTrackUrl';
 import { useSectionChooser } from './regional/useSectionChooser';
@@ -166,8 +167,30 @@ export function RegionalMapView({
   const can3D = activities.length > 0;
   const show3D = is3DMode && can3D;
   const popupFloor = popupBottom(bottomClearance, insets.bottom);
-  const [mapHeight, setMapHeight] = useState(0);
-  const popupHeight = popupMaxHeight(mapHeight, popupFloor, insets.top);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
+  const handleMapLayout = useCallback((width: number, height: number) => {
+    setMapSize((prev) =>
+      prev.width === width && prev.height === height ? prev : { width, height }
+    );
+  }, []);
+  // The popup's tallest height. Its own height is known only once it lays out, so a fit
+  // reserves the room it may take.
+  const popupHeight = popupMaxHeight(mapSize.height, popupFloor, insets.top);
+  // A camera fit clears the sheet and the popup it opens, and is unset until the map is measured.
+  const fitPadding = useMemo(
+    () =>
+      mapSize.width > 0 && mapSize.height > 0
+        ? mapTabFitInset({
+            width: mapSize.width,
+            height: mapSize.height,
+            sheetHeight: bottomClearance,
+            popupHeight: popupHeight ?? 0,
+            insetTop: insets.top,
+            insetBottom: insets.bottom,
+          })
+        : null,
+    [mapSize, bottomClearance, popupHeight, insets.top, insets.bottom]
+  );
   // The map fills its tab, so the notice joins the screen's bottom pills above the sheet.
   const { onTerrainUnavailable, terrainNotice } = useTerrainFallback(
     () => setIs3DMode(false),
@@ -346,6 +369,7 @@ export function RegionalMapView({
     setSpider,
     heatmapShown: heatmapEnabled && showHeatmap,
     lookUpUnderPoint,
+    fitPadding,
   });
 
   // The selected activity's line, fetched by the page from the engine. Every
@@ -433,11 +457,12 @@ export function RegionalMapView({
     }
     if (flownToSectionRef.current === selectSectionId) return;
     if (selectedSection?.id !== selectSectionId) return;
+    if (!fitPadding) return;
     const bounds = boundsOfLngLat(lngLatFromShort(selectedSection.polyline), 0.1);
     if (!bounds) return;
     flownToSectionRef.current = selectSectionId;
-    surfaceRef.current?.fitBounds(bounds);
-  }, [selectSectionId, selectedSection]);
+    surfaceRef.current?.fitBounds(bounds, fitPadding);
+  }, [selectSectionId, selectedSection, fitPadding]);
 
   // Wrap the region-change handler to also refresh the cluster-count overlay.
   // The map draws cluster counts as glyphs inside the WebView canvas, which no
@@ -597,7 +622,10 @@ export function RegionalMapView({
   );
 
   return (
-    <View style={styles.container} onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}>
+    <View
+      style={styles.container}
+      onLayout={(e) => handleMapLayout(e.nativeEvent.layout.width, e.nativeEvent.layout.height)}
+    >
       {/* The map is drawn under the status bar, so its glyphs follow the map style rather than
           the app theme. The entry exists only while the tab is focused, so it leaves with it. */}
       {isMapFocused ? <StatusBar style={statusBarStyleForMap(mapStyle)} animated /> : null}

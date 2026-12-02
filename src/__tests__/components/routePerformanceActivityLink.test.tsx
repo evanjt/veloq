@@ -22,6 +22,9 @@ jest.mock('@/features/settings', () => ({
 jest.mock('@/features/routes/components/section', () => ({
   PerformanceChartPanel: () => null,
 }));
+jest.mock('@/features/routes/hooks/useSectionDetailData', () => ({
+  useRouteDetailPerformance: () => ({ data: null, error: undefined }),
+}));
 jest.mock('@/features/routes/hooks/useRoutePerformances', () => ({
   useRoutePerformances: () => ({
     routeGroup: { id: 'harbour_loop', name: 'Harbour loop', activityCount: 3 },

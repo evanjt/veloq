@@ -75,6 +75,39 @@ const page = (
   rest: Partial<Pick<PageInfo, 'parents' | 'named'>> = {}
 ): PageInfo => ({ key, title, nav, parents: [], named: false, ...rest });
 
+/** The route id a compare address names as where its set was chosen, or null. */
+const compareOrigin = (route: Route): string | null => {
+  const from = queryValue(route, 'from') ?? '';
+  return from.startsWith('route:') && from.length > 'route:'.length
+    ? from.slice('route:'.length)
+    : null;
+};
+
+/** A compare page sits under the list of what it compares, or under the route it was chosen on. */
+function comparePage(route: Route): PageInfo {
+  const title = 'connectPage.compare.title';
+  switch (queryValue(route, 'kind')) {
+    case 'sections':
+      return page('compare', title, 'sections', { parents: [SECTIONS_UP()] });
+    case 'exercises':
+      return page('compare', title, 'strength', { parents: [STRENGTH] });
+    default: {
+      const origin = compareOrigin(route);
+      return origin
+        ? page('compare', title, 'routes', {
+            parents: [
+              ROUTES_UP(),
+              {
+                title: 'connectPage.routes.unnamedRoute',
+                href: `#/route/${encodeURIComponent(origin)}`,
+              },
+            ],
+          })
+        : page('compare', title, 'feed', { parents: [ACTIVITIES_UP()] });
+    }
+  }
+}
+
 /** The page a route is. An address no page is built for reads as the feed's own, by the router. */
 export function pageFor(route: Route): PageInfo {
   switch (route.screen) {
@@ -84,7 +117,7 @@ export function pageFor(route: Route): PageInfo {
         named: true,
       });
     case 'compare':
-      return page('compare', 'connectPage.compare.title', 'feed', { parents: [ACTIVITIES_UP()] });
+      return comparePage(route);
     case 'map':
       return page('map', 'connectPage.screens.map', 'map');
     case 'routes':

@@ -19,6 +19,12 @@ export function useTableLabels(noun: keyof typeof COUNT_KEYS = 'rows'): TableLab
     selected: (count) => t('connectPage.table.selected', { count }),
     clearSelection: t('connectPage.table.clearSelection'),
     selectAll: t('connectPage.table.selectAll'),
+    selectedOfMatching: (selected, matched) =>
+      t('connectPage.table.selectedOfMatching', { selected, matched }),
+    selectMatching: (matched) => t('connectPage.table.selectMatching', { matched }),
+    allMatchingSelected: (matched) => t('connectPage.table.allMatchingSelected', { matched }),
+    actionOnMatching: (action, matched) =>
+      t('connectPage.table.actionOnMatching', { action, matched }),
     columns: t('connectPage.table.columns'),
     resizeColumn: (column) => t('connectPage.table.resizeColumn', { column }),
     selectRow: (name) => t('connectPage.table.selectRow', { name }),

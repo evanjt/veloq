@@ -96,3 +96,20 @@ describe('a lane readout', () => {
     }
   });
 });
+
+describe('a lane readout with the engine average', () => {
+  const heartRate = [140, 141, 142, 142.6];
+
+  it('reads the engine average at rest rather than the mean of the samples', () => {
+    expect(laneReadout(CHART_CONFIGS.heartrate, heartRate, null, true, 0, 142).value).toBe('142');
+    expect(laneReadout(CHART_CONFIGS.heartrate, heartRate, null, true, 0).value).toBe('141');
+  });
+
+  it('keeps the scrubbed sample as the sample', () => {
+    expect(laneReadout(CHART_CONFIGS.heartrate, heartRate, 0, true, 0, 142).value).toBe('140');
+  });
+
+  it('reads the engine average where the stream has no samples to average', () => {
+    expect(laneReadout(CHART_CONFIGS.heartrate, [NaN], null, true, 0, 142).value).toBe('142');
+  });
+});

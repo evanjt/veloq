@@ -444,3 +444,196 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
     assert_eq!(searched.total_count, 15);
     assert!(searched.filtered_count < 15 && searched.filtered_count > 0);
 }
+
+/// Every section id the list answers, page after page, in the order asked.
+fn section_ids_by_page(engine: &PersistentEngine, query: &FfiRoutesScreenQuery) -> Vec<String> {
+    let mut ids = Vec::new();
+    for at in 0.. {
+        let page = super::pooled_route_section_page(
+            &engine.db,
+            &FfiRoutesScreenQuery {
+                section_offset: at * 4,
+                section_limit: 4,
+                ..query.clone()
+            },
+        );
+        ids.extend(page.sections.iter().map(|s| s.id.clone()));
+        if !page.has_more {
+            break;
+        }
+    }
+    ids
+}
+
+fn group_ids_by_page(engine: &PersistentEngine, query: &FfiRoutesScreenQuery) -> Vec<String> {
+    let mut ids = Vec::new();
+    for at in 0.. {
+        let page = super::pooled_route_group_page(
+            &engine.db,
+            &FfiRoutesScreenQuery {
+                group_offset: at * 3,
+                group_limit: 3,
+                ..query.clone()
+            },
+        );
+        ids.extend(page.groups.iter().map(|g| g.group_id.clone()));
+        if !page.has_more {
+            break;
+        }
+    }
+    ids
+}
+
+/// Scenario: a header is clicked a second time, so the same sort key is asked
+/// for in the other direction.
+///
+/// Expected behaviour: across every page the list is the other direction's
+/// list reversed, a removed section still follows every shown one, and a
+/// section the engine has not ranked stays last in either direction.
+#[test]
+fn a_section_list_in_the_other_direction_is_the_reverse_across_pages() {
+    let engine = library();
+    let removed: std::collections::HashSet<String> = super::pooled_route_section_page(
+        &engine.db,
+        &FfiRoutesScreenQuery {
+            section_limit: 50,
+            ..base()
+        },
+    )
+    .sections
+    .iter()
+    .filter(|s| s.disabled || s.superseded_by.is_some())
+    .map(|s| s.id.clone())
+    .collect();
+    let unranked: std::collections::HashSet<String> = super::pooled_route_section_page(
+        &engine.db,
+        &FfiRoutesScreenQuery {
+            section_limit: 50,
+            ..base()
+        },
+    )
+    .sections
+    .iter()
+    .filter(|s| s.rank_score.is_none())
+    .map(|s| s.id.clone())
+    .collect();
+    assert!(!removed.is_empty() && !unranked.is_empty());
+
+    for (section_sort, natural_descending) in [
+        (FfiSectionSort::Visits, true),
+        (FfiSectionSort::Signature, true),
+        (FfiSectionSort::Distance, true),
+        (FfiSectionSort::Name, false),
+    ] {
+        let ask = |descending: Option<bool>| FfiRoutesScreenQuery {
+            section_sort,
+            section_descending: descending,
+            section_filters: FfiSectionFilters {
+                hide_disabled: false,
+                ..FfiSectionFilters::default()
+            },
+            ..base()
+        };
+        let natural = section_ids_by_page(&engine, &ask(None));
+        assert_eq!(natural.len(), 15, "{section_sort:?}");
+        assert_eq!(
+            natural,
+            section_ids_by_page(&engine, &ask(Some(natural_descending))),
+            "{section_sort:?} named in its own direction"
+        );
+
+        let flipped = section_ids_by_page(&engine, &ask(Some(!natural_descending)));
+        let split = |ids: &[String], tail: &std::collections::HashSet<String>| {
+            let mut shown: Vec<String> = ids
+                .iter()
+                .filter(|id| !tail.contains(*id))
+                .cloned()
+                .collect();
+            let mut last: Vec<String> = ids
+                .iter()
+                .filter(|id| tail.contains(*id))
+                .cloned()
+                .collect();
+            shown.reverse();
+            last.reverse();
+            (shown, last)
+        };
+        let (shown_reversed, removed_reversed) = split(&natural, &removed);
+        let expected: Vec<String> = if section_sort == FfiSectionSort::Signature {
+            // The ranked ones reverse; the unranked tail keeps its place.
+            let ranked: Vec<String> = natural
+                .iter()
+                .filter(|id| !removed.contains(*id) && !unranked.contains(*id))
+                .rev()
+                .cloned()
+                .collect();
+            let unranked_shown: Vec<String> = natural
+                .iter()
+                .filter(|id| !removed.contains(*id) && unranked.contains(*id))
+                .cloned()
+                .collect();
+            let ranked_removed: Vec<String> = natural
+                .iter()
+                .filter(|id| removed.contains(*id) && !unranked.contains(*id))
+                .rev()
+                .cloned()
+                .collect();
+            let unranked_removed: Vec<String> = natural
+                .iter()
+                .filter(|id| removed.contains(*id) && unranked.contains(*id))
+                .cloned()
+                .collect();
+            [ranked, unranked_shown, ranked_removed, unranked_removed].concat()
+        } else {
+            [shown_reversed, removed_reversed].concat()
+        };
+        assert_eq!(flipped, expected, "{section_sort:?} reversed");
+    }
+}
+
+#[test]
+fn a_group_list_in_the_other_direction_is_the_reverse_across_pages() {
+    let engine = library();
+    for (group_sort, natural_descending) in [
+        (FfiGroupSort::Activities, true),
+        (FfiGroupSort::Distance, true),
+        (FfiGroupSort::Name, false),
+    ] {
+        let ask = |descending: Option<bool>| FfiRoutesScreenQuery {
+            group_sort,
+            group_descending: descending,
+            ..base()
+        };
+        let natural = group_ids_by_page(&engine, &ask(None));
+        assert_eq!(natural.len(), 9, "{group_sort:?}");
+        assert_eq!(
+            natural,
+            group_ids_by_page(&engine, &ask(Some(natural_descending))),
+            "{group_sort:?} named in its own direction"
+        );
+        let mut reversed = natural.clone();
+        reversed.reverse();
+        assert_eq!(
+            group_ids_by_page(&engine, &ask(Some(!natural_descending))),
+            reversed,
+            "{group_sort:?} reversed"
+        );
+    }
+}
+
+#[test]
+fn a_list_in_the_other_direction_is_walked_not_read_through_the_index() {
+    let engine = library();
+    let flipped_sections = FfiRoutesScreenQuery {
+        section_sort: FfiSectionSort::Visits,
+        section_descending: Some(false),
+        ..base()
+    };
+    assert!(super::paged_section_page(&engine.db, &flipped_sections).is_none());
+    let flipped_groups = FfiRoutesScreenQuery {
+        group_descending: Some(false),
+        ..base()
+    };
+    assert!(super::paged_group_page(&engine.db, &flipped_groups).is_none());
+    assert!(super::paged_group_page(&engine.db, &base()).is_some());
+}

@@ -10,10 +10,13 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DetectionPane } from '../../../web/connect/DetectionPane';
+import { ExportPane } from '../../../web/connect/ExportPane';
+import { Checkbox, Switch } from '../../../web/connect/ui';
 import { ManageActivity } from '../../../web/connect/pages/ActivityPage';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import type { Route } from '../../../web/connect/router';
 import { useRead } from '../../../web/connect/useRead';
+import { withKit } from '../__shared__/connectKit';
 import { fakePhone } from '../__shared__/connectPhone';
 
 // The dialog reads `document`, which this environment has none of; its props carry the confirm.
@@ -116,6 +119,7 @@ describe('the detection pane', () => {
         </>
       )
     );
+    expect(root.root.findByProps({ id: 'detection-enabled' }).type).toBe(Switch);
     await act(async () => {
       root.root.findByProps({ id: 'detection-enabled' }).props.onChange(false);
     });
@@ -192,6 +196,16 @@ describe('the workouts page', () => {
     expect(phone.callsOf('strength.workouts')).toHaveLength(2);
     expect(phone.callsOf('strength.groups')).toHaveLength(groupsBefore);
     expect(phone.callsOf('strength.picker')).toHaveLength(pickerBefore);
+    root.unmount();
+  });
+});
+
+describe('the export pane', () => {
+  it('takes the originals choice as a checkbox, since it applies only when Start is pressed', async () => {
+    const root = await mount(
+      withKit(<ExportPane libraryExport={null} exportLibrary={jest.fn()} />)
+    );
+    expect(root.root.findByProps({ id: 'export-originals' }).type).toBe(Checkbox);
     root.unmount();
   });
 });

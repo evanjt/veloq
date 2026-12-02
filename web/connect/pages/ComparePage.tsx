@@ -5,6 +5,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { CompareFigures, useCompareReads } from '../CompareFigures';
+import { CompareExport, CompareLegend } from '../CompareLegend';
 import {
   compareOverflow,
   compareSet,
@@ -14,11 +15,13 @@ import {
   type CompareView,
   readElapsed,
   readIds,
+  withoutCompared,
+  writeIds,
   type Pass,
 } from '../compare';
 import { clock } from '../format';
 import { CompareMap } from '../map/CompareMap';
-import { queryValue, replaceRoute, withQuery } from '../router';
+import { queryValue, replaceRoute, withQuery, write } from '../router';
 import { useQueries } from '../useRead';
 import { useState } from 'react';
 import { ReadNotice } from '../shell/StatePanes';
@@ -59,6 +62,15 @@ function ActivityComparePage({ route }: PageProps) {
     if (seconds != null) passes[id] = { elapsed: seconds };
   });
 
+  const remove = (id: string) => {
+    const next = withoutCompared(wanted, elapsed, id);
+    const times = next.elapsed.some((value) => value != null)
+      ? next.elapsed.map((value) => (value == null ? '' : String(value))).join(',')
+      : null;
+    replaceRoute(withQuery(route, { ids: writeIds(next.ids), elapsed: times }));
+  };
+  const nameOf = (id: string) => reads.cards.find((card) => card.id === id)?.name ?? id;
+
   if (set.length < 2) {
     return (
       <section id="compare-page">
@@ -74,21 +86,22 @@ function ActivityComparePage({ route }: PageProps) {
           {t('connectPage.compare.dropped', { names: overflow.join(', '), max: set.length })}
         </p>
       ) : null}
-      <ul id="compare-swatches" aria-label={t('connectPage.compare.legend')}>
-        {set.map((entry, at) => (
-          <li
-            key={entry.id}
-            data-compared={entry.id}
-            data-lit={lit === entry.id ? 'true' : undefined}
-            onMouseEnter={() => setLit(entry.id)}
-            onMouseLeave={() => setLit(null)}
-          >
-            <span className={`swatch ${entry.colour}`} aria-hidden="true" />
-            {reads.cards.find((card) => card.id === entry.id)?.name ?? entry.id}
-            {elapsed[at] != null ? ` · ${clock(elapsed[at])}` : ''}
-          </li>
-        ))}
-      </ul>
+      <CompareLegend
+        entries={set.map((entry, at) => ({
+          id: entry.id,
+          name: nameOf(entry.id),
+          colour: entry.colour,
+          href: write({ screen: 'activity', id: entry.id, query: [] }),
+          ...(elapsed[at] != null ? { detail: clock(elapsed[at]) } : {}),
+        }))}
+        lit={lit}
+        onLit={setLit}
+        onRemove={remove}
+      />
+      <CompareExport
+        kind="activity"
+        rows={set.map((entry) => ({ id: entry.id, label: nameOf(entry.id) }))}
+      />
       {reads.error ? <ReadNotice error={reads.error} /> : null}
       <div id="compare-grid">
         <Card label={t('connectPage.compare.map')}>

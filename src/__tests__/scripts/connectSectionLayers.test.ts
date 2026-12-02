@@ -11,6 +11,7 @@
 import {
   boundsEditorSpec,
   candidateCollection,
+  sectionEndsOfGeoText,
   sectionMapSpec,
 } from '../../../web/connect/map/sectionLayers';
 import { sectionDetailSpec } from '../../../web/connect/map/routeLayers';
@@ -142,5 +143,49 @@ describe('the bounds editor lines', () => {
     expect(
       (spec.sources['bounds-kept'] as { data: GeoJSON.FeatureCollection }).data.features
     ).toEqual([]);
+  });
+});
+
+describe('the section ends', () => {
+  const line = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [6.6, 46.5],
+            [6.65, 46.55],
+            [6.7, 46.6],
+          ],
+        },
+      },
+    ],
+  });
+
+  it('marks a start at the first point and a finish at the last', () => {
+    const ends = sectionEndsOfGeoText(line);
+    expect(
+      ends.features.map((f) => [(f.properties as { position: string }).position, f.geometry])
+    ).toEqual([
+      ['start', { type: 'Point', coordinates: [6.6, 46.5] }],
+      ['end', { type: 'Point', coordinates: [6.7, 46.6] }],
+    ]);
+  });
+
+  it('marks nothing for text that is not a line', () => {
+    expect(sectionEndsOfGeoText('nope').features).toEqual([]);
+    expect(sectionEndsOfGeoText('{"features":[]}').features).toEqual([]);
+  });
+
+  it('draws the ends and a direction arrow over the section line', () => {
+    const spec = sectionMapSpec(BASE, 's1', null, [], [], null, [], sectionEndsOfGeoText(line));
+    expect(spec.sources['section-ends']).toBeDefined();
+    const ids = spec.layers.map((layer) => layer.id);
+    expect(ids).toEqual(expect.arrayContaining(['section-end-fill', 'section-direction']));
+    expect(ids.indexOf('section-end-fill')).toBeGreaterThan(ids.indexOf('section'));
+    expect(spec.images?.length).toBeGreaterThan(0);
   });
 });

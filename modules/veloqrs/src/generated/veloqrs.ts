@@ -34918,10 +34918,22 @@ export type FfiRoutesScreenQuery = {
   minGroupActivityCount: number;
   groupSort: FfiGroupSort;
   /**
+   * Whether the group order runs high to low. `None` is the order's own
+   * direction (`FfiGroupSort::descending_by_default`).
+   */
+  groupDescending?: boolean;
+  /**
    * Case-insensitive substring of the group name. Empty matches everything.
    */
   groupSearch: string;
   sectionSort: FfiSectionSort;
+  /**
+   * Whether the section order runs high to low. `None` is the order's own
+   * direction (`FfiSectionSort::descending_by_default`). A section with no
+   * rank stays last in either direction, and a removed section follows every
+   * shown one.
+   */
+  sectionDescending?: boolean;
   /**
    * Case-insensitive substring of the section name. Empty matches everything.
    */
@@ -34976,8 +34988,10 @@ const FfiConverterTypeFfiRoutesScreenQuery = (() => {
         sectionOffset: FfiConverterUInt32.readFromCursor(c),
         minGroupActivityCount: FfiConverterUInt32.readFromCursor(c),
         groupSort: FfiConverterTypeFfiGroupSort.readFromCursor(c),
+        groupDescending: FfiConverterOptionalBoolean.readFromCursor(c),
         groupSearch: FfiConverterString.readFromCursor(c),
         sectionSort: FfiConverterTypeFfiSectionSort.readFromCursor(c),
+        sectionDescending: FfiConverterOptionalBoolean.readFromCursor(c),
         sectionSearch: FfiConverterString.readFromCursor(c),
         sectionFilters: FfiConverterTypeFfiSectionFilters.readFromCursor(c),
         groupSportType: FfiConverterOptionalString.readFromCursor(c),
@@ -34993,8 +35007,10 @@ const FfiConverterTypeFfiRoutesScreenQuery = (() => {
       FfiConverterUInt32.writeIntoCursor(value.sectionOffset, c);
       FfiConverterUInt32.writeIntoCursor(value.minGroupActivityCount, c);
       FfiConverterTypeFfiGroupSort.writeIntoCursor(value.groupSort, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.groupDescending, c);
       FfiConverterString.writeIntoCursor(value.groupSearch, c);
       FfiConverterTypeFfiSectionSort.writeIntoCursor(value.sectionSort, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.sectionDescending, c);
       FfiConverterString.writeIntoCursor(value.sectionSearch, c);
       FfiConverterTypeFfiSectionFilters.writeIntoCursor(
         value.sectionFilters,
@@ -35013,8 +35029,10 @@ const FfiConverterTypeFfiRoutesScreenQuery = (() => {
         FfiConverterUInt32.allocationSize(value.sectionOffset) +
         FfiConverterUInt32.allocationSize(value.minGroupActivityCount) +
         FfiConverterTypeFfiGroupSort.allocationSize(value.groupSort) +
+        FfiConverterOptionalBoolean.allocationSize(value.groupDescending) +
         FfiConverterString.allocationSize(value.groupSearch) +
         FfiConverterTypeFfiSectionSort.allocationSize(value.sectionSort) +
+        FfiConverterOptionalBoolean.allocationSize(value.sectionDescending) +
         FfiConverterString.allocationSize(value.sectionSearch) +
         FfiConverterTypeFfiSectionFilters.allocationSize(value.sectionFilters) +
         FfiConverterOptionalString.allocationSize(value.groupSportType) +

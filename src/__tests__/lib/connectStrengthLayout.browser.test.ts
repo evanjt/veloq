@@ -1,10 +1,11 @@
 /**
- * Scenario: the strength, exercise and live pages are opened in windows of 1920 and 2560 px,
+ * Scenario: the strength, exercise and live pages are opened in windows of 1440, 1920 and 2560 px,
  * where the exercise page left a 1280 px gap between its columns, the live page used about a
  * third of the width and the strength page left a blank region under its tables.
  *
  * Expected behaviour: on each page, no more than 15 % of the content area above the fold holds
- * nothing drawn, and the strength page's volume chart has the body figure beside it.
+ * nothing drawn, the strength page's volume chart has the body figure beside it at every width,
+ * and every card header on the strength page sits inside a card.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -118,24 +119,54 @@ describeWithChromium('the strength, exercise and live pages on a wide window', (
     ['#/live', `document.querySelector('#live-sets-table') !== null`],
   ] as const;
 
+  async function expectFilledAbove(width: number, hash: string, ready: string) {
+    await openAt(width, hash, ready);
+    // Let charts and fonts settle before the page is measured.
+    await connect.evaluate(`new Promise((done) => setTimeout(done, 400))`);
+    const { blank, total } = await connect.evaluate<{ blank: number; total: number }>(BLANK_SHARE);
+    expect(total).toBeGreaterThan(100);
+    expect(blank).toBeLessThanOrEqual(MOST_BLANK);
+  }
+
   describe.each([1920, 2560])('at %i px', (width) => {
     it.each(pages)(
       'leaves at most 15 %% of %s above the fold blank',
       async (hash, ready) => {
-        await openAt(width, hash, ready);
-        // Let charts and fonts settle before the page is measured.
-        await connect.evaluate(`new Promise((done) => setTimeout(done, 400))`);
-        const { blank, total } = await connect.evaluate<{ blank: number; total: number }>(
-          BLANK_SHARE
-        );
-        expect(total).toBeGreaterThan(100);
-        expect(blank).toBeLessThanOrEqual(MOST_BLANK);
+        await expectFilledAbove(width, hash, ready);
       },
       TIMEOUT_MS
     );
   });
 
-  it.each([1920, 2560])(
+  it(
+    'leaves at most 15 % of the strength page above the fold blank at 1440 px',
+    async () => {
+      await expectFilledAbove(
+        1440,
+        '#/strength?period=3m',
+        `document.querySelectorAll('#strength-exercises tbody tr').length > 0`
+      );
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'puts every table heading inside a card at 1440 px',
+    async () => {
+      await openAt(
+        1440,
+        '#/strength?period=3m',
+        `document.querySelectorAll('#strength-exercises tbody tr').length > 0`
+      );
+      const bare = await connect.evaluate<number>(`[...document.querySelectorAll(
+      '#content [data-kit="card-header"]'
+    )].filter((header) => header.closest('[data-kit="card"]') === null).length`);
+      expect(bare).toBe(0);
+    },
+    TIMEOUT_MS
+  );
+
+  it.each([1440, 1920, 2560])(
     'puts the body figure and the weekly volume chart side by side at %i px',
     async (width) => {
       await openAt(

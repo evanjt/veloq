@@ -14,7 +14,7 @@ import {
   type FeedFilter,
 } from './link';
 import { settledNow, wallSeconds } from './fitness';
-import type { ReadState } from './query';
+import type { QueryClient, ReadState } from './query';
 import type { FfiCadenceUnit, Methods } from './schema';
 import { useQueries, useRead, useReads, type Read } from './useRead';
 
@@ -67,6 +67,20 @@ export type FeedReads = {
   /** Each card's preview line, base64, by card id. */
   previews: Readonly<Record<string, string>>;
 };
+
+/**
+ * Every activity the filter matches, read page by page until the phone says there are no more.
+ * It asks the query layer, so the pages the list already holds are not read twice, and it
+ * returns the whole match in the phone's order rather than the rows on screen.
+ */
+export async function collectMatching(client: QueryClient, filter: FeedFilter): Promise<Card[]> {
+  let cards: Card[] = [];
+  for (let offset = 0; ; offset += FEED_PAGE_SIZE) {
+    const page = await client.fetch('feed.page', feedPageAsk(filter, offset));
+    cards = feedRows(cards, page.cards as Card[], offset);
+    if (!page.hasMore || page.cards.length === 0) return cards;
+  }
+}
 
 /** The pages the feed must hold for the row at `index` to be among them; one with no place. */
 export function pagesHolding(index: number | null): number {

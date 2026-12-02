@@ -47,6 +47,37 @@ const attempt = (id: string, day: number, duration: number) => ({
   isRecord: id === 'mine',
 });
 
+jest.mock('@/features/routes/hooks/useSectionDetailData', () => ({
+  useRouteDetailPerformance: () => ({
+    error: undefined,
+    data: {
+      chartData: {
+        hasReverseRuns: false,
+        bestTimeIsRecord: true,
+        points: [
+          ['older', 1, 1300],
+          ['mine', 9, 1200],
+          ['newer', 12, 1250],
+        ].map(([id, day, time]) => ({
+          lapId: id,
+          activityId: id,
+          activityName: `Tidal flats ${id}`,
+          activityDate: new Date(2026, 4, day as number).getTime() / 1000,
+          speed: 6000 / (time as number),
+          sectionTime: time,
+          sectionDistance: 6000,
+          direction: 'same',
+          isBest: id === 'mine',
+          outsideDistanceBand: false,
+          matchPercentage: 98,
+          offScale: 1,
+          estimated: false,
+        })),
+      },
+    },
+  }),
+}));
+
 jest.mock('@/features/routes/hooks/useRoutePerformances', () => ({
   useRoutePerformances: () => ({
     routeGroup: { id: 'flats', name: 'Tidal flats', activityCount: 3 },

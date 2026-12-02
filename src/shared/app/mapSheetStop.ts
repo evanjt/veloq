@@ -141,6 +141,12 @@ interface MapSheetStops {
 /** Every open map sheet's stop and its screens' presenters, by the sheet's key. */
 export const useMapSheetStops = create<MapSheetStops>(() => ({ sheets: {}, presenters: {} }));
 
+/**
+ * Presses on a handle that the sheet has since moved under: the sheet does not cancel the touch
+ * when it takes a drag, so a flick that lifts on the handle still ends as a press.
+ */
+const handlePresses = new Map<string, { dragged: boolean }>();
+
 function stateOf(key: string): MapSheetStopState {
   return useMapSheetStops.getState().sheets[key] ?? OPENED;
 }
@@ -180,6 +186,11 @@ function dispatch(key: string, action: MapSheetStopAction, present: boolean): vo
   if (present && target !== undefined) presenterOf(key)?.(target);
 }
 
+/** Moves a sheet to a stop from outside its screen, doing nothing when it already rests there. */
+export function requestSheetStop(key: string, stop: number): void {
+  dispatch(key, { type: 'requested', stop }, true);
+}
+
 export interface MapSheetStop {
   /** The stop the sheet rests at. */
   stop: number;
@@ -189,7 +200,9 @@ export interface MapSheetStop {
   request(stop: number): void;
   /** A slider's increment or decrement, or the handle's step. */
   step(direction: StopDirection): void;
-  /** A tap on the handle: one stop up, Full wrapping to Peek. */
+  /** A touch landing on the handle, from which a moving detent makes the press a drag. */
+  pressHandle(): void;
+  /** A tap on the handle: one stop up, Full wrapping to Peek. A press the sheet moved under steps nothing. */
   tapHandle(): void;
   /** Whether a tool runs on the map, with the sheet put away. */
   toolActive: boolean;
@@ -229,21 +242,40 @@ export function useMapSheetStop(key: string, present?: MapSheetPresenter): MapSh
   }, [key, present]);
 
   const onDetentChanged = useCallback(
-    (event: { index: number; isStable: boolean }) =>
-      dispatch(key, { type: 'detent', index: event.index, isStable: event.isStable }, false),
+    (event: { index: number; isStable: boolean }) => {
+      if (!event.isStable) {
+        const press = handlePresses.get(key);
+        if (press) press.dragged = true;
+      }
+      dispatch(key, { type: 'detent', index: event.index, isStable: event.isStable }, false);
+    },
     [key]
   );
-  const request = useCallback(
-    (target: number) => dispatch(key, { type: 'requested', stop: target }, true),
-    [key]
-  );
+  const request = useCallback((target: number) => requestSheetStop(key, target), [key]);
   const step = useCallback(
     (direction: StopDirection) => request(nextStop(stateOf(key).stop, direction)),
     [key, request]
   );
-  const tapHandle = useCallback(() => step('next'), [step]);
+  const pressHandle = useCallback(() => {
+    handlePresses.set(key, { dragged: false });
+  }, [key]);
+  const tapHandle = useCallback(() => {
+    const dragged = handlePresses.get(key)?.dragged ?? false;
+    handlePresses.delete(key);
+    if (!dragged) step('next');
+  }, [key, step]);
   const enterTool = useCallback(() => dispatch(key, { type: 'toolEntered' }, true), [key]);
   const leaveTool = useCallback(() => dispatch(key, { type: 'toolLeft' }, true), [key]);
 
-  return { stop, onDetentChanged, request, step, tapHandle, toolActive, enterTool, leaveTool };
+  return {
+    stop,
+    onDetentChanged,
+    request,
+    step,
+    pressHandle,
+    tapHandle,
+    toolActive,
+    enterTool,
+    leaveTool,
+  };
 }

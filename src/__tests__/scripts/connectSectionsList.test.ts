@@ -31,20 +31,42 @@ describe('the sections view in the address', () => {
   it('reads back what it wrote', () => {
     const view = {
       sort: 'distance',
+      descending: true,
       search: 'col du',
       chips: ['custom', 'accepted'] as const,
+      status: 'removed' as const,
       selected: 's2',
       retired: false,
       recent: 0,
     };
     const written = routeOf({ ...view, chips: [...view.chips] });
     expect(written.query).toEqual([
-      ['ssort', 'distance'],
+      ['ssort', 'distance:desc'],
       ['q', 'col du'],
       ['chips', 'custom,accepted'],
+      ['status', 'removed'],
       ['selected', 's2'],
     ]);
     expect(viewOf(written)).toEqual({ ...view, chips: [...view.chips] });
+  });
+
+  it('opens an address written when removed was a chip as the removed status', () => {
+    expect(
+      viewOf({ screen: 'sections', id: null, query: [['chips', 'custom,removed']] })
+    ).toMatchObject({
+      chips: ['custom'],
+      status: 'removed',
+    });
+  });
+
+  it('keeps the direction of the order in the address and the engine query', () => {
+    const view = { ...OPENING, sort: 'name', descending: false };
+    expect(routeOf(view).query).toEqual([['ssort', 'name:asc']]);
+    expect(viewOf(routeOf(view))).toMatchObject({ sort: 'name', descending: false });
+    expect(queryOf(view)).toMatchObject({ sectionSort: 'name', sectionDescending: false });
+    const reversed = { ...OPENING, descending: false };
+    expect(routeOf(reversed).query).toEqual([['ssort', 'visits:asc']]);
+    expect(queryOf(reversed)).toMatchObject({ sectionSort: 'visits', sectionDescending: false });
   });
 
   it('writes the retired view and reads it back', () => {

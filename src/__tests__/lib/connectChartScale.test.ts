@@ -32,6 +32,7 @@ import {
   nearestIndex,
   placeLabels,
   plotBox,
+  LANE_TITLE_RISE,
   stackLayout,
   timeTicks,
   valueAxis,
@@ -220,6 +221,33 @@ describe('a stack of lanes', () => {
     }
     const last = stack.lanes[2]!;
     expect(stack.height).toBeGreaterThanOrEqual(last.box.bottom + TEXT_PX);
+  });
+});
+
+describe('lane spacing', () => {
+  // A tick label hangs about 9 px beyond its tick; a title is one text line tall above its plot.
+  const HANG = 9;
+  const TITLE_TOP = LANE_TITLE_RISE + 13;
+
+  it("keeps one lane's lowest tick label and the next lane's highest tick label apart", () => {
+    const margins = chartMargins({ yLabels: ['300'], measure: estimateWidth });
+    const stack = stackLayout({ width: 700, lanes: 4, laneHeight: 90, margins });
+    for (let i = 1; i < stack.lanes.length; i++) {
+      const lowest = stack.lanes[i - 1]!.box.bottom + HANG;
+      const highest = stack.lanes[i]!.box.top - HANG;
+      expect(highest - lowest).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('keeps a title strip above every plot clear of the plot above and of the drawing top', () => {
+    const margins = chartMargins({ yLabels: ['300'], measure: estimateWidth });
+    const stack = stackLayout({ width: 700, lanes: 3, laneHeight: 90, margins });
+    expect(stack.lanes[0]!.box.top).toBeGreaterThanOrEqual(TITLE_TOP);
+    for (let i = 1; i < stack.lanes.length; i++) {
+      expect(stack.lanes[i]!.box.top - TITLE_TOP).toBeGreaterThanOrEqual(
+        stack.lanes[i - 1]!.box.bottom
+      );
+    }
   });
 });
 

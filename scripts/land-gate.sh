@@ -21,7 +21,8 @@
 # `--list-lanes [BASE]` prints the lanes it runs, one per line, selected by the paths the landing touches,
 # and the Rust command the rust lane runs, the same way.
 # DOCKET_LAND_BASE: the head the batch merged onto, set by `docket land`.
-# Unset, the gate runs as a job's: against the merge base with main, over the
+# Unset, the gate runs as a job's: against the commit the branch was created at (the merge base
+# with main when the branch has no reflog), over the
 # working tree, and committing nothing. Its guards judge the working tree too:
 # the work is staged for their run (scripts/stage-job-work.sh) and the index put
 # back after.
@@ -31,6 +32,21 @@ export LANG=en_AU.UTF-8
 cd "$(git rev-parse --show-toplevel)"
 landing=${DOCKET_LAND_BASE:+yes}
 base=${DOCKET_LAND_BASE:-$(git merge-base HEAD main 2>/dev/null || true)}
+# A job's checkout does not move its local main, so the merge base reaches every file changed since
+# main was last updated. The commit the branch was created at is the start of the job's own change.
+job_base() {
+  branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+  start=
+  if [ -n "$branch" ]; then
+    start=$(git reflog show --format=%H "$branch" 2>/dev/null | tail -n 1 || true)
+  fi
+  if [ -n "$start" ] && git merge-base --is-ancestor "$start" HEAD 2>/dev/null; then
+    echo "$start"
+  else
+    echo "$base"
+  fi
+}
+if [ -z "$landing" ]; then base=$(job_base); fi
 if [ "${1:-}" = --list-lanes ] && [ -n "${2:-}" ]; then base=$2; fi
 export VELOQ_MERGE_BASE="$base"
 

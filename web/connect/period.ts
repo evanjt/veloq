@@ -149,6 +149,21 @@ export function daysOf(period: Period | null, today: Date): number | null {
   return Math.round((at(span.last) - at(span.first)) / 86_400_000) + 1;
 }
 
+/**
+ * The window a days-based ask takes: the days it spans, 0 for all time, and the end of its last
+ * day in wall seconds when that day is before today, else null. An ask that reaches back from
+ * today needs no end, so a window that ends today or later carries none.
+ */
+export function windowOf(
+  period: Period | null,
+  today: Date
+): { days: number; endTs: number | null } {
+  const days = daysOf(period, today) ?? 0;
+  const { newestTs } = boundsOf(period, today);
+  const todayStart = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 1000;
+  return { days, endTs: newestTs !== null && newestTs < todayStart ? newestTs : null };
+}
+
 /** The label of a period: a preset's name, or the two days in the page's locale. */
 export function periodLabel(period: Period | null, t: TFunction, locale: string): string {
   if (!period) return t(PRESET_LABELS.allTime);

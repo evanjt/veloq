@@ -39,6 +39,24 @@ export const NOT_CONNECTED = 'not-connected';
 /** The states of pairing a browser that has no phone linked yet. */
 export const PAIRING = new Set<State['name']>(['unpaired', 'inviting', 'proving', 'confirming']);
 
+/**
+ * What the pairing page draws: the failure, the code, a wait for the code, or the
+ * step the phone is on after the scan.
+ */
+export type PairView = 'failed' | 'loading' | 'scan' | 'checking' | 'confirm';
+
+/**
+ * The view the pairing page draws. A browser that could not start draws the
+ * failure and no code. A code is drawn only while the link waits on the scan,
+ * so an earlier code held while unpaired never reaches the screen.
+ */
+export function pairView(link: { state: State; code: string | null; failed: boolean }): PairView {
+  if (link.failed) return 'failed';
+  if (link.state.name === 'proving') return 'checking';
+  if (link.state.name === 'confirming') return 'confirm';
+  return link.state.name === 'inviting' && link.code ? 'scan' : 'loading';
+}
+
 /** The states in which the link is trying to reach the phone, under a banner on the page. */
 export function isLinking(state: State): boolean {
   return state.name === 'waiting' || state.name === 'connecting';

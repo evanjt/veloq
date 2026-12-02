@@ -339,6 +339,7 @@ export function ActivityPage(props: {
               />
               {colourChoices.length > 0 ? (
                 <SegmentedControl
+                  hideLabel
                   id="activity-colour"
                   label={t('connectPage.activity.colourBy')}
                   value={colourBy}

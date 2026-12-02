@@ -6,7 +6,7 @@ import { Component, useEffect, useRef, type ReactNode } from 'react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { STATUS, waitingKey } from '../connection';
+import { STATUS, waitingKey, type PairView } from '../connection';
 import type { Notice, State } from '../link';
 import { ReadError, type ReadState } from '../query';
 import { toQR } from '../qr';
@@ -19,25 +19,53 @@ const NOTICE: Record<Notice, ParseKeys> = {
   unreachable: 'connectPage.notice.unreachable',
 };
 
-export function PairPane({ state, code }: { state: State; code: string | null }) {
+/** The step the phone is on once the code is scanned, named where the code was. */
+const CURRENT_STEP: Partial<Record<PairView, ParseKeys>> = {
+  checking: 'connectPage.status.proving',
+  confirm: 'connectPage.status.confirming',
+};
+
+export function PairPane({
+  state,
+  code,
+  view,
+}: {
+  state: State;
+  code: string | null;
+  view: Exclude<PairView, 'failed'>;
+}) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (code && canvas.current) drawCode(canvas.current, code);
-  }, [code]);
+  }, [code, view]);
   const notice = state.name === 'unpaired' || state.name === 'inviting' ? state.notice : undefined;
+  const step = CURRENT_STEP[view];
   return (
     <section id="pair">
       <h2>{t('connectPage.pair.heading')}</h2>
       <div className="pair-body">
         <div className="pair-code">
-          <canvas
-            ref={canvas}
-            id="code"
-            width={360}
-            height={360}
-            aria-label={t('connectPage.pair.codeLabel')}
-          />
+          {view === 'scan' ? (
+            <canvas
+              ref={canvas}
+              id="code"
+              width={360}
+              height={360}
+              aria-label={t('connectPage.pair.codeLabel')}
+            />
+          ) : null}
+          {view === 'loading' ? (
+            <div className="pair-loading">
+              <Skeleton lines={1} fill label={t('connectPage.pair.codeLabel')} />
+            </div>
+          ) : null}
+          {step ? (
+            <div id="pair-status" className="pair-status" role="status">
+              <strong>{t(step)}</strong>
+              <progress className="link-progress" aria-label={t(step)} />
+            </div>
+          ) : null}
           {notice ? (
             <p id="pair-notice" className="notice">
               {t(NOTICE[notice])}
@@ -49,10 +77,27 @@ export function PairPane({ state, code }: { state: State; code: string | null })
             <li>{t('connectPage.pair.step1')}</li>
             <li>{t('connectPage.pair.step2')}</li>
             <li>{t('connectPage.pair.step3')}</li>
+            {step ? <li aria-current="step">{t(step)}</li> : null}
           </ol>
           <p className="pair-data">{t('connectPage.footer')}</p>
         </div>
       </div>
+    </section>
+  );
+}
+
+/** The pairing page when this browser cannot start: why, and a retry that starts again. */
+export function UnsupportedPane({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <section id="pair">
+      <h2>{t('connectPage.pair.heading')}</h2>
+      <ErrorState
+        title={t('connectPage.status.unsupported')}
+        detail={t('connectPage.unsupported')}
+        retryLabel={t('connectPage.link.retry')}
+        onRetry={onRetry}
+      />
     </section>
   );
 }

@@ -3,7 +3,7 @@
 // write and reads `detection.settings` again, so the pane shows what the
 // phone holds; a refusal shows the engine's own message.
 
-import { Alert, Checkbox, Skeleton, TextField } from './ui';
+import { Alert, Skeleton, Switch, TextField } from './ui';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
@@ -67,17 +67,17 @@ export function DetectionPane() {
 
   return (
     <div id="detection-pane">
-      <label className="settings-row">
-        <span className="settings-label">{t('settings.routeMatching')}</span>
-        <Checkbox
+      <div className="settings-row">
+        <Switch
           id="detection-enabled"
+          label={t('settings.routeMatching')}
           checked={held.enabled}
           onChange={(checked) => {
             setNoticeAt(null);
             void send(enabledWrite(checked), enabledWrite(held.enabled));
           }}
         />
-      </label>
+      </div>
       <p className="note">{t('connectPage.settings.detection.enabledNote')}</p>
       {held.enabled ? null : <p className="note">{t('settings.routeMatchingOff')}</p>}
       <ul className="settings-list">

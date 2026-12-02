@@ -125,6 +125,24 @@ describeWithChromium('the connect chart pages on a wide window in a headless Chr
     TIMEOUT_MS
   );
 
+  it.each(['calendar', 'trends'])(
+    'ends the last card of the %s tab at the grid edge at 1440 px',
+    async (tab) => {
+      await openAt(
+        1440,
+        `#/fitness?tab=${tab}`,
+        `document.querySelectorAll('#fitness-page [data-kit=page-grid] [data-kit=card]').length > 0`
+      );
+      const gap = await connect.evaluate<number>(`(() => {
+        const grid = document.querySelector('#fitness-page [data-kit=page-grid]');
+        const last = grid.querySelector(':scope > [data-kit=grid-cell]:last-child [data-kit=card]');
+        return grid.getBoundingClientRect().right - last.getBoundingClientRect().right;
+      })()`);
+      expect(gap).toBeLessThanOrEqual(EDGE_TOLERANCE);
+    },
+    TIMEOUT_MS
+  );
+
   it.each([1920, 2560])(
     'fills the insights card grid to its right edge or the cap at %i px',
     async (width) => {

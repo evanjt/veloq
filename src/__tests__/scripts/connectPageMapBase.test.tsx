@@ -48,6 +48,9 @@ const press = (root: ReactTestRenderer, label: string) =>
 const pressed = (root: ReactTestRenderer, label: string) =>
   root.root.findAll(
     (node) => node.type === 'button' && node.findAll((n) => n.children.includes(label)).length > 0
+  )[0]?.props['aria-checked'] ??
+  root.root.findAll(
+    (node) => node.type === 'button' && node.findAll((n) => n.children.includes(label)).length > 0
   )[0]?.props['aria-pressed'];
 
 beforeEach(() => mockPane.mockClear());

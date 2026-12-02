@@ -16,7 +16,7 @@ import { useSportName, useUploadStatusName } from '../names';
 import { sportMark } from '../preview';
 import { knownStatus, uploadTone, type UploadStatus } from '../recordingStatus';
 import type { Methods } from '../schema';
-import type { Route } from '../router';
+import { write, type Route } from '../router';
 import { SportGlyph } from '../SportGlyph';
 import { Reading } from '../shell/StatePanes';
 import { usePageName } from '../shell/pageName';
@@ -64,7 +64,13 @@ function Figures({ recording }: { recording: Recording }) {
  * The track the engine holds under the recording's key. A recording the engine holds no activity
  * for has no track to draw, so the map pane says so rather than drawing nothing.
  */
-function RecordingMap({ recording }: { recording: Recording }) {
+function RecordingMap(props: {
+  recording: Recording;
+  position: Position | null;
+  onPosition: (position: Position | null) => void;
+  range: IndexRange | null;
+}) {
+  const { recording } = props;
   const { t } = useTranslation();
   const queries = useQueries();
   const key = recording.engineActivityId;
@@ -74,8 +80,9 @@ function RecordingMap({ recording }: { recording: Recording }) {
       id={key}
       revision={0}
       queries={queries}
-      position={null}
-      onPosition={() => undefined}
+      position={props.position}
+      onPosition={props.onPosition}
+      range={props.range}
       litSection={null}
       onLitSection={() => undefined}
       compare={[]}
@@ -102,6 +109,21 @@ function UploadPanel({ recording }: { recording: Recording }) {
       ) : null}
       <p className="recording-phone">{t('connectPage.recordings.phoneActions')}</p>
     </section>
+  );
+}
+
+/**
+ * A link to the activity the recording was written under, which opens its own page. A recording
+ * the engine holds no activity for has none to open.
+ */
+function RecordingActivityLink({ recording }: { recording: Recording }) {
+  const { t } = useTranslation();
+  const key = recording.engineActivityId;
+  if (!key) return null;
+  return (
+    <a id="recording-activity" href={write({ screen: 'activity', id: key, query: [] })}>
+      {t('connectPage.library.open')}
+    </a>
   );
 }
 
@@ -142,15 +164,20 @@ function RecordingExports({ recording }: { recording: Recording }) {
  * The recording's streams as lanes, read for the engine activity it was written under. A
  * recording with no engine activity has no streams, and no lanes are drawn.
  */
-function RecordingLanes({ recording }: { recording: Recording }) {
+function RecordingLanes(props: {
+  recording: Recording;
+  position: Position | null;
+  onPosition: (position: Position | null) => void;
+  range: IndexRange | null;
+  onRange: (range: IndexRange | null) => void;
+}) {
+  const { recording } = props;
   const key = recording.engineActivityId ?? null;
   const streams = useRead(
     'activity.streams',
     key === null ? null : { id: key, types: DETAIL_STREAM_TYPES }
   );
   const summary = useRead('activity.summary', key === null ? null : { id: key });
-  const [position, setPosition] = useState<Position | null>(null);
-  const [range, setRange] = useState<IndexRange | null>(null);
   if (key === null) return null;
   const data = withPace(chartDataOf(streams.data), recording.activityType);
   return (
@@ -159,10 +186,10 @@ function RecordingLanes({ recording }: { recording: Recording }) {
         data={data}
         cadenceUnit={summary.data?.cadenceUnit}
         series={{ loading: streams.loading, error: streams.error }}
-        position={position}
-        onPosition={setPosition}
-        onRange={setRange}
-        range={range}
+        position={props.position}
+        onPosition={props.onPosition}
+        onRange={props.onRange}
+        range={props.range}
         focus={null}
       />
     </div>
@@ -173,6 +200,8 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
   const { t } = useTranslation();
   const sportName = useSportName();
   const recording = answer?.recording;
+  const [position, setPosition] = useState<Position | null>(null);
+  const [range, setRange] = useState<IndexRange | null>(null);
   if (!recording) {
     return (
       <section id="recording">
@@ -202,15 +231,31 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
             .join(' · ')}
           note={t('connectPage.recordings.provenance')}
           actionsLabel={t('connectPage.activity.actions')}
-          primary={[<RecordingExports key="exports" recording={recording} />]}
+          primary={[
+            <RecordingActivityLink key="activity" recording={recording} />,
+            <RecordingExports key="exports" recording={recording} />,
+          ]}
         />
       }
       mapLabel={t('connectPage.activity.map')}
-      map={<RecordingMap recording={recording} />}
+      map={
+        <RecordingMap
+          recording={recording}
+          position={position}
+          onPosition={setPosition}
+          range={range}
+        />
+      }
       chart={<Figures recording={recording} />}
     >
       <UploadPanel recording={recording} />
-      <RecordingLanes recording={recording} />
+      <RecordingLanes
+        recording={recording}
+        position={position}
+        onPosition={setPosition}
+        range={range}
+        onRange={setRange}
+      />
       {recording.notes ? (
         <section id="recording-notes">
           <h3 className="panel-title">{t('connectPage.recordings.notes')}</h3>

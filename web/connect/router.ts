@@ -101,6 +101,12 @@ export function write(route: Route): string {
 
 /** The tab a route sits under, so the rail marks it. */
 export function tabOf(route: Route): Tab {
+  if (route.screen === 'compare') {
+    const kind = queryValue(route, 'kind');
+    if (kind === 'sections') return 'map';
+    if (kind === 'exercises') return 'insights';
+    if ((queryValue(route, 'from') ?? '').startsWith('route:')) return 'map';
+  }
   return WITH_ID[route.screen] ?? PLAIN[route.screen] ?? 'feed';
 }
 

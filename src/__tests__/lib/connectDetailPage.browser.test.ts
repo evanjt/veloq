@@ -124,7 +124,7 @@ describeWithChromium.each(PAGES)('the $name page at 1920 by 1080', ({ hash, tabl
     async () => {
       await ready();
       await connect.evaluate(
-        `[...document.querySelectorAll('#detail-chart [data-kit=segmented] button')].find((b) => b.getAttribute('aria-pressed') !== 'true' && /spread/i.test(b.textContent)).click()`
+        `[...document.querySelectorAll('#detail-chart [data-kit=segmented] button')].find((b) => b.getAttribute('aria-checked') !== 'true' && /spread/i.test(b.textContent)).click()`
       );
       await connect.until(`location.hash.includes('view=spread')`);
       await connect.until(

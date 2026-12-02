@@ -289,6 +289,14 @@ const GUARDS = [
       'a colour, a spacing, radius, border or font-size length, or a z-index number written into the connect page past the generated token file, so the page drifts from the app and a dialog paints under a sticky header',
   },
   {
+    name: 'lint:connect-toggle-controls',
+    kind: 'style',
+    paths: ['web/connect/ui/', 'scripts/lint-connect-toggle-controls.mjs', 'scripts/lib/'],
+    cmd: node('lint-connect-toggle-controls.mjs'),
+    catches:
+      'a filter chip or a segmented control drawn from the kit button again, so a choice shares a variant with the page actions and reads as one',
+  },
+  {
     name: 'lint:connect-css-elements',
     kind: 'style',
     paths: ['web/connect/', 'scripts/lint-connect-css-elements.mjs', 'scripts/lib/'],
