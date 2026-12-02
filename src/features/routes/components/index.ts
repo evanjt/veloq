@@ -8,7 +8,7 @@ export { DataRangeFooter } from './DataRangeFooter';
 export { DebugInfoPanel } from './DebugInfoPanel';
 export { DebugWarningBanner } from './DebugWarningBanner';
 export { SyncDebugSection } from './SyncDebugSection';
-export { TodayBanner } from './TodayBanner';
+export { TodayRows } from './TodayRows';
 export { DetailFallback } from './DetailFallback';
 export { DetailMapHost } from './DetailMapHost';
 export { RouteDetailDebugPanel } from './RouteDetailDebugPanel';

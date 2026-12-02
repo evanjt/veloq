@@ -1,7 +1,6 @@
 /**
  * Scenario: the athlete enters a complete WebDAV configuration on the login screen's restore
- * chooser and leaves the last field, which stores the credentials. Nothing else on the screen
- * changes.
+ * chooser and presses Done, which stores the credentials. Nothing else on the screen changes.
  *
  * Expected behaviour: Remove appears at once, without any other interaction. Pressing it removes
  * the stored credentials and hides it again. Remove shows straight away when the credentials were
@@ -40,14 +39,14 @@ beforeEach(() => {
   mockClear.mockClear();
 });
 
-it('shows Remove once a complete configuration is stored on blur', async () => {
+it('shows Remove once a complete configuration is stored by Done', async () => {
   await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
   expect(screen.queryByTestId('backup-remove-webdav')).toBeNull();
 
   await fireEvent.changeText(screen.getByTestId('backup-webdav-url'), 'https://x.example/dav/');
   await fireEvent.changeText(screen.getByTestId('backup-webdav-username'), 'keeper');
   await fireEvent.changeText(screen.getByTestId('backup-webdav-password'), 'lighthouse');
-  await fireEvent(screen.getByTestId('backup-webdav-password'), 'blur');
+  await fireEvent.press(screen.getByTestId('backup-webdav-done'));
 
   expect(mockSave).toHaveBeenCalledTimes(1);
   expect(await screen.findByTestId('backup-remove-webdav')).toBeTruthy();

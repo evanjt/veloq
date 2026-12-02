@@ -285,14 +285,19 @@ export function judged(rel) {
 }
 
 /**
+ * The files that own a badge or a pill: `Badge.tsx` draws every count, record,
+ * change and status, and `FloatingPill.tsx` draws the floating pill.
+ */
+const BADGE_OWNERS = new Set(['src/shared/ui/Badge.tsx', 'src/shared/ui/FloatingPill.tsx']);
+
+/**
  * Whether `className` judges `rel`. The containers are built in
  * `src/shared/ui`, so a card or a button drawn there is the owner, not a copy.
- * The badge has one owner, `Badge.tsx`, so a badge drawn anywhere else in the
- * shared ui is a copy too.
+ * A badge or a pill drawn anywhere outside its owners is a copy.
  */
 export function judgedFor(className, rel) {
   if (className === 'container' && rel.startsWith('src/shared/ui/')) return false;
-  if (className === 'badge' && rel === 'src/shared/ui/Badge.tsx') return false;
+  if (className === 'badge' && BADGE_OWNERS.has(rel)) return false;
   return judged(rel);
 }
 
@@ -522,13 +527,13 @@ const CONTAINER_KINDS = [
 ];
 
 /**
- * Whether a `StyleSheet.create` entry draws a badge by hand: named as a badge
- * or a tag, and giving itself a radius. Its fill may come from a style beside
- * it or from the element, so the radius is what marks the shape. The text
- * inside one is named for its text and sets no radius.
+ * Whether a `StyleSheet.create` entry draws a badge or a pill by hand: named as
+ * a badge, a tag or a pill, and giving itself a radius. Its fill may come from
+ * a style beside it or from the element, so the radius is what marks the shape.
+ * The text inside one is named for its text and sets no radius.
  */
 function isHandBuiltBadge(name, style) {
-  if (!/(badge|tag)/i.test(name)) return false;
+  if (!/(badge|tag|pill)/i.test(name)) return false;
   return style.properties.some((p) => keyName(p.name) === 'borderRadius');
 }
 

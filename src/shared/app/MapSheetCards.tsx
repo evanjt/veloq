@@ -134,7 +134,7 @@ export function MapSheetCards({
 
   return (
     <View testID="map-sheet-cards" style={styles.fill}>
-      {cards.map((card, index) => {
+      {shownFirst(cards).map(({ card, index }) => {
         const Card = registry[card.kind];
         return Card ? (
           <CardSlot
@@ -152,6 +152,18 @@ export function MapSheetCards({
       })}
     </View>
   );
+}
+
+/**
+ * The cards with the one on show first and the covered ones after it, each with its stack index.
+ * iOS finds the scroll view its sheet follows by walking the first child of each view, and a
+ * covered card stays mounted, so the card on show must come first in subview order for the walk
+ * to reach its scroll host. Each slot keeps its key, so a reorder moves a card without remounting.
+ */
+function shownFirst<T>(cards: readonly T[]): { card: T; index: number }[] {
+  const slots = cards.map((card, index) => ({ card, index }));
+  const top = slots.pop();
+  return top ? [top, ...slots] : slots;
 }
 
 interface CardSlotProps {

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button, StatusLine, TextField, type TextFieldHandle } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
+import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
 import {
   getWebdavConfig,
   setWebdavConfig,
@@ -25,9 +26,9 @@ export type WebdavCommit =
 
 export interface WebdavConfigFormHandle {
   /**
-   * Store what the fields show and resolve once the write lands. A field's blur
-   * is not enough, since a tap on an action while a field has focus reaches the
-   * action first. `required` treats an empty form as refused too.
+   * Store what the fields show and resolve once the write lands. The fields are
+   * a draft until then: a field's blur stores nothing. Done and the backup
+   * actions both come here. `required` treats an empty form as refused too.
    */
   commit: (options?: { required?: boolean }) => Promise<WebdavCommit>;
 }
@@ -122,13 +123,18 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     [t, onConfigChange, showRefusal]
   );
 
+  const draftFields = useCallback(
+    (): [string, string][] => [
+      [webdavUrl, t('backup.serverUrl')],
+      [webdavUser, t('backup.username')],
+      [webdavPass, t('backup.password')],
+    ],
+    [webdavUrl, webdavUser, webdavPass, t]
+  );
+
   const commit = useCallback(
     async ({ required = false }: { required?: boolean } = {}): Promise<WebdavCommit> => {
-      const fields: [string, string][] = [
-        [webdavUrl, t('backup.serverUrl')],
-        [webdavUser, t('backup.username')],
-        [webdavPass, t('backup.password')],
-      ];
+      const fields = draftFields();
       const missing = fields.filter(([value]) => !value);
       if (missing.length === fields.length) {
         // A cleared form over a stored server would otherwise read as nothing configured
@@ -157,15 +163,30 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       }
       return storeWebdav(webdavUrl, webdavUser, webdavPass);
     },
-    [webdavUrl, webdavUser, webdavPass, t, urlProblemText, showRefusal, storeWebdav]
+    [webdavUrl, webdavUser, webdavPass, t, draftFields, urlProblemText, showRefusal, storeWebdav]
   );
   useImperativeHandle(ref, () => ({ commit }), [commit]);
 
-  // A blur stores a complete form and leaves a half-typed one quiet.
-  const handleSaveWebdav = useCallback(async () => {
-    if (!webdavUrl || !webdavUser || !webdavPass) return;
+  // The draft differs from what is stored, so Done and Cancel have something to do.
+  const storedNow = getWebdavConfig();
+  const draftEdited =
+    webdavUrl !== (storedNow?.url ?? '') ||
+    webdavUser !== (storedNow?.username ?? '') ||
+    webdavPass !== (storedNow?.password ?? '');
+  useDiscardGuard(draftEdited);
+
+  const handleDone = useCallback(async () => {
     await commit();
-  }, [webdavUrl, webdavUser, webdavPass, commit]);
+  }, [commit]);
+
+  const handleCancel = useCallback(() => {
+    const stored = getWebdavConfig();
+    setWebdavUrl(stored?.url ?? '');
+    setWebdavUser(stored?.username ?? '');
+    setWebdavPass(stored?.password ?? '');
+    setConnectionResult(null);
+    setConnectionError(null);
+  }, []);
 
   const handleRemoveWebdav = useCallback(async () => {
     await clearWebdavConfig();
@@ -208,15 +229,32 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     [urlProblemText, storeWebdav]
   );
 
+  // What stops the draft being tested: a missing field, or an address that is not a server.
+  const draftProblem = useCallback((): string | null => {
+    const fields = draftFields();
+    const missing = fields.filter(([value]) => !value);
+    if (missing.length === fields.length) {
+      return t('backup.fillAllFields', 'Please fill in all fields');
+    }
+    if (missing.length > 0) return t('backup.fillField', { field: missing[0]?.[1] });
+    return urlProblemText(webdavUrl);
+  }, [draftFields, t, urlProblemText, webdavUrl]);
+
+  // The draft is tried as it is and nothing is stored.
   const handleTestConnection = useCallback(async () => {
-    setTestingConnection(true);
     setConnectionResult(null);
     setConnectionError(null);
-    if ((await commit({ required: true })).kind !== 'stored') {
-      setTestingConnection(false);
+    const problem = draftProblem();
+    if (problem) {
+      showRefusal(problem);
       return;
     }
-    const outcome = await testWebdavConnection();
+    setTestingConnection(true);
+    const outcome = await testWebdavConnection({
+      url: webdavUrl,
+      username: webdavUser,
+      password: webdavPass,
+    });
     setTestingConnection(false);
     if (outcome.kind === 'ok') {
       setConnectionResult('success');
@@ -224,7 +262,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     }
     setConnectionResult('error');
     setConnectionError(webdavTestMessage(outcome, t, urlProblemText(webdavUrl)));
-  }, [commit, urlProblemText, webdavUrl, t]);
+  }, [draftProblem, showRefusal, webdavUrl, webdavUser, webdavPass, t, urlProblemText]);
 
   return (
     <>
@@ -252,7 +290,6 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           label={t('backup.serverUrl')}
           value={webdavUrl}
           onChangeText={setWebdavUrl}
-          onBlur={handleSaveWebdav}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -276,7 +313,6 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           label={t('backup.username')}
           value={webdavUser}
           onChangeText={setWebdavUser}
-          onBlur={handleSaveWebdav}
           autoCapitalize="none"
           autoCorrect={false}
           textContentType="username"
@@ -287,13 +323,30 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           label={t('backup.password')}
           value={webdavPass}
           onChangeText={setWebdavPass}
-          onBlur={handleSaveWebdav}
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry
           textContentType="password"
           autoComplete="current-password"
         />
+        {draftEdited ? (
+          <View style={styles.editRow}>
+            <Button
+              testID="backup-webdav-cancel"
+              label={t('common.cancel')}
+              variant="secondary"
+              size="sm"
+              onPress={handleCancel}
+            />
+            <Button
+              testID="backup-webdav-done"
+              label={t('common.done')}
+              variant="primary"
+              size="sm"
+              onPress={handleDone}
+            />
+          </View>
+        ) : null}
         <View style={styles.testRow}>
           {webdavStored ? (
             <Button
@@ -354,6 +407,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  editRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
   },
   testRow: {
     flexDirection: 'row',

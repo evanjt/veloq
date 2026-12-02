@@ -16,7 +16,7 @@ import { render } from '@testing-library/react-native';
 
 import * as format from '@/shared/format/format';
 import { ABSENT } from '@/shared/format/absent';
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
@@ -113,7 +113,7 @@ describe('the Today banner', () => {
 
   vaultIt('names Form beside the balance', async () => {
     const { getByText, queryByText } = await render(
-      <TodayBanner form={{ zone: 'optimal', text: '-12', asPercent: false }} />
+      <TodayRows form={{ zone: 'optimal', text: '-12', asPercent: false }} />
     );
 
     expect(getByText(/Form \(TSB\) -12/)).toBeTruthy();
@@ -122,7 +122,7 @@ describe('the Today banner', () => {
 
   it('names Form without the TSB abbreviation when form is shown as a percentage', async () => {
     const { getByText, queryByText } = await render(
-      <TodayBanner form={{ zone: 'optimal', text: '-24%', asPercent: true }} />
+      <TodayRows form={{ zone: 'optimal', text: '-24%', asPercent: true }} />
     );
 
     expect(getByText(/Form -24%/)).toBeTruthy();
@@ -140,7 +140,7 @@ describe('the Today banner', () => {
       lines: [],
       bar: [],
     };
-    const { getByText, queryByText } = await render(<TodayBanner form={null} />);
+    const { getByText, queryByText } = await render(<TodayRows form={null} />);
 
     expect(getByText(/Training load 72/)).toBeTruthy();
     expect(queryByText(/TSS/)).toBeNull();

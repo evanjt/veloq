@@ -46,42 +46,6 @@ import { openExplainer } from '@/shared/app/explainer';
 
 type TabType = 'insights' | 'strength' | 'routes' | 'sections';
 
-function RouteTabEngineState({
-  isDark,
-  showDateRangeSummary,
-  activityCount,
-  oldestSyncedDate,
-  newestSyncedDate,
-  routesDataReady,
-  syncMessage,
-  heldMessage,
-}: {
-  isDark: boolean;
-  showDateRangeSummary: boolean;
-  activityCount: number;
-  oldestSyncedDate: string | null;
-  newestSyncedDate: string | null;
-  routesDataReady: boolean;
-  syncMessage: string | null;
-  heldMessage: string | null;
-}) {
-  return (
-    <>
-      {showDateRangeSummary ? (
-        <DateRangeSummary
-          activityCount={activityCount}
-          oldestDate={oldestSyncedDate}
-          newestDate={newestSyncedDate}
-          isDark={isDark}
-          isLoading={!routesDataReady}
-          syncMessage={syncMessage}
-          heldMessage={heldMessage}
-        />
-      ) : null}
-    </>
-  );
-}
-
 function strengthPeriodLinkOf(param: string | undefined): { period: StrengthPeriod } | undefined {
   const period = strengthPeriodOf(param);
   return period ? { period } : undefined;
@@ -348,28 +312,41 @@ function InsightsScreenContent() {
     [timelineSyncProgress?.message, groupsDirty, groupsHold, t]
   );
 
-  const renderSharedRouteState = useCallback(
+  // The date range and the sync line belong to the Routes and Sections pages,
+  // which both read the same catalogue, so each page draws its own copy.
+  const dateRangeSummary = useMemo(
     () => (
-      <RouteTabEngineState
-        isDark={isDark}
-        showDateRangeSummary={isRouteMatchingEnabled}
+      <DateRangeSummary
         activityCount={activityCount}
-        oldestSyncedDate={oldestSyncedDate}
-        newestSyncedDate={newestSyncedDate}
-        routesDataReady={!!routesData}
+        oldestDate={oldestSyncedDate}
+        newestDate={newestSyncedDate}
+        isDark={isDark}
+        isLoading={!routesData}
         syncMessage={routesBanner?.busy ? routesBanner.text : null}
         heldMessage={routesBanner && !routesBanner.busy ? routesBanner.text : null}
       />
     ),
-    [
-      activityCount,
-      routesBanner,
-      isDark,
-      isRouteMatchingEnabled,
-      newestSyncedDate,
-      oldestSyncedDate,
-      routesData,
-    ]
+    [activityCount, routesBanner, isDark, newestSyncedDate, oldestSyncedDate, routesData]
+  );
+
+  // Routes and sections are off, so their tabs are gone: this row on the list
+  // is the way back on.
+  const routesNotice = useMemo(
+    () =>
+      isRouteMatchingEnabled ? null : (
+        <View style={styles.disabledHintRow}>
+          <InlineNotice
+            testID="routes-disabled-hint"
+            tone="neutral"
+            icon="map-marker-off-outline"
+            title={t('insights.routesDisabledLine1', 'Routes & sections disabled')}
+            detail={t('insights.routesDisabledLine2', 'Turn on routes and sections')}
+            onPress={() => useRouteSettings.getState().setEnabled(true)}
+            announce={false}
+          />
+        </View>
+      ),
+    [isRouteMatchingEnabled, t]
   );
 
   // Per-tab memos isolate re-render blast radius: changing insights
@@ -387,6 +364,7 @@ function InsightsScreenContent() {
         onInsightOpened={handleInsightOpened}
         onRefresh={requestRefresh}
         refreshing={isDataSyncing}
+        routesNotice={routesNotice}
       />
     ),
     [
@@ -399,12 +377,14 @@ function InsightsScreenContent() {
       handleInsightOpened,
       requestRefresh,
       isDataSyncing,
+      routesNotice,
     ]
   );
 
   const routesPage = useMemo(
     () => (
       <View key="routes" style={styles.routeTabPage}>
+        {dateRangeSummary}
         <RoutesList
           onRefresh={requestRefresh}
           isRefreshing={isDataSyncing}
@@ -430,6 +410,7 @@ function InsightsScreenContent() {
       </View>
     ),
     [
+      dateRangeSummary,
       requestRefresh,
       isDataSyncing,
       routesData,
@@ -450,6 +431,7 @@ function InsightsScreenContent() {
   const sectionsPage = useMemo(
     () => (
       <View key="sections" style={styles.routeTabPage}>
+        {dateRangeSummary}
         <SectionsList
           batchSections={routesData?.sections}
           onLoadMore={loadMoreSections}
@@ -482,6 +464,7 @@ function InsightsScreenContent() {
       </View>
     ),
     [
+      dateRangeSummary,
       routesData,
       loadMoreSections,
       hasMoreSections,
@@ -578,22 +561,6 @@ function InsightsScreenContent() {
       testID="routes-screen"
     >
       <Stack.Screen options={headerOptions} />
-      {!isRouteMatchingEnabled && (
-        <View style={styles.disabledHintRow}>
-          <InlineNotice
-            testID="routes-disabled-hint"
-            tone="neutral"
-            icon="map-marker-off-outline"
-            title={t('insights.routesDisabledLine1', 'Routes & sections disabled')}
-            detail={t('insights.routesDisabledLine2', 'Turn on routes and sections')}
-            onPress={() => useRouteSettings.getState().setEnabled(true)}
-            announce={false}
-          />
-        </View>
-      )}
-
-      {renderSharedRouteState()}
-
       <SwipeableTabs
         tabs={tabs}
         activeTab={activeTab}

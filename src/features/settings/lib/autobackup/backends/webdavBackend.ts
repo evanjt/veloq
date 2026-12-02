@@ -141,10 +141,15 @@ export type WebdavTestOutcome =
   | { kind: 'status'; code: number }
   | { kind: 'transport' };
 
-export async function testWebdavConnection(): Promise<WebdavTestOutcome> {
-  const problem = webdavConfigProblem();
+/**
+ * Asks the server whether these credentials are accepted. The config given is
+ * tried as it is and nothing is stored; without one, the stored config is tried.
+ */
+export async function testWebdavConnection(candidate?: WebdavConfig): Promise<WebdavTestOutcome> {
+  const config = candidate ?? getWebdavConfig();
+  const problem = webdavConfigProblem(config);
   if (problem) return { kind: 'urlProblem', problem };
-  const config = getWebdavConfig() as WebdavConfig;
+  if (!config) return { kind: 'urlProblem', problem: 'empty' };
 
   try {
     const headers = authHeaders(config.username, config.password);

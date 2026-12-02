@@ -25,7 +25,8 @@ import {
   useMapHeldFocus,
   useMapSheetHost,
 } from '@/shared/app/MapSheetHost';
-import { useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import { pushHostCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import { MAP_SHEET_PEEK_STOP, useMapSheetStop, useMapSheetStops } from '@/shared/app/mapSheetStop';
 import { stubHardwareBack, type HardwareBack } from '../__shared__/hardwareBack';
 
@@ -378,5 +379,76 @@ describe('a map sheet host', () => {
       expect(app.getPathname()).toMatch(/^\/orchard\/pear/);
       expect([...mounted].sort()).toEqual(['map', 'sheet']);
     });
+  });
+});
+
+describe('the iOS sheet’s scroll view search', () => {
+  const sheetCredit = 'Map data © orchard contributors';
+
+  function OrchardCards() {
+    const { MapSheetCards } = require('@/shared/app/MapSheetCards');
+    const { ScrollView } = require('react-native');
+    const Card = ({ id }: { id: string }) => (
+      <ScrollView testID={`orchard-scroll-${id}`}>
+        <Text>{id}</Text>
+      </ScrollView>
+    );
+    return <MapSheetCards registry={{ route: Card, section: Card }} rootParams={{}} />;
+  }
+
+  /** The first scroll view, or the credit text, the first-child walk from the sheet frame meets. */
+  function firstChildWalkEnd(): string {
+    type Json = { props?: { testID?: string }; children?: (Json | string)[] | null };
+    const find = (n: Json | Json[] | null): Json | undefined => {
+      if (!n) return undefined;
+      if (Array.isArray(n)) return n.map(find).find(Boolean);
+      if (n.props?.testID === 'map-sheet') return n;
+      return (n.children ?? [])
+        .map((c) => (typeof c === 'string' ? undefined : find(c)))
+        .find(Boolean);
+    };
+    let current = find(app.toJSON() as Json | Json[] | null);
+    while (current) {
+      const id = current.props?.testID ?? '';
+      if (id.startsWith('orchard-scroll-') || id === 'map-attribution-text') return id;
+      const first = current.children?.[0];
+      current = typeof first === 'string' ? undefined : first;
+    }
+    return '';
+  }
+
+  async function openIosSheet(credit: string) {
+    Platform.OS = 'ios';
+    app = await renderRouter(
+      {
+        _layout: () => <Stack />,
+        index: () => <Text>feed</Text>,
+        'orchard/[id]/_layout': createMapSheetHostLayout('route'),
+        'orchard/[id]/index': OrchardMap,
+        'orchard/[id]/sheet': () => (
+          <MapSheetHostSheet>
+            <OrchardCards />
+          </MapSheetHostSheet>
+        ),
+      },
+      { initialUrl: '/' }
+    );
+    await act(() => router.push('/orchard/pear'));
+    await act(async () => useMapSheetCreditStore.getState().set('route:pear', credit));
+  }
+
+  it('reaches the shown card’s scroll view while the credit is published and a card is pushed', async () => {
+    await openIosSheet(sheetCredit);
+    await act(async () => pushHostCard('route:pear', { kind: 'section', id: 'quince' }));
+
+    expect(app.getByTestId('map-attribution-text')).toHaveTextContent(sheetCredit);
+    expect(firstChildWalkEnd()).toBe('orchard-scroll-quince');
+  });
+
+  it('reaches the shown card’s scroll view with no credit, too', async () => {
+    await openIosSheet('');
+    await act(async () => pushHostCard('route:pear', { kind: 'section', id: 'quince' }));
+
+    expect(firstChildWalkEnd()).toBe('orchard-scroll-quince');
   });
 });

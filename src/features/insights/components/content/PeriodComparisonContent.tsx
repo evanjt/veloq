@@ -4,20 +4,8 @@ import { Text } from 'react-native-paper';
 import { RoundedRect } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { useTheme } from '@/shared/app';
-import {
-  chartStyles,
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  spacing,
-  typography,
-  verdictColor,
-} from '@/theme';
-import { verdictRung } from '@/shared/format/trend';
-import { ChartErrorBoundary } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { chartStyles, colors, darkColors, layout, opacity, spacing, typography } from '@/theme';
+import { ChartErrorBoundary, ChangeChip } from '@/shared/ui';
 import { useChartColors, useMeasuredWidth } from '@/shared/charts';
 import type { Insight } from '@/types';
 import { InsightHistoryChart } from '../InsightHistoryChart';
@@ -105,14 +93,10 @@ export const PeriodComparisonContent = React.memo(function PeriodComparisonConte
   if (!comparison) return null;
 
   // The generator judged the move by the polarity table. Load has no
-  // polarity, so it is the neutral rung either way, and the arrow is its bare
-  // direction. Nothing here reads a verdict off the sign of the string.
+  // polarity, so it is the neutral rung either way, and the chip draws its
+  // bare direction. Nothing here reads a verdict off the sign of the string.
   const changeStr = String(comparison.change.value);
   const trend = insight.supportingData?.trend;
-  const rung = trend ? verdictRung(trend.verdict) : 'neutral';
-  const changeColor = verdictColor(rung, isDark);
-  const changeIcon =
-    trend?.direction === 'up' ? 'arrow-up' : trend?.direction === 'down' ? 'arrow-down' : 'minus';
 
   // The bars draw what they count; the verdict is the change badge's alone.
   const barColor = chartColors.series;
@@ -187,11 +171,7 @@ export const PeriodComparisonContent = React.memo(function PeriodComparisonConte
         </ChartErrorBoundary>
       )}
 
-      {/* Change badge */}
-      <View style={styles.changeRow}>
-        <Icon name={changeIcon as never} size={iconSize.md} color={changeColor} />
-        <Text style={[styles.changeText, { color: changeColor }]}>{changeStr}</Text>
-      </View>
+      <ChangeChip text={changeStr} trend={trend} isDark={isDark} style={styles.change} />
     </View>
   );
 });
@@ -199,6 +179,9 @@ export const PeriodComparisonContent = React.memo(function PeriodComparisonConte
 const styles = StyleSheet.create({
   container: {
     gap: spacing.sm,
+  },
+  change: {
+    alignSelf: 'center',
   },
   chartCard: {
     backgroundColor: opacity.overlay.subtle,
@@ -238,14 +221,5 @@ const styles = StyleSheet.create({
   },
   barValueTextDark: {
     color: darkColors.textPrimary,
-  },
-  changeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-  },
-  changeText: {
-    ...typography.bodyBold,
   },
 });

@@ -22,7 +22,7 @@ import {
 } from '@/theme';
 import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
 import type { SectionTrendData } from '@/features/insights/types';
-import { getTrendStyle } from '@/features/routes/components/TodayBanner';
+import { getTrendStyle } from '@/features/routes/components/TodayRows';
 import { rowTrendColor, rowTrendIcon } from '@/features/insights/lib/rowTrend';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));

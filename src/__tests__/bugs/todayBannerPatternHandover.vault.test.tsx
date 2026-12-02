@@ -10,7 +10,7 @@ import React from 'react';
 import { render, renderHook, act } from '@testing-library/react-native';
 import { stubIdleScheduler, type IdleScheduler } from '../__shared__/idleScheduler';
 
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 import { useInsights } from '@/features/insights/hooks/useInsights';
 import { fetchInsightsDataFromEngine } from '@/features/insights/lib/computeInsightsData';
 import { getEngine } from '@/shared/native/engine';
@@ -107,10 +107,10 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe('TodayBanner', () => {
+describe('TodayRows', () => {
   it('renders no habit sentence when nothing is planned', async () => {
     const { queryByText } = await render(
-      <TodayBanner form={{ zone: 'fresh', text: '+10', asPercent: false }} />
+      <TodayRows form={{ zone: 'fresh', text: '+10', asPercent: false }} />
     );
 
     expect(queryByText(/you usually/)).toBeNull();
@@ -118,7 +118,7 @@ describe('TodayBanner', () => {
   });
 
   it('draws no readiness row and no TSB when there is no form reading', async () => {
-    const { queryByText } = await render(<TodayBanner form={null} />);
+    const { queryByText } = await render(<TodayRows form={null} />);
 
     expect(queryByText(/TSB/)).toBeNull();
     expect(queryByText(/^(today|routeIntelligence\.today)$/i)).toBeNull();

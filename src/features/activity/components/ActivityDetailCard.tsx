@@ -62,7 +62,8 @@ import { groupSectionEncounters } from '../lib/groupSectionEncounters';
 import { activityHeroStats } from '../lib/activityHeroStats';
 import {
   activityCardWriter,
-  mountedActivityTab,
+  initialActivityTab,
+  keptActivityTab,
   useCardFocusSection,
   type ActivityTab,
 } from '../lib/activityCardState';
@@ -128,14 +129,12 @@ export function ActivityDetailCard({
   const activityDate = activity?.startDateLocal?.split('T')[0];
   const { data: activityWellness } = useWellnessForDate(activityDate);
 
-  // The tab is the card's own, and the map reads it from the card's state, which outlives a
-  // presentation of the sheet and so gives the tab back when a stop move mounts the card again.
-  const [activeTab, setActiveTab] = useState<ActivityTab>(() =>
-    mountedActivityTab(hostKey, cardIndex, tab)
+  // The tab the reader chose outlives a presentation of the sheet, so a stop move that mounts the
+  // card again gives it back. Until a choice is made the tab comes from the link and the sport,
+  // and the sport is not known until the activity has loaded.
+  const [chosenTab, setChosenTab] = useState<ActivityTab | undefined>(() =>
+    keptActivityTab(hostKey, cardIndex)
   );
-  useEffect(() => {
-    card.setActiveTab(activeTab);
-  }, [card, activeTab]);
 
   const {
     data: intervalsData,
@@ -186,6 +185,13 @@ export function ActivityDetailCard({
   const hasGpsData = coordinates.length > 0;
   const isRouteMatchingOn = useRouteSettings((s) => s.settings.enabled);
   const isStrength = activity?.sportType === 'WeightTraining';
+  const activeTab = chosenTab ?? initialActivityTab(tab, isStrength);
+  // The map reads the tab from the card's state, so the tab on show is written once the sport is
+  // known, and not before: a strength session would otherwise be written as Charts first.
+  const activityKnown = !!activity;
+  useEffect(() => {
+    if (activityKnown) card.setActiveTab(activeTab);
+  }, [card, activityKnown, activeTab]);
   const { data: exerciseSets } = useExerciseSets(id, activity?.sportType ?? '');
   const { data: athlete } = useAthlete();
   const hasExercises = (exerciseSets?.length ?? 0) > 0;
@@ -241,7 +247,7 @@ export function ActivityDetailCard({
   const [focusTaken, setFocusTaken] = useState<string | null>(null);
   if (focusSectionId !== focusTaken) {
     setFocusTaken(focusSectionId);
-    if (focusSectionId) setActiveTab('sections');
+    if (focusSectionId) setChosenTab('sections');
   }
   const handleSectionFocusHandled = useCallback(() => card.sectionShown(), [card]);
 
@@ -431,7 +437,7 @@ export function ActivityDetailCard({
       <SwipeableTabs
         tabs={tabs}
         activeTab={activeTab}
-        onTabChange={(key) => setActiveTab(key as ActivityTab)}
+        onTabChange={(key) => setChosenTab(key as ActivityTab)}
         isDark={isDark}
         lazy
       >

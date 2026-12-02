@@ -68,16 +68,16 @@ const STAT_METRIC: Record<SummaryStat, TrendMetric> = {
 
 const NO_TOTALS: PeriodTotals = { count: 0, duration: 0, distance: 0, tss: 0 };
 
+/** The week is named from the engine's own start of it, not the phone's clock. */
 function getTimeRangeLabel(
   range: TimeRange,
   t: TFunction,
-  weekNumber?: number,
-  weekRange?: string
+  weekStart?: Date
 ): { current: string; previous: string } {
   const keys = RANGE_LABEL_KEYS[range];
   const current =
-    range === 'week' && weekNumber && weekRange
-      ? `${t(keys.current)}: #${weekNumber} (${weekRange})`
+    range === 'week' && weekStart
+      ? `${t(keys.current)}: #${getISOWeekNumber(weekStart)} (${formatWeekRange(getMonday(weekStart))})`
       : t(keys.current);
   return { current, previous: t(keys.previous) };
 }
@@ -163,15 +163,14 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   const partlyNotDownloaded =
     currentNotDownloaded || comparison?.previousCoverage === RangeCoverage.NotFetched;
 
-  const labels = useMemo(() => {
-    const today = new Date();
-    return getTimeRangeLabel(
-      timeRange,
-      t,
-      getISOWeekNumber(today),
-      formatWeekRange(getMonday(today))
-    );
-  }, [timeRange, t]);
+  const weekStart = comparison?.currentStart;
+  const labels = useMemo(
+    () => getTimeRangeLabel(timeRange, t, weekStart),
+    [timeRange, t, weekStart]
+  );
+
+  // A week's title carries its dates, so only a calendar window names them beneath.
+  const subtitle = timeRange === 'week' ? undefined : rangeTexts.current;
 
   // The engine read settles in a tick; once it has, the empty-state branch
   // handles a period with nothing in it rather than spinning indefinitely.
@@ -182,11 +181,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
     return (
       <View style={styles.container} testID="weekly-summary">
         <View style={styles.header}>
-          <CardHeader
-            title={labels.current}
-            subtitle={rangeTexts.current}
-            testID="weekly-summary-header"
-          />
+          <CardHeader title={labels.current} subtitle={subtitle} testID="weekly-summary-header" />
           <View style={styles.timeRangeSelector}>
             {TIME_RANGE_IDS.map((rangeId) => (
               <ToggleButton
@@ -223,11 +218,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
     <View style={styles.container} testID="weekly-summary">
       {/* Header with title and time range selector */}
       <View style={styles.header}>
-        <CardHeader
-          title={labels.current}
-          subtitle={rangeTexts.current}
-          testID="weekly-summary-header"
-        />
+        <CardHeader title={labels.current} subtitle={subtitle} testID="weekly-summary-header" />
         <View style={styles.timeRangeSelector}>
           {TIME_RANGE_IDS.map((rangeId) => (
             <ToggleButton

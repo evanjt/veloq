@@ -30,6 +30,7 @@ import {
 import { colors, darkColors, layout, spacing } from '@/theme';
 
 import { SheetFrameContext } from './sheetFrameContext';
+import { SheetPortalHost } from './SheetPortalHost';
 
 export function SheetFrame({ name, children }: { name: string; children: React.ReactNode }) {
   const { isDark } = useTheme();
@@ -61,7 +62,8 @@ export function SheetFrame({ name, children }: { name: string; children: React.R
           <View style={[styles.handle, { backgroundColor: palette.track }]} />
         </View>
       ) : null}
-      {children}
+      {/* The host fills its parent, so a sheet sized to its content, with no fill of its own, holds none. */}
+      {sheetHasDetents(name) ? <SheetPortalHost>{children}</SheetPortalHost> : children}
     </View>
   );
 }

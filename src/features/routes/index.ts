@@ -31,7 +31,7 @@ export {
   sectionSwipeAction,
   sectionSwipeKind,
   SyncDebugSection,
-  TodayBanner,
+  TodayRows,
 } from './components';
 export { type RoutesSortOption } from './components/RoutesList';
 export { SectionSparkline } from './components/section/SectionSparkline';
@@ -45,6 +45,7 @@ export {
   useRouteGroupingPreview,
   useRouteGroups,
   useRouteMatch,
+  usePreviewLeaveGuard,
   useArchivedRetiredCount,
   useRetiredMapData,
   useRetiredSectionCount,

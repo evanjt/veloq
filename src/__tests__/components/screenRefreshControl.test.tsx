@@ -22,7 +22,7 @@ import { colors, darkColors, duration } from '@/theme';
 let mockIsDark = false;
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: mockIsDark }) }));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysWithValues());
-jest.mock('@/features/routes', () => ({ TodayBanner: () => null }));
+jest.mock('@/features/routes', () => ({ TodayRows: () => null }));
 jest.mock('@/features/insights/components/InsightDebugPanel', () => ({
   InsightDebugPanel: () => null,
 }));

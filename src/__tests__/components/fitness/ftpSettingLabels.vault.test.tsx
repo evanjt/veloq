@@ -5,7 +5,8 @@
  * "280 W" one row above "eFTP 251 W", naming neither source.
  *
  * Expected behaviour: each surface that prints the setting labels it as the
- * setting, with the value as a formatted power.
+ * setting, with the value as a formatted power. The Power Curve header names
+ * no figure at all, because its reference line already labels the setting once.
  */
 
 import React from 'react';
@@ -50,13 +51,13 @@ function renderCyclingSection(currentFTP: number | null) {
 }
 
 describe('the FTP setting is labelled as the setting', () => {
-  it('in the Power Curve header', () => {
+  it('not in the Power Curve header, which the reference line labels', () => {
     renderCyclingSection(280);
 
-    expect(screen.getByText('statsScreen.ftpLabel:{"value":"280 W"}')).toBeTruthy();
+    expect(screen.queryByText('statsScreen.ftpLabel:{"value":"280 W"}')).toBeNull();
   });
 
-  it('in the Power Curve header, which states nothing without a setting', () => {
+  it('not in the Power Curve header without a setting', () => {
     renderCyclingSection(null);
 
     expect(screen.queryByText(/statsScreen\.ftpLabel|units\.watts/)).toBeNull();

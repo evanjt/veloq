@@ -3,6 +3,7 @@ import {
   MAX_DATA_FIELDS,
   defaultDataFields,
   fieldsForMode,
+  latestSportInMode,
 } from '@/features/recording/lib/dataFields';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 
@@ -60,6 +61,17 @@ describe('fieldsForMode', () => {
     expect(fieldsForMode({ gps: ALL_DATA_FIELDS }, 'gps', 'Ride')).toEqual(
       ALL_DATA_FIELDS.slice(0, MAX_DATA_FIELDS)
     );
+  });
+});
+
+describe('latestSportInMode', () => {
+  vaultIt('gives the mode its most recent sport, skipping other modes', () => {
+    expect(latestSportInMode('gps', ['Yoga', 'Run', 'Ride'])).toBe('Run');
+  });
+
+  vaultIt('gives null when the athlete has never recorded that mode', () => {
+    expect(latestSportInMode('indoor', ['Run', 'Ride'])).toBeNull();
+    expect(latestSportInMode('gps', [])).toBeNull();
   });
 });
 

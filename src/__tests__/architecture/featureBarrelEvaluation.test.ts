@@ -88,7 +88,7 @@ const ROUTES_NAMES = [
   'sectionSortFor',
   'SectionSparkline',
   'SyncDebugSection',
-  'TodayBanner',
+  'TodayRows',
   'useCustomSections',
   'useCutoverHeld',
   'useCutoverSummary',

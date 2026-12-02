@@ -16,6 +16,8 @@ import { StyleSheet } from 'react-native';
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { PeriodComparisonContent } from '@/features/insights/components/content/PeriodComparisonContent';
 import type { PeriodComparison, PeriodStats } from '@/features/insights/types';
+import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
+import type { Insight } from '@/types';
 import { verdictColor } from '@/theme';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
@@ -140,5 +142,67 @@ describe('the period comparison verdict', () => {
     expect(await changeColour(load)).toBe(verdictColor('neutral', false));
     expect(time.iconTone).toBe('negative');
     expect(await changeColour(time)).toBe(verdictColor('negative', false));
+  });
+});
+
+describe('the change chip on the sheet', () => {
+  type Node = { type: { displayName?: string }; props: Record<string, unknown> };
+
+  /** A sheet whose change is stated as given, with the engine's trend carried beside it. */
+  function sheetWith(change: string, trend: { direction: TrendDirection; verdict: TrendVerdict }) {
+    return {
+      supportingData: {
+        comparisonData: {
+          current: { label: 'This week', value: 6 },
+          previous: { label: 'Last week', value: 8 },
+          change: { label: 'Change', value: change },
+        },
+        trend,
+      },
+    } as unknown as Insight;
+  }
+
+  /** The glyphs the sheet draws, and the colour its change text is drawn in. */
+  async function drawnChange(insight: Insight, change: string) {
+    const { UNSAFE_root, getByText } = await render(<PeriodComparisonContent insight={insight} />);
+    const glyphs = (UNSAFE_root.findAll(() => true) as unknown as Node[])
+      .filter((n) => n.type.displayName === 'MaterialCommunityIcons')
+      .map((n) => n.props.name);
+    return {
+      glyphs,
+      colour: StyleSheet.flatten(getByText(change).props.style).color as string,
+    };
+  }
+
+  it.each([
+    // A lower-is-better metric, a pace or a time, that fell: the bare direction is down,
+    // and the improvement is up.
+    [
+      'a falling pace that improved',
+      { direction: 'down', verdict: 'improved' },
+      'trending-up',
+      'positive',
+    ],
+    // A higher-is-better metric, power, that rose: the direction and the verdict agree.
+    [
+      'a rising power that improved',
+      { direction: 'up', verdict: 'improved' },
+      'trending-up',
+      'positive',
+    ],
+    [
+      'a rising pace that declined',
+      { direction: 'up', verdict: 'declined' },
+      'trending-down',
+      'negative',
+    ],
+    ['a move with no verdict', { direction: 'up', verdict: 'moved' }, 'trending-up', 'neutral'],
+    ['no move', { direction: 'flat', verdict: 'flat' }, 'minus', 'neutral'],
+  ] as const)('draws %s with the verdict glyph on its rung', async (_name, trend, glyph, rung) => {
+    const change = '-12%';
+    const { glyphs, colour } = await drawnChange(sheetWith(change, trend), change);
+
+    expect(glyphs).toEqual([glyph]);
+    expect(colour).toBe(verdictColor(rung, false));
   });
 });

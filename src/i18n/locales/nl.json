@@ -2111,6 +2111,7 @@
     "description": "Elke waarde is de hier ingestelde, anders die uit de sportinstellingen, anders de nieuwste uit de activiteitsbestanden. Een leeg veld gebruikt die laatste twee.",
     "cycling": "Fietsen",
     "running": "Hardlopen",
+    "profile": "Profiel",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "Drempelhartslag",
@@ -2119,9 +2120,9 @@
       "weightKg": "Gewicht"
     },
     "source": {
-      "athlete": "Door jou ingesteld: {{value}}",
-      "sportSettings": "Uit de sportinstellingen: {{value}}",
-      "file": "Uit de activiteitsbestanden: {{value}}"
+      "athlete": "Door jou ingesteld",
+      "sportSettings": "Uit de sportinstellingen",
+      "file": "Uit de activiteitsbestanden"
     },
     "notSet": "Niet ingesteld",
     "loadFailed": "De waarden konden niet worden gelezen.",
@@ -2602,8 +2603,6 @@
   },
   "wellness": {
     "dragToExplore": "Sleep om te verkennen",
-    "lastDays_one": "Laatste {{count}} dag",
-    "lastDays_other": "Laatste {{count}} dagen",
     "noTrendData": "Geen trendgegevens beschikbaar",
     "restingHR": "Rusthartslag",
     "sleep": "Slaap",
@@ -4099,6 +4098,7 @@
         "invalid": "Voer een getal boven nul in, of laat de cel leeg om de activiteitenbestanden te gebruiken.",
         "useFiles": "Andere bron gebruiken",
         "otherSport": "Andere sport",
+        "profile": "Profiel",
         "sports": {
           "Ride": "Fietsen",
           "Run": "Hardlopen"

@@ -99,12 +99,27 @@ pub(crate) fn thresholds_screen_at(
             ThresholdField::ThresholdHr,
         ),
         (crate::FfiThresholdField::MaxHr, ThresholdField::MaxHr),
+    ];
+    let profile_fields = [
         (
             crate::FfiThresholdField::RestingHr,
             ThresholdField::RestingHr,
         ),
         (crate::FfiThresholdField::WeightKg, ThresholdField::WeightKg),
     ];
+    let figures = |found: &crate::persistence::fitness::sport_settings::AthleteThresholds,
+                   list: &[(crate::FfiThresholdField, ThresholdField)]| {
+        list.iter()
+            .map(|(ffi, field)| {
+                let sourced = found.get(*field);
+                crate::FfiThresholdFigure {
+                    field: *ffi,
+                    value: sourced.map(|s| s.value),
+                    source: sourced.map(|s| s.source.into()),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
     let settings = SportSettings::read(conn);
     let sports = THRESHOLD_SPORTS
         .iter()
@@ -119,22 +134,17 @@ pub(crate) fn thresholds_screen_at(
                 hr_zones: sport_hr_zone_bounds(entry),
                 power_zones,
                 sport: (*sport).to_string(),
-                figures: fields
-                    .iter()
-                    .map(|(ffi, field)| {
-                        let sourced = found.get(*field);
-                        crate::FfiThresholdFigure {
-                            field: *ffi,
-                            value: sourced.map(|s| s.value),
-                            source: sourced.map(|s| s.source.into()),
-                        }
-                    })
-                    .collect(),
+                figures: figures(&found, &fields),
             }
         })
         .collect();
+    let profile = figures(
+        &thresholds_for(conn, THRESHOLD_SPORTS[0], at),
+        &profile_fields,
+    );
     crate::FfiThresholdsScreenData {
         sports,
+        profile,
         hr_zone_default_percents: default_hr_zone_percents(),
     }
 }

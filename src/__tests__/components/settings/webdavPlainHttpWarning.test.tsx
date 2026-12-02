@@ -33,12 +33,10 @@ beforeEach(() => {
 const WARNING = 'backup.webdavPlainHttpWarning';
 
 async function typeInto(testID: string, value: string) {
-  const field = screen.getByTestId(testID);
-  await fireEvent.changeText(field, value);
-  await fireEvent(field, 'blur');
+  await fireEvent.changeText(screen.getByTestId(testID), value);
 }
 
-it('saves a plain http address to a public host and warns', async () => {
+it('warns on a typed plain http address and saves it when Done is pressed', async () => {
   await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
   expect(screen.queryByText(WARNING)).toBeNull();
 
@@ -47,6 +45,8 @@ it('saves a plain http address to a public host and warns', async () => {
   await typeInto('backup-webdav-password', 'pw');
 
   expect(screen.getByText(WARNING)).toBeTruthy();
+  expect(mockSave).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('backup-webdav-done'));
   expect(mockSave).toHaveBeenCalledWith('http://cloud.example.com/dav', 'athlete', 'pw');
 });
 

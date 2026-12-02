@@ -88,7 +88,7 @@ describe('the supporting row', () => {
         ...DEFAULTS,
         heroMetric: 'fitness',
         showSparkline: false,
-        supportingMetrics: ['fitness', 'form'],
+        supportingMetrics: ['form', 'ftp'],
       },
     });
     const data = await cardData(CARD);

@@ -10,7 +10,7 @@ import { bodyDiagram, colors, darkColors, layout, spacing, stroke, typography } 
 
 import { useExerciseSets } from '../hooks/useExerciseSets';
 import { formatBestSet, formatReps } from '../lib/formatting';
-import { formatWeight } from '@/shared/format/weight';
+import { formatWeight, formatWeightRounded } from '@/shared/format/weight';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -257,7 +257,7 @@ export function ExerciseTable({
             <View style={styles.totalsValues}>
               {session.totalVolumeKg > 0 && (
                 <Text style={[styles.totalsValue, isDark && styles.textDark]}>
-                  {formatWeight(Math.round(session.totalVolumeKg), isMetric)}
+                  {formatWeightRounded(session.totalVolumeKg, isMetric)}
                 </Text>
               )}
               {session.totalDurationSecs > 0 && (

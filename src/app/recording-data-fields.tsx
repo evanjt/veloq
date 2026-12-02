@@ -9,12 +9,13 @@ import { colors, darkColors, spacing, typography } from '@/theme';
 import {
   ALL_DATA_FIELDS,
   fieldsForMode,
+  latestSportInMode,
   MAX_DATA_FIELDS,
   useRecordingPreferences,
 } from '@/features/recording';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { FieldPickerSheetInput } from '@/app/sheets/field-picker';
-import type { DataFieldType } from '@/types';
+import type { ActivityType, DataFieldType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 const FIELD_MODES = ['gps', 'indoor'] as const;
@@ -28,37 +29,41 @@ function RecordingDataFieldsScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const dataFields = useRecordingPreferences((s) => s.dataFields);
+  const recordedActivityTypes = useRecordingPreferences((s) => s.recordedActivityTypes);
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
 
-  const handleToggleField = useCallback((mode: string, field: DataFieldType) => {
-    const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode);
-    const isSelected = current.includes(field);
-    let updated: DataFieldType[];
-    if (isSelected) {
-      // Don't allow removing all fields
-      if (current.length <= 1) return;
-      updated = current.filter((f) => f !== field);
-    } else {
-      if (current.length >= MAX_DATA_FIELDS) return;
-      updated = [...current, field];
-    }
-    useRecordingPreferences.getState().setDataFields(mode, updated);
-  }, []);
+  const handleToggleField = useCallback(
+    (mode: string, sport: ActivityType | null, field: DataFieldType) => {
+      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
+      const isSelected = current.includes(field);
+      let updated: DataFieldType[];
+      if (isSelected) {
+        // Don't allow removing all fields
+        if (current.length <= 1) return;
+        updated = current.filter((f) => f !== field);
+      } else {
+        if (current.length >= MAX_DATA_FIELDS) return;
+        updated = [...current, field];
+      }
+      useRecordingPreferences.getState().setDataFields(mode, updated);
+    },
+    []
+  );
 
   // The same picker and the same write as a hold on a live tile, so the order can
   // be set by someone who never finds the hold.
   const openSheet = useSheetOpener();
   const handleEditTile = useCallback(
-    async (mode: string, index: number) => {
-      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode);
+    async (mode: string, sport: ActivityType | null, index: number) => {
+      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
       const result = await openSheet<FieldPickerSheetInput, DataFieldType>('sheets/field-picker', {
         selectedField: current[index] ?? null,
       });
       if (result.kind === 'selected') {
-        useRecordingPreferences.getState().setSlotField(mode, index, result.value);
+        useRecordingPreferences.getState().setSlotField(mode, index, result.value, sport);
       }
     },
     [openSheet]
@@ -72,7 +77,8 @@ function RecordingDataFieldsScreenContent() {
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.section}>
           {FIELD_MODES.map((mode) => {
-            const selectedFields = fieldsForMode(dataFields, mode);
+            const sport = latestSportInMode(mode, recordedActivityTypes);
+            const selectedFields = fieldsForMode(dataFields, mode, sport);
             const atCap = selectedFields.length >= MAX_DATA_FIELDS;
             return (
               <View key={mode} style={styles.modeFrame}>
@@ -101,7 +107,7 @@ function RecordingDataFieldsScreenContent() {
                           label={t(`recording.fields.${field}`)}
                           selected={isSelected}
                           disabled={atCap ? !isSelected : false}
-                          onPress={() => handleToggleField(mode, field)}
+                          onPress={() => handleToggleField(mode, sport, field)}
                         />
                       );
                     })}
@@ -124,7 +130,7 @@ function RecordingDataFieldsScreenContent() {
                             number: index + 1,
                             field: fieldLabel,
                           })}
-                          onPress={() => handleEditTile(mode, index)}
+                          onPress={() => handleEditTile(mode, sport, index)}
                         >
                           <Text style={[styles.tileNumber, { color: textSecondary }]}>
                             {index + 1}

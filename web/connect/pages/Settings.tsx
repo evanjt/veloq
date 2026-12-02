@@ -2,7 +2,7 @@
 // readable pane showing the phone's values.
 
 import type { ParseKeys } from 'i18next';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DetectionPane } from '../DetectionPane';
@@ -15,6 +15,7 @@ import { deviceLines } from '../link';
 import {
   DETECTION_SCREEN,
   GARMIN_SCREEN,
+  PANE_NOTE,
   PROFILE_SCREEN,
   SCREEN_SETTINGS,
   SETTINGS_GROUPS,
@@ -30,7 +31,7 @@ import {
 import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
 import { useSettingsReads, type SettingsReads } from '../settingsReads';
-import { Alert, Card as Panel, Select, Skeleton } from '../ui';
+import { Card as Panel, Select, Skeleton } from '../ui';
 import { useSavedWrite } from '../useSavedWrite';
 import type { PageProps } from './types';
 
@@ -54,7 +55,9 @@ function Facts({ id, facts }: { id: string; facts: [label: string, value: string
 function SettingControls({ screen, reads }: { screen: string; reads: Readonly<SettingsReads> }) {
   const { t } = useTranslation();
   const controls = paneControls(screen, reads['settings.get']);
-  const { save, refusal } = useSavedWrite(['settings.get']);
+  const { save, refusal, clearRefusal } = useSavedWrite(['settings.get']);
+  // The row the last write came from, so a refusal is shown under the control it belongs to.
+  const [writtenAt, setWrittenAt] = useState<string | null>(null);
   return (
     <Panel label={t('connectPage.screens.settings')}>
       <ul id="settings-rows" className="settings-list">
@@ -63,59 +66,66 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
           const withDefault = (text: string) =>
             control.isDefault ? t('connectPage.settings.withDefault', { value: text }) : text;
           const option = (value: string) => {
-            const known = control.kind === 'choice' && control.options.find((o) => o.value === value);
+            const known =
+              control.kind === 'choice' && control.options.find((o) => o.value === value);
             return known ? t(known.label) : value;
           };
           return (
-          <li key={control.key} className="settings-row">
-            {control.kind === 'choice' ? (
-              <Select
-                id={`setting-${control.key}`}
-                label={label}
-                beside
-                value={control.value ?? ''}
-                onChange={(value) =>
-                  void save(
-                    { method: 'settings.set', params: { key: control.key, value } },
-                    control.value === null
-                      ? undefined
-                      : {
-                          previous: {
-                            method: 'settings.set',
-                            params: { key: control.key, value: control.value },
+            <li key={control.key} className="settings-row">
+              {control.kind === 'choice' ? (
+                <Select
+                  id={`setting-${control.key}`}
+                  label={label}
+                  beside
+                  value={control.value ?? ''}
+                  error={writtenAt === control.key ? refusal : null}
+                  onChange={(value) => {
+                    clearRefusal();
+                    setWrittenAt(control.key);
+                    void save(
+                      { method: 'settings.set', params: { key: control.key, value } },
+                      control.value === null
+                        ? undefined
+                        : {
+                            previous: {
+                              method: 'settings.set',
+                              params: { key: control.key, value: control.value },
+                            },
+                          }
+                    );
+                  }}
+                  options={[
+                    ...(control.value === null
+                      ? [
+                          {
+                            value: '',
+                            label: withDefault(t('connectPage.settings.followsLibrary')),
                           },
-                        }
-                  )
-                }
-                options={[
-                  ...(control.value === null
-                    ? [{ value: '', label: withDefault(t('connectPage.settings.followsLibrary')) }]
-                    : []),
-                  ...control.options.map((choice) => ({
-                    value: choice.value,
-                    label: choice.value === control.value ? withDefault(t(choice.label)) : t(choice.label),
-                  })),
-                ]}
-              />
-            ) : (
-              <>
-                <span className="settings-label">{label}</span>
-                <span className="settings-value">
-                  {control.value === null
-                    ? t('connectPage.settings.notSet')
-                    : withDefault(option(control.value))}
-                </span>
-              </>
-            )}
-          </li>
+                        ]
+                      : []),
+                    ...control.options.map((choice) => ({
+                      value: choice.value,
+                      label:
+                        choice.value === control.value
+                          ? withDefault(t(choice.label))
+                          : t(choice.label),
+                    })),
+                  ]}
+                />
+              ) : (
+                <>
+                  <span className="settings-label">{label}</span>
+                  <span className="settings-value">
+                    {control.value === null
+                      ? t('connectPage.settings.notSet')
+                      : withDefault(option(control.value))}
+                  </span>
+                </>
+              )}
+            </li>
           );
         })}
       </ul>
-      {refusal ? (
-        <Alert tone="error" id="settings-notice">
-          {refusal}
-        </Alert>
-      ) : null}
     </Panel>
   );
 }
@@ -253,20 +263,30 @@ function SettingsPane({ id, reads }: { id: string | null; reads: Readonly<Settin
   return (
     <section id="settings" className="settings-page">
       <nav id="settings-list" aria-label={t('connectPage.screens.settings')}>
-        {SETTINGS_GROUPS.map((group) => (
-          <div key={group.title} className="settings-group">
-            <h2>{t(group.title)}</h2>
-            <ul>
-              {group.rows.map((row) => (
-                <li key={row.screen}>
-                  <a href={`#/settings/${row.screen}`} aria-current={id === row.screen}>
-                    {t(row.title)}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        {SETTINGS_GROUPS.map((group, at) => {
+          const labelId = `settings-group-${at}`;
+          return (
+            <div
+              key={group.title}
+              className="settings-group"
+              role="group"
+              aria-labelledby={labelId}
+            >
+              <div id={labelId} className="settings-group-title">
+                {t(group.title)}
+              </div>
+              <ul>
+                {group.rows.map((row) => (
+                  <li key={row.screen}>
+                    <a href={`#/settings/${row.screen}`} aria-current={id === row.screen}>
+                      {t(row.title)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
         <p id="settings-phone-only" className="note">
           {t('connectPage.settings.phoneOnlyLine')}
         </p>
@@ -299,9 +319,9 @@ function SettingsBody({
   if (shown.kind === 'readable' && screen === DETECTION_SCREEN) {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" className="panel-title">
           {t(shown.title)}
-        </h3>
+        </h2>
         <DetectionPane />
       </>
     );
@@ -309,9 +329,9 @@ function SettingsBody({
   if (shown.kind === 'readable' && screen === GARMIN_SCREEN) {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" className="panel-title">
           {t(shown.title)}
-        </h3>
+        </h2>
         <GarminPane />
       </>
     );
@@ -319,9 +339,9 @@ function SettingsBody({
   if (shown.kind === 'readable' && screen === THRESHOLDS_SCREEN) {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" className="panel-title">
           {t(shown.title)}
-        </h3>
+        </h2>
         <ThresholdsPane />
       </>
     );
@@ -329,9 +349,9 @@ function SettingsBody({
   if (shown.kind === 'readable') {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" className="panel-title">
           {t(shown.title)}
-        </h3>
+        </h2>
         {shown.note ? <p className="note">{t(shown.note)}</p> : null}
         {screen && readsScreen(screen) ? <ScreenReadout screen={screen} reads={reads} /> : null}
       </>
@@ -340,9 +360,9 @@ function SettingsBody({
   if (shown.kind === 'phone') {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" className="panel-title">
           {t(shown.title)}
-        </h3>
+        </h2>
         <p>{t(shown.why)}</p>
         <p className="note">{t('connectPage.settings.openOnPhone')}</p>
       </>
@@ -351,23 +371,28 @@ function SettingsBody({
   if (shown.kind === 'unknown') {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" className="panel-title">
           {t('connectPage.settings.notOnBrowser')}
-        </h3>
+        </h2>
         <p>{t('connectPage.settings.notOnBrowserBody')}</p>
       </>
     );
   }
   return (
-    <>
-      <h3 id="settings-title" className="panel-title">
+    <div className="settings-landing">
+      <h2 id="settings-title" className="panel-title">
         {t('connectPage.settings.pick')}
-      </h3>
-      <h3>{t('connectPage.settings.profile')}</h3>
-      <Profile reads={reads} />
-      <h3>{t('connectPage.settings.libraryStatus')}</h3>
-      <LibraryStatus reads={reads} />
-    </>
+      </h2>
+      <p className="note">{t(PANE_NOTE)}</p>
+      <Panel label={t('connectPage.settings.profile')}>
+        <h3>{t('connectPage.settings.profile')}</h3>
+        <Profile reads={reads} />
+      </Panel>
+      <Panel label={t('connectPage.settings.libraryStatus')}>
+        <h3>{t('connectPage.settings.libraryStatus')}</h3>
+        <LibraryStatus reads={reads} />
+      </Panel>
+    </div>
   );
 }
 

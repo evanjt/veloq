@@ -19,7 +19,7 @@
  * the summary and Keep and Discard always, the two sliders when it is open.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -59,6 +59,7 @@ import {
   useRouteGroupingPreview,
   useSectionRescan,
   usePreviewCentres,
+  usePreviewLeaveGuard,
   type GroupingParams,
   type GroupingPreviewDiff,
   type GroupingRoute,
@@ -142,7 +143,11 @@ function RouteGroupingPreviewScreenContent() {
   const [params, setParams] = useState<GroupingParams>(() =>
     groupingParamsOf(detection.getMatchStrictness())
   );
-  const [applied] = useState<GroupingParams>(params);
+  // What the grouper runs at. A Keep moves it on once the write is stored, so a
+  // refused regroup leaves the knobs reading as applied rather than offering
+  // the same write again.
+  const [applied, setApplied] = useState<GroupingParams>(params);
+  const decided = useRef(false);
   const { rescan } = useSectionRescan();
   const [routesRead, setRoutesRead] = useState<RoutesRead>(NO_ROUTES);
   const allRoutes = routesRead.routes;
@@ -200,35 +205,50 @@ function RouteGroupingPreviewScreenContent() {
     params.minMatchPercentage !== applied.minMatchPercentage ||
     params.endpointThreshold !== applied.endpointThreshold;
 
+  // Writes the setting and starts the regroup, then runs `onStarted`. The write
+  // is stored from here on, so the knobs now read as applied whether or not the
+  // regroup starts. A refusal stays on the screen and says why.
+  const applyGrouping = useCallback(
+    (onStarted: () => void) => {
+      detection.setMatchStrictness(params.minMatchPercentage, params.endpointThreshold);
+      setApplied(params);
+      // Through the rescan hook so the athlete sees the regroup run.
+      const outcome = rescan();
+      if (!hasStarted(outcome)) {
+        const reasonKey = rescanRefusalKey(outcome);
+        const saved = t('settings.previewKeepRefused');
+        inform({
+          title: t('settings.previewKeepRefusedTitle'),
+          message: reasonKey
+            ? t('common.sentencePair', { first: saved, second: t(reasonKey) })
+            : saved,
+        });
+        return;
+      }
+      decided.current = true;
+      onStarted();
+    },
+    [t, params, rescan]
+  );
+
   const handleKeep = useCallback(() => {
     confirmAction({
       title: t('settings.groupingKeepTitle'),
       message: t('settings.groupingKeepWarning'),
       confirmLabel: t('settings.previewKeep'),
       cancelLabel: t('common.cancel'),
-      onConfirm: () => {
-        detection.setMatchStrictness(params.minMatchPercentage, params.endpointThreshold);
-        // Through the rescan hook so the athlete sees the regroup run. The
-        // setting is already written when the engine refuses, so stay and
-        // say why rather than report a change that has not run.
-        const outcome = rescan();
-        if (!hasStarted(outcome)) {
-          const reasonKey = rescanRefusalKey(outcome);
-          const saved = t('settings.previewKeepRefused');
-          inform({
-            title: t('settings.previewKeepRefusedTitle'),
-            message: reasonKey
-              ? t('common.sentencePair', { first: saved, second: t(reasonKey) })
-              : saved,
-          });
-          return;
-        }
-        goBack();
-      },
+      onConfirm: () => applyGrouping(goBack),
     });
-  }, [t, params, rescan]);
+  }, [t, applyGrouping]);
 
-  const handleDiscard = useCallback(() => goBack(), []);
+  const handleDiscard = useCallback(() => {
+    decided.current = true;
+    goBack();
+  }, []);
+
+  // Save is not offered while the routes read has failed: the knobs were judged
+  // against nothing, the same reason Keep is hidden then.
+  usePreviewLeaveGuard(changed, decided, routesFailed ? null : applyGrouping);
 
   // A run that timed out has been cancelled and nothing is coming, so the row
   // has to say so: without its own branch the text stayed on "grouping" with

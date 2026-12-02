@@ -2111,6 +2111,7 @@
     "description": "Hver værdi er den, der er sat her, ellers den fra sportsindstillingerne, ellers den nyeste i aktivitetsfilerne. Et tomt felt bruger de to sidste.",
     "cycling": "Cykling",
     "running": "Løb",
+    "profile": "Profil",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "Tærskelpuls",
@@ -2119,9 +2120,9 @@
       "weightKg": "Vægt"
     },
     "source": {
-      "athlete": "Sat af dig: {{value}}",
-      "sportSettings": "Fra sportsindstillingerne: {{value}}",
-      "file": "Fra aktivitetsfilerne: {{value}}"
+      "athlete": "Sat af dig",
+      "sportSettings": "Fra sportsindstillingerne",
+      "file": "Fra aktivitetsfilerne"
     },
     "notSet": "Ikke sat",
     "loadFailed": "Værdierne kunne ikke læses.",
@@ -2602,8 +2603,6 @@
   },
   "wellness": {
     "dragToExplore": "Træk for at udforske",
-    "lastDays_one": "Sidste {{count}} dag",
-    "lastDays_other": "Sidste {{count}} dage",
     "noTrendData": "Ingen tendensdata tilgængelig",
     "restingHR": "Hvilepuls",
     "sleep": "Søvn",
@@ -4099,6 +4098,7 @@
         "invalid": "Angiv et tal over nul, eller lad feltet stå tomt for at bruge aktivitetsfilerne.",
         "useFiles": "Brug anden kilde",
         "otherSport": "Anden sport",
+        "profile": "Profil",
         "sports": {
           "Ride": "Cykling",
           "Run": "Løb"

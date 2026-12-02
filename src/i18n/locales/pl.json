@@ -2285,6 +2285,7 @@
     "description": "Każda wartość to ta ustawiona tutaj, a jeśli jej nie ma, ta z ustawień sportu, a jeśli i jej nie ma, najnowsza z plików aktywności. Puste pole używa dwóch ostatnich.",
     "cycling": "Kolarstwo",
     "running": "Bieganie",
+    "profile": "Profil",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "Tętno progowe",
@@ -2293,9 +2294,9 @@
       "weightKg": "Waga"
     },
     "source": {
-      "athlete": "Ustawione przez Ciebie: {{value}}",
-      "sportSettings": "Z ustawień sportu: {{value}}",
-      "file": "Z plików aktywności: {{value}}"
+      "athlete": "Ustawione przez Ciebie",
+      "sportSettings": "Z ustawień sportu",
+      "file": "Z plików aktywności"
     },
     "notSet": "Nie ustawiono",
     "loadFailed": "Nie udało się odczytać wartości.",
@@ -2856,10 +2857,6 @@
   },
   "wellness": {
     "dragToExplore": "Przeciągnij, aby eksplorować",
-    "lastDays_one": "Ostatni {{count}} dzień",
-    "lastDays_few": "Ostatnie {{count}} dni",
-    "lastDays_many": "Ostatnie {{count}} dni",
-    "lastDays_other": "Ostatnie {{count}} dnia",
     "noTrendData": "Brak dostępnych danych trendów",
     "restingHR": "Tętno spoczynkowe",
     "sleep": "Sen",
@@ -4443,6 +4440,7 @@
         "invalid": "Wpisz liczbę większą od zera albo zostaw pole puste, aby użyć plików aktywności.",
         "useFiles": "Użyj innego źródła",
         "otherSport": "Inny sport",
+        "profile": "Profil",
         "sports": {
           "Ride": "Kolarstwo",
           "Run": "Bieganie"

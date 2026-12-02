@@ -3633,20 +3633,24 @@ fn section_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
     );
     let limit = ask.recent_limit.unwrap_or(MAX_PAGE).min(MAX_PAGE) as usize;
     let (best, recent, trend) = standing_parts(&data, limit, ask.time_range_days);
+    // Counted over the whole record in the sport the answer names. The window
+    // only narrows the attempts and the trend shown beside the count.
+    let whole = crate::persistence::fitness::performances::pooled::cached_section_performances(
+        conn,
+        &ask.id,
+        data.sport_type.as_deref(),
+    );
+    let traversals: usize = [false, true]
+        .into_iter()
+        .map(|reverse| crate::persistence::records::charted_laps(&whole, reverse).len())
+        .sum();
     to_result(&FfiLinkSectionStanding {
         id: ask.id.clone(),
         name,
         sport_type: data.sport_type.clone(),
         distance_meters: section.distance_meters,
         elevation_gain_m: section.elevation_gain_m,
-        traversal_count: u32::try_from(
-            data.lap_records
-                .iter()
-                .flat_map(|record| &record.laps)
-                .filter(|lap| !lap.excluded)
-                .count(),
-        )
-        .unwrap_or(u32::MAX),
+        traversal_count: u32::try_from(traversals).unwrap_or(u32::MAX),
         best,
         recent,
         trend,

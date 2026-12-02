@@ -83,11 +83,35 @@ IOS_PATHS='^(app\.json|app\.config\.js|ios/|src/plugins/)|/ios/'
 # and the Rust tests in the changed modules and test binaries.
 VAULT_JS_FILES=$(printf '%s\n' "$changed" | grep -E '^(src|modules/[^/]+/src)/.*\.(ts|tsx|js|jsx)$' | grep -v '/generated/' || true)
 VAULT_JS_FILES=$(for f in $VAULT_JS_FILES; do if [ -f "$f" ]; then echo "$f"; fi; done)
+# The engine crate sets `autotests = false`, so a file under `tests/` is a binary only when a
+# `[[test]]` stanza names it. A changed file with no target contributes nothing: nextest refuses a
+# `binary()` name it does not list. A target at `tests/D/main.rs` owns every file under `tests/D/`.
+vault_rust_targets() {
+  awk '
+    /^\[\[test\]\]/ { name = ""; next }
+    /^name[ \t]*=/ { split($0, a, "\""); name = a[2]; next }
+    /^path[ \t]*=/ && name != "" {
+      split($0, a, "\""); path = a[2]
+      sub(/main\.rs$/, "", path)
+      print path "\t" name
+    }
+  ' modules/veloqrs/rust/veloqrs/Cargo.toml 2>/dev/null || true
+}
 vault_rust_filter() {
-  printf '%s\n' "$changed" | sed -n -E \
-    -e 's#^modules/veloqrs/rust/veloqrs/tests/([^/]+)\.rs$#binary(\1)#p' \
-    -e 's#^modules/veloqrs/rust/veloqrs/src/([^/.]+)(/.*|\.rs)$#test(/\1::/)#p' |
-    grep -v -E '^test\(/(lib|main)::/\)$' | sort -u | paste -sd'|' - | sed 's#|# | #g'
+  targets=$(vault_rust_targets)
+  {
+    printf '%s\n' "$changed" | sed -n -E \
+      -e 's#^modules/veloqrs/rust/veloqrs/src/([^/.]+)(/.*|\.rs)$#test(/\1::/)#p'
+    printf '%s\n' "$changed" | sed -n -E 's#^modules/veloqrs/rust/veloqrs/(tests/.*\.rs)$#\1#p' |
+      while read -r file; do
+        printf '%s\n' "$targets" | while IFS="$(printf '\t')" read -r target name; do
+          case $target in
+            */) case $file in "$target"*) echo "binary($name)" ;; esac ;;
+            *) [ "$file" = "$target" ] && echo "binary($name)" ;;
+          esac
+        done
+      done
+  } | grep -v -E '^test\(/(lib|main)::/\)$' | sort -u | paste -sd'|' - | sed 's#|# | #g'
 }
 VAULT_RUST_FILTER=$(vault_rust_filter)
 VAULT_JEST_COMMAND='VELOQ_VAULT=1 jest --findRelatedTests'

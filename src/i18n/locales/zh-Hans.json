@@ -2111,6 +2111,7 @@
     "description": "每个数值取你在此设置的值；没有则取运动设置中的值；再没有则取活动文件中最新的值。留空即使用后两者。",
     "cycling": "骑行",
     "running": "跑步",
+    "profile": "个人资料",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "阈值心率",
@@ -2119,9 +2120,9 @@
       "weightKg": "体重"
     },
     "source": {
-      "athlete": "你设置的：{{value}}",
-      "sportSettings": "来自运动设置：{{value}}",
-      "file": "来自活动文件：{{value}}"
+      "athlete": "你设置的",
+      "sportSettings": "来自运动设置",
+      "file": "来自活动文件"
     },
     "notSet": "未设置",
     "loadFailed": "无法读取这些数值。",
@@ -2602,8 +2603,6 @@
   },
   "wellness": {
     "dragToExplore": "拖动探索",
-    "lastDays_one": "最近 {{count}} 天",
-    "lastDays_other": "最近 {{count}} 天",
     "noTrendData": "无可用趋势数据",
     "restingHR": "静息心率",
     "sleep": "睡眠",
@@ -4099,6 +4098,7 @@
         "invalid": "请输入大于零的数字，或留空以使用活动文件。",
         "useFiles": "使用其他来源",
         "otherSport": "其他运动",
+        "profile": "个人资料",
         "sports": {
           "Ride": "骑行",
           "Run": "跑步"

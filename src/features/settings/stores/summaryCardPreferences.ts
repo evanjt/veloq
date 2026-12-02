@@ -64,8 +64,15 @@ const DEFAULT_SUMMARY_CARD: SummaryCardPreferences = {
   enabled: true,
   heroMetric: 'fitness',
   showSparkline: true,
-  supportingMetrics: ['fitness', 'ftp', 'weekHours', 'weight'],
+  supportingMetrics: ['ftp', 'weekHours', 'weight'],
 };
+
+// The hero's figure is the headline, and a second read of it can differ by a day.
+export function shownSupportingMetrics(
+  card: Pick<SummaryCardPreferences, 'heroMetric' | 'supportingMetrics'>
+): MetricId[] {
+  return card.supportingMetrics.filter((id) => id !== card.heroMetric);
+}
 
 interface DashboardPreferencesState {
   summaryCard: SummaryCardPreferences;

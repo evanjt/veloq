@@ -34,7 +34,7 @@
   "src/features/routes/components/RouteMapView.tsx": 1,
   "src/features/routes/components/SectionMapView.tsx": 1,
   "src/features/routes/components/SyncDebugSection.tsx": 1,
-  "src/features/routes/components/TodayBanner.tsx": 1,
+  "src/features/routes/components/TodayRows.tsx": 1,
   "src/features/routes/components/performance/RoutePerformanceSection.tsx": 1,
   "src/features/routes/components/preview/GroupingParamPanel.tsx": 1,
   "src/features/routes/components/preview/PreviewMapView.tsx": 1,

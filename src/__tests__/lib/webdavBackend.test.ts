@@ -6,7 +6,10 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { webdavBackend } from '@/features/settings/lib/autobackup/backends/webdavBackend';
+import {
+  testWebdavConnection,
+  webdavBackend,
+} from '@/features/settings/lib/autobackup/backends/webdavBackend';
 import { isBackupTransferError } from '@/features/settings/lib/autobackup/backends/errors';
 import type { BackupEntry } from '@/features/settings/lib/autobackup/backends/types';
 import {
@@ -412,6 +415,41 @@ describe('webdavBackend credentials', () => {
     expect(headers.Authorization).toBe(
       `Basic ${Buffer.from('athlete:pałac', 'utf8').toString('base64')}`
     );
+  });
+});
+
+describe('testWebdavConnection', () => {
+  it('tries the credentials given and not the stored ones, and stores nothing', async () => {
+    const fetchMock = routeFetch({
+      PROPFIND: () => response(207, propfind([])),
+    });
+
+    const outcome = await testWebdavConnection({
+      url: 'https://other.example/dav/',
+      username: 'keeper',
+      password: 'lighthouse',
+    });
+
+    expect(outcome).toEqual({ kind: 'ok' });
+    expect(fetchMock.mock.calls[0][0]).toContain('other.example');
+    const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(
+      `Basic ${Buffer.from('keeper:lighthouse', 'utf8').toString('base64')}`
+    );
+    expect(fetchMock.mock.calls).toHaveLength(1);
+  });
+
+  it('refuses a candidate address that is not http or https before any request', async () => {
+    const fetchMock = routeFetch({});
+
+    const outcome = await testWebdavConnection({
+      url: 'ftp://other.example/dav/',
+      username: 'keeper',
+      password: 'lighthouse',
+    });
+
+    expect(outcome).toEqual({ kind: 'urlProblem', problem: 'not-http' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

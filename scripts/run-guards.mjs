@@ -1549,7 +1549,7 @@ const GUARDS = [
     kind: 'style',
     paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
     cmd: node('lint-style-literals.mjs', '--class', 'badge'),
-    catches: 'a new hand-built badge with its own radius, padding and tint',
+    catches: 'a new hand-built badge or pill with its own radius, padding and tint',
   },
   {
     name: 'lint:style-theme-imports',

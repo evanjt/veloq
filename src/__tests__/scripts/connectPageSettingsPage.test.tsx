@@ -62,6 +62,10 @@ function answer(method: string) {
 }
 
 const THRESHOLDS = {
+  profile: [
+    { field: 'restingHr', value: null, source: null },
+    { field: 'weightKg', value: 70, source: 'sportSettings' },
+  ],
   sports: [
     {
       sport: 'Ride',
@@ -71,8 +75,6 @@ const THRESHOLDS = {
         { field: 'ftp', value: 240, source: 'file' },
         { field: 'thresholdHr', value: 165, source: 'sportSettings' },
         { field: 'maxHr', value: 190, source: 'athlete' },
-        { field: 'restingHr', value: null, source: null },
-        { field: 'weightKg', value: 70, source: 'sportSettings' },
       ],
     },
     {
@@ -83,8 +85,6 @@ const THRESHOLDS = {
         { field: 'ftp', value: null, source: null },
         { field: 'thresholdHr', value: 170, source: 'file' },
         { field: 'maxHr', value: 192, source: 'file' },
-        { field: 'restingHr', value: 48, source: 'file' },
-        { field: 'weightKg', value: null, source: null },
       ],
     },
   ],
@@ -199,7 +199,7 @@ describe('the settings page', () => {
       for (const raw of ['file', 'sportSettings', 'athlete']) expect(shown).not.toContain(raw);
       const ftp = root.root.findByProps({ id: 'threshold-Ride-ftp' });
       expect(ftp.props.value).toBe('240');
-      expect(root.root.findByProps({ id: 'threshold-Ride-restingHr' }).props.value).toBe('');
+      expect(root.root.findByProps({ id: 'threshold-profile-restingHr' }).props.value).toBe('');
       root.unmount();
     });
 
@@ -332,6 +332,26 @@ describe('the settings page', () => {
       root.unmount();
     });
 
+    it('shows a refused save under the control it came from, tied to it', async () => {
+      const { root } = await render('display-settings', (method) => {
+        if (method === 'settings.set') throw new Error('the phone refused');
+        return answer(method);
+      });
+      await act(async () => {
+        root.root.findByProps({ id: 'setting-veloq-unit-preference' }).props.onChange('imperial');
+      });
+      await settle();
+      const select = host(root, 'select', 'setting-veloq-unit-preference');
+      const row = ancestors(select).find((node) => node.type === 'li');
+      const alerts = row!.findAll((node) => node.props.role === 'alert');
+      expect(alerts.length).toBeGreaterThan(0);
+      expect(leaves(root.toJSON())).toContain('the phone refused');
+      const alertId = alerts.find((node) => typeof node.props.id === 'string')!.props.id;
+      expect(String(select.props['aria-describedby'])).toContain(alertId);
+      expect(root.root.findAll((node) => node.props.role === 'alert')).toHaveLength(alerts.length);
+      root.unmount();
+    });
+
     it('keeps a setting the page cannot offer choices for read-only', async () => {
       const { phone, root } = await render('display-settings');
       expect(root.root.findAllByProps({ id: 'setting-veloq-language-preference' })).toHaveLength(0);
@@ -375,6 +395,47 @@ describe('the settings layout', () => {
     expect(links).toHaveLength(0);
     expect(root.root.findAllByProps({ id: 'settings-phone-only' })).toHaveLength(1);
     expect(leaves(root.toJSON())).toContain('connectPage.settings.phoneOnlyLine');
+    root.unmount();
+  });
+
+  it('titles the chosen pane as a second-level heading and keeps headings out of the navigation', async () => {
+    const { root } = await render('display-settings');
+    const title = host(root, 'h2', 'settings-title');
+    expect(title.children).toContain('connectPage.settings.rows.display');
+    const nav = host(root, 'nav', 'settings-list');
+    const headings = nav.findAll(
+      (node) => typeof node.type === 'string' && /^h[1-6]$/.test(node.type)
+    );
+    expect(headings).toHaveLength(0);
+    const groups = nav.findAll((node) => node.props.role === 'group');
+    expect(groups).toHaveLength(4);
+    for (const group of groups) {
+      expect(host(root, 'div', group.props['aria-labelledby'])).toBeTruthy();
+    }
+    root.unmount();
+  });
+
+  it('lays the hub landing under one title, with the note beneath it and the profile and status as cards', async () => {
+    const { root } = await render(null);
+    host(root, 'h2', 'settings-title');
+    const shown = leaves(root.toJSON());
+    expect(shown.indexOf('connectPage.settings.paneNote')).toBeGreaterThan(-1);
+    expect(shown.indexOf('connectPage.settings.paneNote')).toBeLessThan(
+      shown.indexOf('connectPage.settings.profile')
+    );
+    expect(
+      root.root.findAll(
+        (node) =>
+          node.type === 'section' && node.props['aria-label'] === 'connectPage.settings.profile'
+      )
+    ).toHaveLength(1);
+    expect(
+      root.root.findAll(
+        (node) =>
+          node.type === 'section' &&
+          node.props['aria-label'] === 'connectPage.settings.libraryStatus'
+      )
+    ).toHaveLength(1);
     root.unmount();
   });
 });

@@ -57,6 +57,7 @@ beforeEach(async () => {
   delete mockParams.request;
   await AsyncStorage.clear();
   useRecordingPreferences.setState({
+    recordedActivityTypes: [],
     dataFields: {
       gps: ['speed', 'distance', 'heartrate', 'power'],
       indoor: ['heartrate', 'power', 'cadence', 'timer'],
@@ -164,9 +165,52 @@ describe('recording settings tile order', () => {
     });
   });
 
+  it('lists the tiles of the sport last recorded in a mode when no layout is stored', async () => {
+    useRecordingPreferences.setState({
+      dataFields: {},
+      recordedActivityTypes: ['Run'],
+    });
+    const view = await render(<RecordingDataFieldsScreen />);
+    ['pace', 'distance', 'heartrate', 'movingTime'].forEach((field, index) => {
+      const row = view.getByTestId(`settings-tile-gps-${index}`);
+      expect(within(row).getByText(`recording.fields.${field}`)).toBeTruthy();
+    });
+  });
+
+  it("stores a toggled field on a runner's layout, not the ride default", async () => {
+    useRecordingPreferences.setState({
+      dataFields: {},
+      recordedActivityTypes: ['Run'],
+    });
+    const view = await render(<RecordingDataFieldsScreen />);
+    void fireEvent.press(view.getByTestId('settings-field-gps-cadence'));
+    const runLayout = ['pace', 'distance', 'heartrate', 'movingTime', 'cadence'];
+    await waitFor(() =>
+      expect(useRecordingPreferences.getState().dataFields.gps).toEqual(runLayout)
+    );
+    expect(await storedFields('gps')).toEqual(runLayout);
+  });
+
+  it("stores an edited tile on a runner's layout, not the ride default", async () => {
+    useRecordingPreferences.setState({
+      dataFields: {},
+      recordedActivityTypes: ['Run'],
+    });
+    const view = await render(<RecordingDataFieldsScreen />);
+    void fireEvent.press(view.getByTestId('settings-tile-gps-3'));
+    await answerSheet(mockPush, mockParams, 'cadence');
+    const runLayout = ['pace', 'distance', 'heartrate', 'cadence'];
+    await waitFor(() =>
+      expect(useRecordingPreferences.getState().dataFields.gps).toEqual(runLayout)
+    );
+    expect(await storedFields('gps')).toEqual(runLayout);
+  });
+
   it('stops adding fields at the cap and says how many are chosen', async () => {
     useRecordingPreferences.setState({
-      dataFields: { gps: ['speed', 'distance', 'heartrate', 'power', 'cadence', 'timer'] },
+      dataFields: {
+        gps: ['speed', 'distance', 'heartrate', 'power', 'cadence', 'timer'],
+      },
     });
     const view = await render(<RecordingDataFieldsScreen />);
     expect(view.getByTestId('settings-field-count-gps')).toBeTruthy();

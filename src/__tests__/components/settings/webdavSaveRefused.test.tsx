@@ -1,6 +1,6 @@
 /**
  * Scenario: the device refuses to store the WebDAV credentials, after a
- * Nextcloud QR scan or when a field loses focus.
+ * Nextcloud QR scan or when Done is pressed on a filled-in form.
  *
  * Expected behaviour: the form says the details were not saved, rather than
  * showing filled fields over nothing stored, and the backend list is not told
@@ -60,13 +60,13 @@ it('shows the refusal after a QR scan', async () => {
   expect(onConfigChange).not.toHaveBeenCalled();
 });
 
-it('shows the refusal when a field loses focus', async () => {
+it('shows the refusal when Done is pressed on the filled-in form', async () => {
   const onConfigChange = jest.fn();
   await render(<WebdavConfigForm onConfigChange={onConfigChange} onRemoved={jest.fn()} />);
   await fireEvent.changeText(screen.getByTestId('backup-webdav-url'), 'https://x.example/dav/');
   await fireEvent.changeText(screen.getByTestId('backup-webdav-username'), 'keeper');
   await fireEvent.changeText(screen.getByTestId('backup-webdav-password'), 'lighthouse');
-  await fireEvent(screen.getByTestId('backup-webdav-password'), 'blur');
+  await fireEvent.press(screen.getByTestId('backup-webdav-done'));
 
   expect(mockSave).toHaveBeenCalledTimes(1);
   expect(await screen.findByText('backup.webdavSaveFailed')).toBeTruthy();

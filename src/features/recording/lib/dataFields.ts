@@ -76,6 +76,17 @@ export function chosenLayouts(
   return chosen;
 }
 
+/**
+ * The sport a mode's layout is edited against: the athlete's latest recording in
+ * that mode. Null when the athlete has never recorded one, so the mode default shows.
+ */
+export function latestSportInMode(
+  mode: string,
+  recorded: readonly ActivityType[]
+): ActivityType | null {
+  return recorded.find((sport) => getRecordingMode(sport) === mode) ?? null;
+}
+
 /** A layout trimmed to the cap. */
 export function capFields(fields: DataFieldType[]): DataFieldType[] {
   return fields.length > MAX_DATA_FIELDS ? fields.slice(0, MAX_DATA_FIELDS) : fields;

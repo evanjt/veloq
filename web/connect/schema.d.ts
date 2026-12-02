@@ -9274,6 +9274,11 @@ export type FfiThresholdSource = 'athlete' | 'sportSettings' | 'file';
  * What the thresholds settings screen shows.
  */
 export type FfiThresholdsScreenData = {
+  /**
+   * The athlete's own figures, resting heart rate and weight, which hold
+   * for every sport.
+   */
+  profile: FfiThresholdFigure[];
   sports: FfiSportThresholds[];
   /**
    * The upper edge of each heart rate zone, as a percent of maximum heart

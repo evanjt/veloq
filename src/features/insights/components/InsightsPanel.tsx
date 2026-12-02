@@ -4,23 +4,17 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import { TodayBanner } from '@/features/routes';
+import { TodayRows } from '@/features/routes';
 import { InsightListCard } from './InsightListCard';
 import { InsightDebugPanel } from './InsightDebugPanel';
-import {
-  EmptyState,
-  ErrorState,
-  ExplanationCard,
-  useScrollEndInset,
-  PressTarget,
-} from '@/shared/ui';
+import { EmptyState, ErrorState, useScrollEndInset, PressTarget } from '@/shared/ui';
+import { Card } from '@/shared/ui/Card';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { formatRelativeDate } from '@/shared/format/format';
 import { colors, darkColors, spacing, layout, typography } from '@/theme';
 import type { Insight, TodayForm } from '@/types';
 import { CONFIRM_HOLD_MS } from '@/shared/ui/holdDurations';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
-import { insightsExplanation } from '../lib/aboutCopy';
 
 interface InsightsPanelProps {
   insights: Insight[];
@@ -48,6 +42,8 @@ interface InsightsPanelProps {
   onRefresh?: (() => unknown) | undefined;
   /** A refresh or the sync it asked for is running */
   refreshing?: boolean | undefined;
+  /** Shown at the foot of the list while routes and sections are off, with the way back on */
+  routesNotice?: React.ReactNode;
 }
 
 export const InsightsPanel = React.memo(function InsightsPanel({
@@ -60,6 +56,7 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   onInsightOpened,
   onRefresh,
   refreshing = false,
+  routesNotice,
 }: InsightsPanelProps) {
   const { isDark } = useTheme();
   const scrollEndInset = useScrollEndInset();
@@ -101,49 +98,55 @@ export const InsightsPanel = React.memo(function InsightsPanel({
           ) : undefined
         }
       >
-        {__DEV__ ? (
-          <PressTarget
-            accessibilityRole="button"
-            accessibilityLabel={t('insights.title')}
-            onLongPress={handleLongPress}
-            delayLongPress={CONFIRM_HOLD_MS}
-          >
-            <TodayBanner form={form} />
-          </PressTarget>
-        ) : (
-          <TodayBanner form={form} />
-        )}
-        {insights.length > 0 ? (
-          <View style={styles.cardList} testID="insights-card-list">
-            {insights.map((insight) => (
-              <InsightListCard key={insight.id} insight={insight} onPress={handleInsightPress} />
-            ))}
-          </View>
-        ) : failed && onRetry ? (
-          <View testID="insights-failed">
-            <ErrorState error={undefined} fallbackKey="insights.couldNotBuild" onRetry={onRetry} />
-          </View>
-        ) : (
-          <EmptyState
-            variant="compact"
-            testID="insights-empty"
-            icon="lightbulb-outline"
-            title={t('insights.noInsights')}
-            description={t('insights.noInsightsHint')}
-          />
-        )}
-        {hrvWithheldSince ? (
-          <Text
-            style={[styles.staleWellness, isDark && styles.secondaryDark]}
-            testID="insights-stale-wellness"
-          >
-            {t('insights.wellnessFromLastSync', {
-              date: formatRelativeDate(hrvWithheldSince),
-            })}
-          </Text>
-        ) : null}
-        <View style={styles.explanation} testID="insights-explanation">
-          <ExplanationCard {...insightsExplanation(t)} />
+        <View style={styles.list}>
+          {__DEV__ ? (
+            <PressTarget
+              accessibilityRole="button"
+              accessibilityLabel={t('insights.title')}
+              onLongPress={handleLongPress}
+              delayLongPress={CONFIRM_HOLD_MS}
+            >
+              <TodayRows form={form} />
+            </PressTarget>
+          ) : (
+            <TodayRows form={form} />
+          )}
+          {hrvWithheldSince ? (
+            <Card variant="raised" padding="sm" testID="insights-stale-row">
+              <Text
+                style={[styles.staleWellness, isDark && styles.secondaryDark]}
+                testID="insights-stale-wellness"
+              >
+                {t('insights.wellnessFromLastSync', {
+                  date: formatRelativeDate(hrvWithheldSince),
+                })}
+              </Text>
+            </Card>
+          ) : null}
+          {insights.length > 0 ? (
+            <View style={styles.cardList} testID="insights-card-list">
+              {insights.map((insight) => (
+                <InsightListCard key={insight.id} insight={insight} onPress={handleInsightPress} />
+              ))}
+            </View>
+          ) : failed && onRetry ? (
+            <View testID="insights-failed">
+              <ErrorState
+                error={undefined}
+                fallbackKey="insights.couldNotBuild"
+                onRetry={onRetry}
+              />
+            </View>
+          ) : (
+            <EmptyState
+              variant="compact"
+              testID="insights-empty"
+              icon="lightbulb-outline"
+              title={t('insights.noInsights')}
+              description={t('insights.noInsightsHint')}
+            />
+          )}
+          {routesNotice}
         </View>
       </ScrollView>
       <InsightDebugPanel visible={debugOpen} onClose={() => setDebugOpen(false)} />
@@ -156,13 +159,12 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     marginBottom: spacing.xs,
   },
-  explanation: {
-    paddingTop: spacing.md,
-    paddingHorizontal: spacing.md,
-  },
-  cardList: {
+  list: {
     paddingTop: spacing.sm,
     paddingHorizontal: spacing.md,
+    gap: spacing.xxs,
+  },
+  cardList: {
     gap: spacing.xxs,
   },
   secondaryDark: {
@@ -171,8 +173,5 @@ const styles = StyleSheet.create({
   staleWellness: {
     ...typography.caption,
     color: colors.textSecondary,
-    textAlign: 'center',
-    paddingTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
   },
 });

@@ -31,22 +31,23 @@ const ACTIVITY_TABS: readonly ActivityTab[] = [
   'sections',
 ];
 
-/** The tab a card opens on: the one its link names, else Charts. */
-function initialActivityTab(tab: string | undefined): ActivityTab {
-  return ACTIVITY_TABS.includes(tab as ActivityTab) ? (tab as ActivityTab) : 'charts';
+/**
+ * The tab a card opens on when the reader has not chosen one: the one its link names, else
+ * Exercises for a strength session, else Charts.
+ */
+export function initialActivityTab(tab: string | undefined, isStrength: boolean): ActivityTab {
+  if (ACTIVITY_TABS.includes(tab as ActivityTab)) return tab as ActivityTab;
+  return isStrength ? 'exercises' : 'charts';
 }
 
 /**
- * The tab the card at `index` in its host's stack mounts on: the one it last wrote, since a stop
- * move presents the sheet again and mounts the card afresh, else the one its link names.
+ * The tab the card at `index` in its host's stack last showed, or undefined when it has shown none.
+ * A stop move presents the sheet again and mounts the card afresh, so this is what gives the tab
+ * back.
  */
-export function mountedActivityTab(
-  hostKey: string,
-  index: number,
-  tab: string | undefined
-): ActivityTab {
+export function keptActivityTab(hostKey: string, index: number): ActivityTab | undefined {
   const kept = useMapSheetHosts.getState().hosts[hostKey]?.cards[index]?.state[ACTIVE_TAB];
-  return initialActivityTab(typeof kept === 'string' ? kept : tab);
+  return ACTIVITY_TABS.includes(kept as ActivityTab) ? (kept as ActivityTab) : undefined;
 }
 
 interface ActivityCardWriter {

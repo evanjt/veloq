@@ -50,6 +50,7 @@ import {
   useSectionRescan,
   usePreviewCentres,
   usePreviewCurrentSections,
+  usePreviewLeaveGuard,
   PreviewCentrePicker,
   PreviewDiffStrip,
   PreviewMapView,
@@ -73,8 +74,7 @@ import { attemptEngineRead } from '@/shared/native/engineError';
 import type { PreviewCentre, PreviewParams, PreviewSection } from 'veloqrs';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { goBack, navigateTo } from '@/shared/app/navigation';
-import { chooseAction, confirmAction, inform } from '@/shared/ui/dialog';
-import { useBackIntercept } from '@/shared/app/useBackIntercept';
+import { confirmAction, inform } from '@/shared/ui/dialog';
 import { FitText } from '@/shared/ui/FitText';
 
 const PARAM_KEYS = [
@@ -347,32 +347,12 @@ function DetectionPreviewScreenContent() {
   }, [running, cancel]);
 
   // Back, the back gesture and Android back all arrive here while the values
-  // differ from the saved ones. Keep and Discard have already decided, so
-  // their own exit goes through unasked.
-  useBackIntercept(changed, (carryOut) => {
-    if (decided.current) {
-      carryOut();
-      return;
-    }
-    const save = {
-      label: t('common.save'),
-      onPress: () => applyConfig(params, carryOut),
-    };
-    const discard = {
-      label: t('common.discard'),
-      destructive: true,
-      onPress: () => {
-        decided.current = true;
-        carryOut();
-      },
-    };
-    chooseAction({
-      title: t('settings.previewLeaveTitle'),
-      message: t('settings.previewLeaveMessage'),
-      actions: migrating ? [discard] : [discard, save],
-      cancelLabel: t('common.keepEditing'),
-    });
-  });
+  // differ from the saved ones.
+  usePreviewLeaveGuard(
+    changed,
+    decided,
+    migrating ? null : (carryOut) => applyConfig(params, carryOut)
+  );
 
   // Leaving by any route cancels a run in flight. The Discard button did this
   // and the header back button did not, and neither did the swipe-back, so a

@@ -8,7 +8,7 @@
  * through the JS bridge to avoid overwhelming React re-renders.
  */
 
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, runOnJS } from 'react-native-reanimated';
@@ -172,6 +172,7 @@ export function SectionTrimOverlay({
   const palette = themePalette(isDark);
   const primary = themedStyles(primaryStyles, isDark);
   const trackWidthSV = useSharedValue(0);
+  const [trackWidth, setTrackWidth] = useState(0);
 
   const maxIndex = Math.max(pointCount - 1, 1);
 
@@ -198,7 +199,9 @@ export function SectionTrimOverlay({
 
   const onTrackLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      trackWidthSV.value = e.nativeEvent.layout.width;
+      const width = e.nativeEvent.layout.width;
+      trackWidthSV.value = width;
+      setTrackWidth(width);
     },
     [trackWidthSV]
   );
@@ -227,7 +230,10 @@ export function SectionTrimOverlay({
   const endChangeOnJS = useGestureCallback(onEndChange);
 
   // ── Step button handlers (JS thread - immediate) ──
-  const minGap = useMemo(() => trimMinGap(maxIndex), [maxIndex]);
+  const minGap = useMemo(
+    () => trimMinGap(maxIndex, trackWidth, HANDLE_SIZE),
+    [maxIndex, trackWidth]
+  );
   const minGapFrac = minGap / maxIndex;
   const stepped = (bound: TrimBound, delta: number) =>
     stepTrimBound(startIndex, endIndex, maxIndex, bound, delta, minGap);
@@ -426,7 +432,7 @@ export function SectionTrimOverlay({
       </View>
 
       {/* Full-width slider - handles + track driven by SharedValues (60fps) */}
-      <View style={styles.sliderContainer} onLayout={onTrackLayout}>
+      <View testID="section-trim-track" style={styles.sliderContainer} onLayout={onTrackLayout}>
         <View style={[styles.trackBackground, isDark && styles.trackBackgroundDark]} />
         {hasWindowMarkers ? (
           <View

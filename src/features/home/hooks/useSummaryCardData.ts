@@ -5,7 +5,11 @@ import { useStableBy } from '@/shared/app/useStableBy';
 import { useWellnessGeneration } from '@/features/wellness';
 import type { FormZone } from '@/features/fitness';
 import { summaryFormZoneColor, summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
-import { useDashboardPreferences, type MetricId } from '@/features/settings';
+import {
+  shownSupportingMetrics,
+  useDashboardPreferences,
+  type MetricId,
+} from '@/features/settings';
 import { summaryCardTarget } from '@/features/home/lib/summaryCardTargets';
 import { paceUnitLabel, swimPaceUnitLabel, formatDurationHuman } from '@/shared/format/format';
 import { spokenDuration, spokenPace, spokenSwimPace, type PaceParts } from '@/shared/format/spoken';
@@ -561,7 +565,7 @@ export function useSummaryCardData(
   // Build supporting metrics array from preferences
   const supportingMetrics = useMemo(() => {
     // Filter out weight when no data is available
-    const metricIds = summaryCard.supportingMetrics
+    const metricIds = shownSupportingMetrics(summaryCard)
       .filter((id: MetricId) => id !== 'weight' || quickStats.weight !== null)
       .slice(0, 4);
     return metricIds.map((metricId: MetricId): SupportingMetric => {
@@ -661,7 +665,7 @@ export function useSummaryCardData(
         }
       }
     }
-  }, [summaryCard.supportingMetrics, quickStats, formattedWeight, isMetric, t, describe, spokenOf]);
+  }, [summaryCard, quickStats, formattedWeight, isMetric, t, describe, spokenOf]);
 
   // Stabilize references to prevent downstream re-renders when values are unchanged
   const stableHeroData = useStableValue(

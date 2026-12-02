@@ -2111,6 +2111,7 @@
     "description": "Jeder Wert ist der hier eingetragene, sonst der aus den Sporteinstellungen, sonst der neueste aus den Aktivitätsdateien. Ein leeres Feld verwendet die beiden letzten.",
     "cycling": "Radfahren",
     "running": "Laufen",
+    "profile": "Profil",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "Schwellenherzfrequenz",
@@ -2119,9 +2120,9 @@
       "weightKg": "Gewicht"
     },
     "source": {
-      "athlete": "Von dir festgelegt: {{value}}",
-      "sportSettings": "Aus den Sporteinstellungen: {{value}}",
-      "file": "Aus den Aktivitätsdateien: {{value}}"
+      "athlete": "Von dir festgelegt",
+      "sportSettings": "Aus den Sporteinstellungen",
+      "file": "Aus den Aktivitätsdateien"
     },
     "notSet": "Nicht festgelegt",
     "loadFailed": "Die Werte konnten nicht gelesen werden.",
@@ -2602,8 +2603,6 @@
   },
   "wellness": {
     "dragToExplore": "Ziehen zum Erkunden",
-    "lastDays_one": "Letzter {{count}} Tag",
-    "lastDays_other": "Letzte {{count}} Tage",
     "noTrendData": "Keine Trenddaten verfügbar",
     "restingHR": "Ruhe-HF",
     "sleep": "Schlaf",
@@ -4099,6 +4098,7 @@
         "invalid": "Gib eine Zahl größer als null ein, oder lass das Feld leer, um die Aktivitätsdateien zu verwenden.",
         "useFiles": "Andere Quelle verwenden",
         "otherSport": "Andere Sportart",
+        "profile": "Profil",
         "sports": {
           "Ride": "Radfahren",
           "Run": "Laufen"

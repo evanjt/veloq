@@ -17,7 +17,7 @@ import { I18nManager, View } from 'react-native';
 import { isolateNumeric } from '@/shared/format/format';
 import { ActivityStreams } from '@/features/activity/components/ActivityStreams';
 import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
@@ -139,7 +139,7 @@ describe('the TSB figure under a right-to-left layout', () => {
   it('keeps a negative balance signed', async () => {
     await withRtl(async () => {
       const tree = await render(
-        <TodayBanner form={{ zone: 'optimal', text: '-12', asPercent: false }} />
+        <TodayRows form={{ zone: 'optimal', text: '-12', asPercent: false }} />
       );
       expect(tree.getByText(new RegExp(`${FSI}-12${PDI}`))).toBeTruthy();
     });

@@ -240,11 +240,26 @@ describe('form as the engine states it for the athlete', () => {
   });
 });
 
+describe('the hero metric in the supporting row', () => {
+  it('is left out, so the card prints the hero figure once', async () => {
+    useDashboardPreferences.setState({
+      summaryCard: { ...DEFAULTS, heroMetric: 'fitness', supportingMetrics: ['fitness', 'ftp'] },
+    });
+    const { result } = await renderHook(() => useSummaryCardData());
+    const tree = await renderCard(result.current);
+
+    expect(result.current.supportingMetrics.map((metric) => metric.id)).toEqual(['ftp']);
+    expect(tree.queryByTestId('summary-card-metric-1')).toBeNull();
+  });
+});
+
 describe('a tap on a supporting metric', () => {
   const EVERY: MetricId[] = ['fitness', 'ftp', 'weekHours', 'weekCount'];
 
   it.each(EVERY)('opens the chart %s summarises', async (metric) => {
-    useDashboardPreferences.setState({ summaryCard: { ...DEFAULTS, supportingMetrics: [metric] } });
+    useDashboardPreferences.setState({
+      summaryCard: { ...DEFAULTS, heroMetric: 'hrv', supportingMetrics: [metric] },
+    });
     const { result } = await renderHook(() => useSummaryCardData());
     const tree = await renderCard({ supportingMetrics: result.current.supportingMetrics });
 

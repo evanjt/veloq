@@ -19,7 +19,6 @@ import {
   spacing,
   themedStyles,
   typography,
-  verdictColor,
 } from '@/theme';
 import type {
   MonthTotals,
@@ -28,7 +27,7 @@ import type {
   SummaryStat,
   TrainingCardsRead,
 } from '@/features/stats/hooks/useEngineStats';
-import { ErrorState, ToggleButton, CardHeader, EmptyState } from '@/shared/ui';
+import { ChangeChip, ErrorState, ToggleButton, CardHeader, EmptyState } from '@/shared/ui';
 import { seasonChange } from '@/features/stats/lib/periodWindows';
 import { seasonColours } from '@/features/stats/lib/seasonColours';
 import { useWindowCoverage } from '@/shared/native/useRangeCoverage';
@@ -514,11 +513,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
                 </Text>
               </View>
               {monthChange ? (
-                <Text
-                  style={[styles.tooltipDiff, { color: verdictColor(monthChange.rung, isDark) }]}
-                >
-                  {monthChange.text}
-                </Text>
+                <ChangeChip text={monthChange.text} trend={monthChange.trend} isDark={isDark} />
               ) : null}
             </View>
           </>
@@ -548,11 +543,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
             </View>
             {totalChange ? (
               <View style={styles.summaryItem}>
-                <Text
-                  style={[styles.summaryValue, { color: verdictColor(totalChange.rung, isDark) }]}
-                >
-                  {totalChange.text}
-                </Text>
+                <ChangeChip text={totalChange.text} trend={totalChange.trend} isDark={isDark} />
               </View>
             ) : null}
           </>
@@ -676,9 +667,6 @@ const makeStyles = (palette: Palette) =>
     tooltipValue: {
       ...typography.bodySmallBold,
       color: colors.textPrimary,
-    },
-    tooltipDiff: {
-      ...typography.pillValue,
     },
     plotRow: {
       flexDirection: 'row',

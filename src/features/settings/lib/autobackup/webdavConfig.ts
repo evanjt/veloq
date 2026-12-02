@@ -53,9 +53,13 @@ export function getWebdavConfig(): WebdavConfig | null {
   return _webdavCache;
 }
 
-/** The stored config's address problem, so a backend never sends to one. */
-export function webdavConfigProblem(): WebdavUrlProblem | null {
-  const config = _webdavCache;
+/**
+ * The address problem of the stored config, or of the config given, so a backend
+ * never sends to one.
+ */
+export function webdavConfigProblem(
+  config: WebdavConfig | null = _webdavCache
+): WebdavUrlProblem | null {
   if (!config) return 'empty';
   return webdavUrlProblem(config.url);
 }

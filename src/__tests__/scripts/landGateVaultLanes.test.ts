@@ -35,6 +35,27 @@ function fixture(): { root: string; base: string } {
   write(root, `${ENGINE}/src/lib.rs`, 'pub fn one() {}\n');
   write(root, `${ENGINE}/src/routes/mod.rs`, 'pub fn route() {}\n');
   write(root, `${ENGINE}/tests/journal_mode.rs`, 'fn t() {}\n');
+  write(root, `${ENGINE}/tests/helper_only.rs`, 'fn t() {}\n');
+  write(root, `${ENGINE}/tests/grouped/main.rs`, 'mod part;\n');
+  write(root, `${ENGINE}/tests/grouped/part.rs`, 'fn t() {}\n');
+  write(
+    root,
+    `${ENGINE}/Cargo.toml`,
+    [
+      '[package]',
+      'name = "veloqrs"',
+      'autotests = false',
+      '',
+      '[[test]]',
+      'name = "journal_mode"',
+      'path = "tests/journal_mode.rs"',
+      '',
+      '[[test]]',
+      'name = "grouped"',
+      'path = "tests/grouped/main.rs"',
+      '',
+    ].join('\n')
+  );
   write(root, 'src/feature.ts', 'export const feature = 1;\n');
   write(root, 'README.txt', 'one\n');
   runGit(['init', '-q', '-b', 'main'], root);
@@ -79,6 +100,27 @@ describe('the landing gate plans the vault lanes a landing touches', () => {
     expect(command).toContain('--features synthetic,vault');
     expect(command).toContain('test(/routes::/)');
     expect(command).toContain('binary(journal_mode)');
+  });
+
+  it('names no binary for a changed test file that Cargo registers no target for', () => {
+    const { root, base } = fixture();
+    write(root, `${ENGINE}/tests/helper_only.rs`, 'fn t() {}\nfn u() {}\n');
+
+    const lanes = plan(root, base, '--list-lanes');
+
+    expect(lanes.filter((lane) => lane.startsWith('vault-rust'))).toEqual([]);
+  });
+
+  it('names the target that owns a changed file inside a test directory', () => {
+    const { root, base } = fixture();
+    write(root, `${ENGINE}/tests/grouped/part.rs`, 'fn t() {}\nfn u() {}\n');
+    write(root, `${ENGINE}/tests/helper_only.rs`, 'fn t() {}\nfn u() {}\n');
+
+    const command = plan(root, base, '--list-lanes').find((lane) =>
+      lane.startsWith('vault-rust: ')
+    );
+
+    expect(command).toContain("-E 'binary(grouped)'");
   });
 
   it('plans no vault lane when neither source nor engine changes', () => {

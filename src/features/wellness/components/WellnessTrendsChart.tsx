@@ -744,15 +744,6 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           </View>
         </GestureDetector>
       </ChartSurface>
-
-      {/* The period drawn and the smoothing the lines carry, named once under the rows */}
-      <Text
-        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-        style={styles.periodLabel}
-        testID="wellness-period-label"
-      >
-        {`${t('wellness.lastDays', { count: data.length })} · ${smoothingDescription}`}
-      </Text>
     </View>
   );
 });
@@ -832,11 +823,5 @@ const makeStyles = (palette: Palette) =>
       ...typography.caption,
       color: palette.textSecondary,
       marginTop: spacing.xxs,
-    },
-    periodLabel: {
-      ...typography.caption,
-      color: palette.textSecondary,
-      textAlign: 'center',
-      marginTop: spacing.sm,
     },
   });

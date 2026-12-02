@@ -2162,6 +2162,7 @@
     "description": "Cada valor é o definido aqui; se não houver, o das definições do desporto; se não houver, o mais recente dos ficheiros de atividade. Um campo vazio usa estes dois últimos.",
     "cycling": "Ciclismo",
     "running": "Corrida",
+    "profile": "Perfil",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "Frequência cardíaca limiar",
@@ -2170,9 +2171,9 @@
       "weightKg": "Peso"
     },
     "source": {
-      "athlete": "Definido por si: {{value}}",
-      "sportSettings": "Das definições do desporto: {{value}}",
-      "file": "Dos ficheiros de atividade: {{value}}"
+      "athlete": "Definido por si",
+      "sportSettings": "Das definições do desporto",
+      "file": "Dos ficheiros de atividade"
     },
     "notSet": "Não definido",
     "loadFailed": "Não foi possível ler os valores.",
@@ -2654,9 +2655,6 @@
   },
   "wellness": {
     "dragToExplore": "Arraste para explorar",
-    "lastDays_one": "Último {{count}} dia",
-    "lastDays_many": "Últimos {{count}} de dias",
-    "lastDays_other": "Últimos {{count}} dias",
     "noTrendData": "Sem dados de tendência disponíveis",
     "restingHR": "FC em repouso",
     "sleep": "Sono",
@@ -4176,6 +4174,7 @@
         "invalid": "Introduza um número superior a zero, ou deixe a célula em branco para usar os ficheiros de atividade.",
         "useFiles": "Usar outra origem",
         "otherSport": "Outro desporto",
+        "profile": "Perfil",
         "sports": {
           "Ride": "Ciclismo",
           "Run": "Corrida"

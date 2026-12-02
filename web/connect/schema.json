@@ -18946,6 +18946,13 @@
     "FfiThresholdsScreenData": {
       "type": "object",
       "properties": {
+        "profile": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiThresholdFigure"
+          },
+          "description": "The athlete's own figures, resting heart rate and weight, which hold\nfor every sport."
+        },
         "sports": {
           "type": "array",
           "items": {
@@ -18962,6 +18969,7 @@
         }
       },
       "required": [
+        "profile",
         "sports",
         "hrZoneDefaultPercents"
       ],

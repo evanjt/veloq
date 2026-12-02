@@ -27,7 +27,16 @@ const t = ((key: string) => key) as unknown as Parameters<typeof aboutInsightsBo
 
 describe('the About Insights body', () => {
   it('explains the ranking on the tab that is ranked', () => {
-    expect(aboutInsightsBody(t, 'insights')).toBe('insights.aboutBody\n\ninsights.aboutRanking');
+    expect(aboutInsightsBody(t, 'insights').split('\n\n').slice(0, 2)).toEqual([
+      'insights.aboutBody',
+      'insights.aboutRanking',
+    ]);
+  });
+
+  it('names each kind of card on the tab that is ranked, after the ranking', () => {
+    expect(aboutInsightsBody(t, 'insights')).toContain(
+      'insights.explanation.kinds.week.label: insights.explanation.kinds.week.text'
+    );
   });
 
   it.each(['strength', 'routes', 'sections'] as const)(

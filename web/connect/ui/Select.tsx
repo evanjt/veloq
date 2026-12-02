@@ -15,6 +15,8 @@ export function Select(props: {
   disabled?: boolean;
   /** The label in a column to the left of the control, for a settings form. */
   beside?: boolean;
+  /** The reason the last change was refused, shown under the control and read as an alert. */
+  error?: string | null;
 }) {
   return (
     <NativeSelect
@@ -25,6 +27,8 @@ export function Select(props: {
       data={props.options.map((option) => ({ value: option.value, label: option.label }))}
       value={props.value}
       {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
+      error={props.error || undefined}
+      errorProps={{ role: 'alert' }}
       onChange={(event) => props.onChange(event.currentTarget.value)}
     />
   );

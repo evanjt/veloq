@@ -5,7 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { colors, darkColors, spacing } from '@/theme';
 import { navigateTo } from '@/shared/app/navigation';
-import { fieldsForMode, MAX_DATA_FIELDS, useRecordingPreferences } from '@/features/recording';
+import {
+  fieldsForMode,
+  latestSportInMode,
+  MAX_DATA_FIELDS,
+  useRecordingPreferences,
+} from '@/features/recording';
 import { useSensorStore } from '@/features/sensors';
 import { SettingsNavRow } from '@/features/settings';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
@@ -20,6 +25,7 @@ function RecordingSettingsScreenContent() {
 
   const pairedSensorCount = useSensorStore((s) => s.knownSensors.length);
   const dataFields = useRecordingPreferences((s) => s.dataFields);
+  const recordedActivityTypes = useRecordingPreferences((s) => s.recordedActivityTypes);
   const gpsAccuracyMode = useRecordingPreferences((s) => s.gpsAccuracyMode);
   const keepAwakeEnabled = useRecordingPreferences((s) => s.keepAwakeEnabled);
   const autoPauseEnabled = useRecordingPreferences((s) => s.autoPauseEnabled);
@@ -33,8 +39,9 @@ function RecordingSettingsScreenContent() {
     pairedSensorCount > 0
       ? t('sensors.pairedCount', { count: pairedSensorCount })
       : t('sensors.nonePairedShort');
+  const gpsSport = latestSportInMode('gps', recordedActivityTypes);
   const fieldsSummary = t('recording.fieldsSelected', {
-    selected: fieldsForMode(dataFields, 'gps').length,
+    selected: fieldsForMode(dataFields, 'gps', gpsSport).length,
     max: MAX_DATA_FIELDS,
   });
   const gpsSummary = `${t(`recording.gpsModes.${gpsAccuracyMode}`)}, ${t('recording.keepAwake')} ${

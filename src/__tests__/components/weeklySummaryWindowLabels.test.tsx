@@ -148,6 +148,18 @@ describe('WeeklySummary calendar windows', () => {
     }
   );
 
+  vaultIt('prints the week once, in its title, with no subtitle repeating it', async () => {
+    const view = await render(
+      <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
+      { wrapper }
+    );
+
+    await waitFor(() =>
+      expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(/\(15–21 Jun\)$/)
+    );
+    expect(view.queryByTestId('weekly-summary-header-subtitle')).toBeNull();
+  });
+
   it('names the week in the app language, day first in en-AU', async () => {
     await changeLanguage('en-AU');
     try {

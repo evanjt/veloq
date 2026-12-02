@@ -14,7 +14,7 @@ import { render, renderHook } from '@testing-library/react-native';
 import { initialiseI18n } from '@/i18n';
 import { useActivityStats } from '@/features/activity/components/stats/useActivityStats';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 import type { WellnessData } from '@/types';
 import { activityRecord } from '../__shared__/activityRecord';
 
@@ -50,7 +50,7 @@ async function activityFormCard(day: WellnessData) {
 }
 
 async function todayBannerForm(text: string) {
-  const tree = await render(<TodayBanner form={{ zone: 'fresh', text, asPercent: false }} />);
+  const tree = await render(<TodayRows form={{ zone: 'fresh', text, asPercent: false }} />);
   const escaped = text.replace(/[+]/g, '\\+');
   return tree.queryByText(new RegExp(`activity\\.stats\\.formTSB ${escaped}$`));
 }
@@ -102,7 +102,7 @@ describe.each([
   });
 
   it('the Today banner names that zone beside the form it prints', async () => {
-    const tree = await render(<TodayBanner form={{ zone, text: shown, asPercent: false }} />);
+    const tree = await render(<TodayRows form={{ zone, text: shown, asPercent: false }} />);
     const escaped = shown.replace(/[+]/g, '\\+');
     expect(
       tree.getByText(new RegExp(`^${zoneLabel} \u00B7 activity\\.stats\\.formTSB ${escaped}$`))

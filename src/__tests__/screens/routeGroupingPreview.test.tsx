@@ -11,9 +11,24 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { FfiStartOutcome } from 'veloqrs';
 import { stubIdleScheduler, type IdleScheduler } from '../__shared__/idleScheduler';
 import RouteGroupingPreviewScreen from '@/app/route-grouping-preview';
 import { GROUPING_DEFAULTS } from '@/features/routes/lib/groupingParams';
+
+// The stub navigator has no stack to hold, so the hold the screen asks for is
+// recorded and the test plays the back press.
+const mockBackHold = {
+  active: false,
+  onBack: (_carryOut: () => void) => {},
+};
+
+jest.mock('@/shared/app/useBackIntercept', () => ({
+  useBackIntercept: (active: boolean, onBack: (carryOut: () => void) => void) => {
+    mockBackHold.active = active;
+    mockBackHold.onBack = onBack;
+  },
+}));
 
 jest.mock('veloqrs', () => {
   const stub = require('../__shared__/veloqrsStub');
@@ -483,6 +498,133 @@ describe('applying the setting', () => {
 
     expect(mockSetMatchStrictness).not.toHaveBeenCalled();
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the written setting and drops Keep when the rescan is refused', async () => {
+    mockRescan.mockReturnValueOnce(FfiStartOutcome.Held);
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    await act(() => mockOnChange?.(moved));
+    await fireEvent.press(screen.getByTestId('grouping-keep-button'));
+    await act(confirmKeep);
+
+    expect(mockSetMatchStrictness).toHaveBeenCalledWith(65, 180);
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('grouping-keep-button')).toBeNull();
+    expect(screen.queryByTestId('grouping-discard-button')).toBeNull();
+  });
+});
+
+/**
+ * Scenario: the athlete changes a knob and leaves by back, the back gesture or
+ * Android back without pressing Keep or Discard.
+ *
+ * Expected behaviour: the screen holds the back while a knob differs from the
+ * applied value and asks what to do with the change. Discard and Keep editing
+ * behave as their names say, and Save applies the change and leaves.
+ */
+describe('leaving with an unapplied knob', () => {
+  const moved = { minMatchPercentage: 65, endpointThreshold: 180 };
+  const leave = () => {
+    const carryOut = jest.fn();
+    act(() => mockBackHold.onBack(carryOut));
+    return carryOut;
+  };
+  const leaveButton = (text: string) => {
+    const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)?.[2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    return buttons.find((b) => b.text === text)!;
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockBackHold.active = false;
+    mockPreviewStatus = 'complete';
+    mockPreviewGroups = [{ key: 'p1', activityIds: ['a1', 'a2'] }];
+  });
+
+  it('holds back while a knob differs from the applied value', async () => {
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    expect(mockBackHold.active).toBe(false);
+
+    await act(() => mockOnChange?.(moved));
+    expect(mockBackHold.active).toBe(true);
+
+    await act(() => mockOnChange?.({ minMatchPercentage: 55, endpointThreshold: 250 }));
+    expect(mockBackHold.active).toBe(false);
+  });
+
+  it('offers Save, Discard and Keep editing', async () => {
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    await act(() => mockOnChange?.(moved));
+
+    leave();
+
+    expect(Alert.alert).toHaveBeenLastCalledWith(
+      'Save your changes?',
+      expect.any(String),
+      expect.arrayContaining([
+        expect.objectContaining({ text: 'Save' }),
+        expect.objectContaining({ text: 'Discard', style: 'destructive' }),
+        expect.objectContaining({ text: 'Keep editing', style: 'cancel' }),
+      ]),
+      expect.anything()
+    );
+  });
+
+  it('Discard leaves and writes nothing', async () => {
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    await act(() => mockOnChange?.(moved));
+    const carryOut = leave();
+
+    act(() => leaveButton('Discard').onPress?.());
+
+    expect(carryOut).toHaveBeenCalledTimes(1);
+    expect(mockSetMatchStrictness).not.toHaveBeenCalled();
+    expect(mockRescan).not.toHaveBeenCalled();
+  });
+
+  it('Save writes the knobs, re-analyses and then leaves', async () => {
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    await act(() => mockOnChange?.(moved));
+    const carryOut = leave();
+
+    act(() => leaveButton('Save').onPress?.());
+
+    expect(mockSetMatchStrictness).toHaveBeenCalledWith(65, 180);
+    expect(mockRescan).toHaveBeenCalledTimes(1);
+    expect(carryOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('Save stays when the rescan is refused', async () => {
+    mockRescan.mockReturnValueOnce(FfiStartOutcome.Held);
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    await act(() => mockOnChange?.(moved));
+    const carryOut = leave();
+
+    act(() => leaveButton('Save').onPress?.());
+
+    expect(mockSetMatchStrictness).toHaveBeenCalledWith(65, 180);
+    expect(carryOut).not.toHaveBeenCalled();
+  });
+
+  it('Keep editing stays on the screen and writes nothing', async () => {
+    await render(<RouteGroupingPreviewScreen />);
+    await act(async () => {});
+    await act(() => mockOnChange?.(moved));
+    const carryOut = leave();
+
+    act(() => leaveButton('Keep editing').onPress?.());
+
+    expect(carryOut).not.toHaveBeenCalled();
+    expect(mockSetMatchStrictness).not.toHaveBeenCalled();
   });
 });
 

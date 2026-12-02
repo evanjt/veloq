@@ -2,8 +2,8 @@
  * The wellness trends card on the fitness tab: HRV, resting heart rate, sleep
  * and weight over the screen's own range, which the range selector above the
  * fitness chart sets for every chart on the screen. The smoothing window
- * drives only this chart, so its control is the card's header accessory, and
- * the chart names the window under its rows.
+ * drives only this chart, so its control is the card's header accessory, which
+ * names the window once.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';

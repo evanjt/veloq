@@ -18,7 +18,7 @@ import { generateSectionPRInsights } from '@/features/insights/generators/sectio
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import type { SectionPR } from '@/features/insights/types';
 import type { WorkoutSection } from '@/features/home';
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 import { TIME } from '@/shared/app/time';
 import enGB from '@/i18n/locales/en-GB.json';
 
@@ -168,7 +168,7 @@ describe('the Today banner record count', () => {
       section('e', 5),
     ];
 
-    const { getByText } = await render(<TodayBanner form={null} />);
+    const { getByText } = await render(<TodayRows form={null} />);
 
     expect(getByText('4 section PRs this week')).toBeTruthy();
   });
@@ -176,7 +176,7 @@ describe('the Today banner record count', () => {
   it('counts one record kept out of sight by the row limit', async () => {
     mockSections = [section('a', 30), section('b', 31), section('c', 32), section('d', 1)];
 
-    const { getByText } = await render(<TodayBanner form={null} />);
+    const { getByText } = await render(<TodayRows form={null} />);
 
     expect(getByText('1 section PR this week')).toBeTruthy();
   });

@@ -49,6 +49,7 @@ export function GarminPane() {
   const [pasted, setPasted] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
 
   const connect = useCallback(async () => {
     if (!canSend(pasted)) return;
@@ -60,6 +61,7 @@ export function GarminPane() {
       const { result } = await run('garmin.connectKey', { key }, { invalidates: ['garmin.state'] });
       const word = resultKey(result.status);
       setNotice(word && !wasKept(result) ? t(word) : null);
+      if (wasKept(result)) setReplacing(false);
     } catch (error) {
       setNotice(refusalText(error, t));
       state.retry();
@@ -78,43 +80,14 @@ export function GarminPane() {
   }, [run, t]);
 
   const standing = state.data;
+  const connected = standing?.status === 'connected';
+  // The key field is open only while no key is held, or while the athlete asks to replace one.
+  const keyOpen = !connected || replacing;
   return (
     <section id="garmin-pane">
-      <p className="note">{t('connectPage.settings.garmin.intro')}</p>
-      <p>
-        <LinkButton href={GARMIN_KEY_PAGE}>{t('connectPage.settings.garmin.getKey')}</LinkButton>
-      </p>
-      <TextField
-        id="garmin-key"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        label={t('connectPage.settings.garmin.keyLabel')}
-        value={pasted}
-        onChange={setPasted}
-      />
-      <Button
-        id="garmin-connect"
-        variant="primary"
-        busy={waiting}
-        disabled={!canSend(pasted) || pending}
-        onClick={() => void connect()}
-      >
-        {t('connectPage.settings.garmin.connect')}
-      </Button>
-      {waiting ? (
-        <p id="garmin-waiting" role="status">
-          {t('connectPage.settings.garmin.waiting')}
-        </p>
-      ) : null}
-      {notice ? (
-        <Alert tone="error" id="garmin-notice">
-          {notice}
-        </Alert>
-      ) : null}
       {standing ? (
         <p id="garmin-state">
-          {standing.status === 'connected'
+          {connected
             ? standing.account
               ? t('connectPage.settings.garmin.connectedAs', { account: standing.account })
               : t('connectPage.settings.garmin.connected')
@@ -126,7 +99,7 @@ export function GarminPane() {
         </p>
       ) : null}
       {standing?.pull ? <PullStatus pull={standing.pull} locale={i18n.language} /> : null}
-      {standing?.status === 'connected' ? (
+      {connected ? (
         <Button
           id="garmin-disconnect"
           variant="destructive"
@@ -135,6 +108,49 @@ export function GarminPane() {
         >
           {t('connectPage.settings.garmin.disconnect')}
         </Button>
+      ) : null}
+      {connected && !replacing ? (
+        <Button id="garmin-replace" variant="secondary" onClick={() => setReplacing(true)}>
+          {t('connectPage.settings.garmin.replaceKey')}
+        </Button>
+      ) : null}
+      {keyOpen ? (
+        <>
+          <p className="note">{t('connectPage.settings.garmin.intro')}</p>
+          <p>
+            <LinkButton href={GARMIN_KEY_PAGE}>
+              {t('connectPage.settings.garmin.getKey')}
+            </LinkButton>
+          </p>
+          <TextField
+            id="garmin-key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            label={t('connectPage.settings.garmin.keyLabel')}
+            value={pasted}
+            onChange={setPasted}
+          />
+          <Button
+            id="garmin-connect"
+            variant="primary"
+            busy={waiting}
+            disabled={!canSend(pasted) || pending}
+            onClick={() => void connect()}
+          >
+            {t('connectPage.settings.garmin.connect')}
+          </Button>
+        </>
+      ) : null}
+      {waiting ? (
+        <p id="garmin-waiting" role="status">
+          {t('connectPage.settings.garmin.waiting')}
+        </p>
+      ) : null}
+      {notice ? (
+        <Alert tone="error" id="garmin-notice">
+          {notice}
+        </Alert>
       ) : null}
     </section>
   );

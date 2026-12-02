@@ -559,6 +559,7 @@
     "close": "Close",
     "cancel": "Cancel",
     "cancelled": "Cancelled",
+    "done": "Done",
     "clearSearch": "Clear search",
     "clearFilters": "Clear filters",
     "quoted": "“{{text}}”",
@@ -2111,6 +2112,7 @@
     "description": "Each figure is the one you set here, else the one in your sport settings, else the newest one your activity files carry. Leave a field empty to use those.",
     "cycling": "Cycling",
     "running": "Running",
+    "profile": "Profile",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "Threshold heart rate",
@@ -2119,9 +2121,9 @@
       "weightKg": "Weight"
     },
     "source": {
-      "athlete": "Set by you: {{value}}",
-      "sportSettings": "From your sport settings: {{value}}",
-      "file": "From your activity files: {{value}}"
+      "athlete": "Set by you",
+      "sportSettings": "From your sport settings",
+      "file": "From your activity files"
     },
     "notSet": "Not set",
     "loadFailed": "The figures could not be read.",
@@ -2602,8 +2604,6 @@
   },
   "wellness": {
     "dragToExplore": "Drag to explore",
-    "lastDays_one": "Last {{count}} day",
-    "lastDays_other": "Last {{count}} days",
     "noTrendData": "No trend data available",
     "restingHR": "Resting HR",
     "sleep": "Sleep",
@@ -4066,6 +4066,7 @@
         "disconnect": "Disconnect",
         "connectedAs": "Connected as {{account}}",
         "connected": "Connected",
+        "replaceKey": "Replace key",
         "keyNeeded": "Key needed: paste your key again to keep bringing in Garmin activities.",
         "off": "Not connected",
         "stateUnknown": "The phone did not say where the connector stands.",
@@ -4136,6 +4137,7 @@
         "invalid": "Enter a number above zero, or leave the cell blank to use the activity files.",
         "useFiles": "Use activity files",
         "otherSport": "Other sport",
+        "profile": "Profile",
         "sports": {
           "Ride": "Ride",
           "Run": "Run"

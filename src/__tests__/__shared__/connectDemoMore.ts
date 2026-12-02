@@ -1902,6 +1902,10 @@ export function moreResults(
       },
     },
     'settings.thresholds': {
+      profile: [
+        { field: 'restingHr', value: 47, source: 'file' },
+        { field: 'weightKg', value: 71.4, source: 'athlete' },
+      ],
       sports: [
         {
           sport: 'Ride',
@@ -1911,8 +1915,6 @@ export function moreResults(
             { field: 'ftp', value: 238, source: 'sportSettings' },
             { field: 'thresholdHr', value: 168, source: 'sportSettings' },
             { field: 'maxHr', value: 189, source: 'file' },
-            { field: 'restingHr', value: 47, source: 'file' },
-            { field: 'weightKg', value: 71.4, source: 'sportSettings' },
           ],
         },
         {
@@ -1923,8 +1925,6 @@ export function moreResults(
             { field: 'ftp', value: null, source: null },
             { field: 'thresholdHr', value: 172, source: 'file' },
             { field: 'maxHr', value: 191, source: 'athlete' },
-            { field: 'restingHr', value: 47, source: 'file' },
-            { field: 'weightKg', value: 71.4, source: 'sportSettings' },
           ],
         },
       ],

@@ -1,6 +1,7 @@
 export { useRouteGroups } from './useRouteGroups';
 export { useSectionRescan } from './useSectionRescan';
 export { useRouteGroupingPreview } from './useRouteGroupingPreview';
+export { usePreviewLeaveGuard } from './usePreviewLeaveGuard';
 export { useRouteMatch } from './useRouteMatch';
 export { useSectionMatches } from './useSectionMatches';
 export { useSectionPerformances, type SectionPerformanceRecord } from './useSectionPerformances';

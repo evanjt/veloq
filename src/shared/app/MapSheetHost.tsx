@@ -44,6 +44,7 @@ import { useTheme } from './useTheme';
 import { BACK_SWIPE_EDGE_WIDTH } from '@/shared/ui/backSwipeEdge';
 import { MapSheetCreditLine } from '@/shared/ui/MapSheetCreditLine';
 import { MapSheetHandle } from '@/shared/ui/MapSheetHandle';
+import { SheetPortalHost } from '@/shared/ui/SheetPortalHost';
 import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
 import { colors, darkColors, stroke } from '@/theme';
 
@@ -345,6 +346,7 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
   const { isDark } = useTheme();
   const cardCount = useHostCardCount(host?.key ?? '');
   const leavesHost = Platform.OS === 'android' && !!host?.focused && cardCount <= 1;
+  const [creditHeight, setCreditHeight] = useState(0);
 
   useEffect(() => {
     if (!leavesHost) return undefined;
@@ -364,8 +366,12 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
       ]}
     >
       {Platform.OS === 'android' && host ? <MapSheetHandle sheetKey={host.key} drawn /> : null}
-      {host ? <MapSheetCreditLine sheetKey={host.key} /> : null}
-      {children}
+      <View style={[styles.fill, { paddingTop: creditHeight }]}>
+        <SheetPortalHost>{children}</SheetPortalHost>
+        {host ? (
+          <MapSheetCreditLine sheetKey={host.key} floating onHeightChange={setCreditHeight} />
+        ) : null}
+      </View>
     </View>
   );
 }

@@ -12,7 +12,7 @@ import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
 
 import { initialiseI18n } from '@/i18n';
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 import { formZoneLabel } from '@/features/fitness/lib/fitness';
 import { colors, darkColors } from '@/theme';
 
@@ -45,7 +45,7 @@ describe('the Today banner form zone', () => {
   ])('sets the zone words in body text (dark %s)', async (dark, body) => {
     mockDark = dark;
     const tree = await render(
-      <TodayBanner form={{ zone: 'optimal', text: '-20', asPercent: false }} />
+      <TodayRows form={{ zone: 'optimal', text: '-20', asPercent: false }} />
     );
 
     const words = tree.getByText(new RegExp(`^${formZoneLabel('optimal')}`));

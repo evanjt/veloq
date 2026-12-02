@@ -30,7 +30,6 @@ import {
 } from '@/shared/charts';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Badge, verdictTone } from '@/shared/ui/Badge';
-import { formatSignedPercentage } from '@/shared/format';
 import type { FtpSeriesPoint } from '@/features/fitness';
 
 interface FTPTrendChartProps {
@@ -40,8 +39,6 @@ interface FTPTrendChartProps {
   change?: number | undefined;
   /** The engine's judgement of the step, which the arrow and the badge tone read */
   glyph?: TrendGlyph | undefined;
-  /** The step as a percentage of the earlier estimate */
-  changePercent?: number | undefined;
   /** The window in days the engine measured the step over, which the caption names */
   lookbackDays?: number | undefined;
   /** Chart height */
@@ -78,7 +75,6 @@ export function FTPTrendChart({
   data,
   change: ftpChange = 0,
   glyph = '→',
-  changePercent = 0,
   lookbackDays,
   height = 180,
   coverage,
@@ -233,7 +229,6 @@ export function FTPTrendChart({
           </View>
           {lookbackDays ? (
             <Text style={styles.changeSubtext}>
-              {formatSignedPercentage(changePercent, 1)}{' '}
               {t('stats.fromDaysAgo', { count: lookbackDays })}
             </Text>
           ) : null}

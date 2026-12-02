@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { RangeCoverage } from 'veloqrs';
 
@@ -55,6 +55,16 @@ beforeAll(async () => {
   await initialiseI18n('en-GB');
 });
 
+/** A chart draws its reference label once its box is measured. */
+async function layOut(tree: Awaited<ReturnType<typeof render>>) {
+  const measured = tree.UNSAFE_root.findAll(
+    (node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function'
+  );
+  for (const node of measured) {
+    await fireEvent(node, 'layout', { nativeEvent: { layout: { width: 320, height: 200 } } });
+  }
+}
+
 describe('the performance curve section', () => {
   it.each([
     ['Cycling', 'Power curve'],
@@ -72,6 +82,21 @@ describe('the performance curve section', () => {
     );
 
     expect(screen.getAllByText(title, { exact: true })).toHaveLength(1);
+  });
+
+  vaultIt('prints the FTP setting once, on its curve line', async () => {
+    const tree = await render(
+      <PerformanceCurveSection
+        sportMode="Cycling"
+        days={30}
+        currentFTP={300}
+        thresholdPace={undefined}
+        swimThresholdPace={undefined}
+      />
+    );
+    await layOut(tree);
+
+    expect(screen.getAllByText('FTP setting 300 W', { exact: true })).toHaveLength(1);
   });
 });
 

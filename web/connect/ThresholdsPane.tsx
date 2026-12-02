@@ -40,6 +40,9 @@ const FIGURE_UNITS: Readonly<Partial<Record<ThresholdField, string>>> = {
   weightKg: 'kg',
 };
 
+/** The key of the athlete's own figures, which hold for every sport. */
+const PROFILE = 'profile';
+
 const cellId = (sport: string, field: string) => `threshold-${sport}-${field}`;
 
 export function ThresholdsPane() {
@@ -85,15 +88,20 @@ export function ThresholdsPane() {
   return (
     <div id="thresholds-pane">
       <p className="note">{t('connectPage.settings.thresholds.note')}</p>
-      {held.sports.map((entry) => (
-        <table
-          key={entry.sport}
-          className="settings-table"
-          id={`settings-thresholds-${entry.sport}`}
-        >
-          <caption>
-            {t(SPORT_KEYS[entry.sport] ?? 'connectPage.settings.thresholds.otherSport')}
-          </caption>
+      {[
+        {
+          key: 'profile',
+          caption: t('connectPage.settings.thresholds.profile'),
+          figures: held.profile,
+        },
+        ...held.sports.map((entry) => ({
+          key: entry.sport,
+          caption: t(SPORT_KEYS[entry.sport] ?? 'connectPage.settings.thresholds.otherSport'),
+          figures: entry.figures,
+        })),
+      ].map((entry) => (
+        <table key={entry.key} className="settings-table" id={`settings-thresholds-${entry.key}`}>
+          <caption>{entry.caption}</caption>
           <thead>
             <tr>
               <th scope="col">{t('connectPage.settings.columns.setting')}</th>
@@ -106,9 +114,10 @@ export function ThresholdsPane() {
             {THRESHOLD_FIELDS.map(({ field, label }) => {
               const figure = entry.figures.find((candidate) => candidate.field === field);
               if (!figure) return null;
-              const id = cellId(entry.sport, field);
+              const id = cellId(entry.key, field);
               const draft = drafts[id] ?? (figure.value === null ? '' : String(figure.value));
-              const submit = () => void commit(entry.sport, figure, draft);
+              const submit = () =>
+                void commit(entry.key === PROFILE ? 'Ride' : entry.key, figure, draft);
               return (
                 <tr key={field}>
                   <th scope="row">{t(label)}</th>
@@ -152,10 +161,12 @@ export function ThresholdsPane() {
                   <td>
                     {figure.source === 'athlete' ? (
                       <Button
-                        id={`threshold-clear-${entry.sport}-${field}`}
+                        id={`threshold-clear-${entry.key}-${field}`}
                         size="sm"
                         variant="ghost"
-                        onClick={() => void commit(entry.sport, figure, '')}
+                        onClick={() =>
+                          void commit(entry.key === PROFILE ? 'Ride' : entry.key, figure, '')
+                        }
                       >
                         {t('connectPage.settings.thresholds.useFiles')}
                       </Button>

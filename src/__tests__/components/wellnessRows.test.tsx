@@ -137,11 +137,9 @@ describe('wellness rows', () => {
     }
   );
 
-  vaultIt('names the smoothing once under the rows', async () => {
+  vaultIt('draws no line under the rows that names the period and smoothing again', async () => {
     await renderRows();
-    expect(screen.getByTestId('wellness-period-label')).toHaveTextContent(
-      'Last 10 days · 7-day average'
-    );
+    expect(screen.queryByTestId('wellness-period-label')).toBeNull();
   });
 
   vaultIt('shows the scrub hint before a scrub and not once one has started', async () => {

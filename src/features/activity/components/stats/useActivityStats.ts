@@ -21,6 +21,7 @@ import {
   formatTemperature,
 } from '@/shared/format/format';
 import { formZoneLabel } from '@/features/fitness';
+import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import { cadenceUnitLabel } from '@/features/activity/lib/cadenceUnit';
 import { toActivityType, type WellnessData } from '@/types';
 import {
@@ -120,7 +121,7 @@ export function useActivityStats({
       result.push({
         title: t('metrics.trainingLoad'),
         value: held ? notShared : `${Math.round(load)}`,
-        icon: 'lightning-bolt',
+        icon: METRIC_PRESENTATION.load.icon,
         context:
           held || intensity == null
             ? undefined
@@ -257,7 +258,7 @@ export function useActivityStats({
         title: t('activity.heartRate'),
         value: `${Math.round(avgHRValue)}`,
         unit: t('units.bpm'),
-        icon: 'heart-pulse',
+        icon: METRIC_PRESENTATION.heartRate.icon,
         stream: 'heartrate',
         context:
           hrPercent === null
@@ -344,7 +345,7 @@ export function useActivityStats({
         title: t('activity.stats.energy'),
         value: `${Math.round(activity.calories)}`,
         unit: t('units.kcal'),
-        icon: 'fire',
+        icon: METRIC_PRESENTATION.energy.icon,
         context: burnRate,
         explanation: t(METRIC_EXPLANATION_KEYS['Energy'] as never),
         details: [
@@ -487,7 +488,7 @@ export function useActivityStats({
         title: t('activity.power'),
         value: `${Math.round(avgPower)}`,
         unit: t('units.watts'),
-        icon: 'lightning-bolt-circle',
+        icon: METRIC_PRESENTATION.power.icon,
         stream: 'power',
         context: eftp
           ? t('activity.stats.eftpContext', { value: formatPower(eftp) })

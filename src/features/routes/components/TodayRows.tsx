@@ -17,7 +17,6 @@ import {
   iconSize,
   layout,
   opacity,
-  raised,
   spacing,
   typography,
   verdictColor,
@@ -27,10 +26,11 @@ import { PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { navigateTo } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
+import { Card } from '@/shared/ui/Card';
 
 const PR_RECENCY_DAYS = 7;
 
-interface TodayBannerProps {
+interface TodayRowsProps {
   /**
    * The newest form reading from the same bundle, or null when the window
    * holds no wellness row. Without one the readiness row is not drawn.
@@ -39,10 +39,11 @@ interface TodayBannerProps {
 }
 
 /**
- * Routes page banner showing today's context: planned workout or readiness.
- * Gracefully degrades - shows nothing when there's no relevant content.
+ * The day's rows at the head of the Insights list: the readiness reading, then
+ * the planned workout with its section highlights. Each is one row of its own,
+ * and a day with neither draws nothing.
  */
-export const TodayBanner = React.memo(function TodayBanner({ form: formLoads }: TodayBannerProps) {
+export const TodayRows = React.memo(function TodayRows({ form: formLoads }: TodayRowsProps) {
   const { isDark } = useTheme();
   const { todayWorkout, tomorrowWorkout, isLoading } = useTodayWorkout();
 
@@ -56,20 +57,22 @@ export const TodayBanner = React.memo(function TodayBanner({ form: formLoads }: 
   const workout = todayWorkout ?? tomorrowWorkout;
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
-      {/* Readiness header */}
+    <>
       {formLoads ? (
-        <ReadinessRow loads={formLoads} isTomorrow={isTomorrow} isDark={isDark} />
+        <Card variant="raised" padding="sm" testID="insights-form-row">
+          <ReadinessRow loads={formLoads} isTomorrow={isTomorrow} isDark={isDark} />
+        </Card>
       ) : null}
 
-      {/* Planned workout */}
-      {workout ? <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} /> : null}
-
-      {/* Section highlights (for today's workout) */}
-      {!isTomorrow && sections.length > 0 && (
-        <SectionHighlights sections={sections} isDark={isDark} />
-      )}
-    </View>
+      {workout ? (
+        <Card variant="raised" padding="sm" testID="insights-workout-row">
+          <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
+          {!isTomorrow && sections.length > 0 && (
+            <SectionHighlights sections={sections} isDark={isDark} />
+          )}
+        </Card>
+      ) : null}
+    </>
   );
 });
 
@@ -244,22 +247,9 @@ export function getTrendStyle(trend: string, isDark: boolean) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    marginHorizontal: layout.screenPadding,
-    marginBottom: spacing.sm,
-    padding: spacing.md,
-    borderRadius: layout.borderRadius,
-    backgroundColor: colors.surface,
-    ...raised('card', false),
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfaceRaised,
-    ...raised('card', true),
-  },
   readinessRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.sm,
   },
   formDot: {
     width: 8,

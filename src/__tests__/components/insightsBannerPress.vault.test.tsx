@@ -13,8 +13,8 @@ import { InsightsPanel } from '@/features/insights/components/InsightsPanel';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysWithValues());
-jest.mock('@/features/routes/components/TodayBanner', () => ({
-  TodayBanner: () =>
+jest.mock('@/features/routes/components/TodayRows', () => ({
+  TodayRows: () =>
     require('react').createElement(require('react-native').View, { testID: 'banner' }),
 }));
 jest.mock('@/features/insights/components/InsightDetailSheet', () => ({

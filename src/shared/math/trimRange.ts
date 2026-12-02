@@ -22,9 +22,10 @@ const MIN_KEPT_FRACTION = 0.05;
 /**
  * The fewest intervals a trim keeps between its bounds: five per cent of the range, or
  * one handle width of the track when that is wider, so two handles never cover each other.
- * A track not yet measured counts only the five per cent.
+ * A track not yet measured passes 0 and counts only the five per cent. Both are required so
+ * no caller can leave the handle out and quietly keep the narrow gap.
  */
-export function trimMinGap(maxIndex: number, trackWidth = 0, handleSize = 0): number {
+export function trimMinGap(maxIndex: number, trackWidth: number, handleSize: number): number {
   'worklet';
   if (maxIndex <= 0) return 0;
   const byFraction = Math.ceil(maxIndex * MIN_KEPT_FRACTION);

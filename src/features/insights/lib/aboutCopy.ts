@@ -1,6 +1,7 @@
 /**
- * What the insights header's information button says, and the cards at the
- * foot of the Insights and Strength sub-tabs.
+ * What the insights header's information button says, and the card at the foot
+ * of the Strength sub-tab. The Insights list leads with its cards, so its
+ * explanation lives only behind the button.
  *
  * There is one button and it sits above the tab strip, so it opens on all five
  * sub-tabs. The disclaimer belongs on every one of them. The ranking
@@ -23,7 +24,10 @@ export type InsightsTab = 'insights' | 'strength' | 'routes' | 'sections';
 export function aboutInsightsBody(t: TFunction, tab: InsightsTab): string {
   const body = t('insights.aboutBody') as string;
   if (tab !== 'insights') return body;
-  return `${body}\n\n${t('insights.aboutRanking') as string}`;
+  const explained = insightsExplanation(t).rows.map((row) =>
+    row.label ? `${row.label}: ${row.text}` : row.text
+  );
+  return [body, t('insights.aboutRanking') as string, ...explained].join('\n\n');
 }
 
 /** The kinds the Insights card explains, each covering one or more categories. */
@@ -79,8 +83,8 @@ const KIND_COPY: readonly { kind: InsightKind; label: ParseKeys; text: ParseKeys
 ];
 
 /**
- * The card at the foot of the Insights sub-tab. It leaves out how the cards are
- * ordered, which the header's information button says on this sub-tab.
+ * The Insights explanation, which the header's information button reads out. It
+ * leaves out how the cards are ordered, because the button says that already.
  */
 export function insightsExplanation(t: TFunction): Explanation {
   const kinds: ExplanationRow[] = KIND_COPY.map(({ kind, label, text }) => ({

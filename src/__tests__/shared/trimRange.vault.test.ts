@@ -55,9 +55,9 @@ describe('stepTrimBound', () => {
 
 describe('trimMinGap', () => {
   it('is five per cent of the range, rounded up, with no track width', () => {
-    expect(trimMinGap(100)).toBe(5);
-    expect(trimMinGap(101)).toBe(6);
-    expect(trimMinGap(10)).toBe(1);
+    expect(trimMinGap(100, 0, 0)).toBe(5);
+    expect(trimMinGap(101, 0, 0)).toBe(6);
+    expect(trimMinGap(10, 0, 0)).toBe(1);
   });
 
   it('is one handle width when the handle covers more of the track than five per cent', () => {

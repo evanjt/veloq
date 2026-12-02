@@ -385,6 +385,14 @@ describe('the style class ratchets', () => {
     expect(lintClass(treeWith({ 'src/shared/ui/SeedTray.tsx': tag }), 'badge').status).toBe(1);
   });
 
+  it('counts a hand-built pill as a badge, and lets the floating pill own its own', () => {
+    const pill =
+      'const s = StyleSheet.create({ statusPill: { backgroundColor: colors.warningBg, borderRadius: layout.borderRadiusXs } });\n';
+
+    expect(lintClass(treeWith({ 'src/shared/ui/FloatingPill.tsx': pill }), 'badge').status).toBe(0);
+    expect(lintClass(treeWith({ [COMPONENT]: pill }), 'badge').status).toBe(1);
+  });
+
   it('counts no badge text and no badge-named style without a radius', () => {
     const root = treeWith({
       [COMPONENT]: [

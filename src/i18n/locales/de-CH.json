@@ -2421,8 +2421,6 @@
   },
   "wellness": {
     "dragToExplore": "Zieh zum Erkunde",
-    "lastDays_one": "Letschte {{count}} Tag",
-    "lastDays_other": "Letschti {{count}} Täg",
     "noTrendData": "Kei Trenddate",
     "restingHR": "Ruehpuls",
     "sleep": "Schlaf",
@@ -3819,6 +3817,7 @@
         "invalid": "Gib e Zahl grösser als null ii, oder lass s Fäld läär, zum d Aktivitätsdateie z bruuche.",
         "useFiles": "Anderi Quälle bruuche",
         "otherSport": "Anderi Sportart",
+        "profile": "Profil",
         "sports": {
           "Ride": "Velofahre",
           "Run": "Laufe"

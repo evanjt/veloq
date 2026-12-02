@@ -41,6 +41,14 @@ const ZONES_HEIGHT = 200;
 const TRENDS_HEIGHT = 220;
 const DECOUPLING_HEIGHT = 160;
 
+/**
+ * A header figure stands only while its section is closed. The open body
+ * prints the same figure, so the header would name it twice.
+ */
+function closedHeaderValue(expanded: boolean, figure: React.ReactNode): React.ReactNode {
+  return expanded ? null : figure;
+}
+
 interface FitnessTrendSectionsProps {
   sportMode: PrimarySport;
   timeRange: TimeRange;
@@ -118,13 +126,17 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
             expanded={zonesExpanded}
             onToggle={onZonesToggle}
             estimatedHeight={zonesHeight}
-            headerRight={
+            headerRight={closedHeaderValue(
+              zonesExpanded,
               dominantZone ? (
-                <Text style={[styles.headerValue, { color: valueInk }]}>
+                <Text
+                  testID="fitness-zones-value"
+                  style={[styles.headerValue, { color: valueInk }]}
+                >
                   {dominantZone.name}: {formatPercent(dominantZone.share)}
                 </Text>
               ) : null
-            }
+            )}
           >
             <View style={styles.collapsibleContent}>
               {sportMode === 'Cycling' && (
@@ -161,9 +173,10 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
               expanded={trendsExpanded}
               onToggle={onTrendsToggle}
               estimatedHeight={TRENDS_HEIGHT}
-              headerRight={
+              headerRight={closedHeaderValue(
+                trendsExpanded,
                 headerFtp ? (
-                  <View style={styles.headerValueRow}>
+                  <View style={styles.headerValueRow} testID="fitness-trends-value">
                     <Text style={[styles.headerValue, { color: valueInk }]}>
                       {headerFtp} {t('units.watts')}
                     </Text>
@@ -177,14 +190,13 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
                     ) : null}
                   </View>
                 ) : null
-              }
+              )}
             >
               <View style={styles.collapsibleContent}>
                 <FTPTrendChart
                   data={eftpTrend?.series}
                   change={eftpTrend?.change}
                   glyph={eftpTrend?.glyph}
-                  changePercent={eftpTrend?.changePercent}
                   lookbackDays={eftpTrend?.lookbackDays}
                   height={180}
                   coverage={eftpCoverage}
@@ -206,18 +218,25 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
               expanded={trendsExpanded}
               onToggle={onTrendsToggle}
               estimatedHeight={100}
-              headerRight={
+              headerRight={closedHeaderValue(
+                trendsExpanded,
                 thresholdPace ? (
-                  <Text style={[styles.headerValue, { color: valueInk }]}>
+                  <Text
+                    testID="fitness-threshold-value"
+                    style={[styles.headerValue, { color: valueInk }]}
+                  >
                     {isMetric ? thresholdPace.metricText : thresholdPace.imperialText}
                     {paceUnitLabel(isMetric)}
                   </Text>
                 ) : runLthr ? (
-                  <Text style={[styles.headerValue, { color: valueInk }]}>
+                  <Text
+                    testID="fitness-threshold-value"
+                    style={[styles.headerValue, { color: valueInk }]}
+                  >
                     {runLthr} {t('units.bpm')}
                   </Text>
                 ) : null
-              }
+              )}
             >
               <View style={styles.collapsibleContent}>
                 {!thresholdPace && !runLthr ? (
@@ -276,15 +295,17 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
               expanded={efficiencyExpanded}
               onToggle={onEfficiencyToggle}
               estimatedHeight={DECOUPLING_HEIGHT}
-              headerRight={
-                // The open section's tile prints the figure, so the header carries it only
-                // while the section is closed.
-                decouplingSource && !efficiencyExpanded ? (
-                  <Text style={[styles.headerValue, { color: valueInk }]}>
+              headerRight={closedHeaderValue(
+                efficiencyExpanded,
+                decouplingSource ? (
+                  <Text
+                    testID="fitness-efficiency-value"
+                    style={[styles.headerValue, { color: valueInk }]}
+                  >
                     {formatPercent(decouplingSource.decoupling, 1)}
                   </Text>
                 ) : null
-              }
+              )}
             >
               <View style={styles.collapsibleContent}>
                 <DecouplingChart source={decouplingSource} height={120} coverage={periodCoverage} />

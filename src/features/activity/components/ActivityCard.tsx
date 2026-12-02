@@ -13,15 +13,8 @@ import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
-import {
-  formatHeartRate,
-  formatPower,
-  formatRelativeDateTime,
-  formatTemperature,
-  formatLoad,
-  formatCalories,
-  formatPrGap,
-} from '@/shared/format/format';
+import { formatRelativeDateTime, formatTemperature, formatPrGap } from '@/shared/format/format';
+import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import {
   colors,
   colorWithOpacity,
@@ -343,30 +336,38 @@ export const ActivityCard = React.memo(
         >
           {!!activity.trainingLoad && (
             <View style={styles.secondaryStat}>
-              <Icon name="fire" size={iconSize.sm} color={palette.actionPrimary} />
+              <Icon
+                name={METRIC_PRESENTATION.load.icon}
+                size={iconSize.sm}
+                color={palette.actionPrimary}
+              />
               <FitText
                 testID={`activity-card-${activity.id}-load`}
                 style={[styles.secondaryStatValue, { color: textColor }]}
               >
-                {formatLoad(activity.trainingLoad)}
+                {METRIC_PRESENTATION.load.format(activity.trainingLoad)}
               </FitText>
             </View>
           )}
           {averageHeartRate ? (
             <View style={styles.secondaryStat}>
-              <Icon name="heart-pulse" size={iconSize.sm} color={colors.errorText} />
+              <Icon
+                name={METRIC_PRESENTATION.heartRate.icon}
+                size={iconSize.sm}
+                color={colors.errorText}
+              />
               <FitText
                 testID={`activity-card-${activity.id}-heart-rate`}
                 style={[styles.secondaryStatValue, { color: textColor }]}
               >
-                {formatHeartRate(averageHeartRate)}
+                {METRIC_PRESENTATION.heartRate.format(averageHeartRate)}
               </FitText>
             </View>
           ) : null}
           {averagePower ? (
             <View style={styles.secondaryStat}>
               <Icon
-                name="lightning-bolt"
+                name={METRIC_PRESENTATION.power.icon}
                 size={iconSize.sm}
                 color={isDark ? darkColors.warningText : colors.warningText}
               />
@@ -374,14 +375,14 @@ export const ActivityCard = React.memo(
                 testID={`activity-card-${activity.id}-power`}
                 style={[styles.secondaryStatValue, { color: textColor }]}
               >
-                {formatPower(averagePower)}
+                {METRIC_PRESENTATION.power.format(averagePower)}
               </FitText>
             </View>
           ) : null}
           {!!activity.calories && (
             <View style={styles.secondaryStat}>
               <Icon
-                name="food-apple"
+                name={METRIC_PRESENTATION.energy.icon}
                 size={iconSize.sm}
                 color={isDark ? darkColors.successText : colors.successText}
               />
@@ -389,7 +390,7 @@ export const ActivityCard = React.memo(
                 testID={`activity-card-${activity.id}-calories`}
                 style={[styles.secondaryStatValue, { color: textColor }]}
               >
-                {formatCalories(activity.calories)}
+                {METRIC_PRESENTATION.energy.format(activity.calories)}
               </FitText>
             </View>
           )}

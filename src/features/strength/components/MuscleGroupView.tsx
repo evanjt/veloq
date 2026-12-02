@@ -27,7 +27,7 @@ import {
 
 import { useMuscleGroups } from '../hooks/useExerciseSets';
 import { useMuscleDetail } from '../hooks/useMuscleDetail';
-import { formatWeight } from '@/shared/format/weight';
+import { formatWeightRounded } from '@/shared/format/weight';
 import { BodyPairWithLoupe } from './BodyPairWithLoupe';
 import { IconButton, useHeroHeaderBottom } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -185,7 +185,7 @@ export function MuscleGroupView({
                   </Text>
                   {muscleDetail.volumeKg > 0 && (
                     <Text style={styles.detailStat}>
-                      {formatWeight(Math.round(muscleDetail.volumeKg), isMetric)}
+                      {formatWeightRounded(muscleDetail.volumeKg, isMetric)}
                     </Text>
                   )}
                   <ScrollView

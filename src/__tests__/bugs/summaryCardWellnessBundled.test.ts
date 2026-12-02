@@ -105,7 +105,8 @@ describe('the feed card wellness numbers', () => {
 
     // The bundle carries the current value and no baseline, so a trend the
     // card draws can only be the one the engine handed it.
-    expect(metric(metrics, 'metrics.fitness')).toMatchObject({ value: 62, trend: '↑' });
+    expect(result.current.heroValue).toBe(62);
+    expect(result.current.heroTrend).toBe('↑');
     expect(metric(metrics, '⚖️')).toMatchObject({ value: '70.4kg' });
     expect(metric(metrics, '⚖️')?.trend).toBeUndefined();
   });
@@ -122,8 +123,8 @@ describe('the feed card wellness numbers', () => {
     );
     const metrics = result.current.supportingMetrics;
 
-    expect(metric(metrics, 'metrics.fitness')).toMatchObject({ value: ABSENT });
-    expect(metric(metrics, 'metrics.fitness')?.trend).toBeUndefined();
+    expect(result.current.heroValue).toBe(ABSENT);
+    expect(result.current.heroTrend).toBeUndefined();
     // Weight with no reading is dropped from the row rather than drawn as zero.
     expect(metric(metrics, '⚖️')).toBeUndefined();
   });
@@ -145,9 +146,6 @@ it('keeps missing wellness distinct from measured zero after activities arrive',
     ({ card }: { card: typeof CARD }) => useSummaryCardData(card, { awaitPrecomputed: true }),
     { initialProps: { card: missing as typeof CARD } }
   );
-  expect(metric(result.current.supportingMetrics, 'metrics.fitness')).toMatchObject({
-    value: ABSENT,
-  });
   expect(result.current.isLoading).toBe(false);
   expect(result.current.heroValue).toBe(ABSENT);
   await rerender({
@@ -156,13 +154,13 @@ it('keeps missing wellness distinct from measured zero after activities arrive',
       wellness: { ...WELLNESS, fitness: 0, form: 0, formZone: 'greyZone', formText: '0' },
     },
   });
-  expect(metric(result.current.supportingMetrics, 'metrics.fitness')).toMatchObject({ value: 0 });
+  expect(result.current.heroValue).toBe(0);
 });
 
 it('withholds the form zone until a form reading arrives', async () => {
   const preferences = useDashboardPreferences.getState().summaryCard;
   useDashboardPreferences.setState({
-    summaryCard: { ...preferences, heroMetric: 'form', supportingMetrics: ['fitness', 'form'] },
+    summaryCard: { ...preferences, heroMetric: 'form', supportingMetrics: ['fitness', 'ftp'] },
   });
   try {
     const { result, rerender } = await renderHook(
@@ -181,17 +179,13 @@ it('withholds the form zone until a form reading arrives', async () => {
         },
       }
     );
-    expect(metric(result.current.supportingMetrics, 'metrics.form')).toMatchObject({
-      value: ABSENT,
-    });
+    expect(result.current.heroValue).toBe(ABSENT);
     expect(result.current.heroZone).toBeUndefined();
     expect(result.current.heroKeyColor).toBeUndefined();
     await rerender({
       wellness: { ...WELLNESS, fitness: 0, form: 0, formZone: 'greyZone', formText: '0' },
     });
-    expect(metric(result.current.supportingMetrics, 'metrics.form')).toMatchObject({
-      value: '0',
-    });
+    expect(result.current.heroValue).toBe('0');
     expect(result.current.heroZone).toBe('formZones.greyZone');
     expect(result.current.heroKeyColor).toBe(formZoneColor('greyZone', false));
   } finally {

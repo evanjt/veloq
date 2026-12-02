@@ -12,6 +12,7 @@ export {
   AVAILABLE_METRICS,
   HERO_METRICS,
   isHeroMetricId,
+  shownSupportingMetrics,
   type HeroMetricId,
   type MetricId,
   type MetricDefinition,

@@ -273,6 +273,10 @@ const FIELDS: [ThresholdField; 6] = [
 /// are answered from any sport's file when the asked sport's holds none.
 const PROFILE_FIELDS: [ThresholdField; 2] = [ThresholdField::RestingHr, ThresholdField::WeightKg];
 
+/// The key the athlete's own profile figures are filed under in the override
+/// map, beside the sport keys.
+const ATHLETE_KEY: &str = "__athlete";
+
 const FILE_KEY: &str = crate::persistence::settings::settings_keys::FILE_THRESHOLDS;
 const OVERRIDE_KEY: &str = crate::persistence::settings::settings_keys::THRESHOLD_OVERRIDES;
 
@@ -373,6 +377,40 @@ pub(crate) fn record_file_thresholds(
     store(conn, FILE_KEY, &records)
 }
 
+/// The hand-set figures by key. A profile figure filed under a sport by an
+/// earlier version, or by a backup made then, moves to the athlete's key: the
+/// Ride key first, then the others in key order, and only where the athlete
+/// has none. The next write stores the moved form.
+fn load_overrides(conn: &rusqlite::Connection) -> std::collections::BTreeMap<String, Figures> {
+    let mut overrides: std::collections::BTreeMap<String, Figures> = load(conn, OVERRIDE_KEY);
+    let mut sports: Vec<String> = overrides
+        .keys()
+        .filter(|k| k.as_str() != ATHLETE_KEY)
+        .cloned()
+        .collect();
+    sports.sort_by_key(|k| k != "Ride");
+    for sport in sports {
+        for field in PROFILE_FIELDS {
+            let moved = overrides.get_mut(&sport).and_then(|f| f.slot(field).take());
+            if let Some(value) = moved {
+                let athlete = overrides.entry(ATHLETE_KEY.to_string()).or_default();
+                athlete.slot(field).get_or_insert(value);
+            }
+        }
+    }
+    overrides.retain(|_, figures| !figures.is_empty());
+    overrides
+}
+
+/// The key a hand-set `field` is filed under for `sport`.
+fn override_key(sport: &str, field: ThresholdField) -> String {
+    if PROFILE_FIELDS.contains(&field) {
+        ATHLETE_KEY.to_string()
+    } else {
+        sport_key(sport)
+    }
+}
+
 /// The thresholds and profile `sport` is judged against on `at`, each with its
 /// source. The athlete's own figure wins, then the sport settings body
 /// intervals.icu holds, then the files: resting heart rate and weight, which
@@ -385,12 +423,14 @@ pub(crate) fn thresholds_for(
 ) -> AthleteThresholds {
     let key = sport_key(sport);
     let records: Vec<FileRecord> = load(conn, FILE_KEY);
-    let overrides: std::collections::BTreeMap<String, Figures> = load(conn, OVERRIDE_KEY);
+    let overrides = load_overrides(conn);
     let body = SportSettings::read(conn);
     let entry = body.entry_for(sport);
     let mut out = AthleteThresholds::default();
     let put = |field: ThresholdField, slot: &mut Option<Sourced>| {
-        let athlete = overrides.get(&key).and_then(|f| positive(f.get(field)));
+        let athlete = overrides
+            .get(&override_key(sport, field))
+            .and_then(|f| positive(f.get(field)));
         let icu = entry.and_then(|e| match field {
             ThresholdField::Ftp => positive(e.ftp),
             ThresholdField::ThresholdHr => positive(e.lthr),
@@ -427,8 +467,8 @@ pub(crate) fn thresholds_for(
     out
 }
 
-/// Set one figure for `sport`'s family by hand, or clear it with `None` so the
-/// files answer again. A value that is not a positive number is refused.
+/// Set one figure by hand, or clear it with `None` so the files answer again.
+/// A profile figure is the athlete's, whichever sport asks. A value that is not a positive number is refused.
 pub(crate) fn set_threshold_override(
     conn: &rusqlite::Connection,
     sport: &str,
@@ -438,8 +478,8 @@ pub(crate) fn set_threshold_override(
     if let Some(v) = value.filter(|v| !(v.is_finite() && *v > 0.0)) {
         return Err(format!("{v} is not a positive number"));
     }
-    let mut overrides: std::collections::BTreeMap<String, Figures> = load(conn, OVERRIDE_KEY);
-    let key = sport_key(sport);
+    let mut overrides = load_overrides(conn);
+    let key = override_key(sport, field);
     *overrides.entry(key.clone()).or_default().slot(field) = value;
     if overrides.get(&key).is_some_and(Figures::is_empty) {
         overrides.remove(&key);
@@ -793,6 +833,61 @@ mod tests {
                 source: ThresholdSource::File
             })
         );
+    }
+
+    #[test]
+    fn a_profile_figure_set_under_one_sport_answers_for_every_sport() {
+        let conn = settings_db();
+        set_threshold_override(&conn, "Ride", ThresholdField::WeightKg, Some(70.0)).unwrap();
+        set_threshold_override(&conn, "Run", ThresholdField::RestingHr, Some(48.0)).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(250.0)).unwrap();
+
+        let run = thresholds_for(&conn, "Run", DAY);
+        assert_eq!(
+            run.weight_kg,
+            Some(Sourced {
+                value: 70.0,
+                source: ThresholdSource::Athlete
+            })
+        );
+        let ride = thresholds_for(&conn, "Ride", DAY);
+        assert_eq!(ride.resting_hr.map(|t| t.value), Some(48.0));
+        assert_eq!(run.ftp, None, "a sport figure stays with its sport");
+
+        set_threshold_override(&conn, "Run", ThresholdField::WeightKg, None).unwrap();
+        assert_eq!(thresholds_for(&conn, "Ride", DAY).weight_kg, None);
+    }
+
+    #[test]
+    fn a_stored_per_sport_profile_override_moves_to_the_athlete_and_keeps_its_sport_figures() {
+        let conn = settings_db();
+        store(
+            &conn,
+            OVERRIDE_KEY,
+            &serde_json::json!({
+                "Ride": {"ftp": 250.0, "weight_kg": 70.0},
+                "Run": {"weight_kg": 80.0, "resting_hr": 50.0, "threshold_pace": 3.5}
+            }),
+        )
+        .unwrap();
+
+        let run = thresholds_for(&conn, "Run", DAY);
+        assert_eq!(run.weight_kg.map(|t| t.value), Some(70.0), "Ride wins");
+        assert_eq!(run.resting_hr.map(|t| t.value), Some(50.0));
+        assert_eq!(run.threshold_pace.map(|t| t.value), Some(3.5));
+        assert_eq!(
+            thresholds_for(&conn, "Ride", DAY).ftp.map(|t| t.value),
+            Some(250.0)
+        );
+
+        set_threshold_override(&conn, "Ride", ThresholdField::WeightKg, None).unwrap();
+        assert_eq!(
+            thresholds_for(&conn, "Run", DAY).weight_kg,
+            None,
+            "a cleared figure does not return from an old per-sport copy"
+        );
+        let stored: std::collections::BTreeMap<String, Figures> = load(&conn, OVERRIDE_KEY);
+        assert!(stored.values().all(|f| f.weight_kg.is_none()));
     }
 
     #[test]

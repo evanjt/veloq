@@ -85,6 +85,10 @@ describe('the Garmin pane', () => {
     expect(phone.callsOf('garmin.connectKey')).toEqual([
       { method: 'garmin.connectKey', params: { key: ` ${KEY} ` } },
     ]);
+    expect(root.root.findAllByProps({ id: 'garmin-key' })).toHaveLength(0);
+    await act(async () => {
+      root.root.findByProps({ id: 'garmin-replace' }).props.onClick();
+    });
     expect(root.root.findByProps({ id: 'garmin-key' }).props.value).toBe('');
     expect(shown(root)).toContain('connectPage.settings.garmin.connectedAs');
     expect(shown(root)).not.toContain(KEY);
@@ -169,6 +173,36 @@ describe('the Garmin pane', () => {
   it('shows no pull line when the phone answers the state without one', async () => {
     const root = await open(phoneThat(() => ({ status: 'off', account: null })));
     expect(shown(root)).not.toContain('garmin.pull');
+    root.unmount();
+  });
+
+  it('leads with the connected state and keeps the key field behind Replace key', async () => {
+    const root = await open(
+      fakePhone((method) =>
+        method === 'garmin.state' ? { status: 'connected', account: 'Sam R' } : {}
+      )
+    );
+    const pane = root.root.findByProps({ id: 'garmin-pane' });
+    expect(pane.children[0]).toMatchObject({ props: { id: 'garmin-state' } });
+    expect(root.root.findAllByProps({ id: 'garmin-disconnect' }).length).toBeGreaterThan(0);
+    expect(root.root.findAllByProps({ id: 'garmin-key' })).toHaveLength(0);
+    expect(root.root.findAllByProps({ id: 'garmin-connect' })).toHaveLength(0);
+    await act(async () => {
+      root.root.findByProps({ id: 'garmin-replace' }).props.onClick();
+    });
+    expect(root.root.findAllByProps({ id: 'garmin-key' }).length).toBeGreaterThan(0);
+    expect(root.root.findAllByProps({ id: 'garmin-connect' }).length).toBeGreaterThan(0);
+    root.unmount();
+  });
+
+  it('shows the key field at once when no key is held', async () => {
+    const root = await open(
+      fakePhone((method) =>
+        method === 'garmin.state' ? { status: 'keyNeeded', account: null } : {}
+      )
+    );
+    expect(root.root.findAllByProps({ id: 'garmin-key' }).length).toBeGreaterThan(0);
+    expect(root.root.findAllByProps({ id: 'garmin-replace' })).toHaveLength(0);
     root.unmount();
   });
 

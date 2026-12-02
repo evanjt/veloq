@@ -35,7 +35,7 @@ jest.mock('@/shared/app/navigation', () => ({
 }));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
-jest.mock('@/features/routes', () => ({ TodayBanner: () => null }));
+jest.mock('@/features/routes', () => ({ TodayRows: () => null }));
 jest.mock('@/features/insights/components/InsightDebugPanel', () => ({
   InsightDebugPanel: () => null,
 }));

@@ -1498,6 +1498,9 @@ pub struct FfiZoneBounds {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiThresholdsScreenData {
+    /// The athlete's own figures, resting heart rate and weight, which hold
+    /// for every sport.
+    pub profile: Vec<FfiThresholdFigure>,
     pub sports: Vec<FfiSportThresholds>,
     /// The upper edge of each heart rate zone, as a percent of maximum heart
     /// rate, used when the athlete's sport settings list no zones of their own.

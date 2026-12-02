@@ -33,6 +33,20 @@ it('offers Form as a hero in the summary card settings', async () => {
   expect(useDashboardPreferences.getState().summaryCard.heroMetric).toBe('form');
 });
 
+vaultIt('greys the hero metric out of the supporting picker', async () => {
+  useDashboardPreferences.setState({
+    summaryCard: { ...DEFAULTS, heroMetric: 'form', supportingMetrics: ['form', 'ftp'] },
+  });
+  const tree = await render(<SummaryCardSection />);
+
+  expect(tree.getByRole('switch', { name: 'metrics.form' }).props.accessibilityState).toMatchObject(
+    { checked: false, disabled: true }
+  );
+  expect(tree.getByRole('switch', { name: 'metrics.eftp' }).props.accessibilityState).toMatchObject(
+    { checked: true, disabled: false }
+  );
+});
+
 it('keeps a stored Form hero and draws its value and zone', async () => {
   await AsyncStorage.setItem(
     'dashboard_summary_card',

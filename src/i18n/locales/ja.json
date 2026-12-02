@@ -2111,6 +2111,7 @@
     "description": "各値は、ここで設定した値、なければスポーツ設定の値、それもなければアクティビティファイルにある最新の値です。空欄にすると後の二つが使われます。",
     "cycling": "サイクリング",
     "running": "ランニング",
+    "profile": "プロフィール",
     "fields": {
       "ftp": "FTP",
       "thresholdHr": "しきい値心拍数",
@@ -2119,9 +2120,9 @@
       "weightKg": "体重"
     },
     "source": {
-      "athlete": "あなたが設定: {{value}}",
-      "sportSettings": "スポーツ設定から: {{value}}",
-      "file": "アクティビティファイルから: {{value}}"
+      "athlete": "あなたが設定",
+      "sportSettings": "スポーツ設定から",
+      "file": "アクティビティファイルから"
     },
     "notSet": "未設定",
     "loadFailed": "値を読み取れませんでした。",
@@ -2602,8 +2603,6 @@
   },
   "wellness": {
     "dragToExplore": "ドラッグして探索",
-    "lastDays_one": "過去{{count}}日",
-    "lastDays_other": "過去{{count}}日",
     "noTrendData": "トレンドデータがありません",
     "restingHR": "安静時心拍",
     "sleep": "睡眠",
@@ -4099,6 +4098,7 @@
         "invalid": "0より大きい数値を入力するか、空欄のままにしてアクティビティファイルの値を使ってください。",
         "useFiles": "別のソースを使う",
         "otherSport": "その他のスポーツ",
+        "profile": "プロフィール",
         "sports": {
           "Ride": "サイクリング",
           "Run": "ランニング"

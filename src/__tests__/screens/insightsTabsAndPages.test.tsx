@@ -72,14 +72,17 @@ jest.mock('@/shared/app/explainer', () => ({
 }));
 jest.mock('@/features/insights', () => ({
   aboutInsightsBody: () => 'insights.aboutBody',
-  InsightsPanel: () => null,
+  InsightsPanel: ({ routesNotice }: { routesNotice?: React.ReactNode }) => routesNotice ?? null,
   StrengthTab: () => null,
   useInsights: () => ({ insights: [], markAsSeen: jest.fn() }),
 }));
 jest.mock('@/features/routes/components/RoutesList', () => ({ RoutesList: () => null }));
 jest.mock('@/features/routes/components/SectionsList', () => ({ SectionsList: () => null }));
 jest.mock('@/features/routes/components/DateRangeSummary', () => ({
-  DateRangeSummary: () => null,
+  DateRangeSummary: () =>
+    require('react').createElement(require('react-native').View, {
+      testID: 'date-range-summary',
+    }),
 }));
 jest.mock('@/features/routes/hooks/useCustomSections', () => ({
   useSectionCommands: () => ({ removeSection: jest.fn() }),
@@ -123,6 +126,11 @@ jest.mock('@/shared/native/syncRefresh', () => ({ requestSyncRefresh: jest.fn() 
 jest.mock('@/shared/debug/renderTimer', () => ({ logScreenRender: () => jest.fn() }));
 
 /** Each tab's key beside the key of the page rendered at its index. */
+/** The page the strip holds for the Insights tab. */
+function insightsPage(): React.ReactElement {
+  return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'insights')];
+}
+
 function pairs(): [string, string | undefined][] {
   return mockStrip.tabs.map((tab, i) => [
     tab.key,
@@ -169,7 +177,7 @@ describe('the Insights screen', () => {
       const keys = mockStrip.tabs.map((tab) => tab.key);
       expect(keys).not.toContain('routes');
       expect(keys).not.toContain('sections');
-      expect(screen.getByText('insights.routesDisabledLine1')).toBeTruthy();
+      expect(render(<>{insightsPage()}</>).getByText('insights.routesDisabledLine1')).toBeTruthy();
     }
   );
 
@@ -183,9 +191,22 @@ describe('the Insights screen', () => {
       const keys = mockStrip.tabs.map((tab) => tab.key);
       expect(keys).toContain('routes');
       expect(keys).toContain('sections');
-      expect(screen.queryByText('insights.routesDisabledLine1')).toBeNull();
+      expect(render(<>{insightsPage()}</>).queryByText('insights.routesDisabledLine1')).toBeNull();
     }
   );
+
+  vaultIt('shows the date range on Routes and Sections, never above the tab strip', async () => {
+    Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+
+    await render(<InsightsScreen />);
+
+    expect(screen.queryByTestId('date-range-summary')).toBeNull();
+    const pageOf = (key: string) =>
+      mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === key)];
+    expect(render(<>{pageOf('insights')}</>).queryByTestId('date-range-summary')).toBeNull();
+    expect(render(<>{pageOf('routes')}</>).queryByTestId('date-range-summary')).toBeTruthy();
+    expect(render(<>{pageOf('sections')}</>).queryByTestId('date-range-summary')).toBeTruthy();
+  });
 
   vaultIt('says in its header that it is beta', async () => {
     Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });

@@ -89,6 +89,14 @@ describe('the running threshold section', () => {
     expect(tree.queryByText('4:01/km')).toBeNull();
   });
 
+  vaultIt('drops the header pace while open, so the tile prints it once', async () => {
+    useUnitPreference.setState({ unitPreference: 'metric' });
+    const tree = await renderRunning({ thresholdPace: ENGINE_PACE });
+
+    expect(tree.queryByTestId('fitness-threshold-value')).toBeNull();
+    expect(tree.getAllByText('4:01/km')).toHaveLength(1);
+  });
+
   vaultIt('names critical speed and LTHR under Threshold, not lactate threshold pace', async () => {
     useUnitPreference.setState({ unitPreference: 'metric' });
     const tree = await renderRunning({ thresholdPace: ENGINE_PACE, runLthr: 172 });

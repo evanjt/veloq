@@ -19,7 +19,7 @@ import {
 } from '@/features/stats';
 import { useTheme } from '@/shared/app';
 import { type PrimarySport } from '@/features/fitness/stores';
-import { formatPower, paceUnitLabel, swimPaceUnitLabel } from '@/shared/format/format';
+import { paceUnitLabel, swimPaceUnitLabel } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { iconSize, spacing, themePalette, typography } from '@/theme';
 
@@ -49,12 +49,6 @@ export const PerformanceCurveSection = React.memo(function PerformanceCurveSecti
   const runCurve = usePaceCurve({ sport: 'Run', days, enabled: sportMode === 'Running' });
   const swimCurve = usePaceCurve({ sport: 'Swim', days, enabled: sportMode === 'Swimming' });
 
-  const headerFtp = curveHeaderValue({
-    value: currentFTP,
-    hasSeries: powerCurve.data.secs.length > 0,
-    isLoading: powerCurve.isLoading,
-    isError: powerCurve.isError,
-  });
   const headerRunPace = curveHeaderValue({
     value: thresholdPace,
     hasSeries: runCurve.data.distances.length > 0,
@@ -82,14 +76,13 @@ export const PerformanceCurveSection = React.memo(function PerformanceCurveSecti
       : sportMode === 'Swimming'
         ? t('statsScreen.swimPaceCurve')
         : t('statsScreen.paceCurve');
+  // The cycling curve labels its FTP line, so the header names no FTP figure.
   const headerValue =
-    sportMode === 'Cycling' && headerFtp
-      ? t('statsScreen.ftpLabel', { value: formatPower(headerFtp) })
-      : sportMode === 'Running' && headerRunPace
-        ? `${isMetric ? headerRunPace.metricText : headerRunPace.imperialText}${paceUnitLabel(isMetric)}`
-        : sportMode === 'Swimming' && headerSwimPace
-          ? `${isMetric ? headerSwimPace.metricText : headerSwimPace.imperialText}${swimPaceUnitLabel(isMetric)}`
-          : null;
+    sportMode === 'Running' && headerRunPace
+      ? `${isMetric ? headerRunPace.metricText : headerRunPace.imperialText}${paceUnitLabel(isMetric)}`
+      : sportMode === 'Swimming' && headerSwimPace
+        ? `${isMetric ? headerSwimPace.metricText : headerSwimPace.imperialText}${swimPaceUnitLabel(isMetric)}`
+        : null;
 
   return (
     <View style={styles.frame} testID="fitness-performance-curve">

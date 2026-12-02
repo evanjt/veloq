@@ -8,6 +8,7 @@ import {
   getMetricDefinition,
   HERO_METRICS,
   isHeroMetricId,
+  shownSupportingMetrics,
   type HeroMetricId,
   type MetricId,
 } from '../stores/summaryCardPreferences';
@@ -42,6 +43,7 @@ export function SummaryCardSection() {
   const { t } = useTranslation();
   const { summaryCard, setSummaryCardPreferences } = useDashboardPreferences();
   const summaryCardData = useSummaryCardData();
+  const supporting = shownSupportingMetrics(summaryCard);
 
   return (
     <>
@@ -131,8 +133,9 @@ export function SummaryCardSection() {
               'css',
             ] as MetricId[]
           ).map((metricId) => {
-            const isEnabled = summaryCard.supportingMetrics.includes(metricId);
-            const maxReached = summaryCard.supportingMetrics.length >= 4;
+            const isHero = metricId === summaryCard.heroMetric;
+            const isEnabled = supporting.includes(metricId);
+            const maxReached = supporting.length >= 4;
             const def = getMetricDefinition(metricId);
             if (!def) return null;
 
@@ -145,9 +148,9 @@ export function SummaryCardSection() {
                   inset="none"
                   title={t(def.labelKey as never)}
                   value={isEnabled}
-                  disabled={!isEnabled && maxReached}
+                  disabled={isHero || (!isEnabled && maxReached)}
                   onValueChange={(enabled) => {
-                    const current = summaryCard.supportingMetrics;
+                    const current = supporting;
                     if (enabled && current.length < 4) {
                       setSummaryCardPreferences({
                         supportingMetrics: [...current, metricId],

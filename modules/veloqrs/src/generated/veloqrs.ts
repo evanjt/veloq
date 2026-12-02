@@ -40013,6 +40013,11 @@ const FfiConverterTypeFfiSyncStatus = (() => {
  * What the thresholds settings screen shows.
  */
 export type FfiThresholdsScreenData = {
+  /**
+   * The athlete's own figures, resting heart rate and weight, which hold
+   * for every sport.
+   */
+  profile: Array<FfiThresholdFigure>;
   sports: Array<FfiSportThresholds>;
   /**
    * The upper edge of each heart rate zone, as a percent of maximum heart
@@ -40046,11 +40051,16 @@ const FfiConverterTypeFfiThresholdsScreenData = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     readFromCursor(c: Cursor): TypeName {
       return {
+        profile: FfiConverterSequenceTypeFfiThresholdFigure.readFromCursor(c),
         sports: FfiConverterSequenceTypeFfiSportThresholds.readFromCursor(c),
         hrZoneDefaultPercents: FfiConverterSequenceFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiThresholdFigure.writeIntoCursor(
+        value.profile,
+        c,
+      );
       FfiConverterSequenceTypeFfiSportThresholds.writeIntoCursor(
         value.sports,
         c,
@@ -40062,6 +40072,9 @@ const FfiConverterTypeFfiThresholdsScreenData = (() => {
     }
     allocationSize(value: TypeName): number {
       return (
+        FfiConverterSequenceTypeFfiThresholdFigure.allocationSize(
+          value.profile,
+        ) +
         FfiConverterSequenceTypeFfiSportThresholds.allocationSize(
           value.sports,
         ) +

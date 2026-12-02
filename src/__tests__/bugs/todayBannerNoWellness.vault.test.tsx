@@ -8,7 +8,7 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 
-import { TodayBanner } from '@/features/routes/components/TodayBanner';
+import { TodayRows } from '@/features/routes/components/TodayRows';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
@@ -39,9 +39,9 @@ jest.mock('@/features/wellness', () => ({
   useWellness: () => ({ data: [] }),
 }));
 
-describe('TodayBanner without a form reading', () => {
+describe('TodayRows without a form reading', () => {
   it('draws the planned workout and no readiness row', async () => {
-    const { queryByText, getByText } = await render(<TodayBanner form={null} />);
+    const { queryByText, getByText } = await render(<TodayRows form={null} />);
 
     expect(getByText(/Tempo intervals/)).toBeTruthy();
     expect(queryByText(/TSB/)).toBeNull();
