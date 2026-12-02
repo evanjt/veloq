@@ -62,9 +62,9 @@ jest.mock('@/shared/debug/useFFITimer', () => ({
 }));
 jest.mock('@/shared/debug/renderTimer', () => ({ logScreenRender: () => () => {} }));
 
-const mockExportRouteGpx = jest.fn();
-jest.mock('@/features/settings/hooks/exportIndex', () => ({
-  useGpxExport: () => ({ exportRouteGpx: mockExportRouteGpx, exporting: false }),
+const mockOpenExportSheet = jest.fn();
+jest.mock('@/shared/app/exportSheet', () => ({
+  openExportSheet: (input: unknown) => mockOpenExportSheet(input),
 }));
 
 jest.mock('@/shared/ui', () => {
@@ -158,7 +158,7 @@ const RouteDetailScreen = routeCardInHost((options) => {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  mockExportRouteGpx.mockClear();
+  mockOpenExportSheet.mockClear();
   mockScreenOptions = {};
 });
 
@@ -188,14 +188,13 @@ it('opens the rename field on the numbered label', async () => {
   expect(screen.getByTestId('route-rename-input').props.value).toBe('Strecke 4');
 });
 
-it('shares the route by its id, so the engine names the file', async () => {
+it('opens the export sheet for the route by its id, so the engine names the file', async () => {
   const screen = await render(<RouteDetailScreen />);
 
-  await fireEvent.press(screen.getByTestId('route-export-gpx'));
+  await fireEvent.press(screen.getByTestId('route-open-export'));
 
-  expect(mockExportRouteGpx).toHaveBeenCalledWith(
-    'r_9',
-    expect.objectContaining({ sport: 'Ride' })
+  expect(mockOpenExportSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'route', id: 'r_9', sport: 'Ride' })
   );
 });
 

@@ -11,11 +11,49 @@
 #
 # DOCKET_LAND_ITEM, DOCKET_LAND_BRANCH, DOCKET_LAND_FILES and DOCKET_LAND_BASE
 # are set by `docket land`. VELOQ_RESOLVE_MODEL picks the model.
+# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds. A warm run takes
+# about 8 s, so the default leaves room for a cold engine build.
 set -eu
 export LANG=en_AU.UTF-8
 cd "$(git rev-parse --show-toplevel)"
 
-scripts/provision-job-tree.sh >/dev/null
+# Each step runs as a process group of its own, so the step and everything it
+# started die together. A resolver that exits early leaves nothing running in
+# the gate tree.
+group=
+reap() {
+  if [ -n "$group" ]; then
+    kill -TERM -- "-$group" 2>/dev/null || true
+  fi
+}
+trap reap EXIT
+trap 'exit 1' HUP INT TERM
+
+# `timeout` makes the step its own group and kills that group at the bound.
+# Its status comes back rather than ending the script, so the caller decides.
+run_step() {
+  bound=$1
+  shift
+  timeout -k 30 "$bound" "$@" </dev/null &
+  group=$!
+  step_status=0
+  wait "$group" || step_status=$?
+  return "$step_status"
+}
+
+status=0
+run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || status=$?
+case $status in
+  0) ;;
+  124 | 137)
+    echo "resolve: provisioning the tree timed out after ${VELOQ_PROVISION_TIMEOUT:-900}s" >&2
+    exit 1
+    ;;
+  *)
+    echo "resolve: provisioning the tree failed" >&2
+    exit 1
+    ;;
+esac
 
 model=${VELOQ_RESOLVE_MODEL:-claude-sonnet-5-5}
 brief="You are finishing a git merge in $(pwd). The build for docket item $DOCKET_LAND_ITEM, on branch $DOCKET_LAND_BRANCH, is being merged onto main at $DOCKET_LAND_BASE and conflicts in:
@@ -27,7 +65,7 @@ Check the result: npx tsc -b for TypeScript, and cargo check --tests -p veloqrs 
 
 Rules: do not commit, do not run git merge --abort, git reset, git checkout or git stash, and change no file the merge did not conflict in unless a check you ran needs it. If you cannot tell what one side meant, stop and leave that file unstaged. Read AGENTS.md files only for the directories you touch."
 
-timeout 20m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions </dev/null
+run_step 20m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions || exit $?
 
 if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
   echo "resolve: paths are still unmerged"

@@ -5,16 +5,20 @@
  * from the host's entry, so a scrub renders the map and not the card.
  */
 import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
-import { View, ScrollView, StyleSheet, type ViewInstance } from 'react-native';
+import { View, ScrollView, StyleSheet } from 'react-native';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTranslation } from 'react-i18next';
 import {
-  DataRangeFooter,
   DetailFallback,
   RouteDetailDebugPanel,
   routeDetailScreenStyles as styles,
 } from '../components';
-import { DirectionAverages, SectionContentArea, sectionStreamsState } from '../components/section';
+import {
+  DetailCardLinks,
+  DirectionAverages,
+  SectionContentArea,
+  sectionStreamsState,
+} from '../components/section';
 import { attemptBasis } from '../lib/attemptBasis';
 import { useRouteDetailData } from '../hooks/useRouteDetailData';
 import { useRouteDetailPerformance } from '../hooks/useSectionDetailData';
@@ -42,13 +46,13 @@ import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionS
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
 import { toActivityType } from '../types';
 import type { SectionDeltaLine } from '../lib/deltaLayout';
-import { useGpxExport, useDebugStore } from '@/features/settings';
+import { useDebugStore } from '@/features/settings';
 import { useTheme, useMetricSystem } from '@/shared/app';
-import { useCacheDays } from '@/shared/app/useCacheDays';
+import { openExportSheet } from '@/shared/app/exportSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
-import { MapSheetCardCloseSpace } from '@/shared/app/MapSheetCards';
+import { MapSheetCardCloseSpace, useOpenDetail } from '@/shared/app/MapSheetCards';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
-import { Button, ErrorState, HeroNameRow, HeroStatsRow, useBottomClearance } from '@/shared/ui';
+import { ErrorState, HeroNameRow, HeroStatsRow, useBottomClearance } from '@/shared/ui';
 import { heroPeekStyles } from '@/shared/ui/DetailHero';
 import { FitText } from '@/shared/ui/FitText';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
@@ -59,7 +63,6 @@ import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type {
   FfiAttemptHistograms,
   FfiSectionChartPoint,
-  FfiSectionCorrelation,
   FfiSectionSportCount,
   FfiSectionTrendCurves,
 } from 'veloqrs';
@@ -67,7 +70,6 @@ import { colors, darkColors, spacing } from '@/theme';
 
 const EMPTY_SPORT_COUNTS: FfiSectionSportCount[] = [];
 const EMPTY_EXCLUDED_POINTS: FfiSectionChartPoint[] = [];
-const NO_CORRELATIONS: FfiSectionCorrelation[] = [];
 /** Until the attempt times are read there is no trend to draw. */
 const NO_TREND_CURVES: FfiSectionTrendCurves = {};
 const NO_HISTOGRAMS: FfiAttemptHistograms = {};
@@ -98,6 +100,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const isMetric = useMetricSystem();
   const { hostKey, index: cardIndex } = useMapSheetCardAddress('route', id);
   const card = useMemo(() => detailCardWriter(hostKey, cardIndex), [hostKey, cardIndex]);
+  const openDetail = useOpenDetail();
 
   // One engine call covering the route and its shown name, the representative
   // polyline, exclusions and signatures. Attempt times are a read of their own.
@@ -105,13 +108,8 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const refreshDetail = useCallback(() => setDetailRefreshKey((k) => k + 1), []);
   const { data: detail, status: detailStatus } = useRouteDetailData(id, detailRefreshKey);
 
-  // Get cached date range from sync store (consolidated calculation)
-  const cacheDays = useCacheDays(detail?.activityCount);
   const debugEnabled = useDebugStore((s) => s.enabled);
   const { getPageMetrics } = useFFITimer();
-  const { exportRouteGpx, exportRouteFit, exporting: gpxExporting } = useGpxExport();
-  const exportAnchor = useRef<ViewInstance>(null);
-  const fitExportAnchor = useRef<ViewInstance>(null);
 
   const engineGroup = detail?.group;
 
@@ -202,7 +200,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
       preComputedChart: performance?.chartData ?? null,
     });
   const excludedPoints = performance?.excludedPoints ?? EMPTY_EXCLUDED_POINTS;
-  const { calendarSummary, combinedChartData } = useSectionChartDataEnriched({
+  const { combinedChartData } = useSectionChartDataEnriched({
     chartData,
     showExcluded,
     excludedPoints,
@@ -343,10 +341,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
         {!!engineGroup?.activityIds.length && (
           <SectionContentArea
             subject="route"
-            efficiencyTrend={performance?.efficiencyTrend}
             isDark={isDark}
-            correlations={performance?.correlations ?? NO_CORRELATIONS}
-            correlationFloor={performance?.correlationFloor ?? 0}
             combinedChartData={combinedChartData}
             trendCurves={performance?.trendCurves ?? NO_TREND_CURVES}
             histograms={performance?.histograms ?? NO_HISTOGRAMS}
@@ -362,7 +357,6 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             bestReverseRecord={bestReverseRecord}
             bestForwardIsRecord={bestForwardIsRecord}
             bestReverseIsRecord={bestReverseIsRecord}
-            calendarSummary={calendarSummary}
             effectiveSportType={effectiveSportType}
             navActivityId={navActivityId}
             effectiveReferenceId={effectiveRepresentativeId}
@@ -380,43 +374,26 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
               // Tapping the pill already picked hands the choice back to the engine's default.
               setSelectedSportType(selectedSportType === st ? undefined : st);
             }}
-          />
+          >
+            <DetailCardLinks
+              subject="route"
+              onOpenCalendar={() =>
+                openDetail({
+                  kind: 'route-calendar',
+                  id,
+                  params: { range: routeTimeRange, sport: effectiveSportType ?? '' },
+                })
+              }
+              onOpenExport={
+                representativePoints && representativePoints.length > 0
+                  ? () => openExportSheet({ subject: 'route', id, sport: effectiveSportType })
+                  : undefined
+              }
+            />
+          </SectionContentArea>
         )}
 
         <View style={styles.listFooterContainer}>
-          {representativePoints && representativePoints.length > 0 ? (
-            <Button
-              ref={exportAnchor}
-              testID="route-export-gpx"
-              variant="secondary"
-              label={gpxExporting ? t('export.exporting') : t('export.gpx')}
-              loading={gpxExporting}
-              icon={{ chrome: 'share' }}
-              onPress={() =>
-                exportRouteGpx(id, { sport: effectiveSportType, anchor: exportAnchor })
-              }
-              disabled={gpxExporting}
-              style={styles.exportGpxButton}
-            />
-          ) : null}
-          {representativePoints && representativePoints.length > 0 ? (
-            <Button
-              ref={fitExportAnchor}
-              testID="route-export-fit"
-              variant="secondary"
-              label={t('export.fit')}
-              loading={gpxExporting}
-              icon={{ chrome: 'share' }}
-              onPress={() =>
-                exportRouteFit(id, { sport: effectiveSportType, anchor: fitExportAnchor })
-              }
-              disabled={gpxExporting}
-              style={styles.exportGpxButton}
-            />
-          ) : null}
-
-          <DataRangeFooter days={cacheDays} isDark={isDark} />
-
           {debugEnabled && engineGroup ? (
             <RouteDetailDebugPanel
               engineGroup={engineGroup}

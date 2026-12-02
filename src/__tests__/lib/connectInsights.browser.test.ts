@@ -76,7 +76,7 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
       expect(await connect.evaluate(`document.getElementById('insights-today') === null`)).toBe(
         true
       );
-      expect(await connect.evaluate(count('#insights-links a'))).toBe(3);
+      expect(await connect.evaluate(count('#insights-links a'))).toBe(1);
       await connect.until(`${count('#planned-events tbody tr')} > 0`, TIMEOUT_MS);
       expect(await connect.evaluate(`document.getElementById('insight-drawer') === null`)).toBe(
         true

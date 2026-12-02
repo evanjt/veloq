@@ -3,7 +3,7 @@
  * phone, or answers with nothing to draw.
  *
  * Expected behaviour: each state is drawn by the shared state components. A
- * failed read is an alert with a retry, a read on its way is a skeleton, an
+ * failed read is a status with a retry, a read on its way is a skeleton, an
  * unsupported method and an empty answer are status states, and none is drawn
  * as a bare notice or empty line.
  */
@@ -52,16 +52,23 @@ const bareLines = (root: ReactTestRenderer) =>
     (node) =>
       node.type === 'p' && (classes(node).includes('notice') || classes(node).includes('empty'))
   );
+const failedReads = (root: ReactTestRenderer) =>
+  root.root.findAll(
+    (node) => typeof node.type === 'string' && node.props['data-read-error'] === 'failed'
+  );
 const retries = (root: ReactTestRenderer) => root.root.findAllByType('button');
 
 describe('a read that failed', () => {
   it.each([
     ['timeout', 'connectPage.read.timeout'],
     ['failed', 'connectPage.read.failed'],
-  ] as const)('is an alert with a retry when it %s', async (kind, wording) => {
+  ] as const)('is a status with a retry when it %s', async (kind, wording) => {
     const retry = jest.fn();
-    const root = await mount(<ReadNotice error={new ReadError(kind, 'x')} onRetry={retry} />);
-    expect(withRole(root, 'alert')).toHaveLength(1);
+    const root = await mount(
+      <ReadNotice error={new ReadError(kind, 'x')} subject="Fitness" onRetry={retry} />
+    );
+    expect(withRole(root, 'status')).toHaveLength(1);
+    expect(withRole(root, 'alert')).toHaveLength(0);
     expect(JSON.stringify(root.toJSON())).toContain(wording);
     expect(retries(root)).toHaveLength(1);
     act(() => retries(root)[0]!.props.onClick());
@@ -69,14 +76,10 @@ describe('a read that failed', () => {
     expect(bareLines(root)).toHaveLength(0);
   });
 
-  it('is an alert without a retry when nothing can ask again', async () => {
-    const root = await mount(<ReadNotice error={new ReadError('failed', 'x')} />);
-    expect(withRole(root, 'alert')).toHaveLength(1);
-    expect(retries(root)).toHaveLength(0);
-  });
-
   it('is an update notice, not an alert, when the phone lacks the method', async () => {
-    const root = await mount(<ReadNotice error={new ReadError('unsupported', 'x')} />);
+    const root = await mount(
+      <ReadNotice error={new ReadError('unsupported', 'x')} subject="Fitness" onRetry={() => 0} />
+    );
     expect(withRole(root, 'alert')).toHaveLength(0);
     expect(withKit(root, 'state')).toHaveLength(1);
     expect(
@@ -91,7 +94,16 @@ describe('a read through Reading', () => {
 
   it('is a skeleton while it is on its way', async () => {
     const root = await mount(
-      <Reading read={{ data: undefined, error: null, loading: true, refreshing: false }}>
+      <Reading
+        subject="connectPage.read.subject.fitness"
+        read={{
+          data: undefined,
+          error: null,
+          loading: true,
+          refreshing: false,
+          retry: () => undefined,
+        }}
+      >
         {answer}
       </Reading>
     );
@@ -99,9 +111,10 @@ describe('a read through Reading', () => {
     expect(bareLines(root)).toHaveLength(0);
   });
 
-  it('is an alert with a retry when it failed with nothing held', async () => {
+  it('is a status with a retry when it failed with nothing held', async () => {
     const root = await mount(
       <Reading
+        subject="connectPage.read.subject.fitness"
         read={{
           data: undefined,
           error: new ReadError('failed', 'x'),
@@ -113,13 +126,15 @@ describe('a read through Reading', () => {
         {answer}
       </Reading>
     );
-    expect(withRole(root, 'alert')).toHaveLength(1);
+    expect(withRole(root, 'alert')).toHaveLength(0);
+    expect(failedReads(root)).toHaveLength(1);
     expect(retries(root)).toHaveLength(1);
   });
 
-  it('keeps the held answer beside the alert when a refresh failed', async () => {
+  it('keeps the held answer beside the notice when a refresh failed', async () => {
     const root = await mount(
       <Reading
+        subject="connectPage.read.subject.fitness"
         read={{
           data: 1,
           error: new ReadError('failed', 'x'),
@@ -131,7 +146,7 @@ describe('a read through Reading', () => {
         {answer}
       </Reading>
     );
-    expect(withRole(root, 'alert')).toHaveLength(1);
+    expect(failedReads(root)).toHaveLength(1);
     expect(root.root.findAll((node) => node.props.id === 'answer')).toHaveLength(1);
   });
 });
@@ -210,7 +225,7 @@ describe('the fitness page against a phone whose reads all fail', () => {
     delete (globalThis as { window?: unknown }).window;
   });
 
-  it('draws an alert with a retry for each panel and no bare line', async () => {
+  it('draws a failed read with a retry for each panel and no bare line', async () => {
     const phone = fakePhone(() => {
       throw new Error('the phone did not answer');
     });
@@ -223,7 +238,7 @@ describe('the fitness page against a phone whose reads all fail', () => {
         <FitnessPage session={{} as Session} snapshot={snapshot} route={parse('#/fitness')} />
       )
     );
-    expect(withRole(root, 'alert').length).toBeGreaterThan(0);
+    expect(failedReads(root).length).toBeGreaterThan(0);
     expect(retries(root).length).toBeGreaterThan(0);
     expect(bareLines(root)).toHaveLength(0);
   });
@@ -270,7 +285,7 @@ describe('the fitness page against a phone whose wellness answer is missing a fi
     const ids = idsOf(root);
     expect(ids).toContain('panel-wellness-chart');
     expect(ids).toContain('panel-screen-dots');
-    expect(withRole(root, 'alert').length).toBeGreaterThan(0);
+    expect(failedReads(root).length).toBeGreaterThan(0);
     expect(
       root.root.findAll((node) => node.props['data-read-error'] === 'failed')
     ).not.toHaveLength(0);

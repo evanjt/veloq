@@ -6,7 +6,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OpenPinned } from './ObjectPreview';
-import { Button, Kbd } from './ui';
+import { CloseButton, Kbd } from './ui';
 
 /** Whether a key press belongs to a field or a kit overlay, which Escape closes before the card. */
 const ownsEscape = (target: EventTarget | null) => {
@@ -47,15 +47,7 @@ export function SelectionCard({
   return (
     <aside id={id} className="selection-card" aria-label={label}>
       <div className="selection-card-head">
-        <Button
-          className="selection-card-close"
-          size="sm"
-          variant="ghost"
-          aria-label={t('common.close')}
-          onClick={onClose}
-        >
-          ×
-        </Button>
+        <CloseButton className="selection-card-close" label={t('common.close')} onClick={onClose} />
       </div>
       <div className="selection-card-body">
         <OpenPinned.Provider value={open !== undefined}>{children}</OpenPinned.Provider>

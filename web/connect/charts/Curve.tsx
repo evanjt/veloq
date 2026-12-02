@@ -9,7 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { curveLineSvg } from '@/shared/charts/curvePath';
 import { polylineSvgPath } from '@/shared/charts/svgPath';
 
-import { Button, EmptyState } from '../ui';
+import { Button } from '../ui';
+import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
   TEXT_PX,
@@ -44,6 +45,8 @@ export type CurveProps = {
   colour: string;
   label: string;
   empty: string;
+  /** The cause of the empty state and an action that would fill it. */
+  emptyNote?: EmptyNote;
   /** The reading under the crosshair. */
   readout: (x: number, y: number) => string;
   width?: number;
@@ -51,7 +54,6 @@ export type CurveProps = {
   /** Written on the button that undoes a zoom. */
   resetLabel?: string;
 };
-
 
 export function Curve(props: CurveProps) {
   const { t } = useTranslation();
@@ -72,7 +74,12 @@ export function Curve(props: CurveProps) {
   const samples = withIn(domain);
   const low = samples[0]?.x ?? 1;
   const high = samples[samples.length - 1]?.x ?? 1;
-  const axis = valueAxis(samples.map((s) => s.y), false, 4, props.yUnit);
+  const axis = valueAxis(
+    samples.map((s) => s.y),
+    false,
+    4,
+    props.yUnit
+  );
   const yTick = tickWriter(props.yUnit, axis.ticks, props.yFormat);
   const margins = chartMargins({
     yLabels: axis.ticks.map(yTick),
@@ -86,7 +93,10 @@ export function Curve(props: CurveProps) {
   const brush = useBrush(xScale, all.length > 1, (next) => {
     if (withIn(next).length > 1) setZoom(next);
   });
-  if (all.length < 2) return <EmptyState title={props.empty} />;
+  if (all.length < 2)
+    return (
+      <ChartEmpty title={props.empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />
+    );
 
   const tickValues = logTicks([low, high], props.xTicks);
   const ticks = categoryTicks(
@@ -97,7 +107,10 @@ export function Curve(props: CurveProps) {
     box.left
   );
   const points = samples.map((s) => ({ x: xScale.position(s.x), y: yOf(s.y, axis, box) }));
-  const d = points.length > 40 ? polylineSvgPath(points) : (curveLineSvg(points, 'monotone') ?? polylineSvgPath(points));
+  const d =
+    points.length > 40
+      ? polylineSvgPath(points)
+      : (curveLineSvg(points, 'monotone') ?? polylineSvgPath(points));
   const pixelOf = (event: PointerEvent<SVGSVGElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left;
   const sample = at === null || brush.drag ? null : samples[at];
@@ -122,7 +135,13 @@ export function Curve(props: CurveProps) {
         onPointerMove={(event) => {
           const px = pixelOf(event);
           if (brush.drag) brush.move(px);
-          else setAt(nearestIndex(points.map((p) => p.x), px));
+          else
+            setAt(
+              nearestIndex(
+                points.map((p) => p.x),
+                px
+              )
+            );
         }}
         onPointerUp={() => {
           brush.end();
@@ -133,13 +152,26 @@ export function Curve(props: CurveProps) {
         }}
         onDoubleClick={() => setZoom(null)}
       >
-        <ValueGrid axis={axis} box={box} format={yTick} title={props.yTitle} width={width} measure={measure} />
+        <ValueGrid
+          axis={axis}
+          box={box}
+          format={yTick}
+          title={props.yTitle}
+          width={width}
+          measure={measure}
+        />
         <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
         <path className="mark-line" d={d} fill="none" stroke={props.colour} />
         {sample && marker ? (
           <>
             <line className="crosshair" x1={marker.x} x2={marker.x} y1={box.top} y2={box.bottom} />
-            <circle className="crosshair-dot" cx={marker.x} cy={marker.y} r={4} fill={props.colour} />
+            <circle
+              className="crosshair-dot"
+              cx={marker.x}
+              cy={marker.y}
+              r={4}
+              fill={props.colour}
+            />
           </>
         ) : null}
         {brush.drag ? (

@@ -740,7 +740,8 @@
     "keyLabel": "Chave pessoal",
     "connect": "Ligar",
     "disconnect": "Desligar",
-    "disconnectHint": "Ao desligar, a chave é removida deste dispositivo. Os treinos já obtidos são mantidos.",
+    "disconnectConfirmTitle": "Desligar o Garmin?",
+    "disconnectConfirmMessage": "A chave é removida deste dispositivo e, para voltar a ligar, é preciso criar uma nova. Os treinos já obtidos são mantidos.",
     "statusConnected": "Ligado",
     "statusConnectedAs": "Ligado como {{name}}",
     "accountFallback": "a sua conta Garmin",
@@ -837,7 +838,8 @@
     "saveToDevice": "Guardar no dispositivo",
     "shareFailedTitle": "Não partilhado",
     "shareFailed": "Não foi possível abrir o menu de partilha. Tente novamente.",
-    "shareUnavailable": "Este dispositivo não consegue partilhar ficheiros."
+    "shareUnavailable": "Este dispositivo não consegue partilhar ficheiros.",
+    "title": "Exportar"
   },
   "feed": {
     "remote": {
@@ -1492,7 +1494,8 @@
     "underPointFilterAll": "Todas",
     "underPointOpenRoute": "Abrir a rota {{name}}",
     "underPointOpenSection": "Abrir a secção {{name}}",
-    "whatIsHere": "Sob este ponto"
+    "whatIsHere": "Sob este ponto",
+    "closeCalendarCard": "Fechar calendário"
   },
   "metrics": {
     "activityCount": "Atividades",
@@ -2154,7 +2157,8 @@
     "estimated": "Estimado",
     "estimatedValue": "{{value}}, estimado",
     "legendEstimated": "Tempo estimado",
-    "methodEstimated": "{{method}} Uma passagem que começa ou termina dentro do troço, perto de uma porta, é cronometrada até essa porta à sua própria velocidade. É marcada como estimada quando a projeção é de 10 m ou mais. Uma estimativa só mantém o recorde se nenhuma passagem nessa direção tiver sido cronometrada no terreno."
+    "methodEstimated": "{{method}} Uma passagem que começa ou termina dentro do troço, perto de uma porta, é cronometrada até essa porta à sua própria velocidade. É marcada como estimada quando a projeção é de 10 m ou mais. Uma estimativa só mantém o recorde se nenhuma passagem nessa direção tiver sido cronometrada no terreno.",
+    "calendarLink": "Calendário"
   },
   "thresholds": {
     "title": "Limiares e perfil",
@@ -3625,7 +3629,8 @@
       "connecting": "A ligar",
       "connected": "Ligado ao seu telemóvel",
       "update": "Atualize o Veloq no telemóvel",
-      "unsupported": "Não suportado"
+      "unsupported": "Não suportado",
+      "phoneNeedsUpdate": "O telemóvel precisa de uma atualização"
     },
     "unsupported": "Este navegador não se pode associar ao telemóvel. Experimente uma versão atual do Chrome, Edge ou Firefox.",
     "notice": {
@@ -3642,6 +3647,7 @@
       "map": "Mapa",
       "settings": "Definições"
     },
+    "newTab": "(abre num novo separador)",
     "railLabel": "Ecrãs",
     "nav": {
       "training": "Treino",
@@ -3685,7 +3691,9 @@
     },
     "update": {
       "heading": "Atualize o Veloq no telemóvel",
-      "body": "Esta página e o Veloq no telemóvel não falam a mesma versão da ligação. Atualize o Veloq no telemóvel e abra esta página de novo."
+      "body": "Esta página e o Veloq no telemóvel não falam a mesma versão da ligação. Atualize o Veloq no telemóvel e abra esta página de novo.",
+      "banner": "Parte desta página precisa de uma versão mais recente do Veloq no telemóvel. Atualize-o e volte a abrir esta página.",
+      "dismiss": "Fechar"
     },
     "keys": {
       "heading": "Atalhos de teclado",
@@ -3981,7 +3989,7 @@
       "colMuscle": "Músculo",
       "colWeightedSets": "Séries ponderadas",
       "colReps": "Repetições",
-      "colVolume": "Volume (kg)",
+      "colVolume": "Volume ({{unit}})",
       "colExercises": "Exercícios",
       "colWeekOf": "Semana de",
       "colSessions": "Sessões",
@@ -4447,7 +4455,24 @@
       "loading": "A ler do telemóvel",
       "timeout": "O telemóvel não respondeu",
       "failed": "O telemóvel não conseguiu ler isto",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "failedSubject": "Não foi possível ler {{subject}}",
+      "unsupported": "Precisa de uma versão mais recente do Veloq no telemóvel",
+      "subject": {
+        "fitness": "Forma física",
+        "activity": "Atividade",
+        "library": "Biblioteca",
+        "insights": "Análises",
+        "routes": "Rotas",
+        "section": "Secção",
+        "recording": "Gravação",
+        "exercise": "Exercício",
+        "settings": "Definições",
+        "map": "Mapa",
+        "thresholds": "Limiares",
+        "detection": "Deteção",
+        "preview": "Pré-visualização"
+      }
     },
     "palette": {
       "title": "Pesquisar",
@@ -4629,6 +4654,8 @@
       "replace": "Substituir",
       "saved": "Treinos guardados",
       "noneSaved": "Não há treinos guardados",
+      "missingName": "Dê um nome ao treino.",
+      "missingExercises": "Adicione pelo menos um exercício.",
       "failed": "O telemóvel não respondeu",
       "delete": "Eliminar",
       "deleted_one": "Treinos eliminados: {{count}}",
@@ -4642,7 +4669,7 @@
       "empty": "Adicione um exercício da lista",
       "unnamedExercise": "Exercício",
       "reps": "Repetições",
-      "kg": "Peso (kg)",
+      "weight": "Peso ({{unit}})",
       "secs": "Duração (s)",
       "removeSet": "Remover série",
       "removeSetOf": "Remover a série {{set}} de {{exercise}}",
@@ -4666,7 +4693,6 @@
     "live": {
       "open": "Acompanhar a sessão em direto",
       "heading": "Sessão em direto",
-      "failed": "O telemóvel não respondeu",
       "none": "Não está a ser registada nenhuma sessão de força",
       "noneDetail": "A sessão de força começa no telefone, e as séries aparecem aqui à medida que são registadas.",
       "now": "Agora",
@@ -4680,6 +4706,7 @@
       "previous": "Antes: {{done}} de {{of}} séries feitas",
       "next": "Depois: {{done}} de {{of}} séries feitas",
       "all": "Sessão",
+      "volumeByExercise": "Volume por exercício",
       "exercise": "Exercício",
       "set": "Série",
       "divider": "Redimensionar a tabela da sessão",

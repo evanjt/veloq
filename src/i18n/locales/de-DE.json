@@ -726,7 +726,8 @@
     "keyLabel": "Persönlicher Schlüssel",
     "connect": "Verbinden",
     "disconnect": "Trennen",
-    "disconnectHint": "Beim Trennen wird der Schlüssel von diesem Gerät entfernt. Bereits geladene Fahrten bleiben erhalten.",
+    "disconnectConfirmTitle": "Garmin trennen?",
+    "disconnectConfirmMessage": "Der Schlüssel wird von diesem Gerät entfernt, und zum erneuten Verbinden braucht es einen neuen. Bereits geladene Fahrten bleiben erhalten.",
     "statusConnected": "Verbunden",
     "statusConnectedAs": "Verbunden als {{name}}",
     "accountFallback": "dein Garmin-Konto",
@@ -819,7 +820,8 @@
     "saveToDevice": "Auf dem Gerät speichern",
     "shareFailedTitle": "Nicht geteilt",
     "shareFailed": "Das Teilen-Menü konnte nicht geöffnet werden. Versuche es erneut.",
-    "shareUnavailable": "Dieses Gerät kann keine Dateien teilen."
+    "shareUnavailable": "Dieses Gerät kann keine Dateien teilen.",
+    "title": "Exportieren"
   },
   "feed": {
     "remote": {
@@ -1457,7 +1459,8 @@
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Route {{name}} öffnen",
     "underPointOpenSection": "Abschnitt {{name}} öffnen",
-    "whatIsHere": "Unter diesem Punkt"
+    "whatIsHere": "Unter diesem Punkt",
+    "closeCalendarCard": "Kalender schließen"
   },
   "metrics": {
     "activityCount": "Aktivitäten",
@@ -2103,7 +2106,8 @@
     "estimated": "Geschätzt",
     "estimatedValue": "{{value}}, geschätzt",
     "legendEstimated": "Geschätzte Zeit",
-    "methodEstimated": "{{method}} Eine Durchfahrt, die im Abschnitt beginnt oder endet, nahe an einem Tor, wird mit ihrer eigenen Geschwindigkeit bis zu diesem Tor gemessen. Sie wird als geschätzt markiert, wenn die Projektion 10 m oder mehr beträgt. Eine Schätzung hält die Bestzeit nur, wenn in dieser Richtung keine Durchfahrt am Boden gemessen wurde."
+    "methodEstimated": "{{method}} Eine Durchfahrt, die im Abschnitt beginnt oder endet, nahe an einem Tor, wird mit ihrer eigenen Geschwindigkeit bis zu diesem Tor gemessen. Sie wird als geschätzt markiert, wenn die Projektion 10 m oder mehr beträgt. Eine Schätzung hält die Bestzeit nur, wenn in dieser Richtung keine Durchfahrt am Boden gemessen wurde.",
+    "calendarLink": "Kalender"
   },
   "thresholds": {
     "title": "Schwellenwerte und Profil",
@@ -3549,7 +3553,8 @@
       "connecting": "Verbindung wird hergestellt",
       "connected": "Mit deinem Telefon verbunden",
       "update": "Aktualisiere Veloq auf deinem Telefon",
-      "unsupported": "Nicht unterstützt"
+      "unsupported": "Nicht unterstützt",
+      "phoneNeedsUpdate": "Telefon braucht ein Update"
     },
     "unsupported": "Dieser Browser kann sich nicht mit dem Telefon verknüpfen. Probiere eine aktuelle Version von Chrome, Edge oder Firefox.",
     "notice": {
@@ -3566,6 +3571,7 @@
       "map": "Karte",
       "settings": "Einstellungen"
     },
+    "newTab": "(öffnet in einem neuen Tab)",
     "railLabel": "Bildschirme",
     "nav": {
       "training": "Training",
@@ -3609,7 +3615,9 @@
     },
     "update": {
       "heading": "Aktualisiere Veloq auf deinem Telefon",
-      "body": "Diese Seite und Veloq auf deinem Telefon sprechen nicht dieselbe Version der Verknüpfung. Aktualisiere Veloq auf deinem Telefon und öffne diese Seite dann erneut."
+      "body": "Diese Seite und Veloq auf deinem Telefon sprechen nicht dieselbe Version der Verknüpfung. Aktualisiere Veloq auf deinem Telefon und öffne diese Seite dann erneut.",
+      "banner": "Ein Teil dieser Seite braucht ein neueres Veloq auf deinem Telefon. Aktualisiere es und öffne diese Seite dann erneut.",
+      "dismiss": "Schliessen"
     },
     "keys": {
       "heading": "Tastenkürzel",
@@ -3905,7 +3913,7 @@
       "colMuscle": "Muskel",
       "colWeightedSets": "Gewichtete Sätze",
       "colReps": "Wiederholungen",
-      "colVolume": "Volumen (kg)",
+      "colVolume": "Volumen ({{unit}})",
       "colExercises": "Übungen",
       "colWeekOf": "Woche ab",
       "colSessions": "Einheiten",
@@ -4369,7 +4377,24 @@
       "loading": "Wird vom Telefon gelesen",
       "timeout": "Das Telefon hat nicht geantwortet",
       "failed": "Das Telefon konnte das nicht lesen",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "failedSubject": "{{subject}} konnte nicht gelesen werden",
+      "unsupported": "Braucht ein neueres Veloq auf deinem Telefon",
+      "subject": {
+        "fitness": "Fitness",
+        "activity": "Aktivität",
+        "library": "Bibliothek",
+        "insights": "Einblicke",
+        "routes": "Routen",
+        "section": "Abschnitt",
+        "recording": "Aufzeichnung",
+        "exercise": "Übung",
+        "settings": "Einstellungen",
+        "map": "Karte",
+        "thresholds": "Schwellenwerte",
+        "detection": "Erkennung",
+        "preview": "Vorschau"
+      }
     },
     "palette": {
       "title": "Suche",
@@ -4539,6 +4564,8 @@
       "replace": "Ersetzen",
       "saved": "Gespeicherte Trainings",
       "noneSaved": "Keine gespeicherten Trainings",
+      "missingName": "Gib dem Training einen Namen.",
+      "missingExercises": "Füge mindestens eine Übung hinzu.",
       "failed": "Das Telefon hat nicht geantwortet",
       "delete": "Löschen",
       "deleted_one": "Trainings gelöscht: {{count}}",
@@ -4551,7 +4578,7 @@
       "empty": "Füge eine Übung aus der Liste hinzu",
       "unnamedExercise": "Übung",
       "reps": "Wiederholungen",
-      "kg": "Gewicht (kg)",
+      "weight": "Gewicht ({{unit}})",
       "secs": "Dauer (s)",
       "removeSet": "Satz entfernen",
       "removeSetOf": "Satz {{set}} von {{exercise}} entfernen",
@@ -4575,7 +4602,6 @@
     "live": {
       "open": "Live-Einheit verfolgen",
       "heading": "Live-Einheit",
-      "failed": "Das Telefon hat nicht geantwortet",
       "none": "Es wird keine Krafteinheit aufgezeichnet",
       "noneDetail": "Eine Krafteinheit startet auf dem Telefon, und ihre Sätze erscheinen hier, sobald sie erfasst werden.",
       "now": "Jetzt",
@@ -4589,6 +4615,7 @@
       "previous": "Davor: {{done}} von {{of}} Sätzen erledigt",
       "next": "Danach: {{done}} von {{of}} Sätzen erledigt",
       "all": "Einheit",
+      "volumeByExercise": "Volumen pro Übung",
       "exercise": "Übung",
       "set": "Satz",
       "divider": "Größe der Einheitentabelle ändern",

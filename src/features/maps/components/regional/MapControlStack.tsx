@@ -28,6 +28,7 @@ import {
 import { RECENCY_FADE } from './regionalMapLayerSpecs';
 import { SECTION_LINE_DASH } from '../../lib/mapLineWidths';
 import { FIT_GLYPH, LOCATE_GLYPH } from '@/features/maps/lib/mapGlyphs';
+import { MAP_CONTROL_COLUMN_GAP } from '../../lib/filterSheet';
 
 /** Controls above the layers control, which the menu lines up beside. */
 const CONTROLS_ABOVE_LAYERS = 3;
@@ -344,7 +345,7 @@ const styles = StyleSheet.create({
   controlStack: {
     position: 'absolute',
     right: spacing.md,
-    gap: spacing.sm,
+    gap: MAP_CONTROL_COLUMN_GAP,
   },
   menuKeyLine: {
     flexDirection: 'row',

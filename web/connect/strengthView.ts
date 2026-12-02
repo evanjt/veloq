@@ -24,7 +24,7 @@ export type ExerciseRow = {
   name: string;
   sets: number;
   reps: number;
-  volumeKg: number;
+  volume: number;
   /** The muscles the period's exercises list this exercise under. */
   muscles: string[];
 };
@@ -46,7 +46,7 @@ export function exerciseRows(groups: Screen['exercises'], muscle: string | null)
           name: exercise.exerciseName,
           sets: exercise.totalSets,
           reps: exercise.totalReps,
-          volumeKg: exercise.volumeKg,
+          volume: exercise.volume,
           muscles: [group.muscleSlug],
         });
       }

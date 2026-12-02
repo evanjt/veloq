@@ -9,6 +9,7 @@ import { renderHook, act } from '@testing-library/react-native';
 import React from 'react';
 
 import { useMapHandlers } from '@/features/maps/components/regional/useMapHandlers';
+import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
 import type { MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import type { ActivityBoundsItem } from '@/types';
 
@@ -35,14 +36,15 @@ const ventoux: ActivityBoundsItem = {
   duration: 12_000,
 };
 
-async function mount(surface: Partial<MapSurfaceRef>, setSelected = jest.fn()) {
+async function mount(surface: Partial<MapSurfaceRef>) {
   const ref = { fitBounds: jest.fn(), setCamera: jest.fn(), ...surface } as MapSurfaceRef;
-  const rendered = await renderHook(() =>
-    useMapHandlers({
+  const rendered = await renderHook(() => {
+    const held = useMapSelection();
+    const handlers = useMapHandlers({
       activities: [ventoux],
-      selected: null,
-      setSelected,
-      setSelectedSectionId: jest.fn(),
+      selected: held.selected,
+      select: held.select,
+      dropSelection: held.dropSelection,
       chooseSection: jest.fn(),
       showActivities: true,
       setShowActivities: jest.fn(),
@@ -50,7 +52,6 @@ async function mount(surface: Partial<MapSurfaceRef>, setSelected = jest.fn()) {
       setShowSections: jest.fn(),
       showRoutes: true,
       setShowRoutes: jest.fn(),
-      setSelectedRouteId: jest.fn(),
       userLocation: null,
       setUserLocation: jest.fn(),
       setLocationLoading: jest.fn(),
@@ -62,24 +63,26 @@ async function mount(surface: Partial<MapSurfaceRef>, setSelected = jest.fn()) {
       markUserInteracted: jest.fn(),
       setSpider: jest.fn(),
       fitPadding: FIT_PADDING,
-    } as never)
-  );
-  return { rendered, ref, setSelected };
+    } as never);
+    return { ...handlers, selection: held.selection };
+  });
+  return { rendered, ref };
 }
 
 const FIT_PADDING = { top: 150, right: 48, bottom: 420, left: 48 };
 
 describe('handleFocusActivity', () => {
   it('opens the popup and fits the camera to the activity bounds', async () => {
-    const { rendered, ref, setSelected } = await mount({});
+    const { rendered, ref } = await mount({});
 
     await act(() => {
       rendered.result.current.handleFocusActivity(ventoux);
     });
 
-    expect(setSelected).toHaveBeenCalledWith(
-      expect.objectContaining({ activity: ventoux, isLoading: false })
-    );
+    expect(rendered.result.current.selection).toEqual({
+      kind: 'activity',
+      selected: expect.objectContaining({ activity: ventoux, isLoading: false }),
+    });
     expect(ref.fitBounds).toHaveBeenCalledTimes(1);
     expect((ref.fitBounds as jest.Mock).mock.calls[0][0]).toEqual({
       sw: [5.2, 44.1],

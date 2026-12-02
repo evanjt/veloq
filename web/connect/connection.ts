@@ -80,9 +80,18 @@ const TONE: Record<State['name'], Tone> = {
   update: 'warning',
 };
 
-/** The chip for a link state. A browser that cannot start is never connected. */
-export function chipOf(state: State, failed = false): { tone: Tone; label: ParseKeys } {
+/**
+ * The chip for a link state. A browser that cannot start is never connected, and
+ * a phone a read found lacking a method is connected but not current.
+ */
+export function chipOf(
+  state: State,
+  failed = false,
+  phoneLacks = false
+): { tone: Tone; label: ParseKeys } {
   if (failed) return { tone: 'warning', label: 'connectPage.status.unsupported' };
+  if (phoneLacks && state.name === 'connected')
+    return { tone: 'warning', label: 'connectPage.status.phoneNeedsUpdate' };
   return { tone: TONE[state.name], label: STATUS[state.name] };
 }
 

@@ -160,7 +160,7 @@ type XAxisChoice = 'distance' | 'time';
 export function ActivityLanes(props: {
   data: ChartData | null;
   cadenceUnit?: FfiCadenceUnit | undefined;
-  series: { loading: boolean; error: ReadError | null } | undefined;
+  series: { loading: boolean; error: ReadError | null; retry: () => void } | undefined;
   position: Position | null;
   onPosition: (position: Position | null) => void;
   onRange?: (range: IndexRange | null) => void;
@@ -210,7 +210,11 @@ export function ActivityLanes(props: {
       <Card label={t('connectPage.activity.charts')}>
         <CardHeader title={t('connectPage.activity.charts')} />
         {props.series?.error ? (
-          <ReadNotice error={props.series.error} />
+          <ReadNotice
+            error={props.series.error}
+            subject={t('connectPage.activity.charts')}
+            onRetry={props.series.retry}
+          />
         ) : props.series?.loading ? (
           <Skeleton label={t('connectPage.read.loading')} />
         ) : (

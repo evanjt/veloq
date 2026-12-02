@@ -144,6 +144,7 @@
     "lint:connect-page-titles": "node scripts/lint-connect-page-titles.mjs",
     "lint:connect-terms": "node scripts/lint-connect-terms.mjs",
     "lint:connect-bare-controls": "node scripts/lint-connect-bare-controls.mjs",
+    "lint:connect-icon-buttons": "node scripts/lint-connect-icon-buttons.mjs",
     "lint:chart-colour-roles": "node scripts/lint-chart-colour-roles.mjs",
     "lint:map-layer-colours": "node scripts/lint-map-layer-colours.mjs",
     "lint:em-dashes": "node scripts/lint-em-dashes.mjs",

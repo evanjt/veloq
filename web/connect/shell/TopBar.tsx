@@ -21,6 +21,7 @@ export function TopBar({
   session,
   state,
   failed,
+  phoneLacks,
   since,
   page,
   name,
@@ -37,6 +38,7 @@ export function TopBar({
   session: Session;
   state: State;
   failed: boolean;
+  phoneLacks: boolean;
   since: number | null;
   /** The page on view; absent until the link is connected. */
   page: PageInfo | null;
@@ -93,7 +95,7 @@ export function TopBar({
         </Button>
       ) : null}
       {connected ? <LiveSessionLink /> : null}
-      <ConnectionChip session={session} state={state} failed={failed} since={since} />
+      <ConnectionChip session={session} state={state} failed={failed} phoneLacks={phoneLacks} since={since} />
       <AccountMenu
         phone={phone}
         device={device}

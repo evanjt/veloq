@@ -2,7 +2,7 @@
 // over the page while the link waits for the phone, the prompt to update it,
 // and the note a screen shows when the phone lacks its method.
 
-import { Component, useEffect, useRef, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
@@ -10,7 +10,7 @@ import { STATUS, waitingKey, type PairView } from '../connection';
 import type { Notice, State } from '../link';
 import { ReadError, type ReadState } from '../query';
 import { toQR } from '../qr';
-import { Button, EmptyState, ErrorState, Skeleton } from '../ui';
+import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../ui';
 
 const NOTICE: Record<Notice, ParseKeys> = {
   refused: 'connectPage.notice.refused',
@@ -149,32 +149,71 @@ const READ_FAILURE: Record<Exclude<ReadError['kind'], 'unsupported'>, ParseKeys>
 
 /**
  * What a panel shows in place of its answer when the read failed. A phone that
- * lacks the method is a panel that says what to do, which is not a failure; a
- * timeout or a refusal is an alert that offers to ask again.
+ * lacks the method is one short line, since the page says once that the phone
+ * needs an update; a timeout or a refusal names what it could not read, keeps
+ * its reason as the detail, and offers to ask again. It is a status, so a page
+ * with several failed panels announces none of them as an alert.
  */
 export function ReadNotice({
   error,
+  subject,
   onRetry,
 }: {
   error: ReadError;
-  onRetry?: (() => void) | undefined;
+  /** The panel's own name, already in the page's language. */
+  subject: string;
+  onRetry: () => void;
 }) {
   const { t } = useTranslation();
   if (error.kind === 'unsupported') {
     return (
       <div data-read-error="unsupported">
-        <EmptyState title={t('connectPage.update.heading')} detail={t('connectPage.update.body')} />
+        <EmptyState title={t('connectPage.read.unsupported')} />
       </div>
     );
   }
   return (
     <div data-read-error={error.kind}>
       <ErrorState
-        title={t(READ_FAILURE[error.kind])}
-        {...(onRetry ? { retryLabel: t('connectPage.read.retry'), onRetry } : {})}
+        role="status"
+        title={t('connectPage.read.failedSubject', { subject })}
+        detail={t(READ_FAILURE[error.kind])}
+        retryLabel={t('connectPage.read.retry')}
+        onRetry={onRetry}
       />
     </div>
   );
+}
+
+/**
+ * The one banner a page shows when the phone lacks a method a read asked for:
+ * what to do, once, dismissible, instead of the same paragraph in every panel.
+ */
+export function PhoneUpdateBanner() {
+  const { t } = useTranslation();
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <Alert tone="error" id="phone-update-banner">
+      <strong>{t('connectPage.update.heading')}</strong> {t('connectPage.update.banner')}{' '}
+      <Button variant="secondary" size="sm" onClick={() => setDismissed(true)}>
+        {t('connectPage.update.dismiss')}
+      </Button>
+    </Alert>
+  );
+}
+
+function KeyedNotice({
+  error,
+  subject,
+  onRetry,
+}: {
+  error: ReadError;
+  subject: ParseKeys;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  return <ReadNotice error={error} subject={t(subject)} onRetry={onRetry} />;
 }
 
 /**
@@ -184,21 +223,26 @@ export function ReadNotice({
  */
 export function Reading<T>({
   read,
+  subject,
   children,
 }: {
-  read: ReadState<T> & { retry?: () => void };
+  read: ReadState<T> & { retry: () => void };
+  /** The panel's own name, which a failure says it could not read. */
+  subject: ParseKeys;
   children: (data: T) => ReactNode;
 }) {
   const { t } = useTranslation();
   if (read.data !== undefined) {
     return (
       <div className="reading" data-refreshing={read.refreshing || undefined}>
-        {read.error ? <ReadNotice error={read.error} onRetry={read.retry} /> : null}
+        {read.error ? (
+          <KeyedNotice error={read.error} subject={subject} onRetry={read.retry} />
+        ) : null}
         {children(read.data)}
       </div>
     );
   }
-  if (read.error) return <ReadNotice error={read.error} onRetry={read.retry} />;
+  if (read.error) return <KeyedNotice error={read.error} subject={subject} onRetry={read.retry} />;
   if (read.loading) {
     return (
       <div data-reading="loading">
@@ -228,7 +272,7 @@ export function UpdatePane({ onRetry }: { onRetry: () => void }) {
  * not the page. A new `resetKey` draws the panel again.
  */
 export class ReadBoundary extends Component<
-  { method: string; resetKey?: unknown; children: ReactNode },
+  { method: string; subject: ParseKeys; resetKey?: unknown; children: ReactNode },
   { failed: boolean }
 > {
   override state = { failed: false };
@@ -245,8 +289,9 @@ export class ReadBoundary extends Component<
   override render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <ReadNotice
+      <KeyedNotice
         error={new ReadError('failed', this.props.method)}
+        subject={this.props.subject}
         onRetry={() => this.setState({ failed: false })}
       />
     );

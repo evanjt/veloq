@@ -139,6 +139,8 @@ export type Snapshot = {
    * read, such as the map naming its track by a new url.
    */
   libraryChanges: number;
+  /** The first method a read found the phone lacking, or null while none has. */
+  missingMethod: string | null;
   /** The browser could not start: no certificate, or no WebRTC. */
   failed: boolean;
   /** When the connection opened, on the browser's clock; null unless connected. */
@@ -189,6 +191,7 @@ export function createSession(env: Environment): Session {
     libraryExport: null,
     writeNotice: null,
     libraryChanges: 0,
+    missingMethod: null,
     failed: false,
     connectedSince: null,
     held: false,
@@ -218,6 +221,10 @@ export function createSession(env: Environment): Session {
     snapshot = { ...snapshot, ...next };
     for (const listener of [...listeners]) listener();
   };
+
+  queries.onUnsupported((method) => {
+    if (snapshot.missingMethod === null) change({ missingMethod: method });
+  });
 
   queries.onWrite((event) => {
     if (event.error === null) {
@@ -565,7 +572,7 @@ export function createSession(env: Environment): Session {
   /** Forget every fetched row, release the page's hold and clear the pairing line. */
   function signOut() {
     queries.reset();
-    change({ code: null, libraryChanges: 0, held: false });
+    change({ code: null, libraryChanges: 0, missingMethod: null, held: false });
   }
 
   return {

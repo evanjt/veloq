@@ -33,7 +33,7 @@ export type PickerState = {
 /** The set a row starts as: nothing asked of it yet. */
 export const BLANK_SET: Readonly<DraftSet> = Object.freeze({
   reps: null,
-  weightKg: null,
+  weight: null,
   durationSecs: null,
   side: null,
   warmUp: false,
@@ -129,7 +129,7 @@ export function movedTo(draft: Draft, from: number, to: number): Draft {
 }
 
 /** One value of one set, `null` clearing it. */
-export function editedSet<K extends 'reps' | 'weightKg' | 'durationSecs' | 'side' | 'warmUp'>(
+export function editedSet<K extends 'reps' | 'weight' | 'durationSecs' | 'side' | 'warmUp'>(
   draft: Draft,
   exercise: number,
   set: number,
@@ -229,9 +229,14 @@ export function replaceDraft(
   return isChanged(draft, started) ? { kind: 'ask' } : { kind: 'replace', draft: next };
 }
 
+/** What a draft still lacks before it can be saved: a name, an exercise. */
+export const missingFields = (draft: Draft): ('name' | 'exercises')[] => [
+  ...(draft.name.trim() === '' ? (['name'] as const) : []),
+  ...(draft.exercises.length === 0 ? (['exercises'] as const) : []),
+];
+
 /** Whether the draft can be saved: it has a name and an exercise. */
-export const canSave = (draft: Draft): boolean =>
-  draft.name.trim() !== '' && draft.exercises.length > 0;
+export const canSave = (draft: Draft): boolean => missingFields(draft).length === 0;
 
 /** The ask that saves the draft as it stands. */
 export const saveAsk = (draft: Draft): Methods['strength.saveWorkout']['params'] => ({

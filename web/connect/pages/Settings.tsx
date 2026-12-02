@@ -397,12 +397,18 @@ function SettingsBody({
 }
 
 export function SettingsPage({ session, snapshot, route }: PageProps) {
-  const { reads, errors, loading } = useSettingsReads();
+  const { reads, errors, loading, retry } = useSettingsReads();
   const { t } = useTranslation();
   const first = Object.values(errors)[0];
   return (
     <>
-      {first && Object.keys(reads).length === 0 ? <ReadNotice error={first} /> : null}
+      {first && Object.keys(reads).length === 0 ? (
+        <ReadNotice
+          error={first}
+          subject={t('connectPage.read.subject.settings')}
+          onRetry={retry}
+        />
+      ) : null}
       {loading && Object.keys(reads).length === 0 && !first ? (
         <Skeleton lines={6} label={t('connectPage.read.loading')} />
       ) : null}

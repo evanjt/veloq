@@ -1,5 +1,5 @@
 // The three non-data states a page shows: nothing to show, loading, and failed.
-// Each says what it is in words; the error is an alert with an optional retry.
+// Each says what it is in words; the error is an alert, or a status inside a panel, with an optional retry.
 
 import { Skeleton as KitSkeleton } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -38,9 +38,11 @@ export function ErrorState(props: {
   detail?: string;
   retryLabel?: string;
   onRetry?: () => void;
+  /** `status` for a failure inside a panel; only a page-level failure is an `alert`. */
+  role?: 'alert' | 'status';
 }) {
   return (
-    <div data-kit="state" data-tone="error" role="alert">
+    <div data-kit="state" data-tone="error" role={props.role ?? 'alert'}>
       <strong>
         <ToneMark tone="error" /> {props.title}
       </strong>

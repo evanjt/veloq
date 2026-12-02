@@ -19,6 +19,7 @@ import { Chart } from '../../../web/connect/charts/Chart';
 import { Curve } from '../../../web/connect/charts/Curve';
 import { factsOfDetail } from '../../../web/connect/activity';
 import { Histogram } from '../../../web/connect/charts/Histogram';
+import { widerRange } from '../../../web/connect/fitness';
 import { ValueGrid } from '../../../web/connect/charts/Axes';
 import { Lanes } from '../../../web/connect/charts/Lanes';
 import { Sparkline } from '../../../web/connect/charts/Sparkline';
@@ -466,6 +467,109 @@ describe('the other kinds', () => {
         )[0]!
       )
     ).toBe('No days');
+  });
+});
+
+describe('an empty chart', () => {
+  const note = (onSelect: () => void) => ({
+    detail: 'Nothing was recorded in this range.',
+    action: { label: 'Widen the range', onSelect },
+  });
+  const status = (root: ReactTestRenderer) =>
+    root.root.findAll((node) => typeof node.type === 'string' && node.props.role === 'status')[0]!;
+  const widenWith = async (draw: (emptyNote: ReturnType<typeof note>) => React.ReactElement) => {
+    const onSelect = jest.fn();
+    const root = await mount(draw(note(onSelect)));
+    const state = status(root);
+    expect(state.findAllByType('p')).toHaveLength(1);
+    const buttons = state.findAllByType('button');
+    expect(buttons).toHaveLength(1);
+    await act(async () => buttons[0]!.props.onClick());
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  };
+
+  it('names its cause and offers the range action on a calendar', async () => {
+    await widenWith((emptyNote) => (
+      <Calendar
+        days={[]}
+        dayText={(d) => d}
+        label="Calendar"
+        empty="No days"
+        emptyNote={emptyNote}
+        width={500}
+      />
+    ));
+  });
+
+  it('names its cause and offers the range action on a histogram', async () => {
+    await widenWith((emptyNote) => (
+      <Histogram
+        values={[]}
+        bins={4}
+        format={String}
+        count={String}
+        binText={(a, b, n) => `${a}–${b}: ${n}`}
+        xTitle="Load"
+        yTitle="Activities"
+        colour="var(--colour-chart-series)"
+        label="Distribution"
+        empty="none"
+        emptyNote={emptyNote}
+        width={400}
+      />
+    ));
+  });
+
+  it('names its cause and offers the range action on a curve', async () => {
+    await widenWith((emptyNote) => (
+      <Curve
+        xs={[]}
+        ys={[]}
+        label="Curve"
+        colour="var(--colour-chart-series)"
+        readout={(x, y) => `${x} s ${y} W`}
+        empty="none"
+        emptyNote={emptyNote}
+        xFormat={String}
+        yFormat={String}
+        xTicks={[1]}
+        xTitle="x"
+        yTitle="y"
+        width={400}
+      />
+    ));
+  });
+
+  it('names its cause and offers the range action on a chart', async () => {
+    await widenWith((emptyNote) => (
+      <Chart
+        kind="line"
+        categories={[]}
+        series={[]}
+        format={String}
+        label="Chart"
+        empty="none"
+        none="-"
+        emptyNote={emptyNote}
+        width={400}
+      />
+    ));
+  });
+
+  it('offers no button without an action', async () => {
+    const root = await mount(
+      <Calendar days={[]} dayText={(d) => d} label="Calendar" empty="No days" width={500} />
+    );
+    expect(status(root).findAllByType('button')).toHaveLength(0);
+  });
+});
+
+describe('widerRange', () => {
+  it('steps to the next longer range and stops at the longest', () => {
+    expect(widerRange(42)).toBe(90);
+    expect(widerRange(180)).toBe(365);
+    expect(widerRange(365)).toBeNull();
+    expect(widerRange(7)).toBe(42);
   });
 });
 

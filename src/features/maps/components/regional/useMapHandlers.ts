@@ -11,6 +11,7 @@ import { planClusterZoom, stackedOn } from '@/features/maps/lib/clusterZoom';
 import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 import type { MapEdgeInset } from '@/features/maps/lib/activityCamera';
 import { sectionIdsAtTap } from '@/features/maps/lib/sectionIdsAtTap';
+import type { MapSelectionKind, MapTap } from '@/features/maps/lib/mapSelection';
 import { UNDER_POINT_MIN_ZOOM } from '@/features/maps/lib/underPoint';
 import { saveMapCameraState } from '@/features/maps/lib/storage/mapCameraState';
 import type { ActivityBoundsItem } from '@/types';
@@ -40,9 +41,12 @@ export interface SpiderState {
 
 interface UseMapHandlersOptions {
   activities: ActivityBoundsItem[];
+  /** The activity popup's state while the held selection is an activity, otherwise null. */
   selected: SelectedActivity | null;
-  setSelected: (value: SelectedActivity | null) => void;
-  setSelectedSectionId: (value: string | null) => void;
+  /** Applies a tap to the one selection the map holds. */
+  select: (tap: MapTap) => void;
+  /** Clears the held selection when it is of this kind, for a layer that is hidden. */
+  dropSelection: (kind: MapSelectionKind) => void;
   /** Offers the sections under one tap, when it landed on more than one. */
   chooseSection: (ids: string[]) => void;
   showActivities: boolean;
@@ -51,7 +55,6 @@ interface UseMapHandlersOptions {
   setShowSections: (value: boolean | ((prev: boolean) => boolean)) => void;
   showRoutes: boolean;
   setShowRoutes: (value: boolean | ((prev: boolean) => boolean)) => void;
-  setSelectedRouteId: (value: string | null) => void;
   currentZoomRef: React.MutableRefObject<number>;
   currentCenterRef: React.MutableRefObject<[number, number] | null>;
   onCameraSettled?: (center: [number, number], zoom: number, bounds?: LngLatBounds) => void;
@@ -103,13 +106,12 @@ function asPointFeature(hit: MapFeatureHit): GeoJSON.Feature {
 export function useMapHandlers({
   activities,
   selected,
-  setSelected,
-  setSelectedSectionId,
+  select,
+  dropSelection,
   chooseSection,
   setShowActivities,
   setShowSections,
   setShowRoutes,
-  setSelectedRouteId,
   currentZoomRef,
   currentCenterRef,
   onCameraSettled,
@@ -146,35 +148,25 @@ export function useMapHandlers({
   // tap reads nothing.
   const handleMarkerTap = useCallback(
     (activity: ActivityBoundsItem) => {
-      // One popup at a time: the activity's takes the place of a route's.
-      setSelectedRouteId(null);
-      setSelected({
-        activity,
-        mapData: {
-          bounds: activity.bounds,
-          latlngs: null,
-          route: null,
-          weather: null,
-        },
-        isLoading: false,
-      });
+      // One selection at a time: the activity's replaces whatever was held.
+      select({ kind: 'activity', activity });
     },
-    [setSelected, setSelectedRouteId]
+    [select]
   );
 
   // Close popup
   const handleClosePopup = useCallback(() => {
-    setSelected(null);
-  }, [setSelected]);
+    select({ kind: 'empty' });
+  }, [select]);
 
   // Navigate to activity detail - uses ref for stable callback
   const handleViewDetails = useCallback(() => {
     const current = selectedRef.current;
     if (current) {
       navigateTo(`/activity/${current.activity.id}`);
-      setSelected(null);
+      select({ kind: 'empty' });
     }
-  }, [setSelected]);
+  }, [select]);
 
   const fitToActivity = useCallback(
     (activity: ActivityBoundsItem) => {
@@ -207,11 +199,9 @@ export function useMapHandlers({
   );
 
   const handleEmptyPress = useCallback(() => {
-    if (selectedRef.current) setSelected(null);
-    setSelectedSectionId(null);
-    setSelectedRouteId(null);
+    select({ kind: 'empty' });
     setSpider(null);
-  }, [setSelected, setSelectedSectionId, setSelectedRouteId, setSpider]);
+  }, [select, setSpider]);
 
   // One tap handler for the whole surface. The page resolves which layer the
   // finger landed on, so there is no platform-specific hit test left here.
@@ -233,12 +223,15 @@ export function useMapHandlers({
 
       if (feature.layerId === SECTIONS_LINE_LAYER_ID) {
         const ids = sectionIdsAtTap(event.features?.length ? event.features : [feature]);
-        if (ids.length === 1) setSelectedSectionId(ids[0] ?? null);
-        if (ids.length > 1) {
-          setSelectedSectionId(null);
+        // The tap replaces the held selection. Several sections under it wait for the
+        // chooser, and the one chosen there becomes the selection.
+        const [onlyId] = ids;
+        if (ids.length === 1 && onlyId !== undefined) {
+          select({ kind: 'section', sectionId: onlyId });
+        } else if (ids.length > 1) {
+          select({ kind: 'empty' });
           chooseSection(ids);
         }
-        setSelectedRouteId(null);
         return;
       }
 
@@ -247,10 +240,8 @@ export function useMapHandlers({
         if (typeof routeId !== 'string' || routeId.length === 0) return;
         // The route's popup sits where the activity's and the section's do,
         // so it takes their place.
-        if (selectedRef.current) setSelected(null);
-        setSelectedSectionId(null);
         setSpider(null);
-        setSelectedRouteId(routeId);
+        select({ kind: 'route', routeId });
         return;
       }
 
@@ -334,9 +325,7 @@ export function useMapHandlers({
       activities,
       handleEmptyPress,
       handleMarkerTap,
-      setSelected,
-      setSelectedSectionId,
-      setSelectedRouteId,
+      select,
       chooseSection,
       setSpider,
       surfaceRef,
@@ -410,35 +399,26 @@ export function useMapHandlers({
   // Toggle activities visibility - clear selection when hiding
   const toggleActivities = useCallback(() => {
     setShowActivities((current) => {
-      if (current) {
-        // We're hiding activities, clear selection
-        setSelected(null);
-      }
+      if (current) dropSelection('activity');
       return !current;
     });
-  }, [setShowActivities, setSelected]);
+  }, [setShowActivities, dropSelection]);
 
   // Toggle sections visibility - clear selection when hiding
   const toggleSections = useCallback(() => {
     setShowSections((current) => {
-      if (current) {
-        // We're hiding sections, clear selection
-        setSelectedSectionId(null);
-      }
+      if (current) dropSelection('section');
       return !current;
     });
-  }, [setShowSections, setSelectedSectionId]);
+  }, [setShowSections, dropSelection]);
 
   // Toggle routes visibility - clear selection when hiding
   const toggleRoutes = useCallback(() => {
     setShowRoutes((current) => {
-      if (current) {
-        // We're hiding routes, clear selection
-        setSelectedRouteId(null);
-      }
+      if (current) dropSelection('route');
       return !current;
     });
-  }, [setShowRoutes, setSelectedRouteId]);
+  }, [setShowRoutes, dropSelection]);
 
   // Reset bearing to north and pitch to straight down
   const resetOrientation = useCallback(() => {

@@ -16,6 +16,7 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { SelectButton } from '@/shared/ui';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
+import { RouteCalendarCard } from '@/features/routes/screens/DetailCalendarCard';
 import { useDebugStore } from '@/features/settings/light';
 import { initialiseI18n } from '@/i18n';
 
@@ -336,16 +337,17 @@ describe('route page on a route ridden and run', () => {
         garminUpdate: true,
       },
     });
-    const screen = await render(<RouteDetailScreen />);
+    const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
     expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
     expect(screen.getByTestId('section-efficiency-detail').props.children).toContain(
       'sections.aerobicEfficiencyDetail'
     );
+    await screen.unmount();
 
-    await chooseSport(screen, 'Run');
+    const runScreen = await render(<RouteCalendarCard id="grp-heath" sport="Run" />);
 
-    expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
+    expect(runScreen.queryByTestId('section-efficiency-card')).toBeNull();
   });
 
   vaultIt('never makes the per-sport read, showing excluded attempts included', async () => {
@@ -517,7 +519,7 @@ describe('route page below the chart', () => {
         garminUpdate: true,
       },
     });
-    const screen = await render(<RouteDetailScreen />);
+    const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
     expect(screen.getByTestId('section-calendar')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'stats.year 2026' })).toBeTruthy();
@@ -526,9 +528,9 @@ describe('route page below the chart', () => {
     expect(screen.getByTestId('section-correlation-collapsed-same')).toBeTruthy();
   });
 
-  it('sets the route reference from a calendar month best', async () => {
+  it('sets the route reference from a calendar month best on the calendar card', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const screen = await render(<RouteDetailScreen />);
+    const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
     await fireEvent.press(screen.getByRole('button', { name: 'stats.year 2026' }));
     await fireEvent.press(screen.getAllByTestId('calendar-reference-button')[0]);

@@ -96,6 +96,7 @@ import {
 } from "../ui";
 import { compareAction } from "../compareAction";
 import { useEdit } from "../useEdit";
+import { useSelectionExport } from "../useSelectionExport";
 import { useQueries } from "../useRead";
 import { useBatch } from "../useBatch";
 import type { Editor } from "../useEdit";
@@ -439,6 +440,10 @@ function AttemptsTable({
     ATTEMPT_COLUMNS,
     DEFAULT_ORDER,
   );
+  const exports = useSelectionExport<Row>("activity", (row) => ({
+    id: row.activityId,
+    label: row.name,
+  }));
   const ranked = rankedAttempts(rows);
   const ordered = attemptsOf(ranked, order) as Row[];
   const headers: Record<AttemptColumn, string> = {
@@ -552,6 +557,7 @@ function AttemptsTable({
             label: t("connectPage.routes.excludeSelected"),
             run: (chosen) => onExclude(chosen.map((row) => row.activityId)),
           },
+          ...exports,
         ]}
       />
     </>

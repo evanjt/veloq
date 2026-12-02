@@ -10,7 +10,8 @@
  * the pointer rests on, or that has focus inside it, stays past its lifetime, and when the hold
  * ends the time left runs on. In the production composition a write notice shows one toast, not
  * one per host. A confirmation is a status toast with a check mark, a failure an alert toast with
- * a cross, and a partly refused batch is one alert toast.
+ * a cross, and a partly refused batch is one alert toast. Ctrl+Z or Cmd+Z runs the newest live
+ * undo, and a text field keeps its own undo.
  */
 
 import { notifications } from '@mantine/notifications';
@@ -21,6 +22,7 @@ import { App } from '../../../web/connect/App';
 import type { QueryClient } from '../../../web/connect/query';
 import type { Session } from '../../../web/connect/session';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
+import { listShortcuts } from '../../../web/connect/shortcuts';
 import { ToastProvider, useToast } from '../../../web/connect/ui';
 import { useBatch, type Batch, type Write } from '../../../web/connect/useBatch';
 import { QueryProvider } from '../../../web/connect/useRead';
@@ -234,6 +236,96 @@ describe('write toasts on Mantine notifications', () => {
     expect(failed.getAttribute('role')).toBe('alert');
     expect(failed.textContent).toContain('✕');
     expect(failed.textContent).not.toContain('✓');
+  });
+});
+
+describe('undo on the keyboard', () => {
+  const undoKey = (init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document, { key: 'z', ctrlKey: true, ...init });
+  const undoListed = () =>
+    listShortcuts().some((shortcut) => shortcut.label === 'connectPage.keys.undo');
+
+  it('runs the newest undo once on Ctrl+Z and removes its toast', () => {
+    mount();
+    const run = jest.fn();
+    act(() => notify('Moved', { label: 'Undo', run }));
+    undoKey();
+    expect(run).toHaveBeenCalledTimes(1);
+    pass(1000);
+    expect(screen.queryByText('Moved')).toBeNull();
+    undoKey();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('runs the newer undo first, then the older one', () => {
+    mount();
+    const older = jest.fn();
+    const newer = jest.fn();
+    act(() => notify('First', { label: 'Undo', run: older }));
+    act(() => notify('Second', { label: 'Undo', run: newer }));
+    undoKey();
+    expect(newer).toHaveBeenCalledTimes(1);
+    expect(older).not.toHaveBeenCalled();
+    undoKey();
+    expect(older).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('takes Cmd+Z as undo, and leaves Ctrl+Shift+Z alone', () => {
+    mount();
+    const run = jest.fn();
+    act(() => notify('Moved', { label: 'Undo', run }));
+    undoKey({ shiftKey: true });
+    expect(run).not.toHaveBeenCalled();
+    undoKey({ ctrlKey: false, metaKey: true });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('leaves Ctrl+Z to a text field that has focus', () => {
+    mount();
+    const run = jest.fn();
+    act(() => notify('Moved', { label: 'Undo', run }));
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    act(() => field.focus());
+    fireEvent.keyDown(field, { key: 'z', ctrlKey: true });
+    expect(run).not.toHaveBeenCalled();
+    field.remove();
+    undoKey();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('runs no undo once its toast has expired', () => {
+    mount();
+    const expired = jest.fn();
+    const live = jest.fn();
+    act(() => notify('Moved', { label: 'Undo', run: expired }));
+    pass(11_000);
+    act(() => notify('Moved again', { label: 'Undo', run: live }));
+    undoKey();
+    expect(live).toHaveBeenCalledTimes(1);
+    undoKey();
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  vaultIt('passes Ctrl+Z over a plain toast to the undo toast beneath it', () => {
+    mount();
+    const run = jest.fn();
+    act(() => notify('Moved', { label: 'Undo', run }));
+    act(() => notify('Saved'));
+    undoKey();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Saved')).toBeTruthy();
+  });
+
+  vaultIt('lists the undo key only while an undo toast is live, and names it on the button', () => {
+    mount();
+    act(() => notify('Moved', { label: 'Undo', run: () => {} }));
+    expect(undoListed()).toBe(true);
+    expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-keyshortcuts')).toBe(
+      'Control+Z Meta+Z'
+    );
+    pass(11_000);
+    expect(undoListed()).toBe(false);
   });
 });
 

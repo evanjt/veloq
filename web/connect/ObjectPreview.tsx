@@ -87,11 +87,15 @@ function Fact({ label, value }: { label: string; value: string | null }) {
 const whole = (value: number | null | undefined, unit: string) =>
   value == null ? null : `${Math.round(value)} ${unit}`;
 
+const PREVIEW_SUBJECT = 'connectPage.read.subject.preview' as const;
+
 function ActivityPreview({ id, compact }: { id: string; compact: boolean }) {
   const read = useRead('activity.preview', { id });
   return (
     <Frame kind="activity" id={id} compact={compact}>
-      <Reading read={read}>{(data) => <ActivityBody data={data} compact={compact} />}</Reading>
+      <Reading read={read} subject={PREVIEW_SUBJECT}>
+        {(data) => <ActivityBody data={data} compact={compact} />}
+      </Reading>
     </Frame>
   );
 }
@@ -265,7 +269,7 @@ function StandingPreview({
   >;
   return (
     <Frame kind={kind} id={id} compact={compact}>
-      <Reading read={read}>
+      <Reading read={read} subject={PREVIEW_SUBJECT}>
         {(data) => <StandingBody kind={kind} data={data} compact={compact} />}
       </Reading>
     </Frame>

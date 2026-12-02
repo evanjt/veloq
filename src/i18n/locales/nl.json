@@ -726,7 +726,8 @@
     "keyLabel": "Persoonlijke sleutel",
     "connect": "Koppelen",
     "disconnect": "Loskoppelen",
-    "disconnectHint": "Loskoppelen haalt de sleutel van dit apparaat. Al opgehaalde ritten blijven bewaard.",
+    "disconnectConfirmTitle": "Garmin loskoppelen?",
+    "disconnectConfirmMessage": "De sleutel wordt van dit apparaat verwijderd. Om weer te verbinden heb je een nieuwe sleutel nodig. Al opgehaalde ritten blijven bewaard.",
     "statusConnected": "Gekoppeld",
     "statusConnectedAs": "Gekoppeld als {{name}}",
     "accountFallback": "je Garmin-account",
@@ -819,7 +820,8 @@
     "saveToDevice": "Opslaan op apparaat",
     "shareFailedTitle": "Niet gedeeld",
     "shareFailed": "Het deelmenu kon niet worden geopend. Probeer het opnieuw.",
-    "shareUnavailable": "Dit apparaat kan geen bestanden delen."
+    "shareUnavailable": "Dit apparaat kan geen bestanden delen.",
+    "title": "Exporteren"
   },
   "feed": {
     "remote": {
@@ -1457,7 +1459,8 @@
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Route {{name}} openen",
     "underPointOpenSection": "Sectie {{name}} openen",
-    "whatIsHere": "Onder dit punt"
+    "whatIsHere": "Onder dit punt",
+    "closeCalendarCard": "Kalender sluiten"
   },
   "metrics": {
     "activityCount": "Activiteiten",
@@ -2103,7 +2106,8 @@
     "estimated": "Geschat",
     "estimatedValue": "{{value}}, geschat",
     "legendEstimated": "Geschatte tijd",
-    "methodEstimated": "{{method}} Een passage die binnen de sectie start of stopt, dicht bij een poort, wordt met de eigen snelheid tot die poort gemeten. Hij wordt als geschat gemarkeerd wanneer de projectie 10 m of meer is. Een schatting houdt het record alleen als in die richting geen passage op de grond is gemeten."
+    "methodEstimated": "{{method}} Een passage die binnen de sectie start of stopt, dicht bij een poort, wordt met de eigen snelheid tot die poort gemeten. Hij wordt als geschat gemarkeerd wanneer de projectie 10 m of meer is. Een schatting houdt het record alleen als in die richting geen passage op de grond is gemeten.",
+    "calendarLink": "Kalender"
   },
   "thresholds": {
     "title": "Drempels en profiel",
@@ -3549,7 +3553,8 @@
       "connecting": "Verbinden",
       "connected": "Verbonden met je telefoon",
       "update": "Werk Veloq bij op je telefoon",
-      "unsupported": "Niet ondersteund"
+      "unsupported": "Niet ondersteund",
+      "phoneNeedsUpdate": "Telefoon heeft een update nodig"
     },
     "unsupported": "Deze browser kan niet met de telefoon koppelen. Probeer een actuele versie van Chrome, Edge of Firefox.",
     "notice": {
@@ -3566,6 +3571,7 @@
       "map": "Kaart",
       "settings": "Instellingen"
     },
+    "newTab": "(opent in een nieuw tabblad)",
     "railLabel": "Schermen",
     "nav": {
       "training": "Training",
@@ -3609,7 +3615,9 @@
     },
     "update": {
       "heading": "Werk Veloq bij op je telefoon",
-      "body": "Deze pagina en Veloq op je telefoon spreken niet dezelfde versie van de koppeling. Werk Veloq bij op je telefoon en open deze pagina daarna opnieuw."
+      "body": "Deze pagina en Veloq op je telefoon spreken niet dezelfde versie van de koppeling. Werk Veloq bij op je telefoon en open deze pagina daarna opnieuw.",
+      "banner": "Een deel van deze pagina vereist een nieuwere Veloq op je telefoon. Werk de app bij en open deze pagina opnieuw.",
+      "dismiss": "Sluiten"
     },
     "keys": {
       "heading": "Sneltoetsen",
@@ -3905,7 +3913,7 @@
       "colMuscle": "Spier",
       "colWeightedSets": "Gewogen sets",
       "colReps": "Herhalingen",
-      "colVolume": "Volume (kg)",
+      "colVolume": "Volume ({{unit}})",
       "colExercises": "Oefeningen",
       "colWeekOf": "Week van",
       "colSessions": "Sessies",
@@ -4369,7 +4377,24 @@
       "loading": "Lezen van de telefoon",
       "timeout": "De telefoon reageerde niet",
       "failed": "De telefoon kon dit niet lezen",
-      "retry": "Opnieuw proberen"
+      "retry": "Opnieuw proberen",
+      "failedSubject": "{{subject}} kon niet worden gelezen",
+      "unsupported": "Vereist een nieuwere Veloq op je telefoon",
+      "subject": {
+        "fitness": "Fitheid",
+        "activity": "Activiteit",
+        "library": "Bibliotheek",
+        "insights": "Inzichten",
+        "routes": "Routes",
+        "section": "Sectie",
+        "recording": "Opname",
+        "exercise": "Oefening",
+        "settings": "Instellingen",
+        "map": "Kaart",
+        "thresholds": "Drempels",
+        "detection": "Detectie",
+        "preview": "Voorbeeld"
+      }
     },
     "palette": {
       "title": "Zoeken",
@@ -4539,6 +4564,8 @@
       "replace": "Vervangen",
       "saved": "Opgeslagen trainingen",
       "noneSaved": "Geen opgeslagen trainingen",
+      "missingName": "Geef de training een naam.",
+      "missingExercises": "Voeg minstens één oefening toe.",
       "failed": "De telefoon reageerde niet",
       "delete": "Verwijderen",
       "deleted_one": "Trainingen verwijderd: {{count}}",
@@ -4551,7 +4578,7 @@
       "empty": "Voeg een oefening uit de lijst toe",
       "unnamedExercise": "Oefening",
       "reps": "Herhalingen",
-      "kg": "Gewicht (kg)",
+      "weight": "Gewicht ({{unit}})",
       "secs": "Duur (s)",
       "removeSet": "Set verwijderen",
       "removeSetOf": "Set {{set}} van {{exercise}} verwijderen",
@@ -4575,7 +4602,6 @@
     "live": {
       "open": "De live-sessie volgen",
       "heading": "Live-sessie",
-      "failed": "De telefoon reageerde niet",
       "none": "Er wordt geen krachttraining opgenomen",
       "noneDetail": "Een krachttraining begint op de telefoon, en de sets verschijnen hier zodra ze worden opgenomen.",
       "now": "Nu",
@@ -4589,6 +4615,7 @@
       "previous": "Ervoor: {{done}} van {{of}} sets klaar",
       "next": "Daarna: {{done}} van {{of}} sets klaar",
       "all": "Sessie",
+      "volumeByExercise": "Volume per oefening",
       "exercise": "Oefening",
       "set": "Set",
       "divider": "De sessietabel formaat geven",

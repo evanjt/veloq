@@ -1,10 +1,12 @@
 export {
   Button,
+  ExternalLink,
   LinkButton,
   type ButtonProps,
   type ButtonSize,
   type ButtonVariant,
 } from './Button';
+export { CloseButton, Icon, IconButton, type IconName } from './IconButton';
 export { Alert, type AlertTone } from './Alert';
 export { Badge, type BadgeTone } from './Badge';
 export { Card, CardHeader } from './Card';

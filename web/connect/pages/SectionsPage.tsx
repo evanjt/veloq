@@ -55,6 +55,7 @@ import {
 import { listPaneWidths } from '../ui/listPane';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
+import { useEdit } from '../useEdit';
 import { useSelectionExport } from '../useSelectionExport';
 import { useWholeScreen } from '../useWholeScreen';
 import { Preview } from '../ObjectPreview';
@@ -113,7 +114,7 @@ function Sections({ view }: { view: SectionsView }) {
         />
         {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
         {view.retired ? (
-          <Reading read={retired}>
+          <Reading read={retired} subject="connectPage.read.subject.section">
             {(data) => (
               <RetiredTable
                 rows={retiredRows(data)}
@@ -129,7 +130,7 @@ function Sections({ view }: { view: SectionsView }) {
             )}
           </Reading>
         ) : (
-          <Reading read={list}>
+          <Reading read={list} subject="connectPage.read.subject.routes">
             {(data) => (
               <SectionTable
                 view={view}
@@ -334,6 +335,7 @@ function SectionTable({
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
+  const editor = useEdit();
   const exports = useSelectionExport<ListRow>('section', (row) => ({
     id: row.id,
     label: row.name ?? t(NO_NAME),
@@ -432,6 +434,32 @@ function SectionTable({
             max: MAX_SECTIONS,
             href: (chosen) => sectionCompareHref(chosen.map((row) => row.id)),
           }),
+          {
+            key: 'accept',
+            label: t('connectPage.sections.acceptSelected'),
+            run: (chosen) =>
+              void editor.run({ kind: 'acceptMany', ids: chosen.map((row) => row.id) }),
+          },
+          {
+            key: 'hide',
+            label: t('connectPage.sections.hideFromMap'),
+            run: (chosen) =>
+              void editor.run({
+                kind: 'setEnabledMany',
+                ids: chosen.map((row) => row.id),
+                enabled: false,
+              }),
+          },
+          {
+            key: 'show',
+            label: t('connectPage.sections.showOnMap'),
+            run: (chosen) =>
+              void editor.run({
+                kind: 'setEnabledMany',
+                ids: chosen.map((row) => row.id),
+                enabled: true,
+              }),
+          },
           ...exports,
         ]}
         onRowHover={(row) => onHover(row?.id ?? null)}

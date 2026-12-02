@@ -2,12 +2,14 @@
  * Scenario: an activity or section popup is open and the athlete taps bare
  * ground, flat or tilted over terrain.
  *
- * Expected behaviour: both popups close and any spider clears.
+ * Expected behaviour: the popup closes and any spider clears.
  */
 
 import { renderHook, act } from '@testing-library/react-native';
 
 import { useMapHandlers } from '@/features/maps/components/regional/useMapHandlers';
+import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
+import type { MapSelection } from '@/features/maps/lib/mapSelection';
 import { SECTIONS_LINE_LAYER_ID } from '@/features/maps/components/regional/regionalMapLayerSpecs';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
@@ -17,18 +19,16 @@ jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3 },
 }));
 
-async function mount() {
-  const setSelected = jest.fn();
-  const setSelectedSectionId = jest.fn();
+async function mount(initial: MapSelection | null) {
   const chooseSection = jest.fn();
   const setSpider = jest.fn();
-  const rendered = await renderHook(() =>
-    useMapHandlers({
+  const rendered = await renderHook(() => {
+    const held = useMapSelection(initial);
+    const handlers = useMapHandlers({
       activities: [],
-      selected: { activity: { id: 'a1' } },
-      setSelected,
-      setSelectedSectionId,
-      setSelectedRouteId: jest.fn(),
+      selected: held.selected,
+      select: held.select,
+      dropSelection: held.dropSelection,
       chooseSection,
       setSpider,
       currentZoomRef: { current: 14 },
@@ -36,21 +36,31 @@ async function mount() {
       surfaceRef: { current: null },
       currentZoomLevel: { current: 14 },
       bearingAnim: { setValue: jest.fn() },
-    } as never)
-  );
-  return { rendered, setSelected, setSelectedSectionId, chooseSection, setSpider };
+    } as never);
+    return { ...handlers, selection: held.selection };
+  });
+  return { rendered, chooseSection, setSpider };
 }
+
+const ACTIVITY: MapSelection = {
+  kind: 'activity',
+  selected: {
+    activity: { id: 'a1' } as never,
+    mapData: null,
+    isLoading: false,
+  },
+};
 
 describe('a tap on bare terrain', () => {
   it('closes the section popup too, from the shared empty-space callback', async () => {
-    const { rendered, setSelectedSectionId, setSpider } = await mount();
+    const { rendered, setSpider } = await mount({ kind: 'section', sectionId: 'ridge' });
     await act(() => rendered.result.current.handleEmptyPress());
-    expect(setSelectedSectionId).toHaveBeenCalledWith(null);
+    expect(rendered.result.current.selection).toBeNull();
     expect(setSpider).toHaveBeenCalledWith(null);
   });
 
   vaultIt('is what a surface press with no feature runs', async () => {
-    const { rendered, setSelectedSectionId } = await mount();
+    const { rendered } = await mount(ACTIVITY);
     await act(async () => {
       rendered.result.current.handleSurfacePress({
         coordinate: [0, 0],
@@ -59,7 +69,7 @@ describe('a tap on bare terrain', () => {
         features: [],
       } as never);
     });
-    expect(setSelectedSectionId).toHaveBeenCalledWith(null);
+    expect(rendered.result.current.selection).toBeNull();
   });
 });
 
@@ -72,7 +82,7 @@ describe('section taps', () => {
   });
 
   it('opens the chooser for two distinct sections', async () => {
-    const { rendered, setSelectedSectionId, chooseSection } = await mount();
+    const { rendered, chooseSection } = await mount(ACTIVITY);
     await act(async () => {
       await rendered.result.current.handleSurfacePress({
         feature: hit('ridge'),
@@ -80,11 +90,11 @@ describe('section taps', () => {
       } as never);
     });
     expect(chooseSection).toHaveBeenCalledWith(['ridge', 'canal']);
-    expect(setSelectedSectionId).toHaveBeenCalledWith(null);
+    expect(rendered.result.current.selection).toBeNull();
   });
 
   it('opens the section directly when duplicate hits have one id', async () => {
-    const { rendered, setSelectedSectionId, chooseSection } = await mount();
+    const { rendered, chooseSection } = await mount(ACTIVITY);
     await act(async () => {
       await rendered.result.current.handleSurfacePress({
         feature: hit('ridge'),
@@ -92,6 +102,6 @@ describe('section taps', () => {
       } as never);
     });
     expect(chooseSection).not.toHaveBeenCalled();
-    expect(setSelectedSectionId).toHaveBeenCalledWith('ridge');
+    expect(rendered.result.current.selection).toEqual({ kind: 'section', sectionId: 'ridge' });
   });
 });

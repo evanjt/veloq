@@ -33,5 +33,6 @@ export function useTableLabels(noun: keyof typeof COUNT_KEYS = 'rows'): TableLab
     rowCopyLink: t('connectPage.table.rowCopyLink'),
     rowMore: (name) => t('connectPage.table.rowMore', { name }),
     saveCsv: t('connectPage.table.saveCsv'),
+    more: t("connectPage.table.more"),
   };
 }

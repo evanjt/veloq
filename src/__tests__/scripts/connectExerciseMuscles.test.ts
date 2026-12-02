@@ -13,7 +13,7 @@ const entry = (exerciseCategory: number, isPrimary: boolean) => ({
   exerciseCategory,
   totalSets: 1,
   totalReps: 1,
-  volumeKg: 1,
+  volume: 1,
   activityCount: 1,
   isPrimary,
 });

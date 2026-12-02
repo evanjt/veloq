@@ -269,7 +269,7 @@ describe('the section page laps', () => {
     await unmount(root);
   });
 
-  it('sends nothing when the selected laps are already excluded', async () => {
+  it('offers Include and no Exclude when every selected lap is already excluded', async () => {
     const performance = SCRIPT.byActivity?.['section.performance']?.['section-0'] as {
       lapRecords: { laps: { excluded: boolean }[] }[];
     };
@@ -283,12 +283,12 @@ describe('the section page laps', () => {
     const { phone, writes } = demoPhone({ 'section.performance': excluded });
     const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
     await click(rows(root)[0]);
+    expect(() => button(root, 'connectPage.sections.excludeLaps')).toThrow('no button');
     await act(async () => {
-      button(root, 'connectPage.sections.excludeLaps').props.onClick({});
+      button(root, 'connectPage.sections.includeLaps').props.onClick({});
     });
     await settle();
-    expect(writes).toEqual([]);
-    expect(toasts(root)).toHaveLength(0);
+    expect(writes.map(([method]) => method)).toEqual(['section.includeLap']);
     await unmount(root);
   });
 });

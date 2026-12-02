@@ -76,7 +76,11 @@ export function ThresholdsPane() {
     [save, clearRefusal]
   );
 
-  if (read.error && !held) return <ReadNotice error={read.error} onRetry={read.retry} />;
+  if (read.error && !held) return <ReadNotice
+        error={read.error}
+        subject={t('connectPage.read.subject.thresholds')}
+        onRetry={read.retry}
+      />;
   if (!held) {
     return (
       <div id="thresholds-loading">

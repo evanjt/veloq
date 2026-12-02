@@ -199,7 +199,7 @@ describe('the preview of an activity', () => {
     root.unmount();
   });
 
-  it('shows an alert with a retry when the read fails', async () => {
+  it('shows a failed read with a retry when the read fails', async () => {
     const stand = fakePhone(() => {
       throw new Error('the phone could not read this');
     });
@@ -208,7 +208,9 @@ describe('the preview of an activity', () => {
       root = create(stand.wrap(<Preview kind="activity" id="act-1" />));
     });
     await settle();
-    expect(hostsWhere(root.root, (node) => node.props.role === 'alert').length).toBeGreaterThan(0);
+    expect(
+      hostsWhere(root.root, (node) => node.props['data-read-error'] === 'failed').length
+    ).toBeGreaterThan(0);
     root.unmount();
   });
 });

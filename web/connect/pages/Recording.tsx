@@ -185,7 +185,7 @@ function RecordingLanes(props: {
       <ActivityLanes
         data={data}
         cadenceUnit={summary.data?.cadenceUnit}
-        series={{ loading: streams.loading, error: streams.error }}
+        series={{ loading: streams.loading, error: streams.error, retry: streams.retry }}
         position={props.position}
         onPosition={props.onPosition}
         onRange={props.onRange}
@@ -269,5 +269,7 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
 export function RecordingPage({ route }: { route: Route }) {
   const read = useRead('recordings.get', route.id === null ? null : { id: route.id });
   usePageName(read.data?.recording?.name);
-  return <Reading read={read}>{(answer) => <RecordingPane answer={answer} />}</Reading>;
+  return <Reading read={read} subject="connectPage.read.subject.recording">
+      {(answer) => <RecordingPane answer={answer} />}
+    </Reading>;
 }

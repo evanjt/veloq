@@ -1161,7 +1161,7 @@ const summaryWeek = (start: number, scale: number): Result<'strength.screen'>['s
       secondarySets: Math.round(sets / 3),
       weightedSets: sets + sets / 6,
       totalReps: sets * 9,
-      volumeKg: sets * 9 * 40,
+      volume: sets * 9 * 40,
       exerciseNames: [STRENGTH[at % STRENGTH.length]?.label ?? ''],
       shade: Math.min(5, Math.max(1, Math.ceil((sets / 9) * 5))),
     };
@@ -1207,6 +1207,7 @@ const summaryWeek = (start: number, scale: number): Result<'strength.screen'>['s
 
 function strengthScreen(): Result<'strength.screen'> {
   return {
+    weightSymbol: 'kg',
     summary: summaryWeek(LIBRARY_END - 27 * DAY, 1),
     weekly: range(12).map((at) =>
       summaryWeek(LIBRARY_END - (12 - at) * 7 * DAY, 0.7 + (at % 4) * 0.2)
@@ -1229,7 +1230,7 @@ function strengthScreen(): Result<'strength.screen'> {
           exerciseCategory: spec?.category ?? 0,
           totalSets: 36 - order * 8,
           totalReps: 320 - order * 60,
-          volumeKg: 14_000 - order * 3000,
+          volume: 14_000 - order * 3000,
           activityCount: 22 - order * 5,
           isPrimary: order === 0,
         })
@@ -1259,8 +1260,8 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
         activityId: a.id,
         activityName: a.name,
         date: seconds(a.start),
-        bestSet: best,
-        estimatedOneRepMaxKg:
+        bestSet: { repetitions: best?.repetitions ?? null, weight: kg },
+        estimatedOneRepMax:
           kg === null ? null : Math.round(kg * (1 + (best?.repetitions ?? 1) / 30) * 10) / 10,
       };
     });
@@ -1269,13 +1270,14 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
       (top, item) => (top === undefined || value(item) >= value(top) ? item : top),
       undefined
     );
-  const heaviest = highest(sessions, (s) => s.bestSet?.weightKg ?? 0);
+  const heaviest = highest(sessions, (s) => s.bestSet?.weight ?? 0);
   const estimated = highest(
-    sessions.filter((s) => s.estimatedOneRepMaxKg !== null),
-    (s) => s.estimatedOneRepMaxKg ?? 0
+    sessions.filter((s) => s.estimatedOneRepMax !== null),
+    (s) => s.estimatedOneRepMax ?? 0
   );
   const biggest = highest(sessions, (s) => volumes.get(s.activityId) ?? 0);
   return {
+    weightSymbol: 'kg',
     exerciseCategory: spec.category,
     exerciseName: spec.label,
     sessions,
@@ -1285,7 +1287,7 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
         ? {
             activityId: estimated.activityId,
             date: estimated.date,
-            value: estimated.estimatedOneRepMaxKg ?? 0,
+            value: estimated.estimatedOneRepMax ?? 0,
           }
         : null,
       bestVolume: biggest
@@ -1299,9 +1301,9 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
   };
 }
 
-const draftSet = (reps: number | null, weightKg: number | null) => ({
+const draftSet = (reps: number | null, weight: number | null) => ({
   reps,
-  weightKg,
+  weight,
   durationSecs: null,
   side: null,
   warmUp: false,
@@ -1356,6 +1358,8 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
 function strengthLive(): Result<'strength.live'> {
   return {
     session: liveSession(),
+    weightSymbol: 'kg',
+    exerciseVolumes: [1200, 280, 0],
     focus: {
       phase: 'rest',
       current: {
@@ -1395,6 +1399,7 @@ const WORKOUTS = [
 function workoutAnswer(id: string): Result<'strength.workout'> {
   const hit = WORKOUTS.find((w) => w.id === id) ?? WORKOUTS[0];
   return {
+    weightSymbol: 'kg',
     workout: {
       id: hit.id,
       name: hit.name,
@@ -1406,6 +1411,7 @@ function workoutAnswer(id: string): Result<'strength.workout'> {
 
 function strengthGroups(): Result<'strength.groups'> {
   return {
+    weightSymbol: 'kg',
     groups: WORKOUTS.map((w, at) => ({
       signature: w.id,
       times: 14 - at * 3,
@@ -1617,7 +1623,10 @@ function retired(): Result<'sections.retired'> {
 }
 
 function lastTime(): Result<'strength.lastTime'> {
-  return { lastTime: { daysAgo: 6, sets: range(3).map((n) => draftSet(10 - n, 60 + n * 2.5)) } };
+  return {
+    weightSymbol: 'kg',
+    lastTime: { daysAgo: 6, sets: range(3).map((n) => draftSet(10 - n, 60 + n * 2.5)) },
+  };
 }
 
 // ── The answers ──
@@ -1627,6 +1636,15 @@ const known = newestFirst.slice(0, 60);
 const everyActivity = newestFirst;
 const groupIds = range(LOOPS.length).map((index) => `route-${index}`);
 const sectionIds = range(LOOPS.length).map((index) => `section-${index}`);
+
+/** The activities either side of one in the feed, newest first, as the engine answers them. */
+function neighboursOf(a: DemoActivity): Result<'activity.neighbours'> {
+  const at = everyActivity.indexOf(a);
+  return {
+    newer: everyActivity[at - 1]?.id ?? null,
+    older: everyActivity[at + 1]?.id ?? null,
+  };
+}
 
 /** What a method answers for one key, ahead of its default: by method and then the id, group, section or exercise asked for. */
 export function keyedResults(): Record<string, Rows<unknown>> {
@@ -1638,6 +1656,7 @@ export function keyedResults(): Record<string, Rows<unknown>> {
     'activity.summary': forActivities((a) => activityDetail(a).summary),
     'activity.streams': forActivities(streams),
     'activity.detail': forActivities(activityDetail),
+    'activity.neighbours': forActivities(neighboursOf),
     'activity.preview': forActivities(activityPreview),
     'activity.record': forActivities(activityRecord),
     'activity.intervals': forActivities(activityIntervals),
@@ -1782,6 +1801,7 @@ export function moreResults(
     'feed.filterBounds': filterBoundsOf(everyActivity),
     'activity.summary': activityDetail(shown).summary,
     'activity.detail': activityDetail(shown),
+    'activity.neighbours': neighboursOf(shown),
     'activity.preview': activityPreview(shown),
     'activity.record': activityRecord(shown),
     'activity.streams': streams(shown),
@@ -1834,6 +1854,7 @@ export function moreResults(
       secondaryExercises: 1,
     },
     'strength.picker': {
+      weightSymbol: 'kg',
       rows: STRENGTH.map((spec, at) => ({
         category: spec.category,
         name: 0,

@@ -84,6 +84,19 @@ export function useReads(asks: readonly AskSpec[]): readonly ReadState<unknown>[
   return useSyncExternalStore(observation.subscribe, observation.getSnapshot);
 }
 
+/** A callback that asks again each of `asks` whose read in `reads` failed. */
+export function useRetryFailed(
+  asks: readonly AskSpec[],
+  reads: readonly (ReadState<unknown> | undefined)[]
+): () => void {
+  const client = useQueries();
+  return useCallback(() => {
+    asks.forEach((ask, at) => {
+      if (ask && reads[at]?.error) client.retry(ask.method, ask.args);
+    });
+  }, [client, asks, reads]);
+}
+
 export type Write = {
   /** Send the write. Rejects with a typed `ReadError` when the phone refuses it. */
   run: <M extends keyof Methods>(

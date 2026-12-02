@@ -11,6 +11,7 @@ import {
   excludeActivities,
   excludeLaps,
   includeLaps,
+  lapActions,
   lapRows,
   undoOf,
 } from '../../../web/connect/sectionLaps';
@@ -83,5 +84,30 @@ describe('the bulk lap edits', () => {
     ]);
     expect(undoOf(undoOf(done))).toEqual(done);
     expect(undoOf([])).toEqual([]);
+  });
+});
+
+describe('lapActions', () => {
+  const row = (excluded: boolean) =>
+    lapRows([
+      {
+        activityId: 'a',
+        activityName: 'a',
+        activityDate: 1,
+        laps: [lap('l', 'a', 0, excluded)],
+      } as never,
+    ])[0]!;
+
+  it('offers only Include when every chosen lap is excluded', () => {
+    expect(lapActions([row(true), row(true)])).toEqual({ exclude: false, include: true });
+  });
+
+  it('offers only Exclude when every chosen lap is counted', () => {
+    expect(lapActions([row(false), row(false)])).toEqual({ exclude: true, include: false });
+  });
+
+  it('offers both for a mixed choice, and neither for none', () => {
+    expect(lapActions([row(false), row(true)])).toEqual({ exclude: true, include: true });
+    expect(lapActions([])).toEqual({ exclude: false, include: false });
   });
 });

@@ -29,8 +29,8 @@ export type HistorySession = {
   activityName: string;
   /** Unix seconds. */
   date: number;
-  bestSet: { weightKg: number | null; repetitions: number | null };
-  estimatedOneRepMaxKg: number | null;
+  bestSet: { weight: number | null; repetitions: number | null };
+  estimatedOneRepMax: number | null;
 };
 
 /** One compared exercise and the sessions the engine listed for it, newest first. */

@@ -32,7 +32,7 @@ tags:
     timeout: 10000
 
 # The ledger opens as a card over the section's in the same sheet, from the
-# button below the year list.
+# row below the chart.
 - runFlow:
     file: helpers/sheet-scroll-to.yaml
     env:

@@ -163,7 +163,7 @@ export function RecordingsPage({ route }: { route: Route }) {
   return (
     <section id="recordings">
       <p className="page-intro">{t('connectPage.recordings.intro')}</p>
-      <Reading read={read}>
+      <Reading read={read} subject="connectPage.recordings.heading">
         {(answer) =>
           answer.recordings.length === 0 ? (
             <EmptyState

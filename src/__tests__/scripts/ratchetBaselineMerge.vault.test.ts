@@ -10,7 +10,15 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -124,6 +132,9 @@ describe('two sweeps merged on the shared baseline file', () => {
     write({ alpha: { 'a.tsx': 3, 'b.tsx': 1 } });
     git('commit', '-qam', 'another sweep');
 
+    // Drivers are named relative to the root of the tree being merged.
+    mkdirSync(join(root, 'scripts'), { recursive: true });
+    copyFileSync(DRIVER, join(root, 'scripts/merge-ratchet-baseline.mjs'));
     const installed = spawnSync('node', [INSTALL], {
       cwd: root,
       env: gitFreeEnv(),

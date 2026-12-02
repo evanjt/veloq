@@ -26,6 +26,7 @@
 //! rows outright. A screen that shows a phone-only operation's state is a read
 //! and is answered; the operation itself is not.
 
+use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -706,6 +707,18 @@ pub struct FfiLinkActivityRecord {
     pub record: Option<crate::FfiActivityRecord>,
 }
 
+/// What `activity.neighbours` answers: the activities either side of the one
+/// asked, in the feed's order. Each is none at an end of the feed, and both
+/// are none for an activity the library does not hold.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivityNeighbours {
+    /// The row above it in the feed, which is the next newer activity.
+    pub newer: Option<String>,
+    /// The row below it in the feed, which is the next older activity.
+    pub older: Option<String>,
+}
+
 /// What `activity.intervals` answers: the laps, or none when the body was
 /// never fetched or will not parse.
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
@@ -1335,6 +1348,12 @@ pub struct FfiLinkWorkoutAsk {
 pub struct FfiLinkLiveAnswer {
     pub session: Option<crate::FfiLiveStrengthSession>,
     pub focus: Option<crate::FfiFocusState>,
+    /// The athlete's weight unit as a symbol, `kg` or `lb`.
+    pub weight_symbol: String,
+    /// Each session exercise's volume over its done sets (weight times repetitions), in the
+    /// athlete's unit and in the session's order. Empty when no session is live.
+    /// Unit: varies.
+    pub exercise_volumes: Vec<f64>,
 }
 
 /// What `strength.liveEdit` is asked: the one change the phone's own recorder
@@ -1361,9 +1380,10 @@ pub struct FfiLinkDraftSet {
     /// Unit: count.
     #[serde(default)]
     pub reps: Option<u32>,
-    /// Unit: kilogram.
+    /// In the athlete's weight unit, which the answer that carries the set names.
+    /// Unit: varies.
     #[serde(default)]
-    pub weight_kg: Option<f64>,
+    pub weight: Option<f64>,
     /// Unit: second.
     #[serde(default)]
     pub duration_secs: Option<f64>,
@@ -1457,6 +1477,8 @@ pub struct FfiLinkLastTime {
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkLastTimeAnswer {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`, which the sets' weights are in.
+    pub weight_symbol: String,
     pub last_time: Option<FfiLinkLastTime>,
 }
 
@@ -1481,6 +1503,8 @@ pub struct FfiLinkStrengthGroup {
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkStrengthGroups {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`, which the sets' weights are in.
+    pub weight_symbol: String,
     pub groups: Vec<FfiLinkStrengthGroup>,
 }
 
@@ -1521,7 +1545,160 @@ pub struct FfiLinkWorkout {
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkWorkoutAnswer {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`, which the sets' weights are in.
+    pub weight_symbol: String,
     pub workout: Option<FfiLinkWorkout>,
+}
+
+/// The best set of one session of an exercise, its weight in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkBestSet {
+    /// Unit: count.
+    pub repetitions: Option<u16>,
+    /// Unit: varies.
+    pub weight: Option<f64>,
+}
+
+/// One session of an exercise, with its heaviest set and one-rep estimate in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseSession {
+    pub activity_id: String,
+    pub activity_name: String,
+    /// Unit: epoch_second.
+    pub date: f64,
+    pub best_set: FfiLinkBestSet,
+    /// Unit: varies.
+    pub estimated_one_rep_max: Option<f64>,
+}
+
+/// A best value of one exercise, in the athlete's unit, and the session it came from.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseRecord {
+    pub activity_id: String,
+    /// Unit: epoch_second.
+    pub date: f64,
+    /// Unit: varies.
+    pub value: f64,
+}
+
+/// The records of one exercise: the heaviest set, the highest one-rep estimate and the session
+/// with the most volume.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseRecords {
+    pub best_set: Option<FfiLinkExerciseSession>,
+    pub one_rep_max: Option<FfiLinkExerciseRecord>,
+    pub best_volume: Option<FfiLinkExerciseRecord>,
+}
+
+/// What `strength.exercise` answers: the exercise's sessions and records, every weight in the
+/// athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseDetail {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`.
+    pub weight_symbol: String,
+    /// Unit: identifier.
+    pub exercise_category: u16,
+    pub exercise_name: String,
+    pub sessions: Vec<FfiLinkExerciseSession>,
+    pub records: FfiLinkExerciseRecords,
+}
+
+/// One exercise under a muscle on the strength screen, its volume in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseSummary {
+    pub exercise_name: String,
+    /// Unit: identifier.
+    pub exercise_category: u16,
+    /// Unit: count.
+    pub total_sets: f64,
+    /// Unit: count.
+    pub total_reps: f64,
+    /// Weight times repetitions, summed.
+    /// Unit: varies.
+    pub volume: f64,
+    /// Unit: count.
+    pub activity_count: u32,
+    pub is_primary: bool,
+}
+
+/// One muscle's exercises over the period.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkMuscleExercises {
+    pub muscle_slug: String,
+    pub exercises: Vec<FfiLinkExerciseSummary>,
+}
+
+/// What `strength.picker` answers: the picker's list and filter vocabulary, with the athlete's
+/// weight unit the builder's weight field is in.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExercisePicker {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`.
+    pub weight_symbol: String,
+    pub rows: Vec<crate::FfiExercisePickerRow>,
+    pub equipment: Vec<String>,
+    pub muscles: Vec<crate::FfiPickerMuscle>,
+}
+
+/// One muscle's volume over a period, in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkMuscleVolume {
+    pub slug: String,
+    /// Unit: count.
+    pub primary_sets: u32,
+    /// Unit: count.
+    pub secondary_sets: u32,
+    /// Unit: count.
+    pub weighted_sets: f64,
+    /// Unit: count.
+    pub total_reps: f64,
+    /// Weight times repetitions with secondary work at half.
+    /// Unit: varies.
+    pub volume: f64,
+    pub exercise_names: Vec<String>,
+    /// Unit: code.
+    pub shade: u8,
+}
+
+/// The strength summary of one period, muscle volumes in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthSummary {
+    /// Unit: epoch_second.
+    pub start_ts: f64,
+    pub muscle_volumes: Vec<FfiLinkMuscleVolume>,
+    /// Unit: count.
+    pub activity_count: u32,
+    /// Unit: count.
+    pub total_sets: u32,
+    pub balance: Vec<crate::FfiStrengthBalancePair>,
+    /// Unit: count.
+    pub max_weighted_sets: f64,
+    /// Unit: count.
+    pub shade_ceilings: Vec<f64>,
+}
+
+/// What `strength.screen` answers: the strength read, with each exercise's volume in the
+/// athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkStrengthScreen {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`.
+    pub weight_symbol: String,
+    pub summary: FfiLinkStrengthSummary,
+    pub weekly: Vec<FfiLinkStrengthSummary>,
+    pub progressions: Vec<crate::FfiStrengthProgression>,
+    pub exercises: Vec<FfiLinkMuscleExercises>,
+    /// Unit: count.
+    pub owed_count: u32,
 }
 
 /// The trailing weeks the strength tab draws, which the page asks for.
@@ -1996,6 +2173,13 @@ pub const METHODS: &[Method] = &[
         run: Run::Read(activity_streams),
     },
     Method {
+        name: "activity.neighbours",
+        doc: "The activities either side of one in the feed's order, newest first with a tie on the date broken by the key: the next newer and the next older, each none at an end of the feed.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkActivityNeighbours",
+        run: Run::Read(activity_neighbours),
+    },
+    Method {
         name: "activity.intervals",
         doc: "The laps of one activity, or none when its body was never fetched or will not parse.",
         params: "FfiLinkActivityAsk",
@@ -2174,14 +2358,14 @@ pub const METHODS: &[Method] = &[
         name: "strength.screen",
         doc: "The strength screen's data over the weeks asked.",
         params: "FfiLinkStrengthAsk",
-        result: "FfiStrengthScreenData",
+        result: "FfiLinkStrengthScreen",
         run: Run::Read(strength_screen),
     },
     Method {
         name: "strength.exercise",
         doc: "The detail of one exercise: its history and records.",
         params: "FfiLinkExerciseAsk",
-        result: "FfiExerciseDetailData",
+        result: "FfiLinkExerciseDetail",
         run: Run::Read(strength_exercise),
     },
     Method {
@@ -2195,7 +2379,7 @@ pub const METHODS: &[Method] = &[
         name: "strength.picker",
         doc: "The exercise picker's narrowed list and the vocabulary its filters use, for the filters and query asked.",
         params: "FfiLinkPickerAsk",
-        result: "FfiExercisePickerData",
+        result: "FfiLinkExercisePicker",
         run: Run::Read(strength_picker),
     },
     Method {
@@ -3486,6 +3670,16 @@ fn activity_detail(conn: &Connection, ask: Value) -> Result<Value, String> {
     ))
 }
 
+fn activity_neighbours(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    let neighbours = crate::persistence::activities::pooled::activity_neighbours(conn, &ask.id)
+        .map_err(|error| error.to_string())?;
+    to_result(&FfiLinkActivityNeighbours {
+        newer: neighbours.newer,
+        older: neighbours.older,
+    })
+}
+
 fn activity_record(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkActivityAsk = params(ask)?;
     let record = crate::persistence::activities::pooled::activity_record(conn, &ask.id)
@@ -4075,14 +4269,135 @@ fn strength_screen(conn: &Connection, ask: Value) -> Result<Value, String> {
     );
     let screen = crate::objects::strength::strength_screen_from(conn, start, end, weeks)
         .map_err(|error| error.to_string())?;
-    to_result(&screen)
+    let unit = athlete_unit(conn)?;
+    to_result(&link_screen(screen, unit))
+}
+
+fn athlete_unit(conn: &Connection) -> Result<WeightUnit, String> {
+    crate::persistence::strength_sessions::athlete_weight_unit_on(conn)
+        .map_err(|error| error.to_string())
+}
+
+fn link_screen(screen: crate::FfiStrengthScreenData, unit: WeightUnit) -> FfiLinkStrengthScreen {
+    FfiLinkStrengthScreen {
+        weight_symbol: unit.symbol().to_string(),
+        summary: link_summary(screen.summary, unit),
+        weekly: screen
+            .weekly
+            .into_iter()
+            .map(|week| link_summary(week, unit))
+            .collect(),
+        progressions: screen.progressions,
+        exercises: screen
+            .exercises
+            .into_iter()
+            .map(|muscle| FfiLinkMuscleExercises {
+                muscle_slug: muscle.muscle_slug,
+                exercises: muscle
+                    .exercises
+                    .into_iter()
+                    .map(|exercise| FfiLinkExerciseSummary {
+                        exercise_name: exercise.exercise_name,
+                        exercise_category: exercise.exercise_category,
+                        total_sets: exercise.total_sets,
+                        total_reps: exercise.total_reps,
+                        volume: display_weight(exercise.volume_kg, unit),
+                        activity_count: exercise.activity_count,
+                        is_primary: exercise.is_primary,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        owed_count: screen.owed_count,
+    }
+}
+
+fn link_summary(summary: crate::FfiStrengthSummary, unit: WeightUnit) -> FfiLinkStrengthSummary {
+    FfiLinkStrengthSummary {
+        start_ts: summary.start_ts,
+        muscle_volumes: summary
+            .muscle_volumes
+            .into_iter()
+            .map(|muscle| FfiLinkMuscleVolume {
+                slug: muscle.slug,
+                primary_sets: muscle.primary_sets,
+                secondary_sets: muscle.secondary_sets,
+                weighted_sets: muscle.weighted_sets,
+                total_reps: muscle.total_reps,
+                volume: display_weight(muscle.volume_kg, unit),
+                exercise_names: muscle.exercise_names,
+                shade: muscle.shade,
+            })
+            .collect(),
+        activity_count: summary.activity_count,
+        total_sets: summary.total_sets,
+        balance: summary.balance,
+        max_weighted_sets: summary.max_weighted_sets,
+        shade_ceilings: summary.shade_ceilings,
+    }
+}
+
+fn link_session(
+    session: crate::FfiExerciseHistorySession,
+    unit: WeightUnit,
+) -> FfiLinkExerciseSession {
+    FfiLinkExerciseSession {
+        activity_id: session.activity_id,
+        activity_name: session.activity_name,
+        date: session.date,
+        best_set: FfiLinkBestSet {
+            repetitions: session.best_set.repetitions,
+            weight: session
+                .best_set
+                .weight_kg
+                .map(|kg| display_weight(kg, unit)),
+        },
+        estimated_one_rep_max: session
+            .estimated_one_rep_max_kg
+            .map(|kg| display_weight(kg, unit)),
+    }
+}
+
+fn link_record(record: crate::FfiExerciseRecord, unit: WeightUnit) -> FfiLinkExerciseRecord {
+    FfiLinkExerciseRecord {
+        activity_id: record.activity_id,
+        date: record.date,
+        value: display_weight(record.value, unit),
+    }
+}
+
+fn link_exercise(detail: crate::FfiExerciseDetailData, unit: WeightUnit) -> FfiLinkExerciseDetail {
+    FfiLinkExerciseDetail {
+        weight_symbol: unit.symbol().to_string(),
+        exercise_category: detail.exercise_category,
+        exercise_name: detail.exercise_name,
+        sessions: detail
+            .sessions
+            .into_iter()
+            .map(|session| link_session(session, unit))
+            .collect(),
+        records: FfiLinkExerciseRecords {
+            best_set: detail
+                .records
+                .best_set
+                .map(|session| link_session(session, unit)),
+            one_rep_max: detail
+                .records
+                .one_rep_max
+                .map(|record| link_record(record, unit)),
+            best_volume: detail
+                .records
+                .best_volume
+                .map(|record| link_record(record, unit)),
+        },
+    }
 }
 
 fn strength_exercise(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkExerciseAsk = params(ask)?;
     let detail = crate::persistence::screens::exercise_detail_data(conn, ask.exercise_category)
         .map_err(|error| error.to_string())?;
-    to_result(&detail)
+    to_result(&link_exercise(detail, athlete_unit(conn)?))
 }
 
 fn strength_muscle(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -4093,22 +4408,31 @@ fn strength_muscle(conn: &Connection, ask: Value) -> Result<Value, String> {
     to_result(&detail)
 }
 
-fn draft_set(set: &crate::persistence::strength_sessions::SessionSet) -> FfiLinkDraftSet {
+fn draft_set(
+    set: &crate::persistence::strength_sessions::SessionSet,
+    unit: WeightUnit,
+) -> FfiLinkDraftSet {
     FfiLinkDraftSet {
         reps: set.reps.or(set.planned_reps),
-        weight_kg: set.weight_kg.or(set.planned_weight_kg),
+        weight: set
+            .weight_kg
+            .or(set.planned_weight_kg)
+            .map(|kg| display_weight(kg, unit)),
         duration_secs: set.duration_secs.or(set.planned_duration_secs),
         side: set.side.clone(),
         warm_up: set.warm_up,
     }
 }
 
-fn last_time_sets(last: &crate::persistence::exercise_usage::LastTime) -> Vec<FfiLinkDraftSet> {
+fn last_time_sets(
+    last: &crate::persistence::exercise_usage::LastTime,
+    unit: WeightUnit,
+) -> Vec<FfiLinkDraftSet> {
     last.sets
         .iter()
         .map(|set| FfiLinkDraftSet {
             reps: set.reps,
-            weight_kg: set.weight_kg,
+            weight: set.weight_kg.map(|kg| display_weight(kg, unit)),
             duration_secs: set.duration_secs,
             side: None,
             warm_up: false,
@@ -4128,7 +4452,12 @@ fn strength_picker(conn: &Connection, ask: Value) -> Result<Value, String> {
         crate::ffi_types::int_from_wire(ask.now_wall_seconds),
     )
     .map_err(|error| error.to_string())?;
-    to_result(&data)
+    to_result(&FfiLinkExercisePicker {
+        weight_symbol: athlete_unit(conn)?.symbol().to_string(),
+        rows: data.rows,
+        equipment: data.equipment,
+        muscles: data.muscles,
+    })
 }
 
 fn strength_last_time(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -4140,10 +4469,12 @@ fn strength_last_time(conn: &Connection, ask: Value) -> Result<Value, String> {
         crate::ffi_types::int_from_wire(ask.now_wall_seconds),
     )
     .map_err(|error| error.to_string())?;
+    let unit = athlete_unit(conn)?;
     to_result(&FfiLinkLastTimeAnswer {
+        weight_symbol: unit.symbol().to_string(),
         last_time: last.map(|last| FfiLinkLastTime {
             days_ago: last.days_ago,
-            sets: last_time_sets(&last),
+            sets: last_time_sets(&last, unit),
         }),
     })
 }
@@ -4152,6 +4483,7 @@ fn strength_groups(conn: &Connection, ask: Value) -> Result<Value, String> {
     use crate::persistence::{exercise_usage, strength_signature};
     let ask: FfiLinkGroupsAsk = params(ask)?;
     let now = crate::ffi_types::int_from_wire(ask.now_wall_seconds);
+    let unit = athlete_unit(conn)?;
     let recent = strength_signature::recent(conn, strength_signature::RECENT_GROUP_LIMIT)
         .map_err(|error| error.to_string())?;
     let mut groups = Vec::with_capacity(recent.len());
@@ -4165,7 +4497,9 @@ fn strength_groups(conn: &Connection, ask: Value) -> Result<Value, String> {
                 name,
                 group_no: None,
                 rest_secs: None,
-                sets: last.map(|last| last_time_sets(&last)).unwrap_or_default(),
+                sets: last
+                    .map(|last| last_time_sets(&last, unit))
+                    .unwrap_or_default(),
             });
         }
         groups.push(FfiLinkStrengthGroup {
@@ -4182,7 +4516,10 @@ fn strength_groups(conn: &Connection, ask: Value) -> Result<Value, String> {
             exercises,
         });
     }
-    to_result(&FfiLinkStrengthGroups { groups })
+    to_result(&FfiLinkStrengthGroups {
+        weight_symbol: unit.symbol().to_string(),
+        groups,
+    })
 }
 
 fn strength_workouts(conn: &Connection, _ask: Value) -> Result<Value, String> {
@@ -4206,12 +4543,25 @@ fn strength_live(conn: &Connection, _ask: Value) -> Result<Value, String> {
     let unit = crate::persistence::strength_sessions::athlete_weight_unit_on(conn)
         .map_err(|e| e.to_string())?;
     let live = read_live(conn).map_err(|error| error.to_string())?;
+    let session = live
+        .as_ref()
+        .map(|session| crate::objects::strength_live::session_to_ffi(session, unit));
+    let exercise_volumes = session
+        .as_ref()
+        .map(|session| {
+            session
+                .exercises
+                .iter()
+                .map(|exercise| crate::objects::strength_live::done_volume(exercise, unit))
+                .collect()
+        })
+        .unwrap_or_default();
     to_result(&FfiLinkLiveAnswer {
-        session: live
-            .as_ref()
-            .map(|session| crate::objects::strength_live::session_to_ffi(session, unit)),
+        session,
         focus: live
             .map(|session| crate::objects::strength_live::focus_to_ffi(session.focus_state(unit))),
+        weight_symbol: unit.symbol().to_string(),
+        exercise_volumes,
     })
 }
 
@@ -4219,6 +4569,7 @@ fn strength_workout(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkWorkoutAsk = params(ask)?;
     let found = crate::persistence::strength_saved::saved_workout_of(conn, &ask.id)
         .map_err(|error| error.to_string())?;
+    let unit = athlete_unit(conn)?;
     let workout = found.map(|session| FfiLinkWorkout {
         id: session.id,
         name: session.name.unwrap_or_default(),
@@ -4230,7 +4581,11 @@ fn strength_workout(conn: &Connection, ask: Value) -> Result<Value, String> {
                 name: exercise.exercise_name,
                 group_no: exercise.group_no,
                 rest_secs: exercise.rest_secs,
-                sets: exercise.sets.iter().map(draft_set).collect(),
+                sets: exercise
+                    .sets
+                    .iter()
+                    .map(|set| draft_set(set, unit))
+                    .collect(),
             })
             .collect(),
         groups: session
@@ -4242,13 +4597,17 @@ fn strength_workout(conn: &Connection, ask: Value) -> Result<Value, String> {
             })
             .collect(),
     });
-    to_result(&FfiLinkWorkoutAnswer { workout })
+    to_result(&FfiLinkWorkoutAnswer {
+        weight_symbol: unit.symbol().to_string(),
+        workout,
+    })
 }
 
 /// The engine's exercises and groups from the builder's.
 fn session_parts(
     exercises: Vec<FfiLinkDraftExercise>,
     groups: Vec<FfiLinkDraftGroup>,
+    unit: WeightUnit,
 ) -> (
     Vec<crate::persistence::strength_sessions::SessionExercise>,
     Vec<crate::persistence::strength_sessions::SessionGroup>,
@@ -4266,7 +4625,7 @@ fn session_parts(
                 .into_iter()
                 .map(|set| SessionSet {
                     reps: set.reps,
-                    weight_kg: set.weight_kg,
+                    weight_kg: set.weight.map(|entered| stored_weight_kg(entered, unit)),
                     duration_secs: set.duration_secs,
                     side: set.side,
                     warm_up: set.warm_up,
@@ -4290,7 +4649,8 @@ fn strength_restore_workout(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkRestoreWorkoutAsk = params(ask)?;
-    let (exercises, groups) = session_parts(ask.exercises, ask.groups);
+    let unit = athlete_unit(&engine.db)?;
+    let (exercises, groups) = session_parts(ask.exercises, ask.groups, unit);
     engine
         .restore_strength_workout(
             &ask.id,
@@ -4313,7 +4673,8 @@ fn strength_save_workout(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkSaveWorkoutAsk = params(ask)?;
-    let (exercises, groups) = session_parts(ask.exercises, ask.groups);
+    let unit = athlete_unit(&engine.db)?;
+    let (exercises, groups) = session_parts(ask.exercises, ask.groups, unit);
     let now = crate::widget_snapshot::Clock::now().now_seconds;
     let saved = engine
         .save_strength_draft(ask.id.as_deref(), &ask.name, exercises, groups, now)

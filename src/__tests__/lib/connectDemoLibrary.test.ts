@@ -53,6 +53,7 @@ function save(phone: ReturnType<typeof freshPhone>, ask: ReturnType<typeof draft
 const PER_ACTIVITY = [
   'activity.summary',
   'activity.detail',
+  'activity.neighbours',
   'activity.record',
   'activity.streams',
   'activity.intervals',

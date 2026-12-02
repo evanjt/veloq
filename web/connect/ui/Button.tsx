@@ -5,6 +5,7 @@
 
 import { Button as KitButton } from '@mantine/core';
 import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
@@ -91,19 +92,25 @@ export function Button({
   );
 }
 
-/** A link drawn as a button, for an action that leaves the page; it opens in a new tab. */
+/**
+ * A link drawn as a button, for an action that goes to another place in the app. It opens where
+ * the person is. An optional `onClick` runs on a plain click, which the page may take over; a
+ * modified click still follows the address.
+ */
 export function LinkButton({
   variant = 'secondary',
   size = 'md',
   href,
-  sameTab = false,
+  onClick,
+  id,
   children,
 }: {
   variant?: ButtonVariant;
   size?: ButtonSize;
   href: string;
-  /** A route of this page, so it opens where the person is. */
-  sameTab?: boolean;
+  id?: string;
+  /** Runs on a plain click instead of following the address. */
+  onClick?: () => void;
   children: ReactNode;
 }) {
   return (
@@ -113,10 +120,43 @@ export function LinkButton({
       data-kit="button"
       data-variant={variant}
       href={href}
-      {...(sameTab ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+      {...(id === undefined ? {} : { id })}
+      {...(onClick === undefined
+        ? {}
+        : {
+            onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              onClick();
+            },
+          })}
     >
       {children}
     </KitButton>
+  );
+}
+
+/**
+ * A text link to an address outside the app. It is the one place that opens a new tab, and it
+ * says so: an icon, and words for a screen reader.
+ */
+export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <a data-kit="external-link" href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false">
+        <path
+          d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span data-kit="visually-hidden"> {t('connectPage.newTab')}</span>
+    </a>
   );
 }
 

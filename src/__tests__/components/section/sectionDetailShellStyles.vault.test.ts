@@ -38,7 +38,6 @@ describe('the section screen shell styles', () => {
       expect.arrayContaining([
         'scrollView',
         'listFooterContainer',
-        'exportGpxButton',
         'rescanRefusal',
         'rescanRefusalText',
         'rescanRefusalTextDark',

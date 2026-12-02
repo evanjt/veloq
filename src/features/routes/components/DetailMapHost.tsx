@@ -84,10 +84,12 @@ function SubjectMap({
 }) {
   switch (kind) {
     case 'route':
+    case 'route-calendar':
       return <RouteDetailMap routeId={id} pageActivityId={params.activityId} />;
     case 'section':
     case 'section-history':
     case 'section-laps':
+    case 'section-calendar':
       return (
         <SectionDetailMap
           sectionId={id}

@@ -231,3 +231,34 @@ describe('an activity shared as FIT by its id', () => {
     );
   });
 });
+
+/**
+ * Scenario: the export sheet lists a GPX row and a FIT row and shows progress on the one chosen.
+ *
+ * Expected behaviour: while a FIT course is being shared the hook names the format in progress as
+ * `fit`, and reports no format once it settles, so only the FIT row shows busy.
+ */
+it('names the format being shared while a route FIT export runs', async () => {
+  let release: () => void = () => undefined;
+  jest.mocked(settings.buildRouteFitCourse).mockReturnValueOnce({
+    filename: 'Route.fit',
+    content: new ArrayBuffer(1),
+  });
+  mockShareBytes.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+  const { result } = await renderHook(() => useGpxExport());
+  expect(result.current.exportingKind).toBeNull();
+
+  let pending: Promise<void> = Promise.resolve();
+  await act(async () => {
+    pending = result.current.exportRouteFit('g1', {});
+  });
+  expect(result.current.exportingKind).toBe('fit');
+  expect(result.current.exporting).toBe(true);
+
+  await act(async () => {
+    release();
+    await pending;
+  });
+  expect(result.current.exportingKind).toBeNull();
+  expect(settings.buildRouteGpxFile).not.toHaveBeenCalled();
+});

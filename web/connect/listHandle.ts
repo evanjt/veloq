@@ -50,3 +50,37 @@ export function driveListKey(
   if (action.do === 'open') return driveList('open');
   return false;
 }
+
+export type NeighbourHandle = {
+  /** Open the activity listed after this one, which is the older; false when there is none. */
+  older: () => boolean;
+  /** Open the activity listed before this one, which is the newer; false when there is none. */
+  newer: () => boolean;
+};
+
+let neighbours: NeighbourHandle | null = null;
+
+/** Register the page that steps through the feed one activity at a time; the returned function removes it. */
+export function registerNeighbours(handle: NeighbourHandle): () => void {
+  neighbours = handle;
+  return () => {
+    if (neighbours === handle) neighbours = null;
+  };
+}
+
+/**
+ * Send `j` or `k` to the page that steps through the feed, taking the keys from the list: `j`
+ * goes to the older activity, as it goes down a list, and `k` to the newer. An arrow is left to
+ * scroll the page. It acts only with nothing focused, and answers false when no page has
+ * registered or there is no activity that way, so the key falls through to a list.
+ */
+export function driveNeighbourKey(
+  key: string,
+  action: KeyAction,
+  target: { tagName?: string } | null | undefined
+): boolean {
+  if (!neighbours || action.do !== 'step' || !idle(target)) return false;
+  if (key === 'j') return neighbours.older();
+  if (key === 'k') return neighbours.newer();
+  return false;
+}

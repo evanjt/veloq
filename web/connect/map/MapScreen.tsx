@@ -49,6 +49,7 @@ import { sportFamilyColours } from "../theme";
 import {
   Badge,
   Button,
+  IconButton,
   Chip,
   ChipGroup,
   ContextMenu,
@@ -880,15 +881,12 @@ export function MapScreen({
   };
 
   const foldButton = (
-    <Button
+    <IconButton
       id="map-panel-fold"
-      size="sm"
-      variant="ghost"
-      aria-label={t("mapScreen.panelFold")}
+      icon="chevron-left"
+      label={t("mapScreen.panelFold")}
       onClick={() => change({ panel: false })}
-    >
-      −
-    </Button>
+    />
   );
   const blocked =
     !screen && listsMapScreen ? "loading" : reason ? "reason" : null;
@@ -1067,6 +1065,8 @@ export function MapScreen({
               <div id="map-unsupported" className="map-float">
                 <ReadNotice
                   error={new ReadError("unsupported", "map.screen")}
+                  subject={t("connectPage.read.subject.map")}
+                  onRetry={() => undefined}
                 />
               </div>
             ) : null}

@@ -8,17 +8,17 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, ScrollView, StyleSheet, type ViewInstance } from 'react-native';
+import { View, ScrollView, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useFocusEffect, router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { FLOW_SECTION_OPEN, completeFlowAfterFrame } from '@/shared/debug/flowTiming';
-import { DataRangeFooter, DetailFallback } from '../components';
+import { DetailFallback } from '../components';
 import {
+  DetailCardLinks,
   SectionContentArea,
   SectionDebugPanel,
-  SectionDetailLinks,
   SectionHeader,
   SectionOverflowMenu,
   SectionStatusLine,
@@ -48,9 +48,9 @@ import { rescanRefusalKey } from '../lib/rescanRefusal';
 import { sectionActionChips } from '../lib/sectionActionChips';
 import { sectionGradeStats } from '../lib/heroStats';
 import { detailCardWriter } from '../lib/detailCardState';
-import { useGpxExport, useDebugStore } from '@/features/settings';
+import { useDebugStore } from '@/features/settings';
 import { useTheme } from '@/shared/app';
-import { useCacheDays } from '@/shared/app/useCacheDays';
+import { openExportSheet } from '@/shared/app/exportSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { useMapSheetStop } from '@/shared/app/mapSheetStop';
@@ -60,21 +60,19 @@ import { sectionOpenRange } from '@/shared/app/sectionOrigin';
 import { isWatchLinkEnabled, sendSectionGuide } from '@/shared/native/watchLink';
 import { useReadRetry } from '@/shared/native/useEngineSubscription';
 import { useFFITimer } from '@/shared/debug/useFFITimer';
-import { Button, EmptyState, ErrorState, HeroStatsRow, useBottomClearance } from '@/shared/ui';
+import { EmptyState, ErrorState, HeroStatsRow, useBottomClearance } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
 import { colors, darkColors, iconSize, spacing, themePalette } from '@/theme';
 import type {
   FfiSectionChartPoint,
-  FfiSectionCorrelation,
   FfiSectionSportCount,
   FfiAttemptHistograms,
   FfiSectionTrendCurves,
 } from 'veloqrs';
 
 const EMPTY_SPORT_COUNTS: FfiSectionSportCount[] = [];
-const NO_CORRELATIONS: FfiSectionCorrelation[] = [];
 const EMPTY_EXCLUDED_POINTS: FfiSectionChartPoint[] = [];
 
 /** Until the lap times are read there is no trend to draw. */
@@ -128,13 +126,8 @@ function SectionDetailCardContent({
     retirement,
   } = useSectionDetailData(id, sectionRefreshTick);
 
-  // Get cached date range from sync store (consolidated calculation)
-  const cacheDays = useCacheDays(detail?.activityCount);
   const debugEnabled = useDebugStore((s) => s.enabled);
   const { getPageMetrics } = useFFITimer();
-  const { exportSectionGpx, exportSectionFit, exporting: gpxExporting } = useGpxExport();
-  const exportAnchor = useRef<ViewInstance>(null);
-  const fitExportAnchor = useRef<ViewInstance>(null);
 
   // Nearby sections and merge candidates
   const mergeCandidates = detail?.mergeCandidates ?? [];
@@ -255,7 +248,7 @@ function SectionDetailCardContent({
     });
 
   const excludedPoints = performance?.excludedPoints ?? EMPTY_EXCLUDED_POINTS;
-  const { calendarSummary, combinedChartData } = useSectionChartDataEnriched({
+  const { combinedChartData } = useSectionChartDataEnriched({
     chartData,
     showExcluded,
     excludedPoints,
@@ -458,9 +451,6 @@ function SectionDetailCardContent({
         )}
 
         <SectionContentArea
-          efficiencyTrend={performance?.efficiencyTrend}
-          correlations={performance?.correlations ?? NO_CORRELATIONS}
-          correlationFloor={performance?.correlationFloor ?? 0}
           isDark={isDark}
           isSectionDisabled={isSectionDisabled}
           mergeCandidates={mergeCandidates}
@@ -480,7 +470,6 @@ function SectionDetailCardContent({
           bestForwardIsRecord={bestForwardIsRecord}
           bestReverseIsRecord={bestReverseIsRecord}
           recordsSettled={recordsSettled}
-          calendarSummary={calendarSummary}
           effectiveSportType={effectiveSportType}
           navActivityId={navActivityId}
           effectiveReferenceId={effectiveReferenceId}
@@ -502,52 +491,36 @@ function SectionDetailCardContent({
           onToggleDisable={handleToggleDisable}
           onMergePress={startMerge}
         >
-          <SectionDetailLinks
-            hasLaps={lapRecords.some((record) => record.laps.length > 1)}
-            historyCount={ledger.history.length}
-            onOpenLaps={() =>
+          <DetailCardLinks
+            subject="section"
+            onOpenCalendar={() =>
               openDetail({
-                kind: 'section-laps',
+                kind: 'section-calendar',
                 id,
                 params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
               })
             }
+            onOpenLaps={
+              lapRecords.some((record) => record.laps.length > 1)
+                ? () =>
+                    openDetail({
+                      kind: 'section-laps',
+                      id,
+                      params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
+                    })
+                : undefined
+            }
             onOpenHistory={() => openDetail({ kind: 'section-history', id })}
+            historyCount={ledger.history.length}
+            onOpenExport={
+              section.polyline?.length > 0
+                ? () => openExportSheet({ subject: 'section', id, sport: effectiveSportType })
+                : undefined
+            }
           />
         </SectionContentArea>
 
         <View style={styles.listFooterContainer}>
-          {section.polyline?.length > 0 && (
-            <Button
-              ref={exportAnchor}
-              testID="section-export-gpx"
-              variant="secondary"
-              label={gpxExporting ? t('export.exporting') : t('export.gpx')}
-              loading={gpxExporting}
-              icon={{ chrome: 'share' }}
-              onPress={() =>
-                exportSectionGpx(id, { sport: effectiveSportType, anchor: exportAnchor })
-              }
-              disabled={gpxExporting}
-              style={styles.exportGpxButton}
-            />
-          )}
-          {section.polyline?.length > 0 && (
-            <Button
-              ref={fitExportAnchor}
-              testID="section-export-fit"
-              variant="secondary"
-              label={t('export.fit')}
-              loading={gpxExporting}
-              icon={{ chrome: 'share' }}
-              onPress={() =>
-                exportSectionFit(id, { sport: effectiveSportType, anchor: fitExportAnchor })
-              }
-              disabled={gpxExporting}
-              style={styles.exportGpxButton}
-            />
-          )}
-          <DataRangeFooter days={cacheDays} isDark={isDark} />
           {debugEnabled ? (
             <SectionDebugPanel section={section} pageMetrics={getPageMetrics()} isDark={isDark} />
           ) : null}

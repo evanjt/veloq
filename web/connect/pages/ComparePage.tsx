@@ -102,7 +102,11 @@ function ActivityComparePage({ route }: PageProps) {
         kind="activity"
         rows={set.map((entry) => ({ id: entry.id, label: nameOf(entry.id) }))}
       />
-      {reads.error ? <ReadNotice error={reads.error} /> : null}
+      {reads.error ? <ReadNotice
+          error={reads.error}
+          subject={t('connectPage.compare.title')}
+          onRetry={reads.retry}
+        /> : null}
       <div id="compare-grid">
         <Card label={t('connectPage.compare.map')}>
           <CardHeader title={t('connectPage.compare.map')} />

@@ -21,6 +21,7 @@ import { useQueries, useRead, useWrite } from '../useRead';
 import type { Methods } from '../schema';
 import { settledNow, wallSeconds } from '../fitness';
 import {
+  Alert,
   Button,
   Chip,
   ChipGroup,
@@ -28,7 +29,8 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
-  Select,
+  LinkButton,
+  Menu,
   Skeleton,
   SplitPane,
   TextField,
@@ -36,12 +38,12 @@ import {
 } from '../ui';
 import {
   blankDraft,
-  canSave,
   editedSet,
   exerciseKey,
   fromGroup,
   fromWorkout,
   isChanged,
+  missingFields,
   leavesWorkout,
   movedExercise,
   movedTo,
@@ -80,7 +82,7 @@ const WORKOUT_READS = ['strength.workouts', 'strength.workout'];
 /** The fields of a set, in the order Enter and Tab move through them. */
 const SET_FIELDS = [
   ['reps', 'connectPage.workouts.reps'],
-  ['weightKg', 'connectPage.workouts.kg'],
+  ['weight', 'connectPage.workouts.weight'],
   ['durationSecs', 'connectPage.workouts.secs'],
 ] as const;
 
@@ -100,7 +102,7 @@ function useLoaded<T>(
   method: keyof Methods,
   params: object | null,
   pick: (answer: never) => T = (answer) => answer as T
-): { value: T | null; failed: boolean; error: ReadError | null } {
+): { value: T | null; failed: boolean; error: ReadError | null; retry: () => void } {
   const read = useRead(method, params as never);
   const answer = read.data;
   const value = useMemo(
@@ -109,17 +111,19 @@ function useLoaded<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [answer]
   );
-  return { value, failed: read.error !== null && answer === undefined, error: read.error };
+  return {
+    value,
+    failed: read.error !== null && answer === undefined,
+    error: read.error,
+    retry: read.retry,
+  };
 }
 
-/** What a failed read shows in place: the update notice for a phone without the method. */
-function Failed({ error }: { error: ReadError | null }) {
+/** What a failed read shows in place, with the way to ask again. */
+function Failed({ error, retry }: { error: ReadError | null; retry: () => void }) {
   const { t } = useTranslation();
-  return error?.kind === 'unsupported' ? (
-    <ReadNotice error={error} />
-  ) : (
-    <ErrorState title={t('connectPage.workouts.failed')} />
-  );
+  if (!error) return null;
+  return <ReadNotice error={error} subject={t('connectPage.workouts.heading')} onRetry={retry} />;
 }
 
 /**
@@ -221,6 +225,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
     nowWallSeconds: now,
   });
   const names = useMemo(() => namesOf(catalogue.value?.rows ?? NO_ROWS), [catalogue.value]);
+  const symbol = catalogue.value?.weightSymbol ?? '';
 
   // Opening a workout from the address starts the draft from it. The page is
   // keyed by the address, so a different workout is a fresh page.
@@ -285,7 +290,14 @@ export function WorkoutsPage({ route }: { route: Route }) {
     setAdding({ category, name });
   };
 
+  const [tried, setTried] = useState(false);
+  const missing = missingFields(draft);
+
   const save = async () => {
+    if (missing.length > 0) {
+      setTried(true);
+      return;
+    }
     setSaving(true);
     setRefused(null);
     try {
@@ -437,11 +449,15 @@ export function WorkoutsPage({ route }: { route: Route }) {
           <div className="workouts-library">
             <div className="workouts-heading">
               <h2>{t('connectPage.workouts.saved')}</h2>
-              <Button size="sm" variant="secondary" onClick={() => startWith(blankDraft())}>
+              <LinkButton
+                size="sm"
+                href={write({ screen: 'workouts', id: null, query: [] })}
+                onClick={() => startWith(blankDraft())}
+              >
                 {t('connectPage.workouts.blank')}
-              </Button>
+              </LinkButton>
             </div>
-            {workouts.failed ? <Failed error={workouts.error} /> : null}
+            {workouts.failed ? <Failed error={workouts.error} retry={workouts.retry} /> : null}
             {workouts.value === null && !workouts.failed ? (
               <Skeleton lines={4} label={t('connectPage.read.loading')} />
             ) : workouts.value?.length === 0 ? (
@@ -501,18 +517,31 @@ export function WorkoutsPage({ route }: { route: Route }) {
                 <Button
                   variant="primary"
                   busy={saving}
-                  disabled={!canSave(draft) || saving}
+                  disabled={saving}
                   onClick={() => void save()}
                 >
                   {t('connectPage.workouts.save')}
                 </Button>
               </div>
+              {tried && missing.length > 0 ? (
+                <Alert tone="error" id="workout-missing">
+                  {missing
+                    .map((field) =>
+                      t(
+                        field === 'name'
+                          ? 'connectPage.workouts.missingName'
+                          : 'connectPage.workouts.missingExercises'
+                      )
+                    )
+                    .join(' ')}
+                </Alert>
+              ) : null}
               {adding !== null && last.error ? (
                 <div id="workout-add-failed">
-                  <Failed error={last.error} />
+                  <Failed error={last.error} retry={last.retry} />
                 </div>
               ) : null}
-              {opened.error ? <Failed error={opened.error} /> : null}
+              {opened.error ? <Failed error={opened.error} retry={opened.retry} /> : null}
               {refused ? <ErrorState title={refused} /> : null}
               {draft.exercises.length === 0 ? (
                 <EmptyState title={t('connectPage.workouts.empty')} />
@@ -601,7 +630,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                           <th scope="col">{t('strength.setColumn')}</th>
                           {SET_FIELDS.map(([key, label]) => (
                             <th key={key} scope="col">
-                              {t(label as ParseKeys)}
+                              {t(label as ParseKeys, { unit: symbol })}
                             </th>
                           ))}
                           <td />
@@ -615,7 +644,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                               <td key={key}>
                                 <SetField
                                   id={fieldId(at, index, key)}
-                                  label={t(label as ParseKeys)}
+                                  label={t(label as ParseKeys, { unit: symbol })}
                                   value={set[key] ?? null}
                                   onCommit={(value) =>
                                     setDraft(editedSet(draft, at, index, key, value))
@@ -657,25 +686,27 @@ export function WorkoutsPage({ route }: { route: Route }) {
                       <Button size="sm" onClick={() => setDraft(withSet(draft, at))}>
                         {t('connectPage.workouts.addSet')}
                       </Button>
-                      <Select
-                        label={t('connectPage.workouts.copyFrom')}
-                        value=""
-                        options={[
-                          { value: '', label: t('connectPage.workouts.chooseSession') },
-                          ...sources.flatMap((source, index) =>
-                            setsOfSame(source.exercises, exercise).length > 0
-                              ? [{ value: String(index), label: groupName(source) }]
-                              : []
-                          ),
-                        ]}
-                        onChange={(picked) => {
-                          const source = sources[Number(picked)];
-                          if (source)
-                            setDraft(
-                              withSetsFrom(draft, at, setsOfSame(source.exercises, exercise))
-                            );
-                        }}
+                      {sources.some((source) => setsOfSame(source.exercises, exercise).length > 0) ? (
+                      <Menu
+                        size="sm"
+                        label={t('connectPage.workouts.chooseSession')}
+                        trigger={t('connectPage.workouts.copyFrom')}
+                        items={sources.flatMap((source, index) =>
+                          setsOfSame(source.exercises, exercise).length > 0
+                            ? [
+                                {
+                                  id: String(index),
+                                  label: groupName(source),
+                                  onSelect: () =>
+                                    setDraft(
+                                      withSetsFrom(draft, at, setsOfSame(source.exercises, exercise))
+                                    ),
+                                },
+                              ]
+                            : []
+                        )}
                       />
+                      ) : null}
                     </div>
                   </li>
                 ))}
@@ -694,7 +725,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                   </Chip>
                 ))}
               </ChipGroup>
-              {list.failed ? <Failed error={list.error} /> : null}
+              {list.failed ? <Failed error={list.error} retry={list.retry} /> : null}
               <DataTable
                 className="workouts-picker-frame"
                 label={t('connectPage.workouts.picker')}

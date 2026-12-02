@@ -29,8 +29,12 @@ interface EngineExportParams {
 /** The message shown when an export cannot be written, by what it writes. */
 type FailureKey = 'export.error' | 'export.fitError';
 
+/** The file format an export in progress writes. */
+type ExportKind = 'gpx' | 'fit';
+
 export function useGpxExport() {
-  const [exporting, setExporting] = useState(false);
+  const [exportingKind, setExportingKind] = useState<ExportKind | null>(null);
+  const exporting = exportingKind !== null;
   const { t } = useTranslation();
 
   /**
@@ -39,12 +43,13 @@ export function useGpxExport() {
    */
   const share = useCallback(
     async <F extends { filename: string }>(
+      kind: ExportKind,
       build: () => F | null,
       send: (file: F) => Promise<void>,
       failure: FailureKey
     ) => {
       if (exporting) return;
-      setExporting(true);
+      setExportingKind(kind);
       try {
         const file = build();
         if (!file) {
@@ -55,7 +60,7 @@ export function useGpxExport() {
       } catch {
         inform({ title: t('export.failedTitle'), message: t(failure) });
       } finally {
-        setExporting(false);
+        setExportingKind(null);
       }
     },
     [exporting, t]
@@ -64,6 +69,7 @@ export function useGpxExport() {
   const exportGpx = useCallback(
     ({ id, anchor }: ExportParams) =>
       share(
+        'gpx',
         () => buildActivityGpxFile(id),
         (file: GpxFile) =>
           shareFile({ content: file.content, name: file.filename, kind: 'gpx', anchor }),
@@ -75,6 +81,7 @@ export function useGpxExport() {
   const exportFit = useCallback(
     ({ id, anchor }: ExportParams) =>
       share(
+        'fit',
         () => buildActivityFitFile(id),
         (file) => shareFileBytes({ bytes: file.content, name: file.filename, kind: 'fit', anchor }),
         'export.fitError'
@@ -85,6 +92,7 @@ export function useGpxExport() {
   const exportRouteGpx = useCallback(
     (groupId: string, { sport, anchor }: EngineExportParams) =>
       share(
+        'gpx',
         () => buildRouteGpxFile(groupId, sport),
         (file) => shareFile({ content: file.content, name: file.filename, kind: 'gpx', anchor }),
         'export.error'
@@ -95,6 +103,7 @@ export function useGpxExport() {
   const exportSectionGpx = useCallback(
     (sectionId: string, { sport, anchor }: EngineExportParams) =>
       share(
+        'gpx',
         () => buildSectionGpxFile(sectionId, sport),
         (file) => shareFile({ content: file.content, name: file.filename, kind: 'gpx', anchor }),
         'export.error'
@@ -105,6 +114,7 @@ export function useGpxExport() {
   const exportRouteFit = useCallback(
     (groupId: string, { sport, anchor }: EngineExportParams) =>
       share(
+        'fit',
         () => buildRouteFitFile(groupId, sport),
         (file) => shareFileBytes({ bytes: file.content, name: file.filename, kind: 'fit', anchor }),
         'export.fitError'
@@ -115,6 +125,7 @@ export function useGpxExport() {
   const exportSectionFit = useCallback(
     (sectionId: string, { sport, anchor }: EngineExportParams) =>
       share(
+        'fit',
         () => buildSectionFitFile(sectionId, sport),
         (file) => shareFileBytes({ bytes: file.content, name: file.filename, kind: 'fit', anchor }),
         'export.fitError'
@@ -130,5 +141,7 @@ export function useGpxExport() {
     exportRouteFit,
     exportSectionFit,
     exporting,
+    /** The format being written, null while no export runs. */
+    exportingKind,
   };
 }

@@ -5,8 +5,20 @@
 
 import { Box, Group } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
-import { createContext, useCallback, useContext, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { controlKeyLabel } from '../keySheet';
+import { inField } from '../router';
+import { registerShortcut } from '../shortcuts';
 import { toastLifetime, type ToastEntry } from './behaviour';
 import { Button } from './Button';
 
@@ -82,13 +94,32 @@ function ToastBody(props: {
       </Box>
       <span>{props.message}</span>
       {props.undo ? (
-        <Button size="sm" variant="ghost" onClick={props.onUndo}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={props.onUndo}
+          aria-keyshortcuts={UNDO_KEYSHORTCUTS}
+        >
           {props.undo.label}
         </Button>
       ) : null}
     </Group>
   );
 }
+
+const UNDO_KEYSHORTCUTS = 'Control+Z Meta+Z';
+
+/** Ctrl+Z or Cmd+Z without Shift or Alt, the platform's undo, as the palette takes its key. */
+function isUndoKey(event: KeyboardEvent): boolean {
+  return (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'z'
+  );
+}
+
+type LiveUndo = { id: string; run: () => void };
 
 export function ToastProvider({
   dismissLabel,
@@ -97,7 +128,38 @@ export function ToastProvider({
   dismissLabel: string;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
   const next = useRef(1);
+  // Undo toasts still on screen or queued behind the limit, oldest first. The undo key runs the newest.
+  const liveUndos = useRef<LiveUndo[]>([]);
+  const [undoLive, setUndoLive] = useState(false);
+
+  const forget = useCallback((id: string) => {
+    liveUndos.current = liveUndos.current.filter((entry) => entry.id !== id);
+    setUndoLive(liveUndos.current.length > 0);
+  }, []);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!isUndoKey(event) || inField(event.target as HTMLElement | null)) return;
+      const newest = liveUndos.current[liveUndos.current.length - 1];
+      if (!newest) return;
+      event.preventDefault();
+      newest.run();
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!undoLive) return undefined;
+    return registerShortcut({
+      keys: [controlKeyLabel(navigator.platform, t('connectPage.keys.control')), 'Z'],
+      label: 'connectPage.keys.undo',
+      group: 'shell',
+    });
+  }, [undoLive, t]);
+
   const notify = useCallback<Notify>(
     (message, undo, tone = 'success') => {
       const id = `toast-${next.current++}`;
@@ -117,7 +179,10 @@ export function ToastProvider({
         role: tone === 'error' ? 'alert' : 'status',
         message: <ToastBody message={message} tone={tone} undo={undo} onUndo={onUndo} />,
         autoClose: false,
-        onClose: () => clock.cancel(),
+        onClose: () => {
+          clock.cancel();
+          forget(id);
+        },
         ...TOAST_PART,
         onMouseEnter: () => clock.hold('pointer'),
         onMouseLeave: () => clock.release('pointer'),
@@ -129,9 +194,13 @@ export function ToastProvider({
         withCloseButton: true,
         closeButtonProps: { 'aria-label': dismissLabel },
       });
+      if (undo) {
+        liveUndos.current = [...liveUndos.current, { id, run: onUndo }];
+        setUndoLive(true);
+      }
       clock.start();
     },
-    [dismissLabel]
+    [dismissLabel, forget]
   );
   return (
     <ToastContext.Provider value={notify}>

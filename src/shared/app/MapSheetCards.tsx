@@ -52,13 +52,18 @@ export type MapSheetCardRegistry = Partial<
   Record<MapSheetCardKind, ComponentType<MapSheetCardProps>>
 >;
 
-/** Where each kind's detail screen sits, its id following. */
+/**
+ * Where each kind's detail screen sits, its id following. A calendar has no screen of its own: out
+ * of a sheet it opens as the subject's card, which holds the link to it.
+ */
 const DETAIL_PATHS: Record<MapSheetCardKind, string> = {
   route: '/route/',
   section: '/section/',
   activity: '/activity/',
   'section-history': '/section/history/',
   'section-laps': '/section/laps/',
+  'section-calendar': '/section/',
+  'route-calendar': '/route/',
 };
 
 /** What a screen reader calls a card's close control, by the card's kind. */
@@ -68,6 +73,8 @@ const CLOSE_LABELS = {
   activity: 'maps.closeActivityCard',
   'section-history': 'maps.closeSectionHistoryCard',
   'section-laps': 'maps.closeSectionLapsCard',
+  'section-calendar': 'maps.closeCalendarCard',
+  'route-calendar': 'maps.closeCalendarCard',
 } as const satisfies Record<MapSheetCardKind, string>;
 
 /** The detail screen a subject opens as outside a sheet, its defined params as the query. */

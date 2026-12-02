@@ -14,7 +14,7 @@ import { formatPullMonth, garminPullKey } from '../../src/shared/net/garminPullK
 import { canSend, resultKey, wasKept } from './garminSettings';
 import { refusalText } from './link';
 import type { FfiGarminPull } from './schema';
-import { Alert, Button, LinkButton, TextField } from './ui';
+import { Alert, Button, ExternalLink, TextField } from './ui';
 import { useRead, useWrite } from './useRead';
 
 /** The Garmin pull's status line and its counts, as the settings screen words them. */
@@ -118,9 +118,9 @@ export function GarminPane() {
         <>
           <p className="note">{t('connectPage.settings.garmin.intro')}</p>
           <p>
-            <LinkButton href={GARMIN_KEY_PAGE}>
+            <ExternalLink href={GARMIN_KEY_PAGE}>
               {t('connectPage.settings.garmin.getKey')}
-            </LinkButton>
+            </ExternalLink>
           </p>
           <TextField
             id="garmin-key"

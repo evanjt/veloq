@@ -29,7 +29,15 @@ import {
   splitText,
   type ExerciseRow,
 } from '../strengthView';
-import { Button, Card, CardHeader, DataTable, SegmentedControl, type Column } from '../ui';
+import {
+  Button,
+  Card,
+  CardHeader,
+  DataTable,
+  LinkButton,
+  SegmentedControl,
+  type Column,
+} from '../ui';
 import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
@@ -164,6 +172,7 @@ function StrengthPane({
     STRENGTH_PERIODS.find(([key]) => strengthPeriodDays(key) === days)?.[0] ??
     STRENGTH_PERIODS[0][0];
   const names = (slug: string) => muscleName(slug, t);
+  const symbol = screen?.weightSymbol ?? '';
   const volumes = screen?.summary.muscleVolumes ?? [];
   const muscle = chosenMuscle(queryValue(route, 'muscle'), volumes);
   const choose = (slug: string) => go(withQuery(base, { muscle: slug === muscle ? null : slug }));
@@ -200,7 +209,7 @@ function StrengthPane({
         ? row.weightedSets
         : column === 'reps'
           ? row.totalReps
-          : row.volumeKg
+          : row.volume
   );
   // The engine lists the newest week first; the chart reads oldest to newest.
   const weeksOldestFirst = [...(screen?.weekly ?? [])].sort((a, b) => a.startTs - b.startTs);
@@ -230,7 +239,7 @@ function StrengthPane({
           ? row.sets
           : column === 'reps'
             ? row.reps
-            : row.volumeKg
+            : row.volume
   );
 
   const muscleColumns: Column<Volume>[] = [
@@ -257,10 +266,10 @@ function StrengthPane({
     },
     {
       key: 'volume',
-      header: t('connectPage.strength.colVolume'),
+      header: t('connectPage.strength.colVolume', { unit: symbol }),
       numeric: true,
       sortable: true,
-      cell: (row) => groupedNumber(row.volumeKg),
+      cell: (row) => groupedNumber(row.volume),
     },
   ];
   const weekColumns: Column<Week>[] = [
@@ -326,10 +335,10 @@ function StrengthPane({
     },
     {
       key: 'volume',
-      header: t('connectPage.strength.colVolume'),
+      header: t('connectPage.strength.colVolume', { unit: symbol }),
       numeric: true,
       sortable: true,
-      cell: (row) => groupedNumber(row.volumeKg),
+      cell: (row) => groupedNumber(row.volume),
     },
   ];
 
@@ -363,13 +372,17 @@ function StrengthPane({
           onChange={(next) => go(withQuery(base, { period: next }))}
         />
         <div className="strength-actions">
-          <a id="strength-workouts" href={write({ screen: 'workouts', id: null, query: [] })}>
+          <LinkButton
+            id="strength-workouts"
+            size="sm"
+            href={write({ screen: 'workouts', id: null, query: [] })}
+          >
             {t('connectPage.workouts.open')}
-          </a>
+          </LinkButton>
           {live === null ? null : (
-            <a id="strength-live" href="#/live">
+            <LinkButton id="strength-live" size="sm" href="#/live">
               {t('connectPage.live.open')}
-            </a>
+            </LinkButton>
           )}
         </div>
       </div>
@@ -536,7 +549,7 @@ export function StrengthPage({ route }: PageProps) {
   return (
     <>
       {read.data === undefined ? <StrengthPane route={route} screen={undefined} sex={sex} /> : null}
-      <Reading read={read}>
+      <Reading read={read} subject="connectPage.strength.heading">
         {(screen) => <StrengthPane route={route} screen={screen} sex={sex} />}
       </Reading>
     </>

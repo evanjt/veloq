@@ -56,7 +56,11 @@ export function DetectionPane() {
     [save]
   );
 
-  if (read.error && !held) return <ReadNotice error={read.error} onRetry={read.retry} />;
+  if (read.error && !held) return <ReadNotice
+        error={read.error}
+        subject={t('connectPage.read.subject.detection')}
+        onRetry={read.retry}
+      />;
   if (!held) {
     return (
       <div id="detection-loading">

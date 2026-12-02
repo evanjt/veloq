@@ -10,7 +10,8 @@ import { useTranslation } from 'react-i18next';
 import { curveAreaSvg, curveLineSvg } from '@/shared/charts/curvePath';
 import { bandSvgPath, polylineSvgPath } from '@/shared/charts/svgPath';
 
-import { Button, Chip, ChipGroup, EmptyState } from '../ui';
+import { Button, Chip, ChipGroup } from '../ui';
+import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
   TEXT_PX,
@@ -84,6 +85,8 @@ export type ChartProps = {
   label: string;
   /** Shown instead of the plot when no value is finite. */
   empty: string;
+  /** The cause of the empty state and an action that would fill it. */
+  emptyNote?: EmptyNote;
   /** Written in the readout for a category with no value. */
   none: string;
   /** Called when a scatter dot or a bar is clicked, or a line chart is clicked at a point. */
@@ -216,7 +219,8 @@ export function Chart(props: ChartProps) {
     props.onRange?.(indexRange(xs, next[0], next[1]));
   });
 
-  if (count === 0 || values.length === 0) return <EmptyState title={empty} />;
+  if (count === 0 || values.length === 0)
+    return <ChartEmpty title={empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />;
 
   const indexAt = (px: number) =>
     band ? indexAtPointer(px, count, true, box) : nearestIndex(xs, xScale.value(px));

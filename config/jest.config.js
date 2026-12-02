@@ -197,6 +197,7 @@ module.exports = {
       moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
       transform: { '\\.[jt]sx?$': babelTransform },
       setupFiles: ['<rootDir>/config/jest.dom.setup.js'],
+      setupFilesAfterEnv: ['<rootDir>/config/jest.vaultGlobals.js'],
       testMatch: ['**/__tests__/**/*.dom.test.tsx'],
       testPathIgnorePatterns: ignored,
     },

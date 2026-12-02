@@ -62,6 +62,18 @@ pub(crate) fn focus_to_ffi(state: FocusState) -> FfiFocusState {
     }
 }
 
+/// The volume of an exercise over its done sets, weight times repetitions, in the athlete's unit.
+/// A set with no weight or no repetitions adds nothing.
+pub(crate) fn done_volume(exercise: &FfiLiveStrengthExercise, unit: WeightUnit) -> f64 {
+    let kilograms: f64 = exercise
+        .sets
+        .iter()
+        .filter(|set| set.done)
+        .map(|set| set.weight_kg.unwrap_or(0.0) * f64::from(set.reps.unwrap_or(0)))
+        .sum();
+    display_weight(kilograms, unit)
+}
+
 pub(crate) fn session_to_ffi(
     session: &StrengthSession,
     unit: WeightUnit,

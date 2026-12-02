@@ -2,7 +2,7 @@
  * Scenario: the phone cannot answer the activities page. Every read fails, the
  * first page is still on its way, or the phone answers with an empty library.
  *
- * Expected behaviour: a failed read shows an alert with a retry in place of the
+ * Expected behaviour: a failed read shows its subject and a retry in place of the
  * list, and no sport count or row count reads as zero. A first page still on its
  * way shows a loading state in that place. Only an answered empty library shows
  * its zero counts.
@@ -85,13 +85,13 @@ const counts = (root: ReactTestRenderer) =>
   ).map(textOf);
 
 const alerts = (root: ReactTestRenderer) =>
-  hostsWhere(root.root, (node) => node.props.role === 'alert');
+  hostsWhere(root.root, (node) => node.props['data-read-error'] === 'failed');
 
 const retryOf = (alert: ReactTestInstance) =>
   hostsWhere(alert, (node) => node.type === 'button' && textOf(node) === 'connectPage.read.retry');
 
 describe('the activities page when the phone cannot answer', () => {
-  it('shows an alert with a retry and no zero count when every read fails', async () => {
+  it('shows a failed read with a retry and no zero count when every read fails', async () => {
     const { root } = await mount(FAILED);
     expect(counts(root)).toEqual([]);
     expect(alerts(root).length).toBeGreaterThan(0);

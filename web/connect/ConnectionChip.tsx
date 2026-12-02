@@ -34,16 +34,18 @@ export function ConnectionChip({
   session,
   state,
   failed,
+  phoneLacks,
   since,
 }: {
   session: Session;
   state: State;
   failed: boolean;
+  phoneLacks: boolean;
   since: number | null;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const { tone, label } = chipOf(state, failed);
+  const { tone, label } = chipOf(state, failed, phoneLacks);
   const live = state.name === 'connected' && !failed && since !== null;
   const phone =
     state.name === 'connected' && state.device ? state.device : t('connectPage.yourPhone');

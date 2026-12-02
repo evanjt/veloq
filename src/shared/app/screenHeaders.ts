@@ -63,6 +63,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/explainer': null,
   'sheets/history-range': null,
   'sheets/remote-link': null,
+  'sheets/export': null,
 
   'activity/[id]': { overMap: true },
   'exercise/[category]': { titleKey: 'strength.history', largeTitle: true },
@@ -185,6 +186,7 @@ export const SCREEN_SHEETS: Record<string, number[] | 'fitToContents'> = {
   'sheets/explainer': 'fitToContents',
   'sheets/history-range': 'fitToContents',
   'sheets/remote-link': 'fitToContents',
+  'sheets/export': 'fitToContents',
 };
 
 /**

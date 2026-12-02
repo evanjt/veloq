@@ -8,6 +8,7 @@
 import { Group } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { ActionLink } from './Button';
 import { Menu, type MenuItem } from './Menu';
 
 type Facts = {
@@ -16,6 +17,9 @@ type Facts = {
   provenance?: string;
   actions?: ReactNode;
 };
+
+/** A link to the item before or after this one; without an address it is drawn disabled, and the hint says why. */
+export type Step = { text: string; href: string | null; hint?: string };
 
 type Meta = {
   id?: string;
@@ -26,6 +30,8 @@ type Meta = {
   note?: ReactNode;
   /** A one-line notice beside the facts, such as what the item lacks. */
   notice?: { id: string; text: string } | undefined;
+  /** Links to the items either side of this one in its list. */
+  steps?: { label: string; older: Step; newer: Step };
   /** The actions kept in view; a missing one is left out. */
   primary?: readonly [ReactNode?, ReactNode?];
   /** The rest of the actions, behind one button; no items draws no button. */
@@ -60,6 +66,21 @@ export function DetailHeader(props: Facts | Meta) {
           </p>
         ) : null}
       </div>
+      {props.steps ? (
+        <nav aria-label={props.steps.label} data-kit="detail-steps">
+          {[props.steps.older, props.steps.newer].map((step) => (
+            <ActionLink
+              key={step.text}
+              variant="ghost"
+              size="sm"
+              href={step.href}
+              {...(step.hint === undefined ? {} : { hint: step.hint })}
+            >
+              {step.text}
+            </ActionLink>
+          ))}
+        </nav>
+      ) : null}
       {primary.length > 0 || menu ? (
         <Group
           role="group"

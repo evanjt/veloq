@@ -4,7 +4,7 @@
 // the detail. A click on a card's title opens the card in a drawer beside the
 // grid with its history, supporting data and method.
 
-import { Button, Card, PageGrid, Skeleton, TitleButton } from '../ui';
+import { Card, CloseButton, LinkButton, PageGrid, Skeleton, TitleButton } from '../ui';
 import type { ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
 import { DataTable } from '../ui/DataTable';
@@ -138,6 +138,13 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
   useEffect(() => {
     heading.current?.focus();
   }, [insight.id]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const href = insightHref(insight.navigationTarget);
   return (
     <aside id="insight-drawer" aria-label={insight.title}>
@@ -150,9 +157,11 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
             {t('connectPage.insights.openSubject')}
           </a>
         ) : null}
-        <Button data-action="close" onClick={onClose}>
-          {t('connectPage.fitness.close')}
-        </Button>
+        <CloseButton
+          data-action="close"
+          label={t('connectPage.insights.closeCard', { title: insight.title })}
+          onClick={onClose}
+        />
       </header>
       {insight.subtitle ? <p className="subtitle">{insight.subtitle}</p> : null}
       <p className="line">{insight.line}</p>
@@ -256,21 +265,14 @@ function PlannedEvents({ events }: { events: PlannedEvent[] }) {
   );
 }
 
-/** Links to the pages that hold the detail the cards do not repeat. */
+/** The one way out the sidebar does not already give: the list of recent records. */
 function InsightLinks() {
   const { t } = useTranslation();
   return (
-    <nav
-      id="insights-links"
-      className="insight-links"
-      aria-label={t('connectPage.screens.insights')}
-    >
-      <a href="#/fitness">{t('connectPage.screens.fitness')}</a>
-      <a href="#/sections?ssort=visits">{t('connectPage.routes.sections')}</a>
-      <a href="#/routes">{t('connectPage.routes.routes')}</a>
-      <a id="recent-records-list" href={write(recentRecordsRoute())}>
+    <nav id="insights-links" className="insight-links" aria-label={t('connectPage.screens.insights')}>
+      <LinkButton id="recent-records-list" size="sm" href={write(recentRecordsRoute())}>
         {t('connectPage.insights.recentRecords')}
-      </a>
+      </LinkButton>
     </nav>
   );
 }
@@ -288,7 +290,7 @@ export function InsightsPane({
   /** Why the bundle has no answer, with none held. */
   error?: ReadError | null;
   loading?: boolean;
-  onRetry?: (() => void) | undefined;
+  onRetry: () => void;
   /** The id of the card open in the drawer. */
   openCard: string | null;
   onOpenCard: (id: string | null) => void;
@@ -317,7 +319,11 @@ export function InsightsPane({
     <section id="insights-page">
       {data === undefined ? (
         error ? (
-          <ReadNotice error={error} onRetry={onRetry} />
+          <ReadNotice
+            error={error}
+            subject={t('connectPage.read.subject.insights')}
+            onRetry={onRetry}
+          />
         ) : loading === false ? null : (
           <div>
             <Skeleton lines={6} label={t('connectPage.insights.waiting')} />

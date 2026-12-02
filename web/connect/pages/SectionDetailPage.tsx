@@ -62,6 +62,7 @@ import {
   excludeLaps,
   includeActivities,
   includeLaps,
+  lapActions,
   lapRows,
   undoOf,
   type LapRow,
@@ -76,6 +77,7 @@ import {
   undoOfEdit,
 } from "../sectionBounds";
 import { callOf } from "../routesEdits";
+import { useSelectionExport } from "../useSelectionExport";
 import { usePageName } from "../shell/pageName";
 import { Reading } from "../shell/StatePanes";
 import { useTableLabels } from "../tableLabels";
@@ -233,7 +235,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
       id="section-page"
       mapLabel={t("connectPage.activity.map")}
       header={
-        <Reading read={detail}>
+        <Reading read={detail} subject="connectPage.read.subject.section">
           {(loaded) =>
             loaded.section ? (
               <>
@@ -321,7 +323,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
               }
             />
           </ChartControls>
-          <Reading read={performance}>
+          <Reading read={performance} subject="connectPage.read.subject.section">
             {(loaded) => {
               const props = {
                 performance: loaded,
@@ -346,7 +348,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
     >
       {section ? (
         <>
-          <Reading read={performance}>
+          <Reading read={performance} subject="connectPage.read.subject.section">
             {(loaded) => (
               <>
                 <Stats performance={loaded} />
@@ -1069,6 +1071,10 @@ function Laps({
       undoOf(writes) as Write[],
       t("connectPage.sections.undo"),
     );
+  const exports = useSelectionExport<LapRow>('activity', (row) => ({
+    id: row.activityId,
+    label: row.activityName,
+  }));
   const bulk: BulkAction<LapRow>[] = [
     compareAction<LapRow>(t, {
       max: MAX_COMPARED,
@@ -1112,6 +1118,7 @@ function Laps({
     {
       key: "exclude",
       label: t("connectPage.sections.excludeLaps"),
+      when: (chosen) => lapActions(chosen).exclude,
       run: (chosen) => {
         const writes = excludeLaps(id, chosen);
         void send(
@@ -1123,6 +1130,7 @@ function Laps({
     {
       key: "include",
       label: t("connectPage.sections.includeLaps"),
+      when: (chosen) => lapActions(chosen).include,
       run: (chosen) => {
         const writes = includeLaps(id, chosen);
         void send(
@@ -1134,6 +1142,7 @@ function Laps({
     {
       key: "excludeActivities",
       label: t("connectPage.sections.excludeActivities"),
+      secondary: true,
       run: (chosen) => {
         const writes = excludeActivities(id, chosen);
         void send(
@@ -1147,6 +1156,7 @@ function Laps({
     {
       key: "includeActivities",
       label: t("connectPage.sections.includeActivities"),
+      secondary: true,
       run: (chosen) => {
         const writes = includeActivities(id, chosen);
         void send(
@@ -1157,6 +1167,7 @@ function Laps({
         );
       },
     },
+    ...exports,
   ];
   const columns: Column<LapRow>[] = [
     {
@@ -1288,7 +1299,7 @@ function History({
   const { t } = useTranslation();
   const read = useRead("section.history", { id });
   return (
-    <Reading read={read}>
+    <Reading read={read} subject="connectPage.read.subject.section">
       {(data) => {
         const rows = historyRowsOf(data);
         return (

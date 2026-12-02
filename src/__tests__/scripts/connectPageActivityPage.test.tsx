@@ -154,15 +154,16 @@ describe('the shared detail header', () => {
     expect(hosts(header, 'svg').some((svg) => svg.props['data-sport'] === 'ride')).toBe(true);
   });
 
-  it('carries the section cutter and the link to intervals.icu as its actions, and the export in its menu', async () => {
+  it('carries the section cutter as its action, the link to intervals.icu beside the provenance, and the export in its menu', async () => {
     const root = await mount();
     const header = byId(root, 'activity-header')[0]!;
     const labels = hosts(header, 'button').map(textOf);
     expect(labels).toContain('connectPage.activity.createSection');
     expect(labels).not.toContain('connectPage.activity.exportGpx');
-    const link = hosts(header, 'a').find(
-      (a) => textOf(a) === 'connectPage.activity.openOnIntervals'
+    const link = hosts(header, 'a').find((a) =>
+      textOf(a).startsWith('connectPage.activity.openOnIntervals')
     );
+    expect(hosts(link!, 'span').map(textOf)).toContain(' connectPage.newTab');
     expect(link?.props.href).toBe('https://intervals.icu/activities/i4242');
     expect(link?.props.target).toBe('_blank');
     expect(link?.props.rel).toContain('noopener');

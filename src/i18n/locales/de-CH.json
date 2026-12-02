@@ -723,7 +723,8 @@
     "keyLabel": "Persönlicher Schlüssel",
     "connect": "Verbinden",
     "disconnect": "Trennen",
-    "disconnectHint": "Beim Trennen wird der Schlüssel von diesem Gerät entfernt. Bereits geladene Fahrten bleiben erhalten.",
+    "disconnectConfirmTitle": "Garmin trennen?",
+    "disconnectConfirmMessage": "Der Schlüssel wird von diesem Gerät entfernt, und zum erneuten Verbinden braucht es einen neuen. Bereits geladene Fahrten bleiben erhalten.",
     "statusConnected": "Verbunden",
     "statusConnectedAs": "Verbunden als {{name}}",
     "accountFallback": "dein Garmin-Konto",
@@ -3264,7 +3265,8 @@
       "connecting": "Verbindig wird ufbaut",
       "connected": "Mit dim Handy verbunde",
       "update": "Aktualisier Veloq uf dim Handy",
-      "unsupported": "Nöd unterstützt"
+      "unsupported": "Nöd unterstützt",
+      "phoneNeedsUpdate": "Telefon brucht es Update"
     },
     "unsupported": "Dä Browser cha sich nöd mit em Handy verchnüpfe. Probier en aktuelle Chrome, Edge oder Firefox.",
     "notice": {
@@ -3281,6 +3283,7 @@
       "map": "Charte",
       "settings": "Istellige"
     },
+    "newTab": "(öffnet in einem neuen Tab)",
     "railLabel": "Aasichte",
     "nav": {
       "training": "Trainig",
@@ -3326,11 +3329,30 @@
       "loading": "Wird vom Handy gläse",
       "timeout": "S Handy het nöd gantwortet",
       "failed": "S Handy het das nöd chöne läse",
-      "retry": "Nomal probiere"
+      "retry": "Nomal probiere",
+      "failedSubject": "{{subject}} het nöd chöne gläse werde",
+      "unsupported": "Brucht es neueres Veloq uf dim Telefon",
+      "subject": {
+        "fitness": "Fitness",
+        "activity": "Aktivität",
+        "library": "Bibliothek",
+        "insights": "Einblicke",
+        "routes": "Routene",
+        "section": "Abschnitt",
+        "recording": "Ufzeichnig",
+        "exercise": "Übig",
+        "settings": "Iistellige",
+        "map": "Charte",
+        "thresholds": "Schwellewärt",
+        "detection": "Erkennig",
+        "preview": "Vorschau"
+      }
     },
     "update": {
       "heading": "Aktualisier Veloq uf dim Handy",
-      "body": "Die Siite und Veloq uf dim Handy rede nöd diesälbi Version vo de Verchnüpfig. Aktualisier Veloq uf dim Handy und öffne dänn die Siite nomal."
+      "body": "Die Siite und Veloq uf dim Handy rede nöd diesälbi Version vo de Verchnüpfig. Aktualisier Veloq uf dim Handy und öffne dänn die Siite nomal.",
+      "banner": "En Teil vo dere Site brucht es neueres Veloq uf dim Telefon. Aktualisier es und öffne die Site denn nomal.",
+      "dismiss": "Schliesse"
     },
     "keys": {
       "heading": "Tastechürzel",
@@ -3647,7 +3669,7 @@
       "colMuscle": "Muskel",
       "colWeightedSets": "Gwichteti Sätz",
       "colReps": "Wiederholige",
-      "colVolume": "Volumen (kg)",
+      "colVolume": "Volumen ({{unit}})",
       "colExercises": "Übige",
       "colWeekOf": "Wuche ab",
       "colSessions": "Iiheite",
@@ -4204,6 +4226,8 @@
       "replace": "Ersetze",
       "saved": "Gspeicherti Trainigs",
       "noneSaved": "Kei gspeicherti Trainigs",
+      "missingName": "Gib em Trainig en Name.",
+      "missingExercises": "Füeg mindestens ei Übig hinzu.",
       "failed": "S Handy het nöd gantwortet",
       "delete": "Lösche",
       "deleted_one": "Trainigs glöscht: {{count}}",
@@ -4216,7 +4240,7 @@
       "empty": "Füeg en Übig us dr Liste hinzue",
       "unnamedExercise": "Übig",
       "reps": "Wiederholige",
-      "kg": "Gwicht (kg)",
+      "weight": "Gwicht ({{unit}})",
       "secs": "Duur (s)",
       "removeSet": "Satz entferne",
       "removeSetOf": "Satz {{set}} vo {{exercise}} entferne",
@@ -4240,7 +4264,6 @@
     "live": {
       "open": "Live-Iiheit verfolge",
       "heading": "Live-Iiheit",
-      "failed": "S Handy het nöd gantwortet",
       "none": "Es wird kei Krafteinheit ufzeichnet",
       "noneDetail": "Eine Krafteinheit startet auf dem Telefon, und ihre Sätze erscheinen hier, sobald sie erfasst werden.",
       "now": "Jetzt",
@@ -4254,6 +4277,7 @@
       "previous": "Devor: {{done}} vo {{of}} Sätz gmacht",
       "next": "Danach: {{done}} vo {{of}} Sätz gmacht",
       "all": "Iiheit",
+      "volumeByExercise": "Volumen pro Übig",
       "exercise": "Übig",
       "set": "Satz",
       "divider": "Grössi vo dr Iiheitetabälle ändere",

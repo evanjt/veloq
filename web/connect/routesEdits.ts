@@ -271,6 +271,8 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
         notice: edit.hidden ? 'connectPage.undo.hidden' : 'connectPage.undo.shown',
         reverse: { ...edit, hidden: !edit.hidden },
       };
+    case 'acceptMany':
+      return { notice: 'connectPage.undo.accepted', reverse: edit };
     case 'setEnabledMany':
       return {
         notice: edit.enabled ? 'connectPage.undo.sectionsShown' : 'connectPage.undo.sectionsHidden',
@@ -279,6 +281,20 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
     default:
       return null;
   }
+}
+
+/**
+ * The write that puts an edit back, from the edit and what the phone answered. Accepting several
+ * sections is taken back for the sections the phone accepted, which can be fewer than were asked.
+ */
+export function undoCallOf(edit: Edit, result: unknown): Call | null {
+  const undo = undoOf(edit);
+  if (!undo) return null;
+  if (edit.kind === 'acceptMany') {
+    const ids = (result as { ids?: string[] } | null)?.ids ?? edit.ids;
+    return { method: 'section.unaccept', params: { ids } };
+  }
+  return callOf(undo.reverse);
 }
 
 export type Outcome = { ok: true } | { ok: false; refusal: string; notice?: ParseKeys | undefined };
@@ -299,7 +315,12 @@ export async function applyEdit(write: Write, edit: Edit): Promise<Outcome> {
     const done = await write(method as never, params as never, {
       invalidates: invalidatesOf(edit),
       ...(optimistic.length > 0 ? { optimistic } : {}),
-      ...(undo ? { notice: undo.notice, undo: () => callOf(undo.reverse) } : {}),
+      ...(undo
+        ? {
+            notice: undo.notice,
+            undo: (_params: never, result: never) => undoCallOf(edit, result) as Call,
+          }
+        : {}),
     });
     if (!done.ok) return { ok: false, refusal: '' };
   } catch (error) {

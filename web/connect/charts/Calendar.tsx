@@ -6,7 +6,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { EmptyState } from '../ui';
+import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 
 import {
   CALENDAR_GAP as GAP,
@@ -33,6 +33,8 @@ export type CalendarProps = {
   legend?: { less: string; more: string };
   label: string;
   empty: string;
+  /** The cause of the empty state and an action that would fill it. */
+  emptyNote?: EmptyNote;
   locale?: string;
   /** Draws at this width rather than measuring one; for a drawing made without a browser. */
   width?: number;
@@ -67,7 +69,10 @@ export function Calendar(props: CalendarProps) {
   const locale = props.locale ?? i18n.language;
   const [at, setAt] = useState<string | null>(null);
   const held = new Set(props.days.map((day) => day.date));
-  if (props.days.length === 0) return <EmptyState title={props.empty} />;
+  if (props.days.length === 0)
+    return (
+      <ChartEmpty title={props.empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />
+    );
 
   const key = (event: KeyboardEvent<SVGSVGElement>) => {
     const step: Record<string, number> = {

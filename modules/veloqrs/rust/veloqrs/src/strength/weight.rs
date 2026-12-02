@@ -25,6 +25,14 @@ impl WeightUnit {
         }
     }
 
+    /// The unit's symbol, the label beside a weight the athlete reads.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            WeightUnit::Kilogram => "kg",
+            WeightUnit::Pound => "lb",
+        }
+    }
+
     /// The profile's `weight_display_unit` enum value.
     pub fn fit_value(self) -> u8 {
         match self {

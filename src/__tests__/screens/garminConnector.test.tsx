@@ -9,7 +9,8 @@
  */
 
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Alert, type AlertButton } from 'react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { GarminConnector } from '@/features/settings/components/GarminConnector';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -68,6 +69,21 @@ jest.mock('@/features/recording', () => ({
 }));
 
 const fetchSpy = jest.spyOn(global, 'fetch');
+const alertSpy = jest.spyOn(Alert, 'alert');
+
+/** The button of the dialog raised last, by its style. */
+function lastDialogButton(style: 'cancel' | 'destructive'): AlertButton {
+  const buttons = alertSpy.mock.calls.at(-1)?.[2] ?? [];
+  const button = buttons.find((candidate) => candidate.style === style);
+  if (!button) throw new Error(`the last dialog has no ${style} button`);
+  return button;
+}
+
+/** Presses Disconnect and answers its dialog with the confirm, as the athlete does. */
+function disconnectAndConfirm(screen: Awaited<ReturnType<typeof connectedScreen>>) {
+  fireEvent.press(screen.getByTestId('garmin-disconnect'));
+  act(() => lastDialogButton('destructive').onPress?.());
+}
 
 async function connectedScreen(syncsActivities: boolean | undefined) {
   mockProfile.data =
@@ -96,6 +112,42 @@ describe('the Garmin connector duplicate warning', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('shows the duplicate warning with the upload switch on, without opening More options', async () => {
+    mockProfile.data = { garminSyncsActivities: true };
+    mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+    mockSettings.set('veloq-garmin-upload', 'true');
+    const screen = await render(<GarminConnector />);
+    await waitFor(() => expect(screen.getByTestId('garmin-duplicate-warning')).toBeTruthy());
+    expect(screen.getByTestId('garmin-open-connections')).toBeTruthy();
+    expect(screen.getByTestId('garmin-more-options')).toBeTruthy();
+    expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
+  });
+
+  it('asks before disconnecting and removes nothing until the dialog is confirmed', async () => {
+    const screen = await connectedScreen(true);
+    fireEvent.press(screen.getByTestId('garmin-disconnect'));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'garmin.disconnectConfirmTitle',
+      'garmin.disconnectConfirmMessage',
+      expect.any(Array),
+      expect.anything()
+    );
+    expect(engineKey.clearGarminKey).not.toHaveBeenCalled();
+    expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(true);
+    act(() => lastDialogButton('destructive').onPress?.());
+    await waitFor(() => expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(false));
+    expect(engineKey.clearGarminKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays connected, with the key kept, when the disconnect dialog is cancelled', async () => {
+    const screen = await connectedScreen(true);
+    fireEvent.press(screen.getByTestId('garmin-disconnect'));
+    act(() => lastDialogButton('cancel').onPress?.());
+    expect(screen.getByTestId('garmin-disconnect')).toBeTruthy();
+    expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(true);
+    expect(engineKey.clearGarminKey).not.toHaveBeenCalled();
+  });
+
   vaultIt('shows neither while uploading is off, with the import on', async () => {
     const screen = await connectedScreen(true);
     expect(screen.queryByTestId('garmin-duplicate-warning')).toBeNull();
@@ -112,7 +164,7 @@ describe('the Garmin connector duplicate warning', () => {
 
   it('clears the keychain entry and the engine key on disconnect', async () => {
     const screen = await connectedScreen(true);
-    fireEvent.press(screen.getByTestId('garmin-disconnect'));
+    disconnectAndConfirm(screen);
     await waitFor(() => expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(false));
     expect(engineKey.clearGarminKey).toHaveBeenCalledTimes(1);
   });
@@ -122,7 +174,7 @@ describe('the Garmin connector duplicate warning', () => {
     process.on('unhandledRejection', unhandled);
     const screen = await connectedScreen(true);
     (removeSetting as jest.Mock).mockRejectedValueOnce(new Error('invented storage failure'));
-    fireEvent.press(screen.getByTestId('garmin-disconnect'));
+    disconnectAndConfirm(screen);
     await waitFor(() => expect(screen.getByTestId('garmin-get-key')).toBeTruthy());
     expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
     expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(false);
@@ -136,7 +188,7 @@ describe('the Garmin connector duplicate warning', () => {
     (secureStoreIo.remove as jest.Mock)
       .mockRejectedValueOnce(new Error('invented keychain failure'))
       .mockRejectedValueOnce(new Error('invented keychain failure'));
-    fireEvent.press(screen.getByTestId('garmin-disconnect'));
+    disconnectAndConfirm(screen);
     await waitFor(() => expect(engineKey.clearGarminKey).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
     expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(true);
@@ -327,11 +379,20 @@ describe('the Garmin connector automatic swap switch', () => {
     expect(mockSettings.has('veloq-garmin-auto-swap')).toBe(false);
   });
 
+  it('shows the automatic swap stopped notice without opening More options', async () => {
+    mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+    mockSettings.set('veloq-garmin-auto-swap', 'false');
+    mockSettings.set('veloq-garmin-auto-swap-stopped', 'intervals.icu holds a different file');
+    const screen = await render(<GarminConnector />);
+    await waitFor(() => expect(screen.getByTestId('garmin-auto-swap-stopped')).toBeTruthy());
+    expect(screen.queryByTestId('garmin-auto-swap-switch')).toBeNull();
+  });
+
   it('is forgotten with the rest of the connector on disconnect', async () => {
     mockSettings.set('veloq-garmin-auto-swap', '2026-10-26T09:00:00.000Z');
     mockSettings.set('veloq-garmin-auto-swap-stopped', 'why');
     const screen = await connectedScreen(false);
-    fireEvent.press(screen.getByTestId('garmin-disconnect'));
+    disconnectAndConfirm(screen);
     await waitFor(() => expect(mockSettings.has('veloq-garmin-auto-swap')).toBe(false));
     expect(mockSettings.has('veloq-garmin-auto-swap-stopped')).toBe(false);
   });

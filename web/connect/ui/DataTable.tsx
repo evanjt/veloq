@@ -38,7 +38,7 @@ import { registerList } from "../listHandle";
 import { registerShortcuts } from "../shortcuts";
 import { ActionLink, Button } from "./Button";
 import { ListFilter, type ListFilterProps } from "./ListFilter";
-import { ContextMenu, type MenuItem } from "./Menu";
+import { ContextMenu, Menu, type MenuItem } from "./Menu";
 import { saveText } from "../download";
 import {
   COLUMN_KEY_STEP,
@@ -130,6 +130,8 @@ export type BulkAction<Row> = {
   belowMinHint?: string;
   /** The label once more rows are selected than `max`, given how many are used. */
   pastMaxLabel?: (used: number) => string;
+  /** Listed in the bar's More menu rather than beside the others. */
+  secondary?: boolean;
 };
 
 type ResolvedAction = { label: string; href: string | null; hint?: string };
@@ -173,6 +175,8 @@ export type TableLabels = {
   columns: string;
   /** The name of a row's checkbox, given the row's own name. */
   selectRow?: (name: string) => string;
+  /** The bulk bar's menu of secondary actions. */
+  more?: string;
   /** The name of a column's resize handle, given the column's name. */
   resizeColumn?: (column: string) => string;
   /** The name of the right-click menu on a row. */
@@ -996,6 +1000,10 @@ export function DataTable<Row>(props: {
     }
   };
 
+  const secondaryActions = (props.bulkActions ?? []).filter(
+    (action) =>
+      action.secondary && !action.href && (!action.when || action.when(selectedRows)),
+  );
   const bulkBusy = collecting || (props.bulkActions ?? []).some((action) => action.busy);
   const barCount =
     wide && matchedCount !== undefined && labels?.allMatchingSelected
@@ -1054,6 +1062,7 @@ export function DataTable<Row>(props: {
               ) : null}
               {(props.bulkActions ?? [])
                 .filter((action) => !action.when || action.when(selectedRows))
+                .filter((action) => !action.secondary)
                 .map((action) => {
                   if (!action.href) {
                     return (
@@ -1082,6 +1091,19 @@ export function DataTable<Row>(props: {
                     </ActionLink>
                   );
                 })}
+              {secondaryActions.length > 0 ? (
+                <Menu
+                  label={labels.more ?? ""}
+                  size="sm"
+                  trigger={labels.more ?? ""}
+                  items={secondaryActions.map((action) => ({
+                    id: action.key,
+                    label: action.label,
+                    disabled: bulkBusy,
+                    onSelect: () => void runBulk(action),
+                  }))}
+                />
+              ) : null}
               {bulkRunning ? (
                 <>
                   <span role="status">{bulkRunning.status}</span>

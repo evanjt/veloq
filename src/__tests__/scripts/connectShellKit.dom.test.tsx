@@ -33,6 +33,12 @@ function Harness() {
 describe('the shell on the component kit', () => {
   beforeEach(() => localStorage.clear());
 
+  it('draws the brand as a link home with its own name', () => {
+    const { getByRole } = renderConnect(<Harness />);
+    const brand = getByRole('link', { name: 'Veloq' });
+    expect(brand.getAttribute('href')).toBe('#/');
+  });
+
   it('draws every page as a kit nav link in the frame navbar and marks the current one', () => {
     const { container } = renderConnect(<Harness />);
     const entries = NAV.flatMap((group) => group.entries);

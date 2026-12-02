@@ -578,6 +578,7 @@ fn sample_params(method: &str) -> &'static str {
         "activity.summary"
         | "activity.detail"
         | "activity.record"
+        | "activity.neighbours"
         | "activity.intervals"
         | "activity.sections"
         | "activity.exerciseSets" => r#"{"id":"i1"}"#,
@@ -660,7 +661,7 @@ fn sample_params(method: &str) -> &'static str {
         "strength.workouts" => "{}",
         "strength.workout" => r#"{"id":"saved-1"}"#,
         "strength.saveWorkout" => {
-            r#"{"name":"Push","exercises":[{"category":7,"sets":[{"reps":8,"weightKg":20.0}]}],"groups":[]}"#
+            r#"{"name":"Push","exercises":[{"category":7,"sets":[{"reps":8,"weight":20.0}]}],"groups":[]}"#
         }
         "strength.renameWorkout" => r#"{"id":"saved-1","name":"Pull"}"#,
         "strength.deleteWorkout" => r#"{"id":"saved-1"}"#,
@@ -1691,7 +1692,8 @@ fn the_strength_screen_is_the_strength_read_over_the_phones_windows() {
         .expect("the strength read");
     assert_eq!(got["id"], 20);
     assert!(got.get("result").is_some(), "{got}");
-    assert_eq!(got["result"], wire(&read));
+    let metric = crate::strength::weight::WeightUnit::Kilogram;
+    assert_eq!(got["result"], wire(&link_screen(read, metric)));
     assert!(got.get("result").is_some(), "{got}");
     assert_eq!(got["result"]["summary"]["activityCount"], 2);
     assert!(got.get("result").is_some(), "{got}");
@@ -1727,7 +1729,8 @@ fn the_exercise_detail_is_the_exercise_read_itself() {
     let read = crate::persistence::screens::exercise_detail_data(&engine.db, CATEGORY)
         .expect("the exercise read");
     assert!(got.get("result").is_some(), "{got}");
-    assert_eq!(got["result"], wire(&read));
+    let metric = crate::strength::weight::WeightUnit::Kilogram;
+    assert_eq!(got["result"], wire(&link_exercise(read, metric)));
     assert!(got.get("result").is_some(), "{got}");
     assert_eq!(got["result"]["sessions"].as_array().unwrap().len(), 2);
 }
@@ -2089,6 +2092,18 @@ fn the_detail_is_the_detail_read_itself() {
     let read = crate::persistence::screens::pooled::activity_detail_data(&engine.db, "r1", 1);
     assert_eq!(got, serde_json::to_value(&read).unwrap());
     assert_eq!(got["customSections"][0]["id"], "c1");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_neighbours_are_the_rows_either_side_in_the_feed() {
+    let engine = engine_with_rides();
+    let newest = result_of(&engine, "activity.neighbours", r#"{"id":"i2"}"#);
+    assert_eq!(newest, json!({"newer": null, "older": "i1"}));
+    let oldest = result_of(&engine, "activity.neighbours", r#"{"id":"i1"}"#);
+    assert_eq!(oldest, json!({"newer": "i2", "older": null}));
+    let missing = result_of(&engine, "activity.neighbours", r#"{"id":"nope"}"#);
+    assert_eq!(missing, json!({"newer": null, "older": null}));
 }
 
 #[test]
@@ -4414,11 +4429,11 @@ fn linked_strength_engine() -> PersistentEngine {
 }
 
 fn a_fifty_kg_set() -> Value {
-    json!({"reps":8,"weightKg":50.0,"durationSecs":null,"side":null,"warmUp":false})
+    json!({"reps":8,"weight":50.0,"durationSecs":null,"side":null,"warmUp":false})
 }
 
 const PUSH_WORKOUT: &str = r#"{"name":"  Push  ","exercises":[
-    {"category":7,"groupNo":1,"restSecs":90,"sets":[{"reps":8,"weightKg":40.0},{"reps":6,"weightKg":45.0}]},
+    {"category":7,"groupNo":1,"restSecs":90,"sets":[{"reps":8,"weight":40.0},{"reps":6,"weight":45.0}]},
     {"category":0,"name":1,"groupNo":1,"sets":[{"durationSecs":30.0}]}],
     "groups":[{"groupNo":1,"restSecs":120}]}"#;
 
@@ -4541,7 +4556,7 @@ fn a_saved_workout_is_listed_and_read_back_as_it_was_built() {
     let workout = &read["workout"];
     assert_eq!(workout["name"], "Push");
     assert_eq!(workout["exercises"][0]["restSecs"], 90);
-    assert_eq!(workout["exercises"][0]["sets"][1]["weightKg"], 45.0);
+    assert_eq!(workout["exercises"][0]["sets"][1]["weight"], 45.0);
     assert_eq!(workout["exercises"][1]["name"], 1);
     assert_eq!(workout["exercises"][1]["sets"][0]["durationSecs"], 30.0);
     assert_eq!(workout["groups"], json!([{"groupNo":1,"restSecs":120}]));
@@ -4564,7 +4579,7 @@ fn saving_with_an_id_replaces_that_workout_and_keeps_one_row() {
     let mut engine = linked_strength_engine();
     let id = saved_id(&mut engine, PUSH_WORKOUT);
     let again = format!(
-        r#"{{"id":"{id}","name":"Push B","exercises":[{{"category":7,"sets":[{{"reps":5,"weightKg":60.0}}]}}],"groups":[]}}"#
+        r#"{{"id":"{id}","name":"Push B","exercises":[{{"category":7,"sets":[{{"reps":5,"weight":60.0}}]}}],"groups":[]}}"#
     );
     assert_eq!(saved_id(&mut engine, &again), id);
     let listed = result_of(&engine, "strength.workouts", "{}");
@@ -5884,4 +5899,159 @@ fn export_read_is_a_spool_write_and_the_other_export_methods_are_too() {
     }
     assert!(is_spool_bytes("export.read"));
     assert!(!is_spool_bytes("export.status"));
+}
+
+fn a_pound_athlete(engine: &PersistentEngine) {
+    engine
+        .set_setting("veloq-resolved-unit-system", "imperial")
+        .expect("the unit system");
+}
+
+fn pounds(kg: f64) -> f64 {
+    crate::strength::weight::display_weight(kg, crate::strength::weight::WeightUnit::Pound)
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_exercise_detail_gives_weights_in_the_athletes_unit_with_its_symbol() {
+    let engine = engine_with_strength();
+    let ask = format!(
+        r#"{{"id":30,"method":"strength.exercise","params":{{"exerciseCategory":{CATEGORY}}}}}"#
+    );
+    let metric = reply(&engine, &ask);
+    assert_eq!(metric["result"]["weightSymbol"], "kg");
+    assert_eq!(
+        metric["result"]["records"]["bestSet"]["bestSet"]["weight"],
+        50.0
+    );
+
+    a_pound_athlete(&engine);
+    let got = reply(&engine, &ask);
+    let read = crate::persistence::screens::exercise_detail_data(&engine.db, CATEGORY)
+        .expect("the exercise read");
+    let result = &got["result"];
+    assert_eq!(result["weightSymbol"], "lb");
+    assert_eq!(
+        result["records"]["bestSet"]["bestSet"]["weight"],
+        pounds(50.0)
+    );
+    let session = &result["sessions"][0];
+    let kg = read.sessions[0].best_set.weight_kg.expect("a weight");
+    assert_eq!(session["bestSet"]["weight"], pounds(kg));
+    assert_eq!(
+        session["estimatedOneRepMax"],
+        pounds(
+            read.sessions[0]
+                .estimated_one_rep_max_kg
+                .expect("an estimate")
+        )
+    );
+    assert_eq!(
+        result["records"]["oneRepMax"]["value"],
+        pounds(read.records.one_rep_max.as_ref().expect("a record").value)
+    );
+    assert_eq!(
+        result["records"]["bestVolume"]["value"],
+        pounds(read.records.best_volume.as_ref().expect("a record").value)
+    );
+    assert!(session.get("estimatedOneRepMaxKg").is_none(), "{session}");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_strength_screen_gives_exercise_volume_in_the_athletes_unit() {
+    let engine = engine_with_strength();
+    a_pound_athlete(&engine);
+    let got = reply(
+        &engine,
+        &format!(
+            r#"{{"id":31,"method":"strength.screen","params":{{"nowWallSeconds":{NOW_WALL},"periodDays":7}}}}"#
+        ),
+    );
+    let (start, end, weeks) = crate::objects::strength::screen_windows(NOW_WALL, 7, STRENGTH_WEEKS);
+    let read = crate::objects::strength::strength_screen_from(&engine.db, start, end, weeks)
+        .expect("the strength read");
+    assert_eq!(got["result"]["weightSymbol"], "lb");
+    let first = &read.exercises[0].exercises[0];
+    let shown = &got["result"]["exercises"][0]["exercises"][0];
+    assert_eq!(shown["volume"], pounds(first.volume_kg));
+    assert!(shown.get("volumeKg").is_none(), "{shown}");
+    let muscle = &got["result"]["summary"]["muscleVolumes"][0];
+    assert_eq!(
+        muscle["volume"],
+        pounds(read.summary.muscle_volumes[0].volume_kg)
+    );
+    assert!(muscle.get("volumeKg").is_none(), "{muscle}");
+    assert!(got["result"]["weekly"][3]["muscleVolumes"][0]["volume"].is_number());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_live_answer_gives_each_exercises_done_volume_and_the_unit_symbol() {
+    let mut engine = linked_strength_engine();
+    a_pound_athlete(&engine);
+    engine
+        .start_live_strength_session(
+            &crate::persistence::strength_live::StartFrom::Activity("s1".to_string()),
+            1_700_000_000,
+        )
+        .expect("a live session");
+    let live = |engine: &PersistentEngine| {
+        reply(engine, r#"{"id":32,"method":"strength.live","params":{}}"#)["result"].clone()
+    };
+    let before = live(&engine);
+    assert_eq!(before["weightSymbol"], "lb");
+    assert_eq!(before["exerciseVolumes"], json!([0.0]));
+
+    let edit = |engine: &mut PersistentEngine, kind: &str| {
+        let got = written(
+            engine,
+            &write_request(
+                "strength.liveEdit",
+                &format!(r#"{{"edit":{{"kind":"{kind}","exercise":0,"set":0}}}}"#),
+            ),
+        );
+        assert!(got.get("error").is_none(), "{got}");
+    };
+    edit(&mut engine, "completeSet");
+    let ticked = live(&engine);
+    let weight = ticked["session"]["exercises"][0]["sets"][0]["weightKg"]
+        .as_f64()
+        .expect("a weight");
+    let volume = ticked["exerciseVolumes"][0].as_f64().expect("a volume");
+    assert!(volume > 0.0, "{ticked}");
+    assert_eq!(volume, pounds(weight * 8.0));
+    edit(&mut engine, "reopenSet");
+    assert_eq!(live(&engine)["exerciseVolumes"], json!([0.0]));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_pound_athletes_workout_is_read_and_saved_in_pounds() {
+    let mut engine = linked_strength_engine();
+    a_pound_athlete(&engine);
+    let id = saved_id(
+        &mut engine,
+        r#"{"name":"Press","exercises":[{"category":7,"sets":[{"reps":5,"weight":110.0}]}],"groups":[]}"#,
+    );
+    let stored = crate::persistence::strength_saved::saved_workout_of(&engine.db, &id)
+        .expect("a read")
+        .expect("the workout");
+    let kg = stored.exercises[0].sets[0].weight_kg.expect("a weight");
+    assert!((kg - 110.0 / 2.204_622_621_848_776).abs() < 1e-9, "{kg}");
+
+    let got = reply(
+        &engine,
+        &format!(r#"{{"id":33,"method":"strength.workout","params":{{"id":"{id}"}}}}"#),
+    );
+    assert_eq!(
+        got["result"]["workout"]["exercises"][0]["sets"][0]["weight"],
+        110.0
+    );
+    assert_eq!(got["result"]["weightSymbol"], "lb");
+    let picker = reply(
+        &engine,
+        r#"{"id":34,"method":"strength.picker","params":{"query":"","nowWallSeconds":1737050000}}"#,
+    );
+    assert_eq!(picker["result"]["weightSymbol"], "lb");
 }

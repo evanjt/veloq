@@ -1797,19 +1797,6 @@ export type FfiExerciseContribution = {
 };
 
 /**
- * The sessions and estimated one-rep-max trend for one exercise category.
- */
-export type FfiExerciseDetailData = {
-  /**
-   * Unit: identifier.
-   */
-  exerciseCategory: number;
-  exerciseName: string;
-  sessions: FfiExerciseHistorySession[];
-  records: FfiExerciseRecords;
-};
-
-/**
  * Consecutive active sets of one exercise within a session.
  */
 export type FfiExerciseGroup = {
@@ -1825,32 +1812,6 @@ export type FfiExerciseGroup = {
    * Unit: second.
    */
   restSeconds: number[];
-};
-
-/**
- * One session of an exercise, with its heaviest active set.
- */
-export type FfiExerciseHistorySession = {
-  activityId: string;
-  activityName: string;
-  /**
-   * Unit: epoch_second.
-   */
-  date: number;
-  bestSet: FfiExerciseSet;
-  /**
-   * Unit: kilogram.
-   */
-  estimatedOneRepMaxKg: number | null;
-};
-
-/**
- * The exercise picker: the narrowed list and the vocabulary its filters use.
- */
-export type FfiExercisePickerData = {
-  rows: FfiExercisePickerRow[];
-  equipment: string[];
-  muscles: FfiPickerMuscle[];
 };
 
 /**
@@ -1880,34 +1841,6 @@ export type FfiExercisePickerRow = {
    * It has followed the exercise just done in the athlete's sessions.
    */
   usuallyNext: boolean;
-};
-
-/**
- * A best value of one exercise and the session it came from.
- */
-export type FfiExerciseRecord = {
-  activityId: string;
-  /**
-   * Unit: epoch_second.
-   */
-  date: number;
-  /**
-   * Unit: kilogram.
-   */
-  value: number;
-};
-
-/**
- * The records of one exercise: the heaviest set, the highest one-rep estimate and the
- * session with the most volume (weight times repetitions, summed over its sets).
- */
-export type FfiExerciseRecords = {
-  /**
-   * The session whose best set is the heaviest, ties going to the latest.
-   */
-  bestSet: FfiExerciseHistorySession | null;
-  oneRepMax: FfiExerciseRecord | null;
-  bestVolume: FfiExerciseRecord | null;
 };
 
 /**
@@ -1985,45 +1918,6 @@ export type FfiExerciseSet = {
    * Unit: epoch_second.
    */
   startTime: number | null;
-};
-
-/**
- * Exercise summary for a specific muscle group within a date range.
- */
-export type FfiExerciseSummary = {
-  /**
-   * Human-readable exercise name
-   */
-  exerciseName: string;
-  /**
-   * FIT exercise category ID (pass back for drill-down query)
-   * Unit: identifier.
-   */
-  exerciseCategory: number;
-  /**
-   * Sets credited to this muscle across all activities
-   * Unit: count.
-   */
-  totalSets: number;
-  /**
-   * Reps credited to this muscle
-   * Unit: count.
-   */
-  totalReps: number;
-  /**
-   * Total volume load in kg (weight × reps)
-   * Unit: kilogram.
-   */
-  volumeKg: number;
-  /**
-   * Number of distinct activities containing this exercise
-   * Unit: count.
-   */
-  activityCount: number;
-  /**
-   * True if the muscle is a primary target for at least one occurrence
-   */
-  isPrimary: boolean;
 };
 
 /**
@@ -3230,6 +3124,22 @@ export type FfiLinkActivityIntervals = {
 };
 
 /**
+ * What `activity.neighbours` answers: the activities either side of the one
+ * asked, in the feed's order. Each is none at an end of the feed, and both
+ * are none for an activity the library does not hold.
+ */
+export type FfiLinkActivityNeighbours = {
+  /**
+   * The row above it in the feed, which is the next newer activity.
+   */
+  newer: string | null;
+  /**
+   * The row below it in the feed, which is the next older activity.
+   */
+  older: string | null;
+};
+
+/**
  * What `activity.preview` answers: enough of one activity to draw a hover
  * card, in one read.
  */
@@ -3304,6 +3214,20 @@ export type FfiLinkBestEffortsAsk = {
    * Unit: day.
    */
   days: number;
+};
+
+/**
+ * The best set of one session of an exercise, its weight in the athlete's unit.
+ */
+export type FfiLinkBestSet = {
+  /**
+   * Unit: count.
+   */
+  repetitions: number | null;
+  /**
+   * Unit: varies.
+   */
+  weight: number | null;
 };
 
 /**
@@ -3443,9 +3367,10 @@ export type FfiLinkDraftSet = {
    */
   reps: number | null;
   /**
-   * Unit: kilogram.
+   * In the athlete's weight unit, which the answer that carries the set names.
+   * Unit: varies.
    */
-  weightKg: number | null;
+  weight: number | null;
   /**
    * Unit: second.
    */
@@ -3471,6 +3396,109 @@ export type FfiLinkExerciseAsk = {
    * Unit: identifier.
    */
   exerciseCategory: number;
+};
+
+/**
+ * What `strength.exercise` answers: the exercise's sessions and records, every weight in the
+ * athlete's unit.
+ */
+export type FfiLinkExerciseDetail = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`.
+   */
+  weightSymbol: string;
+  /**
+   * Unit: identifier.
+   */
+  exerciseCategory: number;
+  exerciseName: string;
+  sessions: FfiLinkExerciseSession[];
+  records: FfiLinkExerciseRecords;
+};
+
+/**
+ * What `strength.picker` answers: the picker's list and filter vocabulary, with the athlete's
+ * weight unit the builder's weight field is in.
+ */
+export type FfiLinkExercisePicker = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`.
+   */
+  weightSymbol: string;
+  rows: FfiExercisePickerRow[];
+  equipment: string[];
+  muscles: FfiPickerMuscle[];
+};
+
+/**
+ * A best value of one exercise, in the athlete's unit, and the session it came from.
+ */
+export type FfiLinkExerciseRecord = {
+  activityId: string;
+  /**
+   * Unit: epoch_second.
+   */
+  date: number;
+  /**
+   * Unit: varies.
+   */
+  value: number;
+};
+
+/**
+ * The records of one exercise: the heaviest set, the highest one-rep estimate and the session
+ * with the most volume.
+ */
+export type FfiLinkExerciseRecords = {
+  bestSet: FfiLinkExerciseSession | null;
+  oneRepMax: FfiLinkExerciseRecord | null;
+  bestVolume: FfiLinkExerciseRecord | null;
+};
+
+/**
+ * One session of an exercise, with its heaviest set and one-rep estimate in the athlete's unit.
+ */
+export type FfiLinkExerciseSession = {
+  activityId: string;
+  activityName: string;
+  /**
+   * Unit: epoch_second.
+   */
+  date: number;
+  bestSet: FfiLinkBestSet;
+  /**
+   * Unit: varies.
+   */
+  estimatedOneRepMax: number | null;
+};
+
+/**
+ * One exercise under a muscle on the strength screen, its volume in the athlete's unit.
+ */
+export type FfiLinkExerciseSummary = {
+  exerciseName: string;
+  /**
+   * Unit: identifier.
+   */
+  exerciseCategory: number;
+  /**
+   * Unit: count.
+   */
+  totalSets: number;
+  /**
+   * Unit: count.
+   */
+  totalReps: number;
+  /**
+   * Weight times repetitions, summed.
+   * Unit: varies.
+   */
+  volume: number;
+  /**
+   * Unit: count.
+   */
+  activityCount: number;
+  isPrimary: boolean;
 };
 
 /**
@@ -4051,6 +4079,10 @@ export type FfiLinkLastTime = {
  * What `strength.lastTime` answers: `None` for an exercise never done.
  */
 export type FfiLinkLastTimeAnswer = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`, which the sets' weights are in.
+   */
+  weightSymbol: string;
   lastTime: FfiLinkLastTime | null;
 };
 
@@ -4108,6 +4140,16 @@ export type FfiLinkLeanRow = {
 export type FfiLinkLiveAnswer = {
   session: FfiLiveStrengthSession | null;
   focus: FfiFocusState | null;
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`.
+   */
+  weightSymbol: string;
+  /**
+   * Each session exercise's volume over its done sets (weight times repetitions), in the
+   * athlete's unit and in the session's order. Empty when no session is live.
+   * Unit: varies.
+   */
+  exerciseVolumes: number[];
 };
 
 /**
@@ -4201,6 +4243,47 @@ export type FfiLinkMergePreview = {
 export type FfiLinkMuscleAsk = {
   activityId: string;
   muscleSlug: string;
+};
+
+/**
+ * One muscle's exercises over the period.
+ */
+export type FfiLinkMuscleExercises = {
+  muscleSlug: string;
+  exercises: FfiLinkExerciseSummary[];
+};
+
+/**
+ * One muscle's volume over a period, in the athlete's unit.
+ */
+export type FfiLinkMuscleVolume = {
+  slug: string;
+  /**
+   * Unit: count.
+   */
+  primarySets: number;
+  /**
+   * Unit: count.
+   */
+  secondarySets: number;
+  /**
+   * Unit: count.
+   */
+  weightedSets: number;
+  /**
+   * Unit: count.
+   */
+  totalReps: number;
+  /**
+   * Weight times repetitions with secondary work at half.
+   * Unit: varies.
+   */
+  volume: number;
+  exerciseNames: string[];
+  /**
+   * Unit: code.
+   */
+  shade: number;
 };
 
 /**
@@ -4879,7 +4962,58 @@ export type FfiLinkStrengthGroup = {
  * What `strength.groups` answers: the recent groups, newest first.
  */
 export type FfiLinkStrengthGroups = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`, which the sets' weights are in.
+   */
+  weightSymbol: string;
   groups: FfiLinkStrengthGroup[];
+};
+
+/**
+ * What `strength.screen` answers: the strength read, with each exercise's volume in the
+ * athlete's unit.
+ */
+export type FfiLinkStrengthScreen = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`.
+   */
+  weightSymbol: string;
+  summary: FfiLinkStrengthSummary;
+  weekly: FfiLinkStrengthSummary[];
+  progressions: FfiStrengthProgression[];
+  exercises: FfiLinkMuscleExercises[];
+  /**
+   * Unit: count.
+   */
+  owedCount: number;
+};
+
+/**
+ * The strength summary of one period, muscle volumes in the athlete's unit.
+ */
+export type FfiLinkStrengthSummary = {
+  /**
+   * Unit: epoch_second.
+   */
+  startTs: number;
+  muscleVolumes: FfiLinkMuscleVolume[];
+  /**
+   * Unit: count.
+   */
+  activityCount: number;
+  /**
+   * Unit: count.
+   */
+  totalSets: number;
+  balance: FfiStrengthBalancePair[];
+  /**
+   * Unit: count.
+   */
+  maxWeightedSets: number;
+  /**
+   * Unit: count.
+   */
+  shadeCeilings: number[];
 };
 
 /**
@@ -4945,6 +5079,10 @@ export type FfiLinkWorkout = {
  * What `strength.workout` answers: `None` when no saved workout has the id.
  */
 export type FfiLinkWorkoutAnswer = {
+  /**
+   * The athlete's weight unit as a symbol, `kg` or `lb`, which the sets' weights are in.
+   */
+  weightSymbol: string;
   workout: FfiLinkWorkout | null;
 };
 
@@ -5599,17 +5737,6 @@ export type FfiMonthlyStats = {
    * The same four totals `get_period_stats` gives a window.
    */
   stats: FfiPeriodStats;
-};
-
-/**
- * One muscle's exercises over the period, for the list under the diagram.
- */
-export type FfiMuscleExercises = {
-  muscleSlug: string;
-  /**
-   * Sorted by activity count descending, then by sets.
-   */
-  exercises: FfiExerciseSummary[];
 };
 
 /**
@@ -8962,36 +9089,6 @@ export type FfiStrengthProgression = {
 };
 
 /**
- * Everything the strength tab paints with. All four are aggregates of the
- * same sets over the same windows, so they are one read rather than four: a
- * scrub across the diagram then costs no engine call at all.
- */
-export type FfiStrengthScreenData = {
-  /**
-   * The chosen period aggregated by muscle, with the balance verdicts.
-   */
-  summary: FfiStrengthSummary;
-  /**
-   * One aggregate per trailing week, in the order requested.
-   */
-  weekly: FfiStrengthSummary[];
-  /**
-   * One entry per muscle present in any of those weeks, most trained first.
-   */
-  progressions: FfiStrengthProgression[];
-  /**
-   * The exercises behind every muscle the period reached.
-   */
-  exercises: FfiMuscleExercises[];
-  /**
-   * Strength activities in the period with no FIT outcome yet, whose sets
-   * are owed rather than absent.
-   * Unit: count.
-   */
-  owedCount: number;
-};
-
-/**
  * Summary of strength training volume over a time period.
  */
 export type FfiStrengthSummary = {
@@ -10051,6 +10148,7 @@ export type Methods = {
   'activity.detail': { params: FfiLinkActivityAsk; result: FfiActivityDetailData };
   'activity.record': { params: FfiLinkActivityAsk; result: FfiLinkActivityRecord };
   'activity.streams': { params: FfiLinkStreamsAsk; result: FfiActivityStreams };
+  'activity.neighbours': { params: FfiLinkActivityAsk; result: FfiLinkActivityNeighbours };
   'activity.intervals': { params: FfiLinkActivityAsk; result: FfiLinkActivityIntervals };
   'activity.sections': { params: FfiLinkActivityAsk; result: FfiLinkActivitySections };
   'activity.exerciseSets': { params: FfiLinkActivityAsk; result: FfiExerciseSession };
@@ -10076,10 +10174,10 @@ export type Methods = {
   'fitness.powerCurve': { params: FfiLinkPowerCurveAsk; result: FfiLinkPowerCurve };
   'fitness.paceCurve': { params: FfiLinkPaceCurveAsk; result: FfiLinkPaceCurve };
   'fitness.bestEfforts': { params: FfiLinkBestEffortsAsk; result: FfiBestEffortsData };
-  'strength.screen': { params: FfiLinkStrengthAsk; result: FfiStrengthScreenData };
-  'strength.exercise': { params: FfiLinkExerciseAsk; result: FfiExerciseDetailData };
+  'strength.screen': { params: FfiLinkStrengthAsk; result: FfiLinkStrengthScreen };
+  'strength.exercise': { params: FfiLinkExerciseAsk; result: FfiLinkExerciseDetail };
   'strength.muscle': { params: FfiLinkMuscleAsk; result: FfiMuscleGroupDetail };
-  'strength.picker': { params: FfiLinkPickerAsk; result: FfiExercisePickerData };
+  'strength.picker': { params: FfiLinkPickerAsk; result: FfiLinkExercisePicker };
   'strength.lastTime': { params: FfiLinkLastTimeAsk; result: FfiLinkLastTimeAnswer };
   'strength.groups': { params: FfiLinkGroupsAsk; result: FfiLinkStrengthGroups };
   'strength.workouts': { params: FfiLinkNoAsk; result: FfiLinkWorkouts };

@@ -21,7 +21,7 @@ import type { EfficiencyTrend, FfiSectionCorrelation, InsightsData } from 'veloq
 
 import { computeInsightsFromData } from '@/features/insights/lib/computeInsightsData';
 import { InsightListCard } from '@/features/insights/components/InsightListCard';
-import { SectionContentArea } from '@/features/routes/components/section/SectionContentArea';
+import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 
 jest.mock('veloqrs', () =>
@@ -48,9 +48,24 @@ jest.mock('@/features/routes/stores/RouteSettingsStore', () => ({
   isRouteMatchingEnabled: jest.fn(() => true),
 }));
 
-jest.mock('@/features/routes/components/section/SectionPerformanceSection', () => ({
-  SectionPerformanceSection: () => null,
-}));
+/** The calendar card's body over a read that carries both experimental cards' inputs. */
+function calendarProps(): React.ComponentProps<typeof CalendarBody> {
+  return {
+    subject: 'section',
+    performance: {
+      calendarSummary: null,
+      sportCounts: [],
+      correlations: [inconclusiveRow()],
+      correlationFloor: 10,
+      efficiencyTrend: efficiencyTrend(),
+    } as never,
+    range: 'all',
+    sport: undefined,
+    recordsSettled: true,
+    days: 90,
+    Scroll: ({ children }) => <>{children}</>,
+  };
+}
 
 const t = (key: string, params?: Record<string, string | number>) =>
   params ? `${key} ${JSON.stringify(params)}` : key;
@@ -204,18 +219,8 @@ describe('debug mode is not the experimental switch', () => {
 
   it('draws neither section card with debug on and the experimental switch off', async () => {
     useDebugStore.setState({ enabled: true, unlocked: true });
-    const props = {
-      isDark: false,
-      mergeCandidates: [],
-      isSectionDisabled: false,
-      combinedChartData: [],
-      trendCurves: {},
-      calendarSummary: null,
-      correlations: [inconclusiveRow()],
-      correlationFloor: 10,
-      efficiencyTrend: efficiencyTrend(),
-    } as unknown as React.ComponentProps<typeof SectionContentArea>;
-    const screen = await render(<SectionContentArea {...props} />);
+    const props = calendarProps();
+    const screen = await render(<CalendarBody {...props} />);
     expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
     expect(screen.queryByTestId('section-correlation-card')).toBeNull();
   });
@@ -228,35 +233,15 @@ describe('debug mode is not the experimental switch', () => {
         garminUpdate: true,
       },
     });
-    const props = {
-      isDark: false,
-      mergeCandidates: [],
-      isSectionDisabled: false,
-      combinedChartData: [],
-      trendCurves: {},
-      calendarSummary: null,
-      correlations: [inconclusiveRow()],
-      correlationFloor: 10,
-      efficiencyTrend: efficiencyTrend(),
-    } as unknown as React.ComponentProps<typeof SectionContentArea>;
-    const screen = await render(<SectionContentArea {...props} />);
+    const props = calendarProps();
+    const screen = await render(<CalendarBody {...props} />);
     expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
     expect(screen.queryByTestId('section-correlation-card')).toBeNull();
   });
 });
 
 describe('the experimental cards on the section and route pages', () => {
-  const props = {
-    isDark: false,
-    mergeCandidates: [],
-    isSectionDisabled: false,
-    combinedChartData: [],
-    trendCurves: {},
-    calendarSummary: null,
-    correlations: [inconclusiveRow()],
-    correlationFloor: 10,
-    efficiencyTrend: efficiencyTrend(),
-  } as unknown as React.ComponentProps<typeof SectionContentArea>;
+  const props = calendarProps();
 
   afterEach(() => {
     useDebugStore.setState({ experimentalFeatures: {} });
@@ -264,7 +249,7 @@ describe('the experimental cards on the section and route pages', () => {
 
   it('draws no efficiency card without the switch', async () => {
     useDebugStore.setState({ experimentalFeatures: {} });
-    const screen = await render(<SectionContentArea {...props} />);
+    const screen = await render(<CalendarBody {...props} />);
     expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
   });
 
@@ -276,7 +261,7 @@ describe('the experimental cards on the section and route pages', () => {
         garminUpdate: true,
       },
     });
-    const screen = await render(<SectionContentArea {...props} />);
+    const screen = await render(<CalendarBody {...props} />);
     expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
     expect(screen.getByTestId('section-efficiency-experimental')).toBeTruthy();
   });
@@ -285,7 +270,7 @@ describe('the experimental cards on the section and route pages', () => {
     'draws no wellness and speed card on the %s page without the switch',
     async (subject) => {
       useDebugStore.setState({ experimentalFeatures: {} });
-      const screen = await render(<SectionContentArea {...props} subject={subject} />);
+      const screen = await render(<CalendarBody {...props} subject={subject} />);
       expect(screen.queryByTestId('section-correlation-card')).toBeNull();
     }
   );
@@ -300,7 +285,7 @@ describe('the experimental cards on the section and route pages', () => {
           garminUpdate: true,
         },
       });
-      const screen = await render(<SectionContentArea {...props} subject={subject} />);
+      const screen = await render(<CalendarBody {...props} subject={subject} />);
       const card = screen.getByTestId('section-correlation-card');
       expect(within(card).getByTestId('section-correlation-experimental')).toBeTruthy();
     }

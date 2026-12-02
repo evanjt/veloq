@@ -13,6 +13,7 @@ import { Badge, Button, InlineNotice, StatusLine, TextField } from '@/shared/ui'
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
+import { confirmAction } from '@/shared/ui/dialog';
 import { usePermissionUpgrade, useWriteAccessMissing } from '@/features/recording';
 import {
   GARMIN_FORUM_THREAD,
@@ -145,6 +146,17 @@ export function GarminConnector() {
     await reloadHeld();
   }, [reloadHeld]);
 
+  const askDisconnect = useCallback(() => {
+    confirmAction({
+      title: t('garmin.disconnectConfirmTitle'),
+      message: t('garmin.disconnectConfirmMessage'),
+      confirmLabel: t('garmin.disconnect'),
+      cancelLabel: t('common.cancel'),
+      destructive: true,
+      onConfirm: () => void disconnect(),
+    });
+  }, [t, disconnect]);
+
   const changeFeed = useCallback(
     async (value: boolean) => {
       setFeedOn(value);
@@ -194,6 +206,8 @@ export function GarminConnector() {
     syncsActivities: athlete?.garminSyncsActivities,
     uploadOn,
   });
+  const autoSwapNotice = garminUpdateOn && autoSwapStopped !== '';
+  const hasNotice = autoSwapNotice || warn;
   const secondary = { color: palette.textSecondary };
   const connectedLine = account
     ? t('garmin.statusConnectedAs', { name: account.displayName ?? t('garmin.accountFallback') })
@@ -226,15 +240,12 @@ export function GarminConnector() {
             <Text style={{ color: palette.textPrimary }}>{connectedLine}</Text>
           </StatusLine>
           {garminOnly ? null : (
-            <>
-              <Text style={[styles.text, secondary]}>{t('garmin.disconnectHint')}</Text>
-              <Button
-                label={t('garmin.disconnect')}
-                variant="destructive"
-                onPress={() => void disconnect()}
-                testID="garmin-disconnect"
-              />
-            </>
+            <Button
+              label={t('garmin.disconnect')}
+              variant="destructive"
+              onPress={askDisconnect}
+              testID="garmin-disconnect"
+            />
           )}
         </View>
       ) : (
@@ -288,6 +299,41 @@ export function GarminConnector() {
           />
           {garminOnly ? null : (
             <>
+              {hasNotice ? (
+                <>
+                  <RowDivider />
+                  {autoSwapNotice ? (
+                    <View style={styles.content}>
+                      <InlineNotice
+                        tone="warning"
+                        icon="alert-outline"
+                        title={t('garmin.autoSwapStoppedTitle')}
+                        detail={autoSwapStopped}
+                        testID="garmin-auto-swap-stopped"
+                      />
+                    </View>
+                  ) : null}
+                  {warn ? (
+                    <View style={styles.content}>
+                      <InlineNotice
+                        tone="warning"
+                        icon="alert-outline"
+                        title={t('garmin.duplicateTitle')}
+                        detail={t('garmin.duplicateDetail')}
+                        testID="garmin-duplicate-warning"
+                      />
+                      {links ? (
+                        <ExternalLinkRow
+                          url={links.connections}
+                          label={t('garmin.openConnections')}
+                          icon="open-in-new"
+                          testID="garmin-open-connections"
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
               <RowDivider />
               <View style={styles.content}>
                 <Button
@@ -326,36 +372,6 @@ export function GarminConnector() {
                   }
                   testID="garmin-auto-swap-switch"
                 />
-              ) : null}
-              {garminUpdateOn && autoSwapStopped ? (
-                <View style={styles.content}>
-                  <InlineNotice
-                    tone="warning"
-                    icon="alert-outline"
-                    title={t('garmin.autoSwapStoppedTitle')}
-                    detail={autoSwapStopped}
-                    testID="garmin-auto-swap-stopped"
-                  />
-                </View>
-              ) : null}
-              {warn ? (
-                <View style={styles.content}>
-                  <InlineNotice
-                    tone="warning"
-                    icon="alert-outline"
-                    title={t('garmin.duplicateTitle')}
-                    detail={t('garmin.duplicateDetail')}
-                    testID="garmin-duplicate-warning"
-                  />
-                  {links ? (
-                    <ExternalLinkRow
-                      url={links.connections}
-                      label={t('garmin.openConnections')}
-                      icon="open-in-new"
-                      testID="garmin-open-connections"
-                    />
-                  ) : null}
-                </View>
               ) : null}
             </>
           ) : null}

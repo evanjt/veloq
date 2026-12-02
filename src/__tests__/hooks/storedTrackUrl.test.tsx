@@ -9,7 +9,7 @@
  * and neither the hook nor the regional tap reads the track to get there. An
  * activity with no stored track keeps its line inline.
  */
-import React, { useState } from 'react';
+import React from 'react';
 import { act, renderHook } from '@testing-library/react-native';
 
 import { useStoredTrackUrl } from '@/features/maps/hooks/useStoredTrackUrl';
@@ -17,7 +17,7 @@ import { useMapLayers } from '@/features/maps/hooks/useMapLayers';
 import { useMapHandlers } from '@/features/maps/components/regional/useMapHandlers';
 import { useMapGeoJSON } from '@/features/maps/components/regional/useMapGeoJSON';
 import { buildRegionalSources } from '@/features/maps/components/regional/regionalMapLayerSpecs';
-import type { SelectedActivity } from '@/features/maps/components/regional/ActivityPopup';
+import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
 import type { MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import type { ActivityBoundsItem } from '@/types';
 import { getEngine } from '@/shared/native/engine';
@@ -170,12 +170,13 @@ describe('a regional tap on an activity', () => {
   async function mountRegional(activities: ActivityBoundsItem[]) {
     const surface = { fitBounds: jest.fn(), setCamera: jest.fn() } as unknown as MapSurfaceRef;
     return renderHook(() => {
-      const [selected, setSelected] = useState<SelectedActivity | null>(null);
+      const held = useMapSelection();
+      const { selected } = held;
       const handlers = useMapHandlers({
         activities,
         selected,
-        setSelected,
-        setSelectedSectionId: jest.fn(),
+        select: held.select,
+        dropSelection: held.dropSelection,
         chooseSection: jest.fn(),
         showActivities: true,
         setShowActivities: jest.fn(),
@@ -183,7 +184,6 @@ describe('a regional tap on an activity', () => {
         setShowSections: jest.fn(),
         showRoutes: true,
         setShowRoutes: jest.fn(),
-        setSelectedRouteId: jest.fn(),
         heatmapShown: false,
         lookUpUnderPoint: jest.fn(),
         currentZoomRef: { current: 8 },

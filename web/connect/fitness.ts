@@ -7,6 +7,10 @@ import type { Methods } from './schema';
 /** The ranges the range control offers, in days. */
 export const RANGES = [42, 90, 180, 365] as const;
 
+/** The next longer range the control offers than `days`, or null when none is longer. */
+export const widerRange = (days: number): number | null =>
+  RANGES.find((range) => range > days) ?? null;
+
 /** The periods the best efforts control offers, in days, 0 for all time. */
 export const BEST_EFFORT_PERIODS = [0, 90, 365] as const;
 

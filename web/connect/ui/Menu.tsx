@@ -6,6 +6,7 @@ import { Menu as KitMenu } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 
 import { Button, type ButtonSize } from './Button';
+import { Icon } from './IconButton';
 
 export type MenuItem = {
   id: string;
@@ -47,6 +48,7 @@ export function Menu(props: {
       <KitMenu.Target>
         <Button size={props.size ?? 'md'} aria-haspopup="menu" aria-expanded={open}>
           {props.trigger}
+          <Icon name="caret" size={16} data-kit="menu-caret" />
         </Button>
       </KitMenu.Target>
       <KitMenu.Dropdown aria-label={props.label}>

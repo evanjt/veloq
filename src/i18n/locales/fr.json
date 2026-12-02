@@ -740,7 +740,8 @@
     "keyLabel": "Clé personnelle",
     "connect": "Connecter",
     "disconnect": "Déconnecter",
-    "disconnectHint": "La déconnexion retire la clé de cet appareil. Les sorties déjà récupérées sont conservées.",
+    "disconnectConfirmTitle": "Déconnecter Garmin ?",
+    "disconnectConfirmMessage": "La clé est retirée de cet appareil, et il faudra en créer une nouvelle pour se reconnecter. Les sorties déjà récupérées sont conservées.",
     "statusConnected": "Connecté",
     "statusConnectedAs": "Connecté en tant que {{name}}",
     "accountFallback": "votre compte Garmin",
@@ -837,7 +838,8 @@
     "saveToDevice": "Enregistrer sur l'appareil",
     "shareFailedTitle": "Non partagé",
     "shareFailed": "Impossible d’ouvrir le menu de partage. Réessayez.",
-    "shareUnavailable": "Cet appareil ne permet pas de partager des fichiers."
+    "shareUnavailable": "Cet appareil ne permet pas de partager des fichiers.",
+    "title": "Exporter"
   },
   "feed": {
     "remote": {
@@ -1492,7 +1494,8 @@
     "underPointFilterAll": "Tous",
     "underPointOpenRoute": "Ouvrir l'itinéraire {{name}}",
     "underPointOpenSection": "Ouvrir la section {{name}}",
-    "whatIsHere": "Sous ce point"
+    "whatIsHere": "Sous ce point",
+    "closeCalendarCard": "Fermer le calendrier"
   },
   "metrics": {
     "activityCount": "Activités",
@@ -2154,7 +2157,8 @@
     "estimated": "Estimé",
     "estimatedValue": "{{value}}, estimé",
     "legendEstimated": "Temps estimé",
-    "methodEstimated": "{{method}} Un passage qui commence ou se termine dans la section, près d'une porte, est chronométré jusqu'à cette porte à sa propre vitesse. Il est marqué comme estimé lorsque la projection est de 10 m ou plus. Une estimation ne détient le record que si aucun passage dans ce sens n'a été chronométré au sol."
+    "methodEstimated": "{{method}} Un passage qui commence ou se termine dans la section, près d'une porte, est chronométré jusqu'à cette porte à sa propre vitesse. Il est marqué comme estimé lorsque la projection est de 10 m ou plus. Une estimation ne détient le record que si aucun passage dans ce sens n'a été chronométré au sol.",
+    "calendarLink": "Calendrier"
   },
   "thresholds": {
     "title": "Seuils et profil",
@@ -3648,7 +3652,8 @@
       "connecting": "Connexion en cours",
       "connected": "Connecté à votre téléphone",
       "update": "Mettez Veloq à jour sur votre téléphone",
-      "unsupported": "Non pris en charge"
+      "unsupported": "Non pris en charge",
+      "phoneNeedsUpdate": "Le téléphone doit être mis à jour"
     },
     "unsupported": "Ce navigateur ne peut pas s'associer au téléphone. Essayez une version récente de Chrome, Edge ou Firefox.",
     "notice": {
@@ -3665,6 +3670,7 @@
       "map": "Carte",
       "settings": "Réglages"
     },
+    "newTab": "(s’ouvre dans un nouvel onglet)",
     "railLabel": "Écrans",
     "nav": {
       "training": "Entraînement",
@@ -3708,7 +3714,9 @@
     },
     "update": {
       "heading": "Mettez Veloq à jour sur votre téléphone",
-      "body": "Cette page et Veloq sur votre téléphone ne parlent pas la même version du lien. Mettez Veloq à jour sur votre téléphone, puis rouvrez cette page."
+      "body": "Cette page et Veloq sur votre téléphone ne parlent pas la même version du lien. Mettez Veloq à jour sur votre téléphone, puis rouvrez cette page.",
+      "banner": "Une partie de cette page nécessite une version plus récente de Veloq sur votre téléphone. Mettez-le à jour, puis rouvrez cette page.",
+      "dismiss": "Fermer"
     },
     "keys": {
       "heading": "Raccourcis clavier",
@@ -4004,7 +4012,7 @@
       "colMuscle": "Muscle",
       "colWeightedSets": "Séries pondérées",
       "colReps": "Répétitions",
-      "colVolume": "Volume (kg)",
+      "colVolume": "Volume ({{unit}})",
       "colExercises": "Exercices",
       "colWeekOf": "Semaine du",
       "colSessions": "Séances",
@@ -4470,7 +4478,24 @@
       "loading": "Lecture depuis le téléphone",
       "timeout": "Le téléphone n'a pas répondu",
       "failed": "Le téléphone n'a pas pu lire cela",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "failedSubject": "Impossible de lire {{subject}}",
+      "unsupported": "Nécessite une version plus récente de Veloq sur votre téléphone",
+      "subject": {
+        "fitness": "Forme",
+        "activity": "Activité",
+        "library": "Bibliothèque",
+        "insights": "Analyses",
+        "routes": "Itinéraires",
+        "section": "Section",
+        "recording": "Enregistrement",
+        "exercise": "Exercice",
+        "settings": "Réglages",
+        "map": "Carte",
+        "thresholds": "Seuils",
+        "detection": "Détection",
+        "preview": "Aperçu"
+      }
     },
     "palette": {
       "title": "Recherche",
@@ -4652,6 +4677,8 @@
       "replace": "Remplacer",
       "saved": "Entraînements enregistrés",
       "noneSaved": "Aucun entraînement enregistré",
+      "missingName": "Donnez un nom à l'entraînement.",
+      "missingExercises": "Ajoutez au moins un exercice.",
       "failed": "Le téléphone n'a pas répondu",
       "delete": "Supprimer",
       "deleted_one": "Séances supprimées : {{count}}",
@@ -4665,7 +4692,7 @@
       "empty": "Ajoutez un exercice depuis la liste",
       "unnamedExercise": "Exercice",
       "reps": "Répétitions",
-      "kg": "Charge (kg)",
+      "weight": "Charge ({{unit}})",
       "secs": "Durée (s)",
       "removeSet": "Supprimer la série",
       "removeSetOf": "Supprimer la série {{set}} de {{exercise}}",
@@ -4689,7 +4716,6 @@
     "live": {
       "open": "Suivre la séance en direct",
       "heading": "Séance en direct",
-      "failed": "Le téléphone n'a pas répondu",
       "none": "Aucune séance de musculation n'est en cours d'enregistrement",
       "noneDetail": "Une séance de musculation démarre sur le téléphone, et ses séries apparaissent ici au fur et à mesure.",
       "now": "Maintenant",
@@ -4703,6 +4729,7 @@
       "previous": "Avant : {{done}} séries sur {{of}} faites",
       "next": "Ensuite : {{done}} séries sur {{of}} faites",
       "all": "Séance",
+      "volumeByExercise": "Volume par exercice",
       "exercise": "Exercice",
       "set": "Série",
       "divider": "Redimensionner le tableau de la séance",

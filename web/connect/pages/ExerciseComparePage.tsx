@@ -22,7 +22,7 @@ import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
 import { Card, CardHeader, DataTable, EmptyState, type Column } from '../ui';
-import { useReads } from '../useRead';
+import { useReads, useRetryFailed } from '../useRead';
 import { bestSetText } from './Exercise';
 import { dayOf } from './Strength';
 import type { PageProps } from './types';
@@ -34,9 +34,12 @@ export function ExerciseComparePage({ route }: PageProps) {
   const labels = useTableLabels();
   const ids = readExerciseIds(queryValue(route, 'ids'));
   const dropped = droppedPast(queryValue(route, 'ids'), MAX_EXERCISES);
-  const reads = useReads(
-    ids.map((id) => ({ method: 'strength.exercise', args: { exerciseCategory: Number(id) } }))
-  );
+  const asks = ids.map((id) => ({
+    method: 'strength.exercise',
+    args: { exerciseCategory: Number(id) },
+  }));
+  const reads = useReads(asks);
+  const retry = useRetryFailed(asks, reads);
 
   if (ids.length < 2) {
     return (
@@ -50,9 +53,11 @@ export function ExerciseComparePage({ route }: PageProps) {
     const detail = reads[at]?.data as Detail | undefined;
     return { id, name: detail?.exerciseName ?? null, sessions: detail?.sessions ?? [] };
   });
+  // Every read answers for the same athlete, so the first to arrive names the unit.
+  const symbol = (reads.find((read) => read?.data)?.data as Detail | undefined)?.weightSymbol ?? '';
   const colourOf = new Map(ids.map((id, at) => [id, compareLineColour(compareColour(at))]));
-  const oneRep = exerciseSeries(history, (session) => session.estimatedOneRepMaxKg);
-  const weight = exerciseSeries(history, (session) => session.bestSet.weightKg);
+  const oneRep = exerciseSeries(history, (session) => session.estimatedOneRepMax);
+  const weight = exerciseSeries(history, (session) => session.bestSet.weight);
   const failed = reads.find((read) => read?.error);
 
   const chart = (title: string, data: { dates: number[]; series: ExerciseLine[] }) => {
@@ -69,8 +74,8 @@ export function ExerciseComparePage({ route }: PageProps) {
             values: line.values,
           }))}
           x={{ values: data.dates.map((date) => date * 1000), kind: 'time' }}
-          format={(value) => `${Math.round(value * 10) / 10} kg`}
-          yTitle="kg"
+          format={(value) => `${Math.round(value * 10) / 10} ${symbol}`}
+          yTitle={symbol}
           label={title}
           empty={t('connectPage.strength.unknownExercise')}
           none="–"
@@ -97,14 +102,18 @@ export function ExerciseComparePage({ route }: PageProps) {
       key: 'best',
       header: t('connectPage.strength.colBestSet'),
       cell: (row) =>
-        bestSetText(row.bestSet, (count) => t('connectPage.strength.bestSetReps', { count })),
+        bestSetText(
+          row.bestSet,
+          (count) => t('connectPage.strength.bestSetReps', { count }),
+          symbol
+        ),
     },
     {
       key: 'max',
       header: t('connectPage.strength.colOneRepMax'),
       numeric: true,
       cell: (row) =>
-        row.estimatedOneRepMaxKg == null ? '' : `${Math.round(row.estimatedOneRepMaxKg)} kg`,
+        row.estimatedOneRepMax == null ? '' : `${Math.round(row.estimatedOneRepMax)} ${symbol}`,
     },
   ];
 
@@ -126,7 +135,13 @@ export function ExerciseComparePage({ route }: PageProps) {
           replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
         }
       />
-      {failed?.error ? <ReadNotice error={failed.error} /> : null}
+      {failed?.error ? (
+        <ReadNotice
+          error={failed.error}
+          subject={t('connectPage.compare.title')}
+          onRetry={retry}
+        />
+      ) : null}
       {chart(t('connectPage.strength.colOneRepMax'), oneRep)}
       {chart(t('connectPage.strength.colBestSet'), weight)}
       <Card label={t('connectPage.compare.figures')}>

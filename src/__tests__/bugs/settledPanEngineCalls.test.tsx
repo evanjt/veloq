@@ -53,8 +53,8 @@ async function settle(count: number, zooms: number[]) {
     useMapHandlers({
       activities: library(count),
       selected: null,
-      setSelected: jest.fn(),
-      setSelectedSectionId: jest.fn(),
+      select: jest.fn(),
+      dropSelection: jest.fn(),
       chooseSection: jest.fn(),
       showActivities: true,
       setShowActivities: jest.fn(),
@@ -62,7 +62,6 @@ async function settle(count: number, zooms: number[]) {
       setShowSections: jest.fn(),
       showRoutes: true,
       setShowRoutes: jest.fn(),
-      setSelectedRouteId: jest.fn(),
       userLocation: null,
       setUserLocation: jest.fn(),
       setLocationLoading: jest.fn(),

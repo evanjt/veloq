@@ -1,4 +1,4 @@
-export { ActivityPopup, type SelectedActivity } from './ActivityPopup';
+export { ActivityPopup } from './ActivityPopup';
 export { SectionPopup } from './SectionPopup';
 export { RoutePopup, type MapRouteSummary } from './RoutePopup';
 export { MapControlStack } from './MapControlStack';

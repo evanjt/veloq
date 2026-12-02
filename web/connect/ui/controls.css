@@ -287,3 +287,13 @@
     height: clamp(22.5rem, 42vh, 32.5rem);
   }
 }
+
+/* A link drawn as a button keeps the button's look, so the body-link underline stays out of the frame. */
+a[data-kit='button'] {
+  text-decoration: none;
+}
+
+/* The mark that says a link opens a new tab. */
+[data-kit='external-link'] svg {
+  margin-inline-start: var(--space-xs);
+}

@@ -726,7 +726,8 @@
     "keyLabel": "Personlig nøgle",
     "connect": "Forbind",
     "disconnect": "Afbryd",
-    "disconnectHint": "Afbrydes forbindelsen, fjernes nøglen fra denne enhed. Ture, der allerede er hentet, beholdes.",
+    "disconnectConfirmTitle": "Afbryd Garmin?",
+    "disconnectConfirmMessage": "Nøglen fjernes fra denne enhed, og du skal lave en ny for at oprette forbindelsen igen. Ture, der allerede er hentet, beholdes.",
     "statusConnected": "Forbundet",
     "statusConnectedAs": "Forbundet som {{name}}",
     "accountFallback": "din Garmin-konto",
@@ -819,7 +820,8 @@
     "saveToDevice": "Gem på enheden",
     "shareFailedTitle": "Ikke delt",
     "shareFailed": "Delingsmenuen kunne ikke åbnes. Prøv igen.",
-    "shareUnavailable": "Denne enhed kan ikke dele filer."
+    "shareUnavailable": "Denne enhed kan ikke dele filer.",
+    "title": "Eksportér"
   },
   "feed": {
     "remote": {
@@ -1457,7 +1459,8 @@
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Åbn rute {{name}}",
     "underPointOpenSection": "Åbn sektion {{name}}",
-    "whatIsHere": "Under dette punkt"
+    "whatIsHere": "Under dette punkt",
+    "closeCalendarCard": "Luk kalender"
   },
   "metrics": {
     "activityCount": "Aktiviteter",
@@ -2103,7 +2106,8 @@
     "estimated": "Estimeret",
     "estimatedValue": "{{value}}, estimeret",
     "legendEstimated": "Estimeret tid",
-    "methodEstimated": "{{method}} En passage, der starter eller stopper inde i sektionen, tæt på en port, tidsmåles til porten med sin egen hastighed. Den markeres som estimeret, når projektionen er 10 m eller mere. Et estimat holder kun rekorden, hvis ingen passage i den retning blev tidsmålt på jorden."
+    "methodEstimated": "{{method}} En passage, der starter eller stopper inde i sektionen, tæt på en port, tidsmåles til porten med sin egen hastighed. Den markeres som estimeret, når projektionen er 10 m eller mere. Et estimat holder kun rekorden, hvis ingen passage i den retning blev tidsmålt på jorden.",
+    "calendarLink": "Kalender"
   },
   "thresholds": {
     "title": "Tærskler og profil",
@@ -3549,7 +3553,8 @@
       "connecting": "Forbinder",
       "connected": "Forbundet til din telefon",
       "update": "Opdater Veloq på din telefon",
-      "unsupported": "Ikke understøttet"
+      "unsupported": "Ikke understøttet",
+      "phoneNeedsUpdate": "Telefonen skal opdateres"
     },
     "unsupported": "Denne browser kan ikke tilknyttes telefonen. Prøv en aktuel version af Chrome, Edge eller Firefox.",
     "notice": {
@@ -3566,6 +3571,7 @@
       "map": "Kort",
       "settings": "Indstillinger"
     },
+    "newTab": "(åbner i en ny fane)",
     "railLabel": "Skærme",
     "nav": {
       "training": "Træning",
@@ -3609,7 +3615,9 @@
     },
     "update": {
       "heading": "Opdater Veloq på din telefon",
-      "body": "Denne side og Veloq på din telefon bruger ikke samme version af forbindelsen. Opdater Veloq på din telefon, og åbn derefter siden igen."
+      "body": "Denne side og Veloq på din telefon bruger ikke samme version af forbindelsen. Opdater Veloq på din telefon, og åbn derefter siden igen.",
+      "banner": "En del af denne side kræver en nyere Veloq på din telefon. Opdater den, og åbn derefter siden igen.",
+      "dismiss": "Luk"
     },
     "keys": {
       "heading": "Tastaturgenveje",
@@ -3905,7 +3913,7 @@
       "colMuscle": "Muskel",
       "colWeightedSets": "Vægtede sæt",
       "colReps": "Gentagelser",
-      "colVolume": "Volumen (kg)",
+      "colVolume": "Volumen ({{unit}})",
       "colExercises": "Øvelser",
       "colWeekOf": "Uge fra",
       "colSessions": "Sessioner",
@@ -4369,7 +4377,24 @@
       "loading": "Læser fra telefonen",
       "timeout": "Telefonen svarede ikke",
       "failed": "Telefonen kunne ikke læse dette",
-      "retry": "Prøv igen"
+      "retry": "Prøv igen",
+      "failedSubject": "Kunne ikke læse {{subject}}",
+      "unsupported": "Kræver en nyere Veloq på din telefon",
+      "subject": {
+        "fitness": "Form",
+        "activity": "Aktivitet",
+        "library": "Bibliotek",
+        "insights": "Indsigter",
+        "routes": "Ruter",
+        "section": "Sektion",
+        "recording": "Optagelse",
+        "exercise": "Øvelse",
+        "settings": "Indstillinger",
+        "map": "Kort",
+        "thresholds": "Tærskler",
+        "detection": "Registrering",
+        "preview": "Forhåndsvisning"
+      }
     },
     "palette": {
       "title": "Søg",
@@ -4539,6 +4564,8 @@
       "replace": "Erstat",
       "saved": "Gemte træninger",
       "noneSaved": "Ingen gemte træninger",
+      "missingName": "Giv træningen et navn.",
+      "missingExercises": "Tilføj mindst én øvelse.",
       "failed": "Telefonen svarede ikke",
       "delete": "Slet",
       "deleted_one": "Træninger slettet: {{count}}",
@@ -4551,7 +4578,7 @@
       "empty": "Tilføj en øvelse fra listen",
       "unnamedExercise": "Øvelse",
       "reps": "Gentagelser",
-      "kg": "Vægt (kg)",
+      "weight": "Vægt ({{unit}})",
       "secs": "Varighed (s)",
       "removeSet": "Fjern sæt",
       "removeSetOf": "Fjern sæt {{set}} af {{exercise}}",
@@ -4575,7 +4602,6 @@
     "live": {
       "open": "Følg den live session",
       "heading": "Live-session",
-      "failed": "Telefonen svarede ikke",
       "none": "Der optages ingen styrkesession",
       "noneDetail": "En styrkesession starter på telefonen, og dens sæt vises her, efterhånden som de registreres.",
       "now": "Nu",
@@ -4589,6 +4615,7 @@
       "previous": "Før: {{done}} af {{of}} sæt udført",
       "next": "Næste: {{done}} af {{of}} sæt udført",
       "all": "Session",
+      "volumeByExercise": "Volumen pr. øvelse",
       "exercise": "Øvelse",
       "set": "Sæt",
       "divider": "Ændr størrelsen på sessionstabellen",

@@ -297,6 +297,13 @@ const GUARDS = [
       'a filter chip or a segmented control drawn from the kit button again, so a choice shares a variant with the page actions and reads as one',
   },
   {
+    name: 'lint:connect-new-tab',
+    kind: 'correctness',
+    paths: ['web/connect/', 'scripts/lint-connect-new-tab.mjs', 'scripts/lib/'],
+    cmd: node('lint-connect-new-tab.mjs'),
+    catches: 'a link that opens a new tab without telling the athlete',
+  },
+  {
     name: 'lint:connect-css-elements',
     kind: 'style',
     paths: ['web/connect/', 'scripts/lint-connect-css-elements.mjs', 'scripts/lib/'],
@@ -1330,6 +1337,14 @@ const GUARDS = [
     cmd: node('lint-connect-bare-controls.mjs'),
     catches:
       'a bare button, select or input in a connect page file instead of the kit in web/connect/ui, so controls differ page to page',
+  },
+  {
+    name: 'lint:connect-icon-buttons',
+    kind: 'correctness',
+    paths: ['web/connect/', 'scripts/lint-connect-icon-buttons.mjs', 'scripts/lib/'],
+    cmd: node('lint-connect-icon-buttons.mjs'),
+    catches:
+      'an icon-only control shipped with no visible name, or a typed glyph standing in for an icon',
   },
   {
     name: 'lint:connect-alert-owner',

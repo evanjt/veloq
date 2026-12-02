@@ -29,7 +29,7 @@ import { geoText, trackPositions } from './map/activityLayers';
 import type { Methods } from './schema';
 import type { ReadError } from './query';
 import { Card, CardHeader, EmptyState, SegmentedControl, Skeleton } from './ui';
-import { useQueries, useReads } from './useRead';
+import { useQueries, useReads, useRetryFailed } from './useRead';
 
 /** The unit each series is written in on the axis, and the factor from the stream's own unit. */
 const SERIES_UNITS: Record<string, { unit: string; scale: number }> = {
@@ -82,6 +82,8 @@ export type CompareReads = {
   details: Record<string, Detail | undefined>;
   /** The first read that failed, or null. */
   error: ReadError | null;
+  /** Asks again each read that failed. */
+  retry: () => void;
   /** True while the streams are on their way for the first time. */
   loading: boolean;
 };
@@ -89,10 +91,15 @@ export type CompareReads = {
 /** The reads a compared set is drawn from, asked for `wanted` in their order. */
 export function useCompareReads(wanted: readonly string[]): CompareReads {
   const tracks = useTracks(wanted);
-  const streamReads = useReads(
-    wanted.map((id) => ({ method: 'activity.streams', args: { id, types: DETAIL_STREAM_TYPES } }))
-  );
-  const recordReads = useReads(wanted.map((id) => ({ method: 'activity.record', args: { id } })));
+  const streamAsks = wanted.map((id) => ({
+    method: 'activity.streams',
+    args: { id, types: DETAIL_STREAM_TYPES },
+  }));
+  const recordAsks = wanted.map((id) => ({ method: 'activity.record', args: { id } }));
+  const streamReads = useReads(streamAsks);
+  const recordReads = useReads(recordAsks);
+  const retryStreams = useRetryFailed(streamAsks, streamReads);
+  const retryRecords = useRetryFailed(recordAsks, recordReads);
   const summaryReads = useReads(wanted.map((id) => ({ method: 'activity.summary', args: { id } })));
 
   const streams = useMemo(() => {
@@ -117,7 +124,11 @@ export function useCompareReads(wanted: readonly string[]): CompareReads {
   });
   const failed = [...streamReads, ...recordReads].find((read) => read?.error);
   const loading = streamReads.some((read) => read?.loading && read.data === undefined);
-  return { tracks, streams, cards, details, error: failed?.error ?? null, loading };
+  const retry = () => {
+    retryStreams();
+    retryRecords();
+  };
+  return { tracks, streams, cards, details, error: failed?.error ?? null, retry, loading };
 }
 
 /**

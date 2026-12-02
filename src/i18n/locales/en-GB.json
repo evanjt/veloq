@@ -727,7 +727,8 @@
     "keyLabel": "Personal key",
     "connect": "Connect",
     "disconnect": "Disconnect",
-    "disconnectHint": "Disconnecting removes the key from this device. Rides already fetched are kept.",
+    "disconnectConfirmTitle": "Disconnect Garmin?",
+    "disconnectConfirmMessage": "The key is removed from this device, and you will need to make a new one to reconnect. Rides already fetched are kept.",
     "statusConnected": "Connected",
     "statusConnectedAs": "Connected as {{name}}",
     "accountFallback": "your Garmin account",
@@ -809,6 +810,7 @@
     "bulkExport_other": "Export all activities ({{count}})",
     "bulkExporting": "Generating {{format}}…",
     "bulkSharing": "Opening share sheet…",
+    "title": "Export",
     "error": "Failed to export GPX file.",
     "fitError": "Failed to export FIT file.",
     "exporting": "Exporting…",
@@ -1407,6 +1409,7 @@
     "closeSectionCard": "Close section",
     "closeSectionHistoryCard": "Close section history",
     "closeSectionLapsCard": "Close laps",
+    "closeCalendarCard": "Close calendar",
     "closeActivityCard": "Close activity",
     "keySelectedSection": "Selected section",
     "keyRecent": "Recent",
@@ -2033,6 +2036,7 @@
     "calendarActivities_one": "{{count}} activity",
     "calendarActivities_other": "{{count}} activities",
     "calendarTitle": "By year",
+    "calendarLink": "Calendar",
     "rematchActivities": "Re-match activities",
     "similarNearbyCount_one": "{{count}} similar section nearby",
     "similarNearbyCount_other": "{{count}} similar sections nearby",
@@ -3535,6 +3539,7 @@
       "shown": "Shown on heatmap",
       "sectionsHidden": "Sections hidden",
       "sectionsShown": "Sections shown",
+      "accepted": "Sections accepted",
       "excluded": "Activity left out",
       "included": "Activity included again",
       "renamed": "Name changed"
@@ -3550,7 +3555,8 @@
       "connecting": "Connecting",
       "connected": "Connected to your phone",
       "update": "Update Veloq on your phone",
-      "unsupported": "Not supported"
+      "unsupported": "Not supported",
+      "phoneNeedsUpdate": "Phone needs an update"
     },
     "unsupported": "This browser cannot link to the phone. Try a current Chrome, Edge or Firefox.",
     "notice": {
@@ -3567,6 +3573,7 @@
       "map": "Map",
       "settings": "Settings"
     },
+    "newTab": "(opens in a new tab)",
     "railLabel": "Screens",
     "nav": {
       "training": "Training",
@@ -3612,11 +3619,30 @@
       "loading": "Reading from the phone",
       "timeout": "The phone did not answer",
       "failed": "The phone could not read this",
-      "retry": "Try again"
+      "retry": "Try again",
+      "failedSubject": "Could not read {{subject}}",
+      "unsupported": "Needs a newer Veloq on your phone",
+      "subject": {
+        "fitness": "Fitness",
+        "activity": "Activity",
+        "library": "Library",
+        "insights": "Insights",
+        "routes": "Routes",
+        "section": "Section",
+        "recording": "Recording",
+        "exercise": "Exercise",
+        "settings": "Settings",
+        "map": "Map",
+        "thresholds": "Thresholds",
+        "detection": "Detection",
+        "preview": "Preview"
+      }
     },
     "update": {
       "heading": "Update Veloq on your phone",
-      "body": "This page and the Veloq on your phone do not speak the same version of the link. Update Veloq on your phone, then open this page again."
+      "body": "This page and the Veloq on your phone do not speak the same version of the link. Update Veloq on your phone, then open this page again.",
+      "banner": "Some of this page needs a newer Veloq on your phone. Update it, then open this page again.",
+      "dismiss": "Dismiss"
     },
     "keys": {
       "heading": "Keyboard shortcuts",
@@ -3629,7 +3655,10 @@
       "page": "On this page",
       "palette": "Open the command palette",
       "step": "Previous and next row",
-      "open": "Open the active row"
+      "older": "Open the older activity",
+      "newer": "Open the newer activity",
+      "open": "Open the active row",
+      "undo": "Undo the newest change"
     },
     "palette": {
       "title": "Search",
@@ -3754,6 +3783,7 @@
     "activity": {
       "untitled": "Activity",
       "showOnHeatmap": "Show on heatmap",
+      "hideFromHeatmap": "Hide from heatmap",
       "map": "Map",
       "facts": "Activity facts",
       "charts": "Charts",
@@ -3762,6 +3792,11 @@
       "routes": "Routes",
       "intervals": "Intervals",
       "actions": "Activity actions",
+      "steps": "Neighbouring activities",
+      "older": "Older",
+      "newer": "Newer",
+      "noOlder": "No older activity.",
+      "noNewer": "No newer activity.",
       "exportGpx": "Export GPX",
       "exportFit": "Export FIT",
       "compareLast": "Compare with the last three on this route",
@@ -3769,7 +3804,7 @@
       "compareNone": "No earlier activity on this route to compare with.",
       "compareFailed": "The route's activities could not be read, so nothing was compared.",
       "openOnIntervals": "Open on intervals.icu",
-      "more": "More",
+      "more": "More actions",
       "manage": "Manage",
       "manageHeatmap": "Heatmap",
       "manageHint": "Switch a route or section off to leave this activity out of it. Undo puts it back.",
@@ -3858,8 +3893,12 @@
       "powerCurve": "Power curve",
       "paceCurve": "Pace curve",
       "noData": "No data in this range.",
+      "noDataDetail": "Form needs a day with fitness and fatigue values inside the chosen days.",
+      "widenRange": "Show {{count}} days",
       "noWellness": "The phone holds no wellness days for this range.",
+      "noWellnessDetail": "Wellness days arrive when the phone syncs; none fall inside the chosen days.",
       "wellnessNotFetched": "Wellness for this range has not been downloaded on the phone.",
+      "wellnessNotFetchedDetail": "This range was never requested, so an empty chart would not mean there is no data.",
       "wellnessLanes": "Wellness",
       "hrv": "HRV",
       "restingHr": "Resting heart rate",
@@ -3875,6 +3914,7 @@
       "noZones": "No zone time in this range.",
       "zone": "Zone {{n}}",
       "curveMissing": "This curve is not downloaded on the phone.",
+      "curveMissingDetail": "Curves are read from the activities held on the phone, and this one has no activity to read.",
       "effortSport": "Sport",
       "effortEffort": "Effort",
       "effortBest": "Best",
@@ -3899,6 +3939,7 @@
       "axisMonth": "Month",
       "decoupling": "Aerobic decoupling",
       "noDecoupling": "No activity of half an hour or more with power and heart rate in these spans.",
+      "noDecouplingDetail": "Decoupling needs an activity of half an hour or more recorded with both power and heart rate.",
       "previous": "before",
       "axisZone": "Zone",
       "timeInZone": "Time in zone",
@@ -3935,7 +3976,7 @@
       "colMuscle": "Muscle",
       "colWeightedSets": "Weighted sets",
       "colReps": "Reps",
-      "colVolume": "Volume (kg)",
+      "colVolume": "Volume ({{unit}})",
       "colExercises": "Exercises",
       "colWeekOf": "Week of",
       "colSessions": "Sessions",
@@ -4233,7 +4274,8 @@
       "rowOpen": "Open",
       "rowCopyLink": "Copy link",
       "rowMore": "More actions for {{name}}",
-      "saveCsv": "Save as CSV"
+      "saveCsv": "Save as CSV",
+      "more": "More"
     },
     "singleExport": {
       "preparing": "Preparing the file…",
@@ -4376,6 +4418,7 @@
       "direction": "Direction",
       "excludeActivities": "Exclude activities",
       "excludeLaps": "Exclude laps",
+      "acceptSelected": "Accept",
       "faster": "Faster",
       "forward": "Same direction",
       "geometryVersions": "Geometry versions",
@@ -4508,6 +4551,7 @@
       "lastYear": "Last year"
     },
     "insights": {
+      "closeCard": "Close {{title}}",
       "waiting": "Reading your insights from the phone.",
       "failed": "The insights could not be made from what the phone sent.",
       "empty": "Nothing to show yet.",
@@ -4545,6 +4589,8 @@
       "replace": "Replace",
       "saved": "Saved workouts",
       "noneSaved": "No saved workouts",
+      "missingName": "Give the workout a name.",
+      "missingExercises": "Add at least one exercise.",
       "failed": "The phone did not answer",
       "delete": "Delete",
       "deleted_one": "Workouts deleted: {{count}}",
@@ -4557,7 +4603,7 @@
       "empty": "Add an exercise from the list",
       "unnamedExercise": "Exercise",
       "reps": "Reps",
-      "kg": "Weight (kg)",
+      "weight": "Weight ({{unit}})",
       "secs": "Duration (s)",
       "removeSet": "Remove set",
       "removeSetOf": "Remove set {{set}} of {{exercise}}",
@@ -4581,7 +4627,6 @@
     "live": {
       "open": "Follow the live session",
       "heading": "Live session",
-      "failed": "The phone did not answer",
       "none": "No strength session is being recorded",
       "noneDetail": "A session starts on the phone, and its sets appear here as they are recorded.",
       "now": "Now",
@@ -4595,6 +4640,7 @@
       "previous": "Before: {{done}} of {{of}} sets done",
       "next": "Next: {{done}} of {{of}} sets done",
       "all": "Session",
+      "volumeByExercise": "Volume by exercise",
       "exercise": "Exercise",
       "set": "Set",
       "divider": "Resize the session table",

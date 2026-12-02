@@ -740,7 +740,8 @@
     "keyLabel": "Chave pessoal",
     "connect": "Conectar",
     "disconnect": "Desconectar",
-    "disconnectHint": "Ao desconectar, a chave é removida deste dispositivo. Os treinos já baixados são mantidos.",
+    "disconnectConfirmTitle": "Desconectar o Garmin?",
+    "disconnectConfirmMessage": "A chave é removida deste dispositivo e, para reconectar, é preciso criar uma nova. Os treinos já baixados são mantidos.",
     "statusConnected": "Conectado",
     "statusConnectedAs": "Conectado como {{name}}",
     "accountFallback": "sua conta Garmin",
@@ -3616,7 +3617,8 @@
       "connecting": "Conectando",
       "connected": "Conectado ao seu celular",
       "update": "Atualize o Veloq no celular",
-      "unsupported": "Não compatível"
+      "unsupported": "Não compatível",
+      "phoneNeedsUpdate": "O celular precisa de uma atualização"
     },
     "unsupported": "Este navegador não consegue se vincular ao celular. Tente uma versão atual do Chrome, Edge ou Firefox.",
     "notice": {
@@ -3633,6 +3635,7 @@
       "map": "Mapa",
       "settings": "Ajustes"
     },
+    "newTab": "(abre em uma nova guia)",
     "railLabel": "Telas",
     "nav": {
       "training": "Treino",
@@ -3676,7 +3679,9 @@
     },
     "update": {
       "heading": "Atualize o Veloq no celular",
-      "body": "Esta página e o Veloq no celular não usam a mesma versão do vínculo. Atualize o Veloq no celular e abra esta página de novo."
+      "body": "Esta página e o Veloq no celular não usam a mesma versão do vínculo. Atualize o Veloq no celular e abra esta página de novo.",
+      "banner": "Parte desta página precisa de uma versão mais recente do Veloq no celular. Atualize-o e abra esta página novamente.",
+      "dismiss": "Fechar"
     },
     "keys": {
       "heading": "Atalhos de teclado",
@@ -3964,7 +3969,7 @@
       "colMuscle": "Músculo",
       "colWeightedSets": "Séries ponderadas",
       "colReps": "Repetições",
-      "colVolume": "Volume (kg)",
+      "colVolume": "Volume ({{unit}})",
       "colExercises": "Exercícios",
       "colWeekOf": "Semana de",
       "colSessions": "Sessões",
@@ -4407,7 +4412,24 @@
       "loading": "Lendo do celular",
       "timeout": "O celular não respondeu",
       "failed": "O celular não conseguiu ler isto",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "failedSubject": "Não foi possível ler {{subject}}",
+      "unsupported": "Precisa de uma versão mais recente do Veloq no celular",
+      "subject": {
+        "fitness": "Condicionamento",
+        "activity": "Atividade",
+        "library": "Biblioteca",
+        "insights": "Análises",
+        "routes": "Rotas",
+        "section": "Seção",
+        "recording": "Gravação",
+        "exercise": "Exercício",
+        "settings": "Configurações",
+        "map": "Mapa",
+        "thresholds": "Limiares",
+        "detection": "Detecção",
+        "preview": "Pré-visualização"
+      }
     },
     "palette": {
       "title": "Busca",
@@ -4589,6 +4611,8 @@
       "replace": "Substituir",
       "saved": "Treinos salvos",
       "noneSaved": "Não há treinos salvos",
+      "missingName": "Dê um nome ao treino.",
+      "missingExercises": "Adicione pelo menos um exercício.",
       "failed": "O celular não respondeu",
       "delete": "Excluir",
       "deleted_one": "Treinos excluídos: {{count}}",
@@ -4602,7 +4626,7 @@
       "empty": "Adicione um exercício da lista",
       "unnamedExercise": "Exercício",
       "reps": "Repetições",
-      "kg": "Peso (kg)",
+      "weight": "Peso ({{unit}})",
       "secs": "Duração (s)",
       "removeSet": "Remover série",
       "removeSetOf": "Remover a série {{set}} de {{exercise}}",
@@ -4626,7 +4650,6 @@
     "live": {
       "open": "Acompanhar a sessão ao vivo",
       "heading": "Sessão ao vivo",
-      "failed": "O celular não respondeu",
       "none": "Não está sendo registada nenhuma sessão de força",
       "noneDetail": "A sessão de força começa no telefone, e as séries aparecem aqui conforme são registradas.",
       "now": "Agora",
@@ -4640,6 +4663,7 @@
       "previous": "Antes: {{done}} de {{of}} séries feitas",
       "next": "Depois: {{done}} de {{of}} séries feitas",
       "all": "Sessão",
+      "volumeByExercise": "Volume por exercício",
       "exercise": "Exercício",
       "set": "Série",
       "divider": "Redimensionar a tabela da sessão",

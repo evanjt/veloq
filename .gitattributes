@@ -13,3 +13,7 @@ web/connect/schema.d.ts merge=regenerated
 web/connect/schema.json merge=regenerated
 docs/api/index.html merge=regenerated
 modules/veloqrs/src/generated/veloqrs.ts merge=regenerated
+
+# Locale files take every key either side added (scripts/merge-locale-json.mjs).
+src/i18n/locales/*.json merge=locale-json
+web/connect/namespaces.json merge=locale-json

@@ -38,15 +38,16 @@ const SECTIONS: MapSection[] = [
 ];
 
 async function mount() {
-  const setSelectedSectionId = jest.fn();
+  const select = jest.fn();
   const rendered = await renderHook(() => {
-    const chooseSection = useSectionChooser(SECTIONS, setSelectedSectionId);
+    const chooseSection = useSectionChooser(SECTIONS, (sectionId) =>
+      select({ kind: 'section', sectionId })
+    );
     return useMapHandlers({
       activities: [],
       selected: null,
-      setSelected: jest.fn(),
-      setSelectedSectionId,
-      setSelectedRouteId: jest.fn(),
+      select,
+      dropSelection: jest.fn(),
       chooseSection,
       setSpider: jest.fn(),
       currentZoomRef: { current: 14 },
@@ -56,7 +57,7 @@ async function mount() {
       bearingAnim: { setValue: jest.fn() },
     } as never);
   });
-  return { rendered, setSelectedSectionId };
+  return { rendered, select };
 }
 
 const hit = (id: string) => ({
@@ -99,31 +100,31 @@ describe('a tap where sections overlap', () => {
   });
 
   it('opens the popup of the section chosen in the sheet', async () => {
-    const { rendered, setSelectedSectionId } = await mount();
+    const { rendered, select } = await mount();
     await tap(rendered, ['ridge', 'canal']);
 
     await answerSheet(mockPush, mockParams, 'canal');
     await act(async () => {});
 
-    expect(setSelectedSectionId).toHaveBeenLastCalledWith('canal');
+    expect(select).toHaveBeenLastCalledWith({ kind: 'section', sectionId: 'canal' });
   });
 
   it('opens nothing when the sheet is dismissed', async () => {
-    const { rendered, setSelectedSectionId } = await mount();
+    const { rendered, select } = await mount();
     await tap(rendered, ['ridge', 'canal']);
 
     await answerSheet(mockPush, mockParams, null);
     await act(async () => {});
 
-    expect(setSelectedSectionId).not.toHaveBeenCalledWith('ridge');
-    expect(setSelectedSectionId).not.toHaveBeenCalledWith('canal');
+    expect(select).not.toHaveBeenCalledWith({ kind: 'section', sectionId: 'ridge' });
+    expect(select).not.toHaveBeenCalledWith({ kind: 'section', sectionId: 'canal' });
   });
 
   it('opens a lone section directly, with no sheet', async () => {
-    const { rendered, setSelectedSectionId } = await mount();
+    const { rendered, select } = await mount();
     await tap(rendered, ['ridge', 'ridge']);
 
     expect(pushed()).toHaveLength(0);
-    expect(setSelectedSectionId).toHaveBeenLastCalledWith('ridge');
+    expect(select).toHaveBeenLastCalledWith({ kind: 'section', sectionId: 'ridge' });
   });
 });

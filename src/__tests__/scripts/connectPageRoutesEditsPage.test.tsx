@@ -11,6 +11,7 @@ import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ManageActivity } from '../../../web/connect/pages/ActivityPage';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
+import { SectionsPage } from '../../../web/connect/pages/SectionsPage';
 import type { Route } from '../../../web/connect/router';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -61,6 +62,18 @@ const ROUTE_DETAIL = {
   excludedActivityIds: ['gone1'],
 };
 
+const LISTED = {
+  visitCount: 4,
+  distanceMeters: 1200,
+  avgGradePercent: 5.4,
+  trend: 0.3,
+  latestIsRecord: false,
+  sectionType: 'auto',
+  isUserDefined: false,
+  disabled: false,
+  isLift: false,
+};
+
 const ATTEMPTS = {
   best: { activityId: 'p1' },
   performances: [{ activityId: 'p1', name: 'p1', date: 1_700_000_000, speed: 3, movingTime: 300 }],
@@ -71,6 +84,8 @@ const WRITES = new Set([
   'section.setLift',
   'section.disable',
   'section.accept',
+  'section.acceptMany',
+  'section.unaccept',
   'section.excludeActivity',
   'section.includeActivity',
   'route.rename',
@@ -101,6 +116,8 @@ function fakeSession(refuse?: string, hold = false, candidates: unknown[] = []) 
       if (refuse) throw new Error(refuse);
       writes.push([method, params]);
       if (method === 'section.rename') named.name = (params as { name: string }).name;
+      if (method === 'section.acceptMany')
+        return { ok: true, ids: (params as { ids: string[] }).ids };
       if (method === 'section.merge') return { sectionId: 's1', departed: [] };
       return { ok: true };
     }
@@ -111,8 +128,11 @@ function fakeSession(refuse?: string, hold = false, candidates: unknown[] = []) 
           groups: [],
           filteredGroupCount: 0,
           hasMoreGroups: false,
-          sections: [],
-          filteredSectionCount: 0,
+          sections: [
+            { ...LISTED, id: 's1', name: 'Col' },
+            { ...LISTED, id: 's2', name: 'Pass' },
+          ],
+          filteredSectionCount: 2,
           hasMoreSections: false,
         };
       case 'section.detail':
@@ -304,6 +324,33 @@ describe('the activity Manage panel heatmap switch', () => {
     ]);
     expect(count(reads, 'activity.detail')).toBe(3);
     expect(toasts()).toHaveLength(0);
+    root.unmount();
+  });
+});
+
+describe('the sections bulk bar', () => {
+  it('accepts the selected sections in one write and undoes it for the sections accepted', async () => {
+    const { phone, writes } = fakeSession();
+    const root = await mount(
+      phone.wrap(
+        <WriteToasts>
+          <SectionsPage route={{ screen: 'sections', id: null, query: [] }} />
+        </WriteToasts>
+      )
+    );
+    for (const id of ['s1', 's2']) {
+      await act(async () => {
+        root.root
+          .findAll((node) => node.type === 'tr' && node.props['data-row'] === id)[0]
+          ?.findByType('input')
+          .props.onChange();
+      });
+    }
+    await press(root, 'connectPage.sections.acceptSelected');
+    expect(writes).toEqual([['section.acceptMany', { ids: ['s1', 's2'] }]]);
+
+    await press(root, 'common.undo');
+    expect(writes[1]).toEqual(['section.unaccept', { ids: ['s1', 's2'] }]);
     root.unmount();
   });
 });

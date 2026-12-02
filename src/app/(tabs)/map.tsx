@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  Keyboard,
   type LayoutChangeEvent,
   type ScrollViewInstance,
 } from 'react-native';
@@ -14,6 +15,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   runOnJS,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -21,6 +23,7 @@ import Animated, {
 import {
   FILTER_CHIP,
   DEFAULT_MAP_PERIOD,
+  filterSheetBodyTakesDrag,
   filterSheetDragHeight,
   filterSheetFootCover,
   filterSheetMaxHeight,
@@ -182,6 +185,8 @@ function MapScreenContent() {
   const sheetTarget = useSharedValue(0);
   const sheetDragStart = useSharedValue(0);
   const sheetDragging = useSharedValue(false);
+  // Whether the drag in progress moves the sheet, decided once it starts.
+  const dragMovesSheet = useSharedValue(true);
   const [settledHeight, setSettledHeight] = useState(0);
   const settleOnJS = useGestureCallback(setSettledHeight);
   const [handleRowHeight, setHandleRowHeight] = useState(0);
@@ -201,7 +206,20 @@ function MapScreenContent() {
   const handleScreenLayout = useCallback((event: LayoutChangeEvent) => {
     setScreenHeight(event.nativeEvent.layout.height);
   }, []);
-  const sheetMaxHeight = filterSheetMaxHeight(screenHeight, insetTop);
+  // The keyboard comes up over the foot of the screen with the name search in the raised sheet.
+  // The sheet lifts by its height and its cap drops by the same amount, so the field stays above it.
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  const sheetMaxHeight = filterSheetMaxHeight(screenHeight, insetTop, keyboardHeight);
 
   // Get sync state from engine cache
   const { isReady, cacheStats } = useActivityBoundsCache();
@@ -235,6 +253,12 @@ function MapScreenContent() {
   // only the handle moves the sheet.
   const filtersScroll = sheetExpanded && raisedHeight < loweredHeight + raisedRows;
   const filtersRef = useRef<ScrollViewInstance>(null);
+  // The filter list's offset on the UI thread, which decides whether a downward drag on it moves
+  // the sheet or is left to the list.
+  const filtersOffset = useSharedValue(0);
+  const filtersScrolled = useAnimatedScrollHandler((event) => {
+    filtersOffset.value = event.contentOffset.y;
+  });
 
   // A tap on the handle, or rows changing height while no finger holds the sheet, takes it to
   // its state's stop. A drag that has just settled is already on its way there.
@@ -369,8 +393,11 @@ function MapScreenContent() {
     setResultsOpen(text.trim().length > 0);
   };
 
+  // The chosen activity is shown on the map, so the keyboard goes and the sheet lowers over it.
   const chooseResult = (id: string) => {
+    Keyboard.dismiss();
     setResultsOpen(false);
+    setSheetExpanded(false);
     setFocusActivityId(id);
   };
 
@@ -416,8 +443,10 @@ function MapScreenContent() {
   };
 
   // The drag runs on the UI thread: the sheet follows the finger between its stops and settles
-  // on the one the drag rule picks, and only then does React hear of it.
-  const sheetDrag = (testID: string) =>
+  // on the one the drag rule picks, and only then does React hear of it. A drag on the filter list
+  // is the body's: once the list scrolls it moves the sheet only when it is at its top and the
+  // drag goes down, and otherwise the list takes the drag.
+  const sheetDrag = (testID: string, body = false) =>
     Gesture.Pan()
       .withTestId(testID)
       .enabled(sheetMeasured)
@@ -426,10 +455,16 @@ function MapScreenContent() {
       .onBegin(() => {
         sheetDragStart.value = sheetHeight.value;
       })
-      .onStart(() => {
+      .onStart((event) => {
+        dragMovesSheet.value =
+          !body ||
+          !filtersScroll ||
+          filterSheetBodyTakesDrag(filtersOffset.value, event.translationY);
+        if (!dragMovesSheet.value) return;
         sheetDragging.value = true;
       })
       .onUpdate((event) => {
+        if (!dragMovesSheet.value) return;
         sheetHeight.value = filterSheetDragHeight(
           sheetDragStart.value,
           event.translationY,
@@ -438,6 +473,7 @@ function MapScreenContent() {
         );
       })
       .onEnd((event) => {
+        if (!dragMovesSheet.value) return;
         const stop = filterSheetSettleHeight(
           sheetExpanded,
           event.translationY,
@@ -455,8 +491,9 @@ function MapScreenContent() {
         sheetDragging.value = false;
       });
   const handleDrag = sheetDrag('map-filter-handle-drag');
-  // Once the filters scroll, a vertical drag over them scrolls and only the handle moves the sheet.
-  const filtersDrag = sheetDrag('map-filter-drag').enabled(sheetMeasured && !filtersScroll);
+  // The filter list scrolls on the native gesture, and the body drag runs beside it.
+  const filtersNative = Gesture.Native();
+  const filtersDrag = Gesture.Simultaneous(sheetDrag('map-filter-drag', true), filtersNative);
 
   // A failed map read is named over the map and its sheet rather than taking
   // the tab away, so the period and filters stay to retry from.
@@ -543,6 +580,7 @@ function MapScreenContent() {
         style={[
           styles.sheet,
           sheetMaxHeight !== undefined && { maxHeight: sheetMaxHeight },
+          { bottom: keyboardHeight },
           sheetStyle,
         ]}
         pointerEvents="box-none"
@@ -578,7 +616,7 @@ function MapScreenContent() {
           </View>
 
           <GestureDetector gesture={filtersDrag}>
-            <ScrollView
+            <Animated.ScrollView
               ref={filtersRef}
               testID="map-filter-scroll"
               focusable={false}
@@ -587,6 +625,8 @@ function MapScreenContent() {
               showsVerticalScrollIndicator={filtersScroll}
               bounces={false}
               keyboardShouldPersistTaps="handled"
+              onScroll={filtersScrolled}
+              scrollEventThrottle={16}
             >
               {/* The rows the lowered sheet shows, directly under the handle */}
               <View
@@ -664,7 +704,7 @@ function MapScreenContent() {
                   onSelect={setDistanceFilter}
                 />
               </View>
-            </ScrollView>
+            </Animated.ScrollView>
           </GestureDetector>
 
           {/* The foot line: the count and the synced span, then the details that join them, last

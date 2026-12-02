@@ -13,7 +13,7 @@ import { rememberList } from './listMemory';
 import { pageFor } from './pages';
 import { PAGES } from './pages/index';
 import { controlKeyLabel } from './keySheet';
-import { driveListKey } from './listHandle';
+import { driveListKey, driveNeighbourKey } from './listHandle';
 import { closeDetailRoute, escapeTarget, go, keyAction, parse } from './router';
 import type { Session } from './session';
 import { unitSystem } from './settings';
@@ -27,7 +27,7 @@ import { documentTitle } from './shell/documentTitle';
 import { KeysPane } from './shell/KeysPane';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
-import { LinkBanner, PairPane, UnsupportedPane, UpdatePane } from './shell/StatePanes';
+import { LinkBanner, PairPane, PhoneUpdateBanner, UnsupportedPane, UpdatePane } from './shell/StatePanes';
 import { TopBar } from './shell/TopBar';
 import { ShellFrame } from './ui';
 import { useTranslation } from 'react-i18next';
@@ -147,7 +147,11 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         if (next) go(next);
       } else if (action.do === 'help') {
         setKeysOpen((open) => !open);
-      } else if (!event.defaultPrevented && driveListKey(action, event.target as HTMLElement)) {
+      } else if (
+        !event.defaultPrevented &&
+        (driveNeighbourKey(event.key, action, event.target as HTMLElement) ||
+          driveListKey(action, event.target as HTMLElement))
+      ) {
         event.preventDefault();
       }
     }
@@ -240,6 +244,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
           session={session}
           state={state}
           failed={snapshot.failed}
+          phoneLacks={snapshot.missingMethod !== null}
           since={snapshot.connectedSince}
           page={page}
           name={name}
@@ -270,6 +275,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
           </p>
         ) : null}
         {state.name === 'update' && <UpdatePane onRetry={session.retry} />}
+        {connected && snapshot.missingMethod !== null ? <PhoneUpdateBanner /> : null}
         {Page ? (
           <div
             className="page-body"

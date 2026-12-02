@@ -192,6 +192,11 @@ const SHEETS: Record<
     input: {},
     dismiss: 'close',
   },
+  'sheets/export': {
+    load: () => require('@/app/sheets/export').default,
+    input: { subject: 'route', id: 'grp-heath', sport: 'Ride' },
+    dismiss: 'close',
+  },
 };
 
 async function openRoute(route: string) {

@@ -726,7 +726,8 @@
     "keyLabel": "个人密钥",
     "connect": "连接",
     "disconnect": "断开",
-    "disconnectHint": "断开会从此设备移除密钥。已获取的骑行会保留。",
+    "disconnectConfirmTitle": "断开 Garmin？",
+    "disconnectConfirmMessage": "此设备上的密钥会被移除，要重新连接需要新建一个密钥。已获取的骑行会保留。",
     "statusConnected": "已连接",
     "statusConnectedAs": "已连接:{{name}}",
     "accountFallback": "你的 Garmin 账户",
@@ -819,7 +820,8 @@
     "saveToDevice": "保存到设备",
     "shareFailedTitle": "未分享",
     "shareFailed": "无法打开分享菜单。请重试。",
-    "shareUnavailable": "此设备无法分享文件。"
+    "shareUnavailable": "此设备无法分享文件。",
+    "title": "导出"
   },
   "feed": {
     "remote": {
@@ -1457,7 +1459,8 @@
     "underPointFilterAll": "全部",
     "underPointOpenRoute": "打开路线{{name}}",
     "underPointOpenSection": "打开路段{{name}}",
-    "whatIsHere": "此点下方"
+    "whatIsHere": "此点下方",
+    "closeCalendarCard": "关闭日历"
   },
   "metrics": {
     "activityCount": "活动",
@@ -2103,7 +2106,8 @@
     "estimated": "估算",
     "estimatedValue": "{{value}}，估算",
     "legendEstimated": "估算用时",
-    "methodEstimated": "{{method}} 在路段内开始或结束、靠近关卡的通过，会以其自身速度计时到该关卡。当预测距离为10米或以上时标记为估计。只有在该方向上没有实际计时的通过时，估计值才会保持纪录。"
+    "methodEstimated": "{{method}} 在路段内开始或结束、靠近关卡的通过，会以其自身速度计时到该关卡。当预测距离为10米或以上时标记为估计。只有在该方向上没有实际计时的通过时，估计值才会保持纪录。",
+    "calendarLink": "日历"
   },
   "thresholds": {
     "title": "阈值与个人资料",
@@ -3549,7 +3553,8 @@
       "connecting": "正在连接",
       "connected": "已连接到你的手机",
       "update": "请更新手机上的 Veloq",
-      "unsupported": "不受支持"
+      "unsupported": "不受支持",
+      "phoneNeedsUpdate": "手机需要更新"
     },
     "unsupported": "此浏览器无法与手机关联。请使用最新版 Chrome、Edge 或 Firefox。",
     "notice": {
@@ -3566,6 +3571,7 @@
       "map": "地图",
       "settings": "设置"
     },
+    "newTab": "(在新标签页中打开)",
     "railLabel": "屏幕",
     "nav": {
       "training": "训练",
@@ -3609,7 +3615,9 @@
     },
     "update": {
       "heading": "请更新手机上的 Veloq",
-      "body": "此页面与手机上的 Veloq 所用的链接版本不一致。请更新手机上的 Veloq，然后重新打开此页面。"
+      "body": "此页面与手机上的 Veloq 所用的链接版本不一致。请更新手机上的 Veloq，然后重新打开此页面。",
+      "banner": "此页面的部分内容需要手机上更新版本的 Veloq。请更新后重新打开此页面。",
+      "dismiss": "关闭"
     },
     "keys": {
       "heading": "键盘快捷键",
@@ -3904,7 +3912,7 @@
       "colMuscle": "肌肉",
       "colWeightedSets": "加权组数",
       "colReps": "次数",
-      "colVolume": "总量 (kg)",
+      "colVolume": "总量 ({{unit}})",
       "colExercises": "动作",
       "colWeekOf": "周起始",
       "colSessions": "训练次数",
@@ -4369,7 +4377,24 @@
       "loading": "正在从手机读取",
       "timeout": "手机没有响应",
       "failed": "手机无法读取此内容",
-      "retry": "重试"
+      "retry": "重试",
+      "failedSubject": "无法读取{{subject}}",
+      "unsupported": "需要手机上更新版本的 Veloq",
+      "subject": {
+        "fitness": "体能",
+        "activity": "活动",
+        "library": "资料库",
+        "insights": "洞察",
+        "routes": "路线",
+        "section": "路段",
+        "recording": "记录",
+        "exercise": "训练动作",
+        "settings": "设置",
+        "map": "地图",
+        "thresholds": "阈值",
+        "detection": "检测",
+        "preview": "预览"
+      }
     },
     "palette": {
       "title": "搜索",
@@ -4539,6 +4564,8 @@
       "replace": "替换",
       "saved": "已保存的训练",
       "noneSaved": "没有已保存的训练",
+      "missingName": "请为训练命名。",
+      "missingExercises": "请至少添加一个动作。",
       "failed": "手机没有响应",
       "delete": "删除",
       "deleted_one": "已删除的训练：{{count}}",
@@ -4551,7 +4578,7 @@
       "empty": "从列表中添加动作",
       "unnamedExercise": "动作",
       "reps": "次数",
-      "kg": "重量 (kg)",
+      "weight": "重量 ({{unit}})",
       "secs": "时长 (秒)",
       "removeSet": "删除组",
       "removeSetOf": "删除{{exercise}}的第{{set}}组",
@@ -4575,7 +4602,6 @@
     "live": {
       "open": "查看实时训练",
       "heading": "实时训练",
-      "failed": "手机没有响应",
       "none": "当前没有正在记录的力量训练",
       "noneDetail": "力量训练在手机上开始，记录的组会显示在这里。",
       "now": "当前",
@@ -4589,6 +4615,7 @@
       "previous": "之前：已完成 {{done}}/{{of}} 组",
       "next": "之后：已完成 {{done}}/{{of}} 组",
       "all": "训练",
+      "volumeByExercise": "各动作总量",
       "exercise": "动作",
       "set": "组",
       "divider": "调整训练表格大小",

@@ -147,6 +147,30 @@ describe('applyEdit', () => {
     });
   });
 
+  it('sends many accepts as one write whose undo takes back the sections the phone accepted', async () => {
+    const calls: [string, unknown, unknown][] = [];
+    await applyEdit(
+      async (method, params, options) => {
+        calls.push([method, params, options]);
+        return { ok: true };
+      },
+      { kind: 'acceptMany', ids: ['s1', 's2', 's3'] }
+    );
+    expect(calls).toHaveLength(1);
+    const [method, params, options] = calls[0] as [
+      string,
+      object,
+      { notice: string; undo: (params: object, result: object) => unknown },
+    ];
+    expect(method).toBe('section.acceptMany');
+    expect(params).toEqual({ ids: ['s1', 's2', 's3'] });
+    expect(options.notice).toBe('connectPage.undo.accepted');
+    expect(options.undo(params, { ok: true, ids: ['s1', 's3'] })).toEqual({
+      method: 'section.unaccept',
+      params: { ids: ['s1', 's3'] },
+    });
+  });
+
   it('names the reads a heatmap edit changes', async () => {
     const calls: unknown[][] = [];
     await applyEdit(

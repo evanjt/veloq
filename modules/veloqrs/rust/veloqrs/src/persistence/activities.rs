@@ -243,6 +243,15 @@ pub fn elevation_source_of(points: &[GpsPoint], series: ElevationSeries) -> u8 {
     }
 }
 
+/// The activities either side of one in the feed's order.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ActivityNeighbours {
+    /// The row above it in the feed, listed before it.
+    pub newer: Option<String>,
+    /// The row below it in the feed, listed after it.
+    pub older: Option<String>,
+}
+
 /// How many stored tracks sit in each elevation provenance state.
 ///
 /// The question the rest of the system asks is whether the library is
@@ -799,7 +808,7 @@ pub(crate) fn activity_record(key: &str, raw: &str) -> Option<crate::FfiActivity
 /// connection.
 pub(crate) mod pooled {
     use super::{
-        Bounds, CENSUS_ROW_OWED, CENSUS_TRACK_SETTLED_OUT, CENSUS_TRACK_STORED,
+        ActivityNeighbours, Bounds, CENSUS_ROW_OWED, CENSUS_TRACK_SETTLED_OUT, CENSUS_TRACK_STORED,
         CENSUS_TRACK_UNAVAILABLE, LibraryCoverage, RangeCoverage, RouteSignature, SqlResult,
         signature_from_parts,
     };
@@ -1391,6 +1400,39 @@ pub(crate) mod pooled {
     ) -> SqlResult<Option<crate::FfiActivityRecord>> {
         Ok(activity_body(conn, activity_id)?
             .and_then(|raw| super::activity_record(activity_id, &raw)))
+    }
+
+    /// The activities either side of one in the feed's own order, which is
+    /// newest first with a tie on the date broken by the key, largest first.
+    /// Both are `None` for a key the library does not hold.
+    pub(crate) fn activity_neighbours(
+        conn: &Connection,
+        activity_id: &str,
+    ) -> SqlResult<ActivityNeighbours> {
+        let held: Option<i64> = conn
+            .query_row(
+                "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                params![activity_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(date) = held else {
+            return Ok(ActivityNeighbours::default());
+        };
+        let beyond = |comparison: &str, direction: &str| -> SqlResult<Option<String>> {
+            conn.prepare_cached(&format!(
+                "SELECT activity_id FROM activity_bodies
+                 WHERE (date, activity_id) {comparison} (?1, ?2)
+                 ORDER BY date {direction}, activity_id {direction}
+                 LIMIT 1"
+            ))?
+            .query_row(params![date, activity_id], |row| row.get(0))
+            .optional()
+        };
+        Ok(ActivityNeighbours {
+            newer: beyond(">", "ASC")?,
+            older: beyond("<", "DESC")?,
+        })
     }
 
     /// The stored body under `activity_id`, `None` when there is none and an
@@ -5904,6 +5946,10 @@ mod given_up_tracks_tests;
 #[cfg(test)]
 #[path = "tests/feed_cards.rs"]
 mod feed_cards_tests;
+
+#[cfg(test)]
+#[path = "tests/activity_neighbours.rs"]
+mod activity_neighbours_tests;
 
 #[cfg(test)]
 mod tests {

@@ -90,6 +90,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
 
   const live = answer?.session ?? null;
   const focus = answer?.focus ?? null;
+  const symbol = answer?.weightSymbol ?? '';
   const left = restRemaining(focus, now);
   const current = focus?.current ?? null;
   const here =
@@ -149,7 +150,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
         label={
           field === 'reps'
             ? t('connectPage.workouts.reps')
-            : t('connectPage.live.weight', { unit: live?.weightUnit ?? '' })
+            : t('connectPage.live.weight', { unit: symbol })
         }
         inputMode="decimal"
         defaultValue={shown}
@@ -181,7 +182,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     },
     {
       key: 'weight',
-      header: t('connectPage.live.weight', { unit: live?.weightUnit ?? '' }),
+      header: t('connectPage.live.weight', { unit: symbol }),
       numeric: true,
       cell: (row) => cell(row, 'weight'),
     },
@@ -200,22 +201,21 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     },
   ];
 
-  // What each exercise has moved so far: the weight of its finished sets times their reps.
-  const volumes = (live?.exercises ?? []).map((exercise) => ({
+  // What each exercise has moved so far, as the engine sums it over the finished sets.
+  const volumes = (live?.exercises ?? []).map((exercise, at) => ({
     name: exercise.displayName,
-    kg: exercise.sets
-      .filter((set) => set.done)
-      .reduce((sum, set) => sum + (set.weightKg ?? 0) * (set.reps ?? 0), 0),
+    volume: answer?.exerciseVolumes[at] ?? 0,
   }));
   const liveExercise = here && live ? live.exercises[here.exercise] : null;
 
   return (
     <section id="live">
-      {failed && liveRead.error?.kind === 'unsupported' ? (
-        <ReadNotice error={liveRead.error} />
-      ) : null}
-      {failed && liveRead.error?.kind !== 'unsupported' ? (
-        <ErrorState title={t('connectPage.live.failed')} />
+      {failed && liveRead.error ? (
+        <ReadNotice
+          error={liveRead.error}
+          subject={t('connectPage.live.heading')}
+          onRetry={liveRead.retry}
+        />
       ) : null}
       {!answer && !failed && liveRead.loading ? (
         <Skeleton lines={6} label={t('connectPage.read.loading')} />
@@ -268,7 +268,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
                       })}
                     </p>
                     <p id="live-values">
-                      {current.reps ?? '–'} × {current.displayWeight ?? '–'} {current.weightUnit}
+                      {current.reps ?? '–'} × {current.displayWeight ?? '–'} {symbol}
                     </p>
                     <Button
                       id="live-tick"
@@ -329,22 +329,22 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
               </Card>
             }
           />
-          <Card label={t('connectPage.live.all')}>
-            <CardHeader title={t('connectPage.live.all')} />
+          <Card label={t('connectPage.live.volumeByExercise')}>
+            <CardHeader title={t('connectPage.live.volumeByExercise')} />
             <div id="live-chart">
               <Chart
                 kind="bar"
                 categories={volumes.map((entry) => entry.name)}
                 series={[
                   {
-                    name: t('connectPage.strength.colVolume'),
+                    name: t('connectPage.strength.colVolume', { unit: symbol }),
                     colour: 'var(--colour-chart-series)',
-                    values: volumes.map((entry) => entry.kg),
+                    values: volumes.map((entry) => entry.volume),
                   },
                 ]}
-                format={(value) => `${Math.round(value)} kg`}
-                yTitle="kg"
-                label={t('connectPage.live.all')}
+                format={(value) => `${Math.round(value)} ${symbol}`}
+                yTitle={symbol}
+                label={t('connectPage.live.volumeByExercise')}
                 empty={t('connectPage.live.none')}
                 none="–"
               />

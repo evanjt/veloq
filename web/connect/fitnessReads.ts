@@ -7,10 +7,10 @@ import { useMemo } from 'react';
 
 import { bestEffortsAsk, rangeAsks, screenAsk, settledNow } from './fitness';
 import type { ReadState } from './query';
-import { useReads } from './useRead';
+import { useQueries, useReads } from './useRead';
 
 /** The panels by slot: `wellness`, `loads`, `zones`, `powerCurve`, `paceCurve`, `screen`, `bestEfforts`. */
-export type Panels = Readonly<Record<string, ReadState<unknown>>>;
+export type Panels = Readonly<Record<string, ReadState<unknown> & { retry: () => void }>>;
 
 export function useFitness(range: number, sport: string, bestEffortDays: number): Panels {
   const now = useMemo(() => settledNow(), []);
@@ -18,9 +18,19 @@ export function useFitness(range: number, sport: string, bestEffortDays: number)
     () => [...rangeAsks(range, now, sport), screenAsk(now), bestEffortsAsk(bestEffortDays)],
     [range, sport, bestEffortDays, now]
   );
+  const client = useQueries();
   const states = useReads(asks.map((ask) => ({ method: ask.method, args: ask.params })));
   return useMemo(
-    () => Object.fromEntries(asks.map((ask, at) => [ask.slot, states[at] as ReadState<unknown>])),
-    [asks, states]
+    () =>
+      Object.fromEntries(
+        asks.map((ask, at) => [
+          ask.slot,
+          {
+            ...(states[at] as ReadState<unknown>),
+            retry: () => client.retry(ask.method, ask.params),
+          },
+        ])
+      ),
+    [asks, states, client]
   );
 }

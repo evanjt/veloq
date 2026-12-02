@@ -514,6 +514,88 @@ describeWithChromium('the connect page in a headless Chromium', () => {
   );
 
   it(
+    'fits the activity page to 1440 by 900, the side column unscrolled, the tab strip above the fold and the map in view after a 1000 px scroll',
+    async () => {
+      const ride = ACTIVITIES.find((a) => a.sport.gps) as DemoActivity;
+      const fit = await visit(await phoneScript('demo'), undefined, { width: 1440, height: 900 });
+      await fit.until(CONNECTED);
+      await fit.evaluate(`location.hash = '#/activity/${ride.id}'`);
+      await fit.until(
+        `document.querySelector('#activity-map') !== null && document.querySelector('#activity-main [role=tablist]') !== null`
+      );
+      const read = `(() => {
+        const side = document.querySelector('#activity-side');
+        const tabs = document.querySelector('#activity-main [role=tablist]');
+        const map = document.querySelector('#activity-map').getBoundingClientRect();
+        return {
+          sideScrolls: side.scrollHeight > side.clientHeight,
+          tabsTop: tabs.getBoundingClientRect().top,
+          mapTop: map.top,
+          mapBottom: map.bottom,
+          height: window.innerHeight,
+        };
+      })()`;
+      type Fit = {
+        sideScrolls: boolean;
+        tabsTop: number;
+        mapTop: number;
+        mapBottom: number;
+        height: number;
+      };
+      const first = await fit.evaluate<Fit>(read);
+      expect(first.sideScrolls).toBe(false);
+      expect(first.tabsTop).toBeLessThan(900);
+
+      await fit.evaluate(`(() => {
+        let el = document.querySelector('#activity-columns');
+        while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
+        (el ?? document.scrollingElement).scrollTop = 1000;
+      })()`);
+      const scrolled = await fit.evaluate<Fit>(read);
+      expect(scrolled.mapTop).toBeGreaterThanOrEqual(0);
+      expect(scrolled.mapBottom).toBeLessThanOrEqual(scrolled.height);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'steps from an activity to the next older and newer in the feed by link and by j and k',
+    async () => {
+      const feedOrder = [...ACTIVITIES].reverse();
+      const [newer, middle, older] = feedOrder.slice(10, 13) as DemoActivity[];
+      const connect = await visit(await phoneScript('demo'));
+      await connect.until(CONNECTED);
+      await connect.evaluate(`location.hash = '#/activity/${middle.id}'`);
+      await connect.until(`${text('#topbar h1')} === ${JSON.stringify(middle.name)}`);
+      const hrefs = `[...document.querySelectorAll('#activity-header [data-kit=detail-steps] a')].map((a) => a.getAttribute('href'))`;
+      await connect.until(`${hrefs}.length === 2`);
+      expect(
+        await connect.evaluate<string[]>(
+          `[...document.querySelectorAll('#activity-header [data-kit=detail-steps] a')].map((a) => a.textContent)`
+        )
+      ).toEqual(['Older', 'Newer']);
+      expect(await connect.evaluate<string[]>(hrefs)).toEqual([
+        `#/activity/${encodeURIComponent(older.id)}`,
+        `#/activity/${encodeURIComponent(newer.id)}`,
+      ]);
+
+      const press = (key: string) =>
+        connect.evaluate(
+          `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }))`
+        );
+      await press('j');
+      await connect.until(
+        `location.hash === ${JSON.stringify(`#/activity/${encodeURIComponent(older.id)}`)}`
+      );
+      await press('k');
+      await connect.until(
+        `location.hash === ${JSON.stringify(`#/activity/${encodeURIComponent(middle.id)}`)}`
+      );
+    },
+    TIMEOUT_MS
+  );
+
+  it(
     'opens an activity with no track with the empty state in the map’s place and the figures beside the header',
     async () => {
       const swim = ACTIVITIES.find(

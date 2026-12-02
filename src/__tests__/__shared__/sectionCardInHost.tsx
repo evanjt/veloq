@@ -2,13 +2,15 @@
  * The section's card as its sheet screen renders it, inside a host whose entry is open while it
  * is mounted and whose header options are handed to `onHeaderOptions`, for a suite that renders
  * the card without the navigators. With `inSheet`, the card sits in the host's sheet screen, the
- * fill and Android's drawn handle around it, which needs `useNavigation` from `expo-router`.
+ * fill and Android's drawn handle around it, which needs `useNavigation` from `expo-router`. With `opensCards`, the card sits in a stack that
+ * opens every kind, so a row that opens a subject pushes it onto the host's entry.
  */
 import React, { useMemo } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 
 import { SectionDetailCard } from '@/features/routes/screens/SectionDetailCard';
 import {
+  MapSheetCardContext,
   MapSheetHostContext,
   MapSheetHostSheet,
   useMapSheetHostEntry,
@@ -17,7 +19,7 @@ import {
 
 export function sectionCardInHost(
   onHeaderOptions: (options: object) => void = () => {},
-  { inSheet = false }: { inSheet?: boolean } = {}
+  { inSheet = false, opensCards = false }: { inSheet?: boolean; opensCards?: boolean } = {}
 ) {
   return function SectionCardInHost() {
     const { id, activityId, origin } = useLocalSearchParams<{
@@ -36,15 +38,20 @@ export function sectionCardInHost(
       }),
       [id, key]
     );
+    const cardValue = useMemo(
+      () => ({ hostKey: key, index: 0, onTop: true, opens: () => opensCards }),
+      [key]
+    );
+    const card = opensCards ? (
+      <MapSheetCardContext.Provider value={cardValue}>
+        <SectionDetailCard id={id} activityId={activityId} origin={origin} />
+      </MapSheetCardContext.Provider>
+    ) : (
+      <SectionDetailCard id={id} activityId={activityId} origin={origin} />
+    );
     return (
       <MapSheetHostContext.Provider value={host}>
-        {inSheet ? (
-          <MapSheetHostSheet>
-            <SectionDetailCard id={id} activityId={activityId} origin={origin} />
-          </MapSheetHostSheet>
-        ) : (
-          <SectionDetailCard id={id} activityId={activityId} origin={origin} />
-        )}
+        {inSheet ? <MapSheetHostSheet>{card}</MapSheetHostSheet> : card}
       </MapSheetHostContext.Provider>
     );
   };

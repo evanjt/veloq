@@ -13,14 +13,15 @@ import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 
 const exercise = (category: number, name: string, sessions: [number, string, number][]) => ({
+  weightSymbol: 'kg',
   exerciseCategory: category,
   exerciseName: name,
   sessions: sessions.map(([date, activityId, oneRep]) => ({
     activityId,
     activityName: `Session ${activityId}`,
     date,
-    bestSet: { weightKg: oneRep - 10, repetitions: 5 },
-    estimatedOneRepMaxKg: oneRep,
+    bestSet: { weight: oneRep - 10, repetitions: 5 },
+    estimatedOneRepMax: oneRep,
   })),
   records: {},
 });

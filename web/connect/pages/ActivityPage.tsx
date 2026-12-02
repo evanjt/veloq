@@ -4,7 +4,7 @@
 // page holds what it is given and asks nothing.
 
 import type { ParseKeys } from 'i18next';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -14,7 +14,7 @@ import {
   DataTable,
   DetailHeader,
   GridCell,
-  LinkButton,
+  ExternalLink,
   ManagePanel,
   PageGrid,
   SegmentedControl,
@@ -51,7 +51,7 @@ import { elapsed, unitSystemNow } from '../format';
 import type { Detail } from '../feedReads';
 import type { QueryClient, ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
-import { useQueries, useRead, useReads } from '../useRead';
+import { useQueries, useRead, useReads, useRetryFailed } from '../useRead';
 import { useEdit } from '../useEdit';
 import { usePageActionsRegistered } from '../paletteActions';
 import { usePageName } from '../shell/pageName';
@@ -61,7 +61,9 @@ import { CreateSectionPanel } from './CreateSection';
 import { numberSections, type TrackColour } from '../map/activityLayers';
 import { CompareFigures, useCompareReads } from '../CompareFigures';
 import { compareSet, lastAttemptIds, readIds, writeIds, type Compared } from '../compare';
-import { go, queryValue, withQuery, type Route } from '../router';
+import { registerNeighbours } from '../listHandle';
+import { registerShortcuts } from '../shortcuts';
+import { go, queryValue, withQuery, write, type Route } from '../router';
 import { attemptsAsk, type RouteAttempts } from '../routesDetail';
 
 /** A row in the right column that opens another page. */
@@ -187,6 +189,42 @@ function colourChoicesOf(
   return choices;
 }
 
+/** The activities listed either side of one, none at an end of the feed. */
+type FeedNeighbours = Methods['activity.neighbours']['result'];
+
+const activityHref = (id: string | null) =>
+  id === null ? null : write({ screen: 'activity', id, query: [] });
+
+/**
+ * Wires `j` and `k` to the older and newer activity while the page is mounted, and lists them on
+ * the keys sheet.
+ */
+function useStepKeys(neighbours: FeedNeighbours | undefined) {
+  const held = useRef(neighbours);
+  useEffect(() => {
+    held.current = neighbours;
+  });
+  useEffect(() => {
+    const open = (id: string | null | undefined) => {
+      if (!id) return false;
+      go({ screen: 'activity', id, query: [] });
+      return true;
+    };
+    const off = registerNeighbours({
+      older: () => open(held.current?.older),
+      newer: () => open(held.current?.newer),
+    });
+    const offKeys = registerShortcuts([
+      { keys: ['j'], label: 'connectPage.keys.older', group: 'page' },
+      { keys: ['k'], label: 'connectPage.keys.newer', group: 'page' },
+    ]);
+    return () => {
+      off();
+      offKeys();
+    };
+  }, []);
+}
+
 export function ActivityPage(props: {
   id: string;
   /** The activity as the engine stores it, read for this id whether or not the feed lists it. */
@@ -195,6 +233,8 @@ export function ActivityPage(props: {
   /** The engine's whole detail for the activity; the header, the figures and the map's presence read it. */
   detailData?: DetailData | undefined;
   data: ChartData | null;
+  /** The activities either side of this one in the feed; undefined until the engine has answered. */
+  neighbours?: FeedNeighbours | undefined;
   facts?: Facts;
   /** Told the samples a brush on the charts covers, or null when the zoom is reset. */
   onRange?: (range: IndexRange | null) => void;
@@ -209,7 +249,7 @@ export function ActivityPage(props: {
   /** Changes when the library does, so the map names its track by a new url. */
   revision?: number;
   /** How the series read stands, so the charts say why they are empty. */
-  series?: { loading: boolean; error: ReadError | null };
+  series?: { loading: boolean; error: ReadError | null; retry: () => void };
 }) {
   const { record, detail, detailData } = props;
   const data = useMemo(
@@ -218,6 +258,7 @@ export function ActivityPage(props: {
   );
   const { t } = useTranslation();
   usePageName(record?.name);
+  useStepKeys(props.neighbours);
   const [position, setPosition] = useState<Position | null>(null);
   // A pointer over the track knows the sample and not its time or distance; the
   // streams do, so the crosshair reads the same from either side.
@@ -300,6 +341,7 @@ export function ActivityPage(props: {
         record={record}
         detailData={detailData}
         data={data}
+        neighbours={props.neighbours}
         queries={props.queries}
         onCompareLast={compareLast}
         createSectionReason={creating ? undefined : t('connectPage.activity.createNeedsTrack')}
@@ -434,7 +476,13 @@ function ActivityCompare(props: { set: readonly Compared[]; onClose: () => void 
       <Button size="sm" onClick={props.onClose}>
         {t('connectPage.activity.compareClose')}
       </Button>
-      {reads.error ? <ReadNotice error={reads.error} /> : null}
+      {reads.error ? (
+        <ReadNotice
+          error={reads.error}
+          subject={t('connectPage.read.subject.activity')}
+          onRetry={reads.retry}
+        />
+      ) : null}
       <CompareFigures set={props.set} reads={reads} />
     </section>
   );
@@ -446,6 +494,7 @@ function ActivityHeader(props: {
   record: FfiActivityRecord | null | undefined;
   detailData: DetailData | undefined;
   data: ChartData | null;
+  neighbours: FeedNeighbours | undefined;
   queries: QueryClient | undefined;
   /** Opens the section cutter; null when the ride cannot be cut or it is open. */
   onCreateSection: (() => void) | null;
@@ -500,13 +549,44 @@ function ActivityHeader(props: {
       metaId="activity-when"
       glyph={<SportGlyph family={mark.family} label={record?.sportType} />}
       meta={[whenOf(record?.startDateLocal), record?.sportType].filter(Boolean).join(' · ')}
-      note={provenance ? t(PROVENANCE_KEYS[provenance]) : undefined}
+      note={
+        provenance || intervalsId ? (
+          <>
+            {provenance ? t(PROVENANCE_KEYS[provenance]) : null}
+            {provenance && intervalsId ? ' · ' : null}
+            {intervalsId ? (
+              <ExternalLink
+                href={`https://intervals.icu/activities/${encodeURIComponent(intervalsId)}`}
+              >
+                {t('connectPage.activity.openOnIntervals')}
+              </ExternalLink>
+            ) : null}
+          </>
+        ) : undefined
+      }
       notice={
         queries && detailData?.hasGpsTrack === false
           ? { id: 'activity-no-track', text: t('connectPage.activity.noTrack') }
           : undefined
       }
       actionsLabel={t('connectPage.activity.actions')}
+      {...(props.neighbours
+        ? {
+            steps: {
+              label: t('connectPage.activity.steps'),
+              older: {
+                text: t('connectPage.activity.older'),
+                href: activityHref(props.neighbours.older),
+                hint: t('connectPage.activity.noOlder'),
+              },
+              newer: {
+                text: t('connectPage.activity.newer'),
+                href: activityHref(props.neighbours.newer),
+                hint: t('connectPage.activity.noNewer'),
+              },
+            },
+          }
+        : {})}
       primary={[
         queries && detailData?.hasGpsTrack ? (
           <Button
@@ -517,14 +597,6 @@ function ActivityHeader(props: {
           >
             {t('connectPage.activity.createSection')}
           </Button>
-        ) : null,
-        intervalsId ? (
-          <LinkButton
-            size="sm"
-            href={`https://intervals.icu/activities/${encodeURIComponent(intervalsId)}`}
-          >
-            {t('connectPage.activity.openOnIntervals')}
-          </LinkButton>
         ) : null,
       ]}
       menu={{
@@ -1238,22 +1310,32 @@ export function ManageActivity(props: { id: string; onClose: () => void }) {
 const EMPTY_ROUTE: Route = { screen: 'activity', id: null, query: [] };
 
 export function ActivityRoute({ snapshot, route }: PageProps) {
+  const { t } = useTranslation();
   const id = route.id as string;
   const queries = useQueries();
-  const [streams, laps, data, record] = useReads([
+  const asks = [
     { method: 'activity.streams', args: { id, types: DETAIL_STREAM_TYPES } },
     { method: 'activity.intervals', args: { id } },
     { method: 'activity.detail', args: { id } },
     { method: 'activity.record', args: { id } },
-  ]);
+  ];
+  const [streams, laps, data, record] = useReads(asks);
+  const retryStreams = useRetryFailed(asks.slice(0, 1), [streams]);
   const summary = useRead('activity.summary', { id });
   const sets = useRead('activity.exerciseSets', { id });
+  const neighbours = useRead('activity.neighbours', { id });
   const recorded = (record?.data as Methods['activity.record']['result'] | undefined)?.record;
   usePageName(recorded?.name);
   const missing = [streams, laps, data, record, summary].map((read) => read?.error);
   const absent = missing.find((error) => error?.kind === 'unsupported');
   if (absent && missing.every((error) => error?.kind === 'unsupported')) {
-    return <ReadNotice error={absent} />;
+    return (
+      <ReadNotice
+        error={absent}
+        subject={t('connectPage.read.subject.activity')}
+        onRetry={retryStreams}
+      />
+    );
   }
   return (
     <ActivityPage
@@ -1271,11 +1353,13 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
         unitSystemNow() === 'imperial'
       )}
       exercises={sets.data}
+      neighbours={neighbours.data}
       queries={queries}
       revision={snapshot.libraryChanges}
       series={{
         loading: streams?.loading ?? false,
         error: streams?.error ?? null,
+        retry: retryStreams,
       }}
     />
   );

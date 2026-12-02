@@ -10,7 +10,6 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { PaperProvider } from 'react-native-paper';
 import { router } from 'expo-router';
@@ -19,18 +18,21 @@ import { EfficiencyDirection, FfiOffScale } from 'veloqrs';
 import type { FfiCalendarSummary, FfiSectionChartPoint, FfiSectionPerformanceData } from 'veloqrs';
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
+import {
+  RouteCalendarCard,
+  SectionCalendarCard,
+} from '@/features/routes/screens/DetailCalendarCard';
 
 import { fixtures } from '@/data/demo/fixtures';
 import { getRouteCoordinates } from '@/shared/demo/routes/routes';
-import { Button, paint } from '@/shared/ui/Button';
-import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { useMapSheetStops } from '@/shared/app/mapSheetStop';
+import { useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { useDebugStore } from '@/features/settings/light';
 
 const DEMO_ROUTE = 'route-valais-ride-2';
 
-const RouteDetailScreen = routeCardInHost();
-const SectionDetailScreen = sectionCardInHost();
+const RouteDetailScreen = routeCardInHost(undefined, { opensCards: true });
+const SectionDetailScreen = sectionCardInHost(undefined, { opensCards: true });
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -454,20 +456,8 @@ const SHARED: SharedElement[] = [
     section: 'section-card-date-line',
     route: 'route-card-date-line',
   },
-  {
-    element: 'efficiency card',
-    section: 'section-efficiency-card',
-    route: 'section-efficiency-card',
-  },
-  {
-    element: 'correlation card',
-    section: 'section-correlation-card',
-    route: 'section-correlation-card',
-  },
-  { element: 'calendar', section: 'section-calendar', route: 'section-calendar' },
-  { element: 'GPX export', section: 'section-export-gpx', route: 'route-export-gpx' },
-  { element: 'FIT export', section: 'section-export-fit', route: 'route-export-fit' },
-  { element: 'data range footer', section: 'data-range-footer', route: 'data-range-footer' },
+  { element: 'calendar link', section: 'section-open-calendar', route: 'route-open-calendar' },
+  { element: 'export link', section: 'section-open-export', route: 'route-open-export' },
 ];
 
 interface SectionOnlyElement {
@@ -527,6 +517,31 @@ describe('the section page and the route page over one demo route', () => {
     expect(sectionSpan).toMatch(/–/);
   });
 
+  it.each([
+    ['section', SECTION_ID, SectionCalendarCard],
+    ['route', GROUP_ID, RouteCalendarCard],
+  ] as const)(
+    'carries the calendar, the experimental cards and the data range on the %s calendar card',
+    async (_page, id, Card) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = await render(
+        <QueryClientProvider client={client}>
+          <Card id={id} />
+        </QueryClientProvider>
+      );
+      await act(async () => {});
+
+      for (const testID of [
+        'section-calendar',
+        'section-efficiency-card',
+        'section-correlation-card',
+        'data-range-footer',
+      ]) {
+        expect(view.getByTestId(testID)).toBeTruthy();
+      }
+    }
+  );
+
   it('draws no Summary card on either page', async () => {
     const sectionPage = await openPage('section');
     expect(sectionPage.queryByTestId('section-summary')).toBeNull();
@@ -544,41 +559,70 @@ describe('the section page and the route page over one demo route', () => {
     expect(routePage.queryByTestId(route)).not.toBeNull();
   });
 
-  vaultIt(
-    'draws the GPX export as a share on both pages, since it opens the share sheet',
-    async () => {
-      const glyphs = (page: Awaited<ReturnType<typeof openPage>>, id: string) =>
-        page
-          .getByTestId(id)
-          .findAll((n) => n.type === ChromeIcon)
-          .map((n) => n.props.name);
-
-      const sectionPage = await openPage('section');
-      expect(glyphs(sectionPage, 'section-export-gpx')).toEqual(['share']);
-      await sectionPage.unmount();
-
-      const routePage = await openPage('route');
-      expect(glyphs(routePage, 'route-export-gpx')).toEqual(['share']);
+  vaultIt.each(['section', 'route'] as const)(
+    'moves the calendar, the experimental cards, the data range and both exports off the %s page',
+    async (page) => {
+      const view = await openPage(page);
+      for (const id of [
+        'section-calendar',
+        'section-calendar-header',
+        'section-efficiency-card',
+        'section-correlation-card',
+        'data-range-footer',
+        `${page}-export-gpx`,
+        `${page}-export-fit`,
+      ]) {
+        expect(view.queryByTestId(id)).toBeNull();
+      }
     }
   );
 
-  vaultIt('draws the GPX export as a secondary action with no shadow on both pages', async () => {
-    const expectSecondary = (page: Awaited<ReturnType<typeof openPage>>, id: string) => {
-      const exportButton = page.UNSAFE_getAllByType(Button).find((n) => n.props.testID === id)!;
-      expect(exportButton.props.variant).toBe('secondary');
-      const flat = StyleSheet.flatten(exportButton.props.style) ?? {};
-      expect(flat).not.toHaveProperty('elevation');
-      expect(flat).not.toHaveProperty('shadowOpacity');
-      expect(exportButton.findByType(ChromeIcon).props.color).toBe(paint('secondary', false).color);
-    };
+  vaultIt.each(['section', 'route'] as const)(
+    'lists the links under the chart in one group on the %s page',
+    async (page) => {
+      const view = await openPage(page);
+      const labels = ['calendar', ...(page === 'section' ? ['laps', 'history'] : []), 'export'].map(
+        (name) => `${page}-open-${name}`
+      );
+      labels.forEach((id) => expect(view.getByTestId(id)).toBeTruthy());
+      expect(view.getAllByTestId('row-divider')).toHaveLength(labels.length - 1);
+    }
+  );
 
-    const sectionPage = await openPage('section');
-    expectSecondary(sectionPage, 'section-export-gpx');
-    await sectionPage.unmount();
+  vaultIt.each([
+    ['section', 'calendar', 'section-calendar'],
+    ['section', 'laps', 'section-laps'],
+    ['section', 'history', 'section-history'],
+    ['route', 'calendar', 'route-calendar'],
+  ] as const)("pushes a card from the %s page's %s link", async (page, name, kind) => {
+    const view = await openPage(page);
 
-    const routePage = await openPage('route');
-    expectSecondary(routePage, 'route-export-gpx');
+    await fireEvent.press(view.getByTestId(`${page}-open-${name}`));
+
+    const pushed = Object.values(useMapSheetHosts.getState().hosts).flatMap((host) =>
+      host.cards.slice(1)
+    );
+    expect(pushed.map((card) => card.kind)).toEqual([kind]);
+    if (name !== 'history') {
+      expect(pushed[0]?.params).toMatchObject({
+        range: expect.any(String),
+        sport: expect.any(String),
+      });
+    }
   });
+
+  vaultIt.each(['section', 'route'] as const)(
+    "opens the export sheet from the %s page's export link",
+    async (page) => {
+      const view = await openPage(page);
+
+      await fireEvent.press(view.getByTestId(`${page}-open-export`));
+
+      expect(router.push).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: 'sheets/export' })
+      );
+    }
+  );
 
   vaultIt.each(SECTION_ONLY)(
     'finds the $element on the section page alone',

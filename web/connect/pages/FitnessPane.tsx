@@ -67,7 +67,7 @@ import {
   type Column,
 } from '../ui';
 import { plainNumber } from '../format';
-import { BEST_EFFORT_PERIODS, RANGES } from '../fitness';
+import { BEST_EFFORT_PERIODS, RANGES, widerRange } from '../fitness';
 import type { ReadState } from '../query';
 import type { Methods } from '../schema';
 import type { Panels } from '../fitnessReads';
@@ -167,21 +167,48 @@ const FORM_ZONE_COLOURS: Record<FormZone, string> = {
   transition: formZoneColour('transition'),
 };
 
-const COVERAGE_NOTES: Record<Wellness['coverage'], ParseKeys | null> = {
+const COVERAGE_NOTES: Record<Wellness['coverage'], [ParseKeys, ParseKeys] | null> = {
   loaded: null,
-  empty: 'connectPage.fitness.noWellness',
-  notFetched: 'connectPage.fitness.wellnessNotFetched',
+  empty: ['connectPage.fitness.noWellness', 'connectPage.fitness.noWellnessDetail'],
+  notFetched: [
+    'connectPage.fitness.wellnessNotFetched',
+    'connectPage.fitness.wellnessNotFetchedDetail',
+  ],
 };
 
 type Crosshair = { at: number | null; onAt: (index: number | null) => void };
 type PickDay = { onPickDay?: (date: string) => void };
+/** The next longer range and the choosing of it, unset when the longest is already chosen. */
+type Wider = { days: number; pick: () => void };
+type Widen = { wider?: Wider | undefined };
+
+/** An empty state that names its cause and, when a longer range exists, offers it. */
+function RangeEmpty({ title, detail, wider }: { title: string; detail: string } & Widen) {
+  const { t } = useTranslation();
+  return (
+    <EmptyState
+      title={title}
+      detail={detail}
+      {...(wider
+        ? {
+            action: (
+              <Button variant="secondary" onClick={wider.pick}>
+                {t('connectPage.fitness.widenRange', { count: wider.days })}
+              </Button>
+            ),
+          }
+        : {})}
+    />
+  );
+}
 
 export function WellnessPanel({
   data,
   at,
   onAt,
   onPickDay,
-}: { data: Wellness } & Crosshair & PickDay) {
+  wider,
+}: { data: Wellness } & Crosshair & PickDay & Widen) {
   const { t } = useTranslation();
   const bands = formZoneBands(data.formZoneEdges, -1000, 1000).map((band) => ({
     name: t(`formZones.${band.zone}`),
@@ -221,16 +248,24 @@ export function WellnessPanel({
         xTitle={t('connectPage.fitness.axisDate')}
         yTitle={t('connectPage.fitness.loadUnit')}
       />
-      {note ? <EmptyState title={t(note)} /> : null}
+      {note ? <RangeEmpty title={t(note[0])} detail={t(note[1])} wider={wider} /> : null}
     </>
   );
 }
 
 /** HRV, resting heart rate, sleep and weight as lanes over the same days as the fitness chart. */
-function WellnessLanes({ data, at, onAt }: { data: Wellness } & Crosshair) {
+function WellnessLanes({ data, at, onAt, wider }: { data: Wellness } & Crosshair & Widen) {
   const { t } = useTranslation();
   const lanes = wellnessLanes(data.days);
-  if (lanes.length === 0) return <EmptyState title={t('connectPage.fitness.noWellness')} />;
+  if (lanes.length === 0) {
+    return (
+      <RangeEmpty
+        title={t('connectPage.fitness.noWellness')}
+        detail={t('connectPage.fitness.noWellnessDetail')}
+        wider={wider}
+      />
+    );
+  }
   const dates = data.days.map((day) => day.date);
   const meta = {
     hrv: { name: t('connectPage.fitness.hrv'), unit: 'ms', colour: wellnessColour('hrv') },
@@ -341,7 +376,12 @@ export const clock = (seconds: number) =>
 
 function NotDownloaded() {
   const { t } = useTranslation();
-  return <EmptyState title={t('connectPage.fitness.curveMissing')} />;
+  return (
+    <EmptyState
+      title={t('connectPage.fitness.curveMissing')}
+      detail={t('connectPage.fitness.curveMissingDetail')}
+    />
+  );
 }
 
 function PowerCurvePanel({ data }: { data: PowerCurve }) {
@@ -570,10 +610,16 @@ export function ThresholdsPanel({ data }: { data: Screen }) {
 }
 
 /** The daily cycling eFTP the screen read carries, oldest first. */
-export function EftpPanel({ data }: { data: Screen }) {
+export function EftpPanel({ data, wider }: { data: Screen } & Widen) {
   const { t } = useTranslation();
   if (data.ftpTrendCoverage === 'notFetched') {
-    return <EmptyState title={t('connectPage.fitness.wellnessNotFetched')} />;
+    return (
+      <RangeEmpty
+        title={t('connectPage.fitness.wellnessNotFetched')}
+        detail={t('connectPage.fitness.wellnessNotFetchedDetail')}
+        wider={wider}
+      />
+    );
   }
   const history = data.ftpTrend.history;
   const days = data.ftpTrend.historyDays;
@@ -591,10 +637,18 @@ export function EftpPanel({ data }: { data: Screen }) {
 }
 
 /** The ride each span's aerobic decoupling was read from. */
-function DecouplingPanel({ data }: { data: Screen }) {
+function DecouplingPanel({ data, wider }: { data: Screen } & Widen) {
   const { t } = useTranslation();
   const rows = decouplingRows(data.decouplingSources);
-  if (rows.length === 0) return <EmptyState title={t('connectPage.fitness.noDecoupling')} />;
+  if (rows.length === 0) {
+    return (
+      <RangeEmpty
+        title={t('connectPage.fitness.noDecoupling')}
+        detail={t('connectPage.fitness.noDecouplingDetail')}
+        wider={wider}
+      />
+    );
+  }
   return (
     <dl>
       {rows.map((row) => (
@@ -646,11 +700,19 @@ export function Tiles({ data }: { data: Wellness }) {
 }
 
 /** The latest day's form with the zone it falls in, for the overview's right rail. */
-export function FormNow({ data }: { data: Wellness }) {
+export function FormNow({ data, wider }: { data: Wellness } & Widen) {
   const { t } = useTranslation();
   const at = data.form.findLastIndex((value) => value !== null);
   const zone = data.formZone[at] as FormZone | null | undefined;
-  if (at < 0 || !zone) return <EmptyState title={t('connectPage.fitness.noData')} />;
+  if (at < 0 || !zone) {
+    return (
+      <RangeEmpty
+        title={t('connectPage.fitness.noData')}
+        detail={t('connectPage.fitness.noDataDetail')}
+        wider={wider}
+      />
+    );
+  }
   return (
     <dl id="form-now">
       <dt>{t('connectPage.facts.form')}</dt>
@@ -722,8 +784,17 @@ function Slot<T>({
   return (
     <div id={`panel-${slot}${part ? `-${part}` : ''}`}>
       {held === undefined ? null : (
-        <ReadBoundary method={slot} resetKey={held.data}>
-          <Reading read={held as ReadState<T>}>{draw}</Reading>
+        <ReadBoundary
+          method={slot}
+          subject="connectPage.read.subject.fitness"
+          resetKey={held.data}
+        >
+          <Reading
+            read={held as ReadState<T> & { retry: () => void }}
+            subject="connectPage.read.subject.fitness"
+          >
+            {draw}
+          </Reading>
         </ReadBoundary>
       )}
     </div>
@@ -996,7 +1067,6 @@ export function DayPreview({ dots, onClose }: { dots: Dot[]; onClose: () => void
           </dl>
           <LinkButton
             variant="primary"
-            sameTab
             href={`#/activity/${encodeURIComponent(dot.activityId)}`}
           >
             {t('connectPage.fitness.openActivityPage')}
@@ -1050,6 +1120,11 @@ export function FitnessPane({
   const pickDay = (date: string) => pickDays([date]);
   const power = choices.sport === 'Ride';
   const controls = fitnessControls(fitnessTabFor(route));
+  const widerDays = widerRange(choices.range);
+  const wider: Wider | undefined =
+    widerDays === null
+      ? undefined
+      : { days: widerDays, pick: () => onChoose({ ...choices, range: widerDays }) };
   const openActivity = (id: string) => onChoose({ ...choices, open: id });
   const closeOpened = () => onChoose({ ...choices, open: null });
   useEffect(() => {
@@ -1089,7 +1164,15 @@ export function FitnessPane({
               slot="wellness"
               part="chart"
               panels={panels}
-              draw={(data) => <WellnessPanel data={data} at={wellnessAt} onAt={setWellnessAt} onPickDay={pickDay} />}
+              draw={(data) => (
+                <WellnessPanel
+                  data={data}
+                  at={wellnessAt}
+                  onAt={setWellnessAt}
+                  onPickDay={pickDay}
+                  wider={wider}
+                />
+              )}
             />
           )}
           {card(
@@ -1098,7 +1181,9 @@ export function FitnessPane({
               slot="wellness"
               part="lanes"
               panels={panels}
-              draw={(data) => <WellnessLanes data={data} at={wellnessAt} onAt={setWellnessAt} />}
+              draw={(data) => (
+                <WellnessLanes data={data} at={wellnessAt} onAt={setWellnessAt} wider={wider} />
+              )}
             />
           )}
           {card(
@@ -1129,7 +1214,7 @@ export function FitnessPane({
               slot="wellness"
               part="form-now"
               panels={panels}
-              draw={(data) => <FormNow data={data} />}
+              draw={(data) => <FormNow data={data} wider={wider} />}
             />
           )}
           {card(
@@ -1153,9 +1238,7 @@ export function FitnessPane({
           slot="screen"
           part="calendar"
           panels={panels}
-          draw={(data) => (
-            <Calendar days={data.heatmap} onPickDay={pickDay} />
-          )}
+          draw={(data) => <Calendar days={data.heatmap} onPickDay={pickDay} />}
         />,
         true
       )}
@@ -1240,7 +1323,7 @@ export function FitnessPane({
           slot="screen"
           part="eftp"
           panels={panels}
-          draw={(data) => <EftpPanel data={data} />}
+          draw={(data) => <EftpPanel data={data} wider={wider} />}
         />,
         true
       )}
@@ -1250,7 +1333,7 @@ export function FitnessPane({
           slot="screen"
           part="decoupling"
           panels={panels}
-          draw={(data) => <DecouplingPanel data={data} />}
+          draw={(data) => <DecouplingPanel data={data} wider={wider} />}
         />
       )}
       {card(
@@ -1317,11 +1400,7 @@ export function FitnessPane({
               part="opened"
               panels={panels}
               draw={(data) => (
-                <OpenedPane
-                  dots={data.loadDots}
-                  open={choices.open}
-                  onClose={closeOpened}
-                />
+                <OpenedPane dots={data.loadDots} open={choices.open} onClose={closeOpened} />
               )}
             />
           </aside>

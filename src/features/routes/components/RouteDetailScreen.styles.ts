@@ -15,8 +15,4 @@ export const styles = StyleSheet.create({
   },
   // What is left after the shared `Button` took the ground, the shape, the
   // type and the press: where this one sits on the screen, and nothing else.
-  exportGpxButton: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.md,
-  },
 });

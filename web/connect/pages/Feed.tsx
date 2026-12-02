@@ -32,6 +32,7 @@ import { Preview } from "../ObjectPreview";
 import { boundsOf } from "../period";
 import { ReadNotice } from "../shell/StatePanes";
 import { useQueries, useRead, type Read } from "../useRead";
+import { useEdit } from "../useEdit";
 import { useSelectionExport } from "../useSelectionExport";
 import { SportGlyph } from "../SportGlyph";
 import {
@@ -195,7 +196,11 @@ function Library(props: {
       {props.summary.data ? (
         <SummaryStrip card={props.summary.data} lines={props.sparklines} />
       ) : props.summary.error && !props.first.error ? (
-        <ReadNotice error={props.summary.error} onRetry={props.summary.retry} />
+        <ReadNotice
+          error={props.summary.error}
+          subject={t("connectPage.read.subject.library")}
+          onRetry={props.summary.retry}
+        />
       ) : null}
       <div id="list-pane">
         {props.query.sort && props.more ? (
@@ -221,7 +226,11 @@ function Library(props: {
             {props.more ? <MoreButton onMore={props.onMore} /> : null}
           </>
         ) : props.first.error ? (
-          <ReadNotice error={props.first.error} onRetry={props.first.retry} />
+          <ReadNotice
+            error={props.first.error}
+            subject={t("connectPage.read.subject.library")}
+            onRetry={props.first.retry}
+          />
         ) : (
           <Skeleton lines={5} label={t("connectPage.read.loading")} />
         )}
@@ -604,6 +613,7 @@ function FeedTable({
     },
     [onPreview],
   );
+  const editor = useEdit();
   const exports = useSelectionExport<Card>("activity", (card) => ({
     id: card.id,
     label: card.name,
@@ -686,6 +696,26 @@ function FeedTable({
             max: MAX_COMPARED,
             href: (chosen) => compareHref(chosen.map((card) => card.id)),
           }),
+          {
+            key: "hideFromHeatmap",
+            label: t("connectPage.activity.hideFromHeatmap"),
+            run: (chosen) =>
+              void editor.run({
+                kind: "heatmapMany",
+                activityIds: chosen.map((card) => card.id),
+                hidden: true,
+              }),
+          },
+          {
+            key: "showOnHeatmap",
+            label: t("connectPage.activity.showOnHeatmap"),
+            run: (chosen) =>
+              void editor.run({
+                kind: "heatmapMany",
+                activityIds: chosen.map((card) => card.id),
+                hidden: false,
+              }),
+          },
           ...exports,
         ]}
         matching={{ count: matched, scope: filterKey, collect }}

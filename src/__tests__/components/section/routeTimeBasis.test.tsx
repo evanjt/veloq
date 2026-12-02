@@ -16,6 +16,8 @@ import { SectionContentArea } from '@/features/routes/components/section/Section
 import { DirectionAverages } from '@/features/routes/components/section/DirectionAverages';
 import { SelectedAttemptCard } from '@/features/routes/components/section/SelectedAttemptCard';
 import type { CalendarSummary } from '@/features/routes/components/section/SectionStatsCards';
+import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
+import { useDebugStore } from '@/features/settings/light';
 import type { PerformanceDataPoint } from '@/types';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides());
@@ -67,8 +69,6 @@ function area(subject: 'route' | 'section') {
     <SectionContentArea
       isDark={false}
       subject={subject}
-      correlations={[]}
-      correlationFloor={0}
       combinedChartData={CHART_DATA}
       trendCurves={{}}
       forwardStats={{
@@ -91,7 +91,6 @@ function area(subject: 'route' | 'section') {
       bestReverseRecord={null}
       bestForwardIsRecord
       bestReverseIsRecord={false}
-      calendarSummary={CALENDAR}
       effectiveSportType="Run"
       showExcluded={false}
       excludedCount={0}
@@ -106,6 +105,23 @@ function area(subject: 'route' | 'section') {
   );
 }
 
+/** The calendar card's body for the subject, over the one summary. */
+function calendar(subject: 'route' | 'section') {
+  return render(
+    <CalendarBody
+      subject={subject}
+      performance={
+        { calendarSummary: CALENDAR, sportCounts: [], sportType: 'Run', correlations: [] } as never
+      }
+      range="all"
+      sport="Run"
+      recordsSettled
+      days={90}
+      Scroll={({ children }) => <>{children}</>}
+    />
+  );
+}
+
 const text = (node: { props: { children?: unknown } }) =>
   [node.props.children].flat(Infinity).join('');
 
@@ -114,23 +130,67 @@ describe('the figures beside a route chart', () => {
     await initialiseI18n('en-AU');
   });
 
-  it('reads the best and the yearly and monthly bests as moving time', () => {
-    const { getByTestId, getByLabelText } = area('route');
-    fireEvent.press(getByLabelText('Year 2026'));
+  it('reads the best as moving time', () => {
+    const { getByTestId } = area('route');
 
     expect(text(getByTestId('stats-row-best-forward'))).toBe('25:00');
-    const calendar = within(getByTestId('section-calendar'));
-    expect(calendar.getByText(/^3 traversals.*25:00/)).toBeTruthy();
-    expect(calendar.getByText('25:00')).toBeTruthy();
-    expect(calendar.queryAllByText(/\/(mi|km)/)).toHaveLength(0);
+  });
+
+  it('reads the yearly and monthly bests of the calendar card as moving time', () => {
+    const { getByTestId, getByLabelText } = calendar('route');
+    fireEvent.press(getByLabelText('Year 2026'));
+
+    const rows = within(getByTestId('section-calendar'));
+    expect(rows.getByText(/^3 traversals.*25:00/)).toBeTruthy();
+    expect(rows.getByText('25:00')).toBeTruthy();
+    expect(rows.queryAllByText(/\/(mi|km)/)).toHaveLength(0);
   });
 
   it('keeps a section of the same sport on pace', () => {
-    const { getByTestId, getByLabelText } = area('section');
-    fireEvent.press(getByLabelText('Year 2026'));
+    const stats = area('section');
+    expect(text(stats.getByTestId('stats-row-best-forward'))).toBe('8:04 /mi');
+    stats.unmount();
 
-    expect(text(getByTestId('stats-row-best-forward'))).toBe('8:04 /mi');
+    const { getByTestId, getByLabelText } = calendar('section');
+    fireEvent.press(getByLabelText('Year 2026'));
     expect(within(getByTestId('section-calendar')).getByText('8:04 /mi')).toBeTruthy();
+  });
+});
+
+describe('the calendar card', () => {
+  beforeAll(async () => {
+    await initialiseI18n('en-AU');
+  });
+  afterEach(() => useDebugStore.setState({ experimentalFeatures: {} }));
+
+  it('draws the efficiency card the read carries only while its switch is on', () => {
+    const base = {
+      subject: 'section' as const,
+      performance: {
+        calendarSummary: CALENDAR,
+        sportCounts: [],
+        sportType: 'Run',
+        correlations: [],
+        efficiencyTrend: { sportType: 'Run', points: [], effortCount: 3 },
+      } as never,
+      range: 'all' as const,
+      sport: 'Run',
+      recordsSettled: true,
+      days: 90,
+      Scroll: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+    };
+    const off = render(<CalendarBody {...base} />);
+    expect(off.queryByTestId('section-efficiency-card')).toBeNull();
+    off.unmount();
+
+    useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
+    const on = render(<CalendarBody {...base} />);
+    expect(on.getByTestId('section-efficiency-card')).toBeTruthy();
+  });
+
+  it('closes on the history span the app holds', () => {
+    const { getByTestId } = calendar('route');
+    expect(getByTestId('data-range-footer')).toBeTruthy();
   });
 });
 

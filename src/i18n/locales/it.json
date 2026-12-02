@@ -740,7 +740,8 @@
     "keyLabel": "Chiave personale",
     "connect": "Collega",
     "disconnect": "Scollega",
-    "disconnectHint": "Scollegando si rimuove la chiave da questo dispositivo. Le uscite già scaricate restano.",
+    "disconnectConfirmTitle": "Scollegare Garmin?",
+    "disconnectConfirmMessage": "La chiave viene rimossa da questo dispositivo e per ricollegarsi ne serve una nuova. Le uscite già scaricate restano.",
     "statusConnected": "Collegato",
     "statusConnectedAs": "Collegato come {{name}}",
     "accountFallback": "il tuo account Garmin",
@@ -837,7 +838,8 @@
     "saveToDevice": "Salva sul dispositivo",
     "shareFailedTitle": "Non condiviso",
     "shareFailed": "Impossibile aprire il menu di condivisione. Riprova.",
-    "shareUnavailable": "Questo dispositivo non può condividere file."
+    "shareUnavailable": "Questo dispositivo non può condividere file.",
+    "title": "Esporta"
   },
   "feed": {
     "remote": {
@@ -1492,7 +1494,8 @@
     "underPointFilterAll": "Tutte",
     "underPointOpenRoute": "Apri il percorso {{name}}",
     "underPointOpenSection": "Apri la sezione {{name}}",
-    "whatIsHere": "Sotto questo punto"
+    "whatIsHere": "Sotto questo punto",
+    "closeCalendarCard": "Chiudi calendario"
   },
   "metrics": {
     "activityCount": "Attività",
@@ -2154,7 +2157,8 @@
     "estimated": "Stimato",
     "estimatedValue": "{{value}}, stimato",
     "legendEstimated": "Tempo stimato",
-    "methodEstimated": "{{method}} Un passaggio che inizia o finisce dentro la sezione, vicino a un varco, viene cronometrato fino a quel varco alla sua velocità. Viene contrassegnato come stimato quando la proiezione è di 10 m o più. Una stima mantiene il record solo se nessun passaggio in quella direzione è stato cronometrato a terra."
+    "methodEstimated": "{{method}} Un passaggio che inizia o finisce dentro la sezione, vicino a un varco, viene cronometrato fino a quel varco alla sua velocità. Viene contrassegnato come stimato quando la proiezione è di 10 m o più. Una stima mantiene il record solo se nessun passaggio in quella direzione è stato cronometrato a terra.",
+    "calendarLink": "Calendario"
   },
   "thresholds": {
     "title": "Soglie e profilo",
@@ -3647,7 +3651,8 @@
       "connecting": "Connessione in corso",
       "connected": "Connesso al tuo telefono",
       "update": "Aggiorna Veloq sul telefono",
-      "unsupported": "Non supportato"
+      "unsupported": "Non supportato",
+      "phoneNeedsUpdate": "Il telefono richiede un aggiornamento"
     },
     "unsupported": "Questo browser non può collegarsi al telefono. Prova una versione recente di Chrome, Edge o Firefox.",
     "notice": {
@@ -3664,6 +3669,7 @@
       "map": "Mappa",
       "settings": "Impostazioni"
     },
+    "newTab": "(si apre in una nuova scheda)",
     "railLabel": "Schermate",
     "nav": {
       "training": "Allenamento",
@@ -3707,7 +3713,9 @@
     },
     "update": {
       "heading": "Aggiorna Veloq sul telefono",
-      "body": "Questa pagina e Veloq sul telefono non usano la stessa versione del collegamento. Aggiorna Veloq sul telefono, poi riapri questa pagina."
+      "body": "Questa pagina e Veloq sul telefono non usano la stessa versione del collegamento. Aggiorna Veloq sul telefono, poi riapri questa pagina.",
+      "banner": "Una parte di questa pagina richiede una versione più recente di Veloq sul telefono. Aggiornala, poi riapri questa pagina.",
+      "dismiss": "Chiudi"
     },
     "keys": {
       "heading": "Scorciatoie da tastiera",
@@ -4003,7 +4011,7 @@
       "colMuscle": "Muscolo",
       "colWeightedSets": "Serie ponderate",
       "colReps": "Ripetizioni",
-      "colVolume": "Volume (kg)",
+      "colVolume": "Volume ({{unit}})",
       "colExercises": "Esercizi",
       "colWeekOf": "Settimana del",
       "colSessions": "Sessioni",
@@ -4469,7 +4477,24 @@
       "loading": "Lettura dal telefono",
       "timeout": "Il telefono non ha risposto",
       "failed": "Il telefono non è riuscito a leggere questo",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "failedSubject": "Impossibile leggere {{subject}}",
+      "unsupported": "Richiede una versione più recente di Veloq sul telefono",
+      "subject": {
+        "fitness": "Forma fisica",
+        "activity": "Attività",
+        "library": "Libreria",
+        "insights": "Analisi",
+        "routes": "Percorsi",
+        "section": "Sezione",
+        "recording": "Registrazione",
+        "exercise": "Esercizio",
+        "settings": "Impostazioni",
+        "map": "Mappa",
+        "thresholds": "Soglie",
+        "detection": "Rilevamento",
+        "preview": "Anteprima"
+      }
     },
     "palette": {
       "title": "Cerca",
@@ -4651,6 +4676,8 @@
       "replace": "Sostituisci",
       "saved": "Allenamenti salvati",
       "noneSaved": "Nessun allenamento salvato",
+      "missingName": "Dai un nome all'allenamento.",
+      "missingExercises": "Aggiungi almeno un esercizio.",
       "failed": "Il telefono non ha risposto",
       "delete": "Elimina",
       "deleted_one": "Allenamenti eliminati: {{count}}",
@@ -4664,7 +4691,7 @@
       "empty": "Aggiungi un esercizio dall'elenco",
       "unnamedExercise": "Esercizio",
       "reps": "Ripetizioni",
-      "kg": "Peso (kg)",
+      "weight": "Peso ({{unit}})",
       "secs": "Durata (s)",
       "removeSet": "Rimuovi serie",
       "removeSetOf": "Rimuovi la serie {{set}} di {{exercise}}",
@@ -4688,7 +4715,6 @@
     "live": {
       "open": "Segui la sessione in diretta",
       "heading": "Sessione in diretta",
-      "failed": "Il telefono non ha risposto",
       "none": "Nessuna sessione di forza in registrazione",
       "noneDetail": "Una sessione di forza inizia sul telefono e le sue serie compaiono qui man mano che vengono registrate.",
       "now": "Ora",
@@ -4702,6 +4728,7 @@
       "previous": "Prima: {{done}} di {{of}} serie completate",
       "next": "Dopo: {{done}} di {{of}} serie completate",
       "all": "Sessione",
+      "volumeByExercise": "Volume per esercizio",
       "exercise": "Esercizio",
       "set": "Serie",
       "divider": "Ridimensiona la tabella della sessione",

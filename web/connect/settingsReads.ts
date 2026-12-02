@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import { SETTING_LABELS } from './link';
 import type { ReadError, ReadState } from './query';
 import type { Methods } from './schema';
-import { useReads } from './useRead';
+import { useReads, useRetryFailed } from './useRead';
 
 /** The reads the settings screen shows, each present once it has answered. */
 export type SettingsReads = {
@@ -43,12 +43,15 @@ export type SettingsRead = {
   /** Why a read has no answer, by method: a phone one version behind lacks some. */
   errors: Readonly<Partial<Record<keyof SettingsReads, ReadError>>>;
   loading: boolean;
+  /** Asks again each read that failed. */
+  retry: () => void;
 };
 
 const ASKS = settingsAsks();
 
 export function useSettingsReads(): SettingsRead {
   const states = useReads(ASKS) as readonly ReadState<unknown>[];
+  const retry = useRetryFailed(ASKS, states);
   return useMemo(() => {
     const reads: Record<string, unknown> = {};
     const errors: Partial<Record<keyof SettingsReads, ReadError>> = {};
@@ -61,6 +64,7 @@ export function useSettingsReads(): SettingsRead {
       reads: reads as SettingsReads,
       errors,
       loading: states.some((state) => state.loading),
+      retry,
     };
-  }, [states]);
+  }, [states, retry]);
 }

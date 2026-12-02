@@ -6,7 +6,8 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, EmptyState } from '../ui';
+import { Button } from '../ui';
+import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
   TEXT_PX,
@@ -41,6 +42,8 @@ export type HistogramProps = HistogramSource & {
   colour: string;
   label: string;
   empty: string;
+  /** The cause of the empty state and an action that would fill it. */
+  emptyNote?: EmptyNote;
   width?: number;
   height?: number;
   /** Written on the button that undoes a zoom. */
@@ -80,7 +83,10 @@ export function Histogram(props: HistogramProps) {
   const brush = useBrush(x, values.length > 1, (next) => {
     if (within(next).length > 0) setZoom(next);
   });
-  if (bins.length === 0) return <EmptyState title={props.empty} />;
+  if (bins.length === 0)
+    return (
+      <ChartEmpty title={props.empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />
+    );
 
   const ticks = xAxisTicks({
     kind: 'number',

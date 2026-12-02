@@ -67,6 +67,12 @@ const lapWrite = (method: LapMethod, id: string, row: LapRow): LapWrite => ({
   params: { id, activityId: row.activityId, startIndex: row.startIndex },
 });
 
+/** Which of the lap writes a chosen set of rows allows: Exclude needs a counted lap, Include an excluded one. */
+export const lapActions = (rows: readonly LapRow[]): { exclude: boolean; include: boolean } => ({
+  exclude: rows.some((row) => !row.excluded),
+  include: rows.some((row) => row.excluded),
+});
+
 /** One write for each of the rows that is still counted. */
 export const excludeLaps = (sectionId: string, rows: readonly LapRow[]): LapWrite[] =>
   rows.filter((row) => !row.excluded).map((row) => lapWrite('section.excludeLap', sectionId, row));

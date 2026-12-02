@@ -1,10 +1,12 @@
 import { controlHeight, spacing } from '@/theme';
 import {
+  filterSheetBodyTakesDrag,
   filterSheetDragHeight,
   filterSheetExpandedAfterDrag,
   filterSheetMaxHeight,
   filterSheetSettleHeight,
   filterSheetStops,
+  mapControlColumnBottom,
   mapTopControlsBottom,
   popupBottom,
   popupMaxHeight,
@@ -117,17 +119,46 @@ describe('popupBottom', () => {
 });
 
 describe('filterSheetMaxHeight', () => {
-  it('bounds the sheet by the space under the top controls', () => {
-    expect(filterSheetMaxHeight(844, 47)).toBe(844 - mapTopControlsBottom(47));
-    expect(mapTopControlsBottom(47)).toBe(47 + spacing.smPlus + controlHeight.button + spacing.sm);
+  it('stops the sheet at the control column bottom, so the column stays uncovered', () => {
+    const top = 844 - (filterSheetMaxHeight(844, 47, 0) ?? 0);
+    expect(top).toBe(mapControlColumnBottom(47));
+  });
+
+  it('counts the four controls of the column and the gaps between them', () => {
+    expect(mapControlColumnBottom(47)).toBe(
+      mapTopControlsBottom(47) + 4 * controlHeight.button + 3 * spacing.sm
+    );
+  });
+
+  it('lifts the cap by the keyboard, so the raised sheet clears it', () => {
+    expect(filterSheetMaxHeight(844, 47, 300)).toBe(844 - mapControlColumnBottom(47) - 300);
   });
 
   it('sets no bound before the screen is measured', () => {
-    expect(filterSheetMaxHeight(0, 47)).toBeUndefined();
+    expect(filterSheetMaxHeight(0, 47, 0)).toBeUndefined();
   });
 
-  it('never bounds the sheet below nothing on a screen shorter than the controls', () => {
-    expect(filterSheetMaxHeight(60, 47)).toBe(0);
+  it('never bounds the sheet below nothing on a screen shorter than the column', () => {
+    expect(filterSheetMaxHeight(60, 47, 0)).toBe(0);
+    expect(filterSheetMaxHeight(400, 47, 300)).toBe(0);
+  });
+});
+
+describe('filterSheetBodyTakesDrag', () => {
+  it('takes a downward drag at the top of the scrolled filters', () => {
+    expect(filterSheetBodyTakesDrag(0, 80)).toBe(true);
+  });
+
+  it('leaves a drag to the scroll once the filters are scrolled', () => {
+    expect(filterSheetBodyTakesDrag(12, 80)).toBe(false);
+  });
+
+  it('leaves an upward drag to the scroll at the top too', () => {
+    expect(filterSheetBodyTakesDrag(0, -80)).toBe(false);
+  });
+
+  it('takes nothing without a downward movement', () => {
+    expect(filterSheetBodyTakesDrag(0, 0)).toBe(false);
   });
 });
 

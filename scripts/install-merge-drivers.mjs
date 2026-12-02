@@ -11,6 +11,10 @@
 // only ever lowers one, so two sweeps that touched it merge by the lower count
 // per key (`merge-ratchet-baseline.mjs`).
 //
+// locale-json: two builds that add different keys to one locale object merge
+// to the union (`merge-locale-json.mjs`). A key both sides changed differently
+// stays a conflict.
+//
 // regenerated: a file whose right content is its generator's output over the
 // merged tree (the link method table, the page schema, the bindings). Two
 // branches that each add a method change the same lines of all three, and a
@@ -19,18 +23,19 @@
 // landing runs `regenerate-link-files.mjs` over the merged tree afterwards.
 
 import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { gitFreeEnv } from './lib/indexedSources.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-
+// Git runs a driver from the root of the tree being merged, so a path relative
+// to the root makes each tree run its own copy. An absolute path ran whichever
+// checkout last ran `prepare`.
 const DRIVERS = {
   'ratchet-baseline': {
     name: 'a ratchet baseline, merged by the lower count per key',
-    driver: `node ${shellQuote(join(HERE, 'merge-ratchet-baseline.mjs'))} %O %A %B`,
+    driver: `node scripts/merge-ratchet-baseline.mjs %O %A %B`,
+  },
+  'locale-json': {
+    name: "a locale file, merged by the union of both sides' keys",
+    driver: 'node scripts/merge-locale-json.mjs %O %A %B',
   },
 };
 

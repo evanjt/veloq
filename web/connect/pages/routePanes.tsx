@@ -34,14 +34,17 @@ export function Refused({
 }: {
   error: ReadError;
   title: string;
-  onRetry?: () => void;
+  onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  if (error.kind === 'unsupported') return <ReadNotice error={error} />;
+  if (error.kind === 'unsupported')
+    return <ReadNotice error={error} subject={title} onRetry={onRetry} />;
   return (
     <ErrorState
+      role="status"
       title={title}
-      {...(onRetry ? { retryLabel: t('connectPage.read.retry'), onRetry } : {})}
+      retryLabel={t('connectPage.read.retry')}
+      onRetry={onRetry}
     />
   );
 }

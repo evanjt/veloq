@@ -121,7 +121,7 @@ tags:
           timeout: 2000
       - scrollUntilVisible:
           element:
-            id: "section-export-gpx"
+            id: "section-open-export"
           direction: DOWN
           timeout: 20000
       - takeScreenshot: "screenshots/section-detail-scrolled-to-end"
@@ -133,5 +133,5 @@ tags:
       - assertVisible:
           id: "section-card-peek"
       - assertNotVisible:
-          id: "section-export-gpx"
+          id: "section-open-export"
       - takeScreenshot: "screenshots/section-detail-scrolled-back"

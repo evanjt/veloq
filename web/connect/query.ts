@@ -165,12 +165,29 @@ export class QueryClient {
   private writeListeners = new Set<(event: WriteEvent) => void>();
   /** Fetches issued before the phone listed its methods, released by `connected`. */
   private listWaiters = new Set<() => void>();
+  private unsupportedListeners = new Set<(method: string) => void>();
+  /** The methods already reported lacking, so each is named once per connection. */
+  private lacking = new Set<string>();
 
   constructor(private readonly transport: Transport) {}
 
   /** Whether the phone lists `method`: false until its hello is read. */
   lists(method: string): boolean {
     return this.transport.methods()?.includes(method) ?? false;
+  }
+
+  /** Tell `listener` each method the phone lacks, the first time a read or write finds it so. */
+  onUnsupported(listener: (method: string) => void): () => void {
+    this.unsupportedListeners.add(listener);
+    return () => {
+      this.unsupportedListeners.delete(listener);
+    };
+  }
+
+  private noteUnsupported(method: string) {
+    if (this.lacking.has(method)) return;
+    this.lacking.add(method);
+    for (const listener of [...this.unsupportedListeners]) listener(method);
   }
 
   /** Tell `listener` each write the phone answers or refuses, and each undo sent. */
@@ -282,6 +299,7 @@ export class QueryClient {
   ask(method: string, params: object, slot?: string): Promise<unknown> {
     const listed = this.transport.methods();
     if (listed !== null && !listed.includes(method)) {
+      this.noteUnsupported(method);
       return Promise.reject(new ReadError('unsupported', method));
     }
     return this.transport.ask(method, params, {
@@ -356,6 +374,7 @@ export class QueryClient {
    * watching keeps its entry, empty, and its ask goes out again on `connected`.
    */
   reset() {
+    this.lacking.clear();
     for (const entry of [...this.entries.values()]) {
       entry.inflight?.controller.abort();
       entry.inflight = null;
@@ -390,6 +409,7 @@ export class QueryClient {
   ): Promise<WriteOutcome<unknown>> {
     const listed = this.transport.methods();
     if (listed !== null && !listed.includes(method)) {
+      this.noteUnsupported(method);
       const error = new ReadError('unsupported', method);
       this.emit({ method, notice: options.notice, error, undo: null });
       throw error;
@@ -487,6 +507,7 @@ export class QueryClient {
     if (listed === null || entry.error?.kind === 'unsupported') return;
     if (!listed.includes(entry.method)) {
       entry.error = new ReadError('unsupported', entry.method);
+      this.noteUnsupported(entry.method);
       this.publish(entry, false);
     }
   }

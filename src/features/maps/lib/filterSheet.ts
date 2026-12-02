@@ -75,13 +75,48 @@ export function mapTopControlsBottom(insetTop: number): number {
 }
 
 /**
- * Tallest the filter sheet may grow on a screen `screenHeight` tall: the space
- * under the top controls, past which its filters scroll. Nothing is bounded
- * before the screen is measured.
+ * The map's control column: 3D, compass, locate and the layers control, stacked with this gap
+ * between them. The layers control shows only when the map has a layer, so the column is three
+ * controls without it; the sheet's cap is set for all four.
  */
-export function filterSheetMaxHeight(screenHeight: number, insetTop: number): number | undefined {
+const MAP_CONTROL_COLUMN_CONTROLS = 4;
+export const MAP_CONTROL_COLUMN_GAP = spacing.sm;
+
+/**
+ * Distance from the screen's top edge to the foot of the map's control column, the last of the
+ * controls it stacks under the style toggle. The raised sheet must stay below it.
+ */
+export function mapControlColumnBottom(insetTop: number): number {
+  return (
+    mapTopControlsBottom(insetTop) +
+    MAP_CONTROL_COLUMN_CONTROLS * controlHeight.button +
+    (MAP_CONTROL_COLUMN_CONTROLS - 1) * MAP_CONTROL_COLUMN_GAP
+  );
+}
+
+/**
+ * Tallest the filter sheet may grow on a screen `screenHeight` tall: the space between the foot
+ * of the control column and the keyboard, past which its filters scroll. The keyboard lifts the
+ * sheet by its height, so the cap drops by the same amount and the search field stays above it.
+ * Nothing is bounded before the screen is measured.
+ */
+export function filterSheetMaxHeight(
+  screenHeight: number,
+  insetTop: number,
+  keyboardHeight: number
+): number | undefined {
   if (screenHeight <= 0) return undefined;
-  return Math.max(0, screenHeight - mapTopControlsBottom(insetTop));
+  return Math.max(0, screenHeight - mapControlColumnBottom(insetTop) - Math.max(0, keyboardHeight));
+}
+
+/**
+ * Whether a drag on the filter list moves the sheet rather than scrolling the list. Only a
+ * downward drag at the very top of the list takes it, because the list does not bounce and
+ * nothing above it would otherwise answer the finger.
+ */
+export function filterSheetBodyTakesDrag(scrollOffset: number, translationY: number): boolean {
+  'worklet';
+  return scrollOffset <= 0 && translationY > 0;
 }
 
 /**

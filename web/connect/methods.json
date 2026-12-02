@@ -78,6 +78,13 @@
       "write": false
     },
     {
+      "doc": "The activities either side of one in the feed's order, newest first with a tie on the date broken by the key: the next newer and the next older, each none at an end of the feed.",
+      "name": "activity.neighbours",
+      "params": "FfiLinkActivityAsk",
+      "result": "FfiLinkActivityNeighbours",
+      "write": false
+    },
+    {
       "doc": "The laps of one activity, or none when its body was never fetched or will not parse.",
       "name": "activity.intervals",
       "params": "FfiLinkActivityAsk",
@@ -256,14 +263,14 @@
       "doc": "The strength screen's data over the weeks asked.",
       "name": "strength.screen",
       "params": "FfiLinkStrengthAsk",
-      "result": "FfiStrengthScreenData",
+      "result": "FfiLinkStrengthScreen",
       "write": false
     },
     {
       "doc": "The detail of one exercise: its history and records.",
       "name": "strength.exercise",
       "params": "FfiLinkExerciseAsk",
-      "result": "FfiExerciseDetailData",
+      "result": "FfiLinkExerciseDetail",
       "write": false
     },
     {
@@ -277,7 +284,7 @@
       "doc": "The exercise picker's narrowed list and the vocabulary its filters use, for the filters and query asked.",
       "name": "strength.picker",
       "params": "FfiLinkPickerAsk",
-      "result": "FfiExercisePickerData",
+      "result": "FfiLinkExercisePicker",
       "write": false
     },
     {

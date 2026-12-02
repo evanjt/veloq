@@ -726,7 +726,8 @@
     "keyLabel": "パーソナルキー",
     "connect": "接続",
     "disconnect": "切断",
-    "disconnectHint": "切断すると、このデバイスからキーが削除されます。取得済みのライドは残ります。",
+    "disconnectConfirmTitle": "Garminの接続を解除しますか？",
+    "disconnectConfirmMessage": "このデバイスからキーが削除されます。再接続するには新しいキーを作成する必要があります。取得済みのライドは残ります。",
     "statusConnected": "接続済み",
     "statusConnectedAs": "{{name}}として接続済み",
     "accountFallback": "お使いのGarminアカウント",
@@ -819,7 +820,8 @@
     "saveToDevice": "端末に保存",
     "shareFailedTitle": "共有できませんでした",
     "shareFailed": "共有メニューを開けませんでした。もう一度お試しください。",
-    "shareUnavailable": "このデバイスではファイルを共有できません。"
+    "shareUnavailable": "このデバイスではファイルを共有できません。",
+    "title": "エクスポート"
   },
   "feed": {
     "remote": {
@@ -1457,7 +1459,8 @@
     "underPointFilterAll": "すべて",
     "underPointOpenRoute": "ルート{{name}}を開く",
     "underPointOpenSection": "セクション{{name}}を開く",
-    "whatIsHere": "この地点の下"
+    "whatIsHere": "この地点の下",
+    "closeCalendarCard": "カレンダーを閉じる"
   },
   "metrics": {
     "activityCount": "アクティビティ",
@@ -2103,7 +2106,8 @@
     "estimated": "推定",
     "estimatedValue": "{{value}}、推定",
     "legendEstimated": "推定タイム",
-    "methodEstimated": "{{method}} セクションの内側で始まるか終わり、ゲートの近くにある通過は、ゲートまでを自身の速度で計測します。投影距離が10 m以上の場合は推定と表示されます。推定値は、その方向で実測された通過がない場合にのみ記録を保持します。"
+    "methodEstimated": "{{method}} セクションの内側で始まるか終わり、ゲートの近くにある通過は、ゲートまでを自身の速度で計測します。投影距離が10 m以上の場合は推定と表示されます。推定値は、その方向で実測された通過がない場合にのみ記録を保持します。",
+    "calendarLink": "カレンダー"
   },
   "thresholds": {
     "title": "しきい値とプロフィール",
@@ -3549,7 +3553,8 @@
       "connecting": "接続しています",
       "connected": "スマートフォンに接続済み",
       "update": "スマートフォンのVeloqを更新してください",
-      "unsupported": "非対応"
+      "unsupported": "非対応",
+      "phoneNeedsUpdate": "スマートフォンの更新が必要です"
     },
     "unsupported": "このブラウザーはスマートフォンとリンクできません。最新のChrome、Edge、Firefoxをお試しください。",
     "notice": {
@@ -3566,6 +3571,7 @@
       "map": "マップ",
       "settings": "設定"
     },
+    "newTab": "(新しいタブで開きます)",
     "railLabel": "画面",
     "nav": {
       "training": "トレーニング",
@@ -3609,7 +3615,9 @@
     },
     "update": {
       "heading": "スマートフォンのVeloqを更新してください",
-      "body": "このページとスマートフォンのVeloqで、リンクのバージョンが一致していません。スマートフォンのVeloqを更新してから、このページを開き直してください。"
+      "body": "このページとスマートフォンのVeloqで、リンクのバージョンが一致していません。スマートフォンのVeloqを更新してから、このページを開き直してください。",
+      "banner": "このページの一部には、スマートフォンのVeloqの新しいバージョンが必要です。更新してから、このページを開き直してください。",
+      "dismiss": "閉じる"
     },
     "keys": {
       "heading": "キーボードショートカット",
@@ -3905,7 +3913,7 @@
       "colMuscle": "筋肉",
       "colWeightedSets": "加重セット",
       "colReps": "レップ数",
-      "colVolume": "ボリューム (kg)",
+      "colVolume": "ボリューム ({{unit}})",
       "colExercises": "種目",
       "colWeekOf": "週の開始",
       "colSessions": "セッション",
@@ -4369,7 +4377,24 @@
       "loading": "スマートフォンから読み込んでいます",
       "timeout": "スマートフォンから応答がありませんでした",
       "failed": "スマートフォンでこの情報を読み取れませんでした",
-      "retry": "再試行"
+      "retry": "再試行",
+      "failedSubject": "{{subject}}を読み取れませんでした",
+      "unsupported": "スマートフォンのVeloqを新しいバージョンにしてください",
+      "subject": {
+        "fitness": "フィットネス",
+        "activity": "アクティビティ",
+        "library": "ライブラリ",
+        "insights": "インサイト",
+        "routes": "ルート",
+        "section": "セクション",
+        "recording": "記録",
+        "exercise": "エクササイズ",
+        "settings": "設定",
+        "map": "マップ",
+        "thresholds": "しきい値",
+        "detection": "検出",
+        "preview": "プレビュー"
+      }
     },
     "palette": {
       "title": "検索",
@@ -4539,6 +4564,8 @@
       "replace": "置き換える",
       "saved": "保存済みのワークアウト",
       "noneSaved": "保存済みのワークアウトはありません",
+      "missingName": "トレーニングに名前を付けてください。",
+      "missingExercises": "種目を1つ以上追加してください。",
       "failed": "スマートフォンから応答がありませんでした",
       "delete": "削除",
       "deleted_one": "削除したワークアウト: {{count}}",
@@ -4551,7 +4578,7 @@
       "empty": "一覧から種目を追加してください",
       "unnamedExercise": "種目",
       "reps": "回数",
-      "kg": "重量 (kg)",
+      "weight": "重量 ({{unit}})",
       "secs": "時間 (秒)",
       "removeSet": "セットを削除",
       "removeSetOf": "{{exercise}}のセット{{set}}を削除",
@@ -4575,7 +4602,6 @@
     "live": {
       "open": "ライブセッションを表示",
       "heading": "ライブセッション",
-      "failed": "スマートフォンから応答がありませんでした",
       "none": "記録中の筋トレセッションはありません",
       "noneDetail": "筋トレセッションは電話で始まり、記録されたセットがここに表示されます。",
       "now": "現在",
@@ -4589,6 +4615,7 @@
       "previous": "前: {{of}}セット中{{done}}セット完了",
       "next": "次: {{of}}セット中{{done}}セット完了",
       "all": "セッション",
+      "volumeByExercise": "種目別ボリューム",
       "exercise": "種目",
       "set": "セット",
       "divider": "セッション表のサイズを変更",

@@ -768,7 +768,8 @@
     "keyLabel": "Klucz osobisty",
     "connect": "Połącz",
     "disconnect": "Rozłącz",
-    "disconnectHint": "Rozłączenie usuwa klucz z tego urządzenia. Już pobrane przejazdy zostają.",
+    "disconnectConfirmTitle": "Rozłączyć Garmin?",
+    "disconnectConfirmMessage": "Klucz zostaje usunięty z tego urządzenia i żeby połączyć się ponownie, trzeba go utworzyć na nowo. Już pobrane przejazdy zostają.",
     "statusConnected": "Połączono",
     "statusConnectedAs": "Połączono jako {{name}}",
     "accountFallback": "Twoje konto Garmin",
@@ -877,7 +878,8 @@
     "saveToDevice": "Zapisz na urządzeniu",
     "shareFailedTitle": "Nie udostępniono",
     "shareFailed": "Nie udało się otworzyć menu udostępniania. Spróbuj ponownie.",
-    "shareUnavailable": "To urządzenie nie może udostępniać plików."
+    "shareUnavailable": "To urządzenie nie może udostępniać plików.",
+    "title": "Eksportuj"
   },
   "feed": {
     "remote": {
@@ -1573,7 +1575,8 @@
     "underPointFilterAll": "Wszystkie",
     "underPointOpenRoute": "Otwórz trasę {{name}}",
     "underPointOpenSection": "Otwórz odcinek {{name}}",
-    "whatIsHere": "Pod tym punktem"
+    "whatIsHere": "Pod tym punktem",
+    "closeCalendarCard": "Zamknij kalendarz"
   },
   "metrics": {
     "activityCount": "Aktywności",
@@ -2277,7 +2280,8 @@
     "estimated": "Szacowany",
     "estimatedValue": "{{value}}, szacowany",
     "legendEstimated": "Czas szacowany",
-    "methodEstimated": "{{method}} Przejazd, który zaczyna się lub kończy wewnątrz odcinka, w pobliżu bramki, jest mierzony do tej bramki z własną prędkością. Jest oznaczany jako szacunkowy, gdy rzut wynosi 10 m lub więcej. Szacunek utrzymuje rekord tylko wtedy, gdy żaden przejazd w tym kierunku nie został zmierzony na miejscu."
+    "methodEstimated": "{{method}} Przejazd, który zaczyna się lub kończy wewnątrz odcinka, w pobliżu bramki, jest mierzony do tej bramki z własną prędkością. Jest oznaczany jako szacunkowy, gdy rzut wynosi 10 m lub więcej. Szacunek utrzymuje rekord tylko wtedy, gdy żaden przejazd w tym kierunku nie został zmierzony na miejscu.",
+    "calendarLink": "Kalendarz"
   },
   "thresholds": {
     "title": "Progi i profil",
@@ -3875,7 +3879,8 @@
       "connecting": "Łączenie",
       "connected": "Połączono z telefonem",
       "update": "Zaktualizuj Veloq na telefonie",
-      "unsupported": "Brak obsługi"
+      "unsupported": "Brak obsługi",
+      "phoneNeedsUpdate": "Telefon wymaga aktualizacji"
     },
     "unsupported": "Ta przeglądarka nie może połączyć się z telefonem. Użyj aktualnej wersji Chrome, Edge lub Firefox.",
     "notice": {
@@ -3892,6 +3897,7 @@
       "map": "Mapa",
       "settings": "Ustawienia"
     },
+    "newTab": "(otwiera się w nowej karcie)",
     "railLabel": "Ekrany",
     "nav": {
       "training": "Trening",
@@ -3935,7 +3941,9 @@
     },
     "update": {
       "heading": "Zaktualizuj Veloq na telefonie",
-      "body": "Ta strona i Veloq na telefonie używają różnych wersji połączenia. Zaktualizuj Veloq na telefonie, a potem otwórz tę stronę ponownie."
+      "body": "Ta strona i Veloq na telefonie używają różnych wersji połączenia. Zaktualizuj Veloq na telefonie, a potem otwórz tę stronę ponownie.",
+      "banner": "Część tej strony wymaga nowszej wersji Veloq na telefonie. Zaktualizuj aplikację i otwórz tę stronę ponownie.",
+      "dismiss": "Zamknij"
     },
     "keys": {
       "heading": "Skróty klawiszowe",
@@ -4241,7 +4249,7 @@
       "colMuscle": "Mięsień",
       "colWeightedSets": "Serie ważone",
       "colReps": "Powtórzenia",
-      "colVolume": "Objętość (kg)",
+      "colVolume": "Objętość ({{unit}})",
       "colExercises": "Ćwiczenia",
       "colWeekOf": "Tydzień od",
       "colSessions": "Sesje",
@@ -4727,7 +4735,24 @@
       "loading": "Odczyt z telefonu",
       "timeout": "Telefon nie odpowiedział",
       "failed": "Telefon nie mógł tego odczytać",
-      "retry": "Spróbuj ponownie"
+      "retry": "Spróbuj ponownie",
+      "failedSubject": "Nie udało się odczytać: {{subject}}",
+      "unsupported": "Wymaga nowszej wersji Veloq na telefonie",
+      "subject": {
+        "fitness": "Forma",
+        "activity": "Aktywność",
+        "library": "Biblioteka",
+        "insights": "Analizy",
+        "routes": "Trasy",
+        "section": "Odcinek",
+        "recording": "Nagranie",
+        "exercise": "Ćwiczenie",
+        "settings": "Ustawienia",
+        "map": "Mapa",
+        "thresholds": "Progi",
+        "detection": "Wykrywanie",
+        "preview": "Podgląd"
+      }
     },
     "palette": {
       "title": "Szukaj",
@@ -4921,6 +4946,8 @@
       "replace": "Zastąp",
       "saved": "Zapisane treningi",
       "noneSaved": "Brak zapisanych treningów",
+      "missingName": "Nadaj treningowi nazwę.",
+      "missingExercises": "Dodaj co najmniej jedno ćwiczenie.",
       "failed": "Telefon nie odpowiedział",
       "delete": "Usuń",
       "deleted_one": "Usunięte treningi: {{count}}",
@@ -4935,7 +4962,7 @@
       "empty": "Dodaj ćwiczenie z listy",
       "unnamedExercise": "Ćwiczenie",
       "reps": "Powtórzenia",
-      "kg": "Ciężar (kg)",
+      "weight": "Ciężar ({{unit}})",
       "secs": "Czas trwania (s)",
       "removeSet": "Usuń serię",
       "removeSetOf": "Usuń serię {{set}} ćwiczenia {{exercise}}",
@@ -4959,7 +4986,6 @@
     "live": {
       "open": "Śledź sesję na żywo",
       "heading": "Sesja na żywo",
-      "failed": "Telefon nie odpowiedział",
       "none": "Nie jest nagrywana żadna sesja siłowa",
       "noneDetail": "Sesja siłowa zaczyna się w telefonie, a jej serie pojawiają się tutaj w miarę nagrywania.",
       "now": "Teraz",
@@ -4973,6 +4999,7 @@
       "previous": "Wcześniej: zrobiono {{done}} z {{of}} serii",
       "next": "Dalej: zrobiono {{done}} z {{of}} serii",
       "all": "Sesja",
+      "volumeByExercise": "Objętość według ćwiczeń",
       "exercise": "Ćwiczenie",
       "set": "Seria",
       "divider": "Zmień rozmiar tabeli sesji",

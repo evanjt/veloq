@@ -19,8 +19,8 @@ import {
 const session = (over: Partial<HistorySession> & { date: number }): HistorySession => ({
   activityId: `act-${over.date}`,
   activityName: `Session ${over.date}`,
-  bestSet: { weightKg: 100, repetitions: 5 },
-  estimatedOneRepMaxKg: 116,
+  bestSet: { weight: 100, repetitions: 5 },
+  estimatedOneRepMax: 116,
   ...over,
 });
 
@@ -28,15 +28,15 @@ const squat: ExerciseHistory = {
   id: '3',
   name: 'Squat',
   sessions: [
-    session({ date: 200, activityId: 'a2', estimatedOneRepMaxKg: 120 }),
-    session({ date: 100, activityId: 'a1', estimatedOneRepMaxKg: 110 }),
+    session({ date: 200, activityId: 'a2', estimatedOneRepMax: 120 }),
+    session({ date: 100, activityId: 'a1', estimatedOneRepMax: 110 }),
   ],
 };
 
 const bench: ExerciseHistory = {
   id: '7',
   name: 'Bench',
-  sessions: [session({ date: 150, activityId: 'b1', estimatedOneRepMaxKg: 90 })],
+  sessions: [session({ date: 150, activityId: 'b1', estimatedOneRepMax: 90 })],
 };
 
 describe('address', () => {
@@ -79,7 +79,7 @@ describe('interleaveSessions', () => {
 
 describe('exerciseSeries', () => {
   it('lays each exercise on one set of dates, oldest first, with a gap where it has no session', () => {
-    const series = exerciseSeries([squat, bench], (s) => s.estimatedOneRepMaxKg);
+    const series = exerciseSeries([squat, bench], (s) => s.estimatedOneRepMax);
     expect(series.dates).toEqual([100, 150, 200]);
     expect(series.series.map((line) => [line.id, line.values])).toEqual([
       ['3', [110, null, 120]],
@@ -90,14 +90,14 @@ describe('exerciseSeries', () => {
     const unknown: ExerciseHistory = {
       id: '3',
       name: 'Squat',
-      sessions: [session({ date: 100, estimatedOneRepMaxKg: null })],
+      sessions: [session({ date: 100, estimatedOneRepMax: null })],
     };
-    const series = exerciseSeries([unknown], (s) => s.estimatedOneRepMaxKg);
+    const series = exerciseSeries([unknown], (s) => s.estimatedOneRepMax);
     expect(series.series[0]?.values).toEqual([null]);
   });
   it('has no dates and no values when no exercise has a session', () => {
     const empty: ExerciseHistory = { id: '3', name: 'Squat', sessions: [] };
-    const series = exerciseSeries([empty], (s) => s.bestSet.weightKg);
+    const series = exerciseSeries([empty], (s) => s.bestSet.weight);
     expect(series.dates).toEqual([]);
     expect(series.series[0]?.values).toEqual([]);
   });

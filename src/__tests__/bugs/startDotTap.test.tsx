@@ -13,6 +13,7 @@ import { renderHook, act } from '@testing-library/react-native';
 import React from 'react';
 
 import { useMapHandlers } from '@/features/maps/components/regional/useMapHandlers';
+import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
 import { UNCLUSTERED_POINT_LAYER_ID } from '@/features/maps/components/regional/regionalMapLayerSpecs';
 import type { MapFeatureHit, MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import type { ActivityBoundsItem } from '@/types';
@@ -64,16 +65,14 @@ function surface(): MapSurfaceRef {
 
 async function mountHandlers(activities: ActivityBoundsItem[], zoom = 14) {
   const setSpider = jest.fn();
-  const setSelected = jest.fn();
   const rendered = await renderHook(() => {
     // The selection comes back as the next render's prop, as the map screen holds it.
-    const [selected, hold] = React.useState<unknown>(null);
-    setSelected.mockImplementation(hold);
-    return useMapHandlers({
+    const held = useMapSelection();
+    const handlers = useMapHandlers({
       activities,
-      selected,
-      setSelected,
-      setSelectedSectionId: jest.fn(),
+      selected: held.selected,
+      select: held.select,
+      dropSelection: held.dropSelection,
       chooseSection: jest.fn(),
       showActivities: true,
       setShowActivities: jest.fn(),
@@ -81,7 +80,6 @@ async function mountHandlers(activities: ActivityBoundsItem[], zoom = 14) {
       setShowSections: jest.fn(),
       showRoutes: true,
       setShowRoutes: jest.fn(),
-      setSelectedRouteId: jest.fn(),
       userLocation: null,
       setUserLocation: jest.fn(),
       setLocationLoading: jest.fn(),
@@ -93,9 +91,16 @@ async function mountHandlers(activities: ActivityBoundsItem[], zoom = 14) {
       markUserInteracted: jest.fn(),
       setSpider,
     } as never);
+    return { ...handlers, selection: held.selection };
   });
   mounted.push(rendered);
-  return { rendered, setSpider, setSelected };
+  return { rendered, setSpider };
+}
+
+/** The popup the held selection opens, or null when it holds no activity. */
+function openedPopup(rendered: Awaited<ReturnType<typeof mountHandlers>>['rendered']) {
+  const { selection } = rendered.result.current;
+  return selection?.kind === 'activity' ? selection.selected : null;
 }
 
 const mounted: { unmount: () => void }[] = [];
@@ -130,13 +135,13 @@ function press(hits: MapFeatureHit[]) {
 describe('a tap on the start dot at trace zoom', () => {
   it('opens that activity, though its bounds centre is kilometres away', async () => {
     const a1 = ride('a1');
-    const { rendered, setSelected, setSpider } = await mountHandlers([a1]);
+    const { rendered, setSpider } = await mountHandlers([a1]);
 
     await act(async () => {
       rendered.result.current.handleSurfacePress(press([startHit('a1', [6.6, 46.5])]) as never);
     });
 
-    expect(setSelected).toHaveBeenCalledWith(
+    expect(openedPopup(rendered)).toEqual(
       expect.objectContaining({ activity: a1, isLoading: false })
     );
     expect(setSpider).not.toHaveBeenCalledWith(
@@ -146,7 +151,7 @@ describe('a tap on the start dot at trace zoom', () => {
 
   it('fans three starts at one garage out into a spider of all three', async () => {
     const rides = ['a1', 'a2', 'a3'].map((id) => ride(id));
-    const { rendered, setSelected, setSpider } = await mountHandlers(rides);
+    const { rendered, setSpider } = await mountHandlers(rides);
 
     await act(async () => {
       rendered.result.current.handleSurfacePress(
@@ -158,7 +163,7 @@ describe('a tap on the start dot at trace zoom', () => {
       );
     });
 
-    expect(setSelected).not.toHaveBeenCalled();
+    expect(openedPopup(rendered)).toBeNull();
     expect(setSpider).toHaveBeenCalledTimes(1);
     const spider = setSpider.mock.calls[0][0];
     expect(spider.center).toEqual([6.6, 46.5]);
@@ -174,7 +179,7 @@ describe('a tap on the start dot at trace zoom', () => {
   it('opens the one under the finger when a neighbour in the box is not stacked on it', async () => {
     const a1 = ride('a1');
     const a2 = ride('a2', [46.5, 6.6005]);
-    const { rendered, setSelected, setSpider } = await mountHandlers([a1, a2]);
+    const { rendered, setSpider } = await mountHandlers([a1, a2]);
 
     await act(async () => {
       rendered.result.current.handleSurfacePress(
@@ -182,7 +187,7 @@ describe('a tap on the start dot at trace zoom', () => {
       );
     });
 
-    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ activity: a1 }));
+    expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
     expect(setSpider).not.toHaveBeenCalledWith(
       expect.objectContaining({ leaves: expect.anything() })
     );
@@ -190,7 +195,7 @@ describe('a tap on the start dot at trace zoom', () => {
 
   it('counts one activity reported twice across a tile edge as one', async () => {
     const a1 = ride('a1');
-    const { rendered, setSelected, setSpider } = await mountHandlers([a1]);
+    const { rendered, setSpider } = await mountHandlers([a1]);
 
     await act(async () => {
       rendered.result.current.handleSurfacePress(
@@ -198,7 +203,7 @@ describe('a tap on the start dot at trace zoom', () => {
       );
     });
 
-    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ activity: a1 }));
+    expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
     expect(setSpider).not.toHaveBeenCalledWith(
       expect.objectContaining({ leaves: expect.anything() })
     );
@@ -206,7 +211,7 @@ describe('a tap on the start dot at trace zoom', () => {
 
   it('still opens the activity from a page that reports only the winning feature', async () => {
     const a1 = ride('a1');
-    const { rendered, setSelected } = await mountHandlers([a1]);
+    const { rendered } = await mountHandlers([a1]);
     const hit = startHit('a1', [6.6, 46.5]);
 
     await act(async () => {
@@ -217,14 +222,14 @@ describe('a tap on the start dot at trace zoom', () => {
       } as never);
     });
 
-    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ activity: a1 }));
+    expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
   });
 });
 
 describe('the popup after a tap on a start dot', () => {
   vaultIt('opens settled at once, without reading the track', async () => {
     const a1 = ride('a1');
-    const { rendered, setSelected } = await mountHandlers([a1]);
+    const { rendered } = await mountHandlers([a1]);
 
     await act(async () => {
       rendered.result.current.handleSurfacePress(press([startHit('a1', [6.6, 46.5])]) as never);
@@ -233,8 +238,7 @@ describe('the popup after a tap on a start dot', () => {
       jest.runOnlyPendingTimers();
     });
 
-    expect(setSelected).toHaveBeenCalledTimes(1);
-    expect(setSelected).toHaveBeenLastCalledWith(
+    expect(openedPopup(rendered)).toEqual(
       expect.objectContaining({ activity: a1, isLoading: false })
     );
     expect(mockGetGpsTrack).not.toHaveBeenCalled();
@@ -244,7 +248,7 @@ describe('the popup after a tap on a start dot', () => {
 describe('a tap below the handover, on the centre layer', () => {
   it('still opens the activity it names', async () => {
     const a1 = ride('a1');
-    const { rendered, setSelected } = await mountHandlers([a1], 10.5);
+    const { rendered } = await mountHandlers([a1], 10.5);
 
     await act(async () => {
       rendered.result.current.handleSurfacePress({
@@ -259,6 +263,6 @@ describe('a tap below the handover, on the centre layer', () => {
       } as never);
     });
 
-    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ activity: a1 }));
+    expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
   });
 });

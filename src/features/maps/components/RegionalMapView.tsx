@@ -33,6 +33,7 @@ import {
   type RouteLineLayerInput,
 } from '@/features/maps/lib/routeLineCollection';
 import { buildSpiderGeoJSON } from '@/features/maps/lib/buildSpiderGeoJSON';
+import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
 import { isHeatmapEnabled } from '@/features/maps/stores/HeatmapPreferenceStore';
 import {
   clearHeatmapView,
@@ -50,7 +51,6 @@ import {
   useMapHandlers,
   useRegionalMapCamera,
   useMapGeoJSON,
-  type SelectedActivity,
   type SpiderState,
 } from './regional';
 import {
@@ -149,7 +149,9 @@ export function RegionalMapView({
     next: nextStyle,
     cycle: toggleStyle,
   } = useMapStyleToggle(chosenStyle, chooseStyle);
-  const [selected, setSelected] = useState<SelectedActivity | null>(null);
+  // The one thing the map has selected, and so the one popup it shows.
+  const { selection, selected, selectedSectionId, selectedRouteId, select, dropSelection } =
+    useMapSelection();
   const {
     showActivities,
     showHeatmap,
@@ -198,15 +200,17 @@ export function RegionalMapView({
   );
   // The overlay carries six fields per section. The popup wants the whole
   // record, so it is read for the one section that was tapped.
-  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const { section: selectedSection } = useSectionDetail(selectedSectionId);
-  const chooseSection = useSectionChooser(sections, setSelectedSectionId);
+  const selectChosenSection = useCallback(
+    (sectionId: string) => select({ kind: 'section', sectionId }),
+    [select]
+  );
+  const chooseSection = useSectionChooser(sections, selectChosenSection);
   const { lookUp: lookUpUnderPoint, traceUrl: underPointUrl } = useUnderPoint();
   const heatmapEnabled = isHeatmapEnabled();
   const [spider, setSpider] = useState<SpiderState | null>(null);
   // The popup reads the route from the map read's own lines, so a rename or a
   // new member shows on the next read.
-  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const selectedRoute = useMemo<MapRouteSummary | null>(() => {
     if (!selectedRouteId) return null;
     return routeLines?.routes.find((route) => route.routeId === selectedRouteId) ?? null;
@@ -349,8 +353,8 @@ export function RegionalMapView({
   } = useMapHandlers({
     activities,
     selected,
-    setSelected,
-    setSelectedSectionId,
+    select,
+    dropSelection,
     chooseSection,
     showActivities,
     setShowActivities,
@@ -358,7 +362,6 @@ export function RegionalMapView({
     setShowSections,
     showRoutes,
     setShowRoutes,
-    setSelectedRouteId,
     currentZoomRef,
     currentCenterRef,
     onCameraSettled: handleCameraSettled,
@@ -437,8 +440,8 @@ export function RegionalMapView({
     if (openedSectionRef.current === selectSectionId) return;
     openedSectionRef.current = selectSectionId;
     setShowSections(true);
-    setSelectedSectionId(selectSectionId);
-  }, [selectSectionId, setShowSections]);
+    select({ kind: 'section', sectionId: selectSectionId });
+  }, [selectSectionId, select, setShowSections]);
 
   // The link is spent once the popup it opened has left, closed, replaced or hidden.
   // Clearing it is what lets the next Show on map name the same section.
@@ -483,21 +486,18 @@ export function RegionalMapView({
   // Clearing them while rendering rather than in an effect means the hidden
   // layer never commits a frame still carrying its selection.
   if (!showActivities) {
-    if (selected) setSelected(null);
+    if (selection?.kind === 'activity') dropSelection('activity');
     if (spider) setSpider(null);
   }
-  if (!showSections && selectedSection) {
-    setSelectedSectionId(null);
-  }
+  if (!showSections && selection?.kind === 'section') dropSelection('section');
   // A route the read no longer draws, hidden or regrouped away, has no popup.
-  if (selectedRouteId && (!showRoutes || (routeLines && !selectedRoute))) {
-    setSelectedRouteId(null);
+  if (selection?.kind === 'route' && (!showRoutes || (routeLines && !selectedRoute))) {
+    dropSelection('route');
   }
 
-  // Back closes whichever popup or list opened last, before it switches tab.
-  useBackDismiss(!!selected, handleClosePopup);
-  useBackDismiss(!!selectedSection, () => setSelectedSectionId(null));
-  useBackDismiss(!!selectedRoute, () => setSelectedRouteId(null));
+  // Back closes the one popup on screen, before it switches tab.
+  const popupOpen = !!selected || !!selectedSection || !!selectedRoute;
+  useBackDismiss(popupOpen, () => select({ kind: 'empty' }));
 
   // Selected activity ID for MapLibre expressions (cheap to pass, doesn't trigger GeoJSON rebuild)
   const selectedActivityId = selected?.activity.id ?? null;
@@ -720,9 +720,9 @@ export function RegionalMapView({
           section={selectedSection}
           bottom={popupFloor}
           maxHeight={popupHeight}
-          onClose={() => setSelectedSectionId(null)}
+          onClose={() => select({ kind: 'empty' })}
           onViewDetails={() => {
-            setSelectedSectionId(null);
+            select({ kind: 'empty' });
             navigateTo(`/section/${selectedSection.id}`);
           }}
         />
@@ -732,9 +732,9 @@ export function RegionalMapView({
           route={selectedRoute}
           bottom={popupFloor}
           maxHeight={popupHeight}
-          onClose={() => setSelectedRouteId(null)}
+          onClose={() => select({ kind: 'empty' })}
           onViewDetails={() => {
-            setSelectedRouteId(null);
+            select({ kind: 'empty' });
             navigateTo(`/route/${selectedRoute.routeId}`);
           }}
         />

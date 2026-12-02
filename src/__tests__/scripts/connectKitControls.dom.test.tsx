@@ -26,6 +26,7 @@ import {
   ContextMenu,
   DateRangePicker,
   FilePicker,
+  ExternalLink,
   LinkButton,
   ListFilter,
   Popover,
@@ -76,12 +77,35 @@ describe('Button and LinkButton', () => {
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('aria-busy')).toBe(false);
   });
 
-  it('draws a link out of the page in a new tab', () => {
-    renderConnect(<LinkButton href="https://example.org/docs">Read</LinkButton>);
-    const link = screen.getByRole('link', { name: 'Read' });
+  it('draws a link to a place in the app as a button in the same tab', () => {
+    renderConnect(<LinkButton href="#/workouts">Open</LinkButton>);
+    const link = screen.getByRole('link', { name: 'Open' });
     expect(link.classList.contains('mantine-Button-root')).toBe(true);
+    expect(link.getAttribute('data-kit')).toBe('button');
+    expect(link.getAttribute('href')).toBe('#/workouts');
+    expect(link.hasAttribute('target')).toBe(false);
+  });
+
+  it('hands a plain click to the page and leaves a modified click to the browser', () => {
+    const onClick = jest.fn();
+    renderConnect(
+      <LinkButton href="#/workouts" onClick={onClick}>
+        Open
+      </LinkButton>
+    );
+    const link = screen.getByRole('link', { name: 'Open' });
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws a link out of the page that says it opens a new tab', () => {
+    renderConnect(<ExternalLink href="https://example.org/docs">Read</ExternalLink>);
+    const link = screen.getByRole('link', { name: /^Read.*connectPage\.newTab$/ });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
 });
 

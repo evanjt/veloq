@@ -66,6 +66,16 @@ if [ -n "$base" ]; then
 else
   changed=$(git ls-files)
 fi
+# A changed set above this size means the base is not the start of the change (a squashed main shares
+# no usable history with a branch cut from an older head), so the gate refuses rather than plan lanes
+# over thousands of unrelated files or hand a list too long for execve to jest.
+max_changed=${LAND_GATE_MAX_CHANGED:-1500}
+count=$(printf '%s\n' "$changed" | grep -c . || true)
+if [ "$count" -gt "$max_changed" ]; then
+  echo "gate: $count files changed since ${base:-the start of history}, above the $max_changed the gate judges (LAND_GATE_MAX_CHANGED)." >&2
+  echo "gate: the base is not the start of this change, so cut the branch from the published head of main or name the landing base." >&2
+  exit 1
+fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
 # The Rust lane runs the command CI's lint job runs, so a lint it denies is refused here.
@@ -104,6 +114,7 @@ vault_rust_filter() {
       -e 's#^modules/veloqrs/rust/veloqrs/src/([^/.]+)(/.*|\.rs)$#test(/\1::/)#p'
     printf '%s\n' "$changed" | sed -n -E 's#^modules/veloqrs/rust/veloqrs/(tests/.*\.rs)$#\1#p' |
       while read -r file; do
+        [ -f "modules/veloqrs/rust/veloqrs/$file" ] || continue
         printf '%s\n' "$targets" | while IFS="$(printf '\t')" read -r target name; do
           case $target in
             */) case $file in "$target"*) echo "binary($name)" ;; esac ;;

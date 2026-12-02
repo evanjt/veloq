@@ -197,6 +197,8 @@ describe('the workout writes', () => {
 describe('the live tick', () => {
   it('asks the live session again and no read of another screen', async () => {
     const answer = {
+      weightSymbol: 'kg',
+      exerciseVolumes: [0],
       session: {
         id: 's1',
         weightUnit: 'kilogram',

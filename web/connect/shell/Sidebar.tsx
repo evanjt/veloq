@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { NAV, type NavKey } from '../pages';
 import { RailGlyph } from '../RailGlyph';
-import { Button, NavLink } from '../ui';
+import { IconButton, NavLink } from '../ui';
 
 /** Where the browser keeps whether the sidebar is collapsed. */
 export const SIDEBAR_KEY = 'veloq-connect-sidebar';
@@ -52,29 +52,17 @@ export function Sidebar({
   return (
     <nav id="rail" aria-label={t('connectPage.railLabel')} data-collapsed={collapsed}>
       <div className="rail-head">
-        <p className="brand" aria-hidden="true">
+        <a className="brand" href="#/">
           Veloq
-        </p>
-        <Button
+        </a>
+        <IconButton
           id="sidebar-toggle"
-          variant="ghost"
-          size="sm"
+          icon={collapsed ? 'chevron-right' : 'chevron-left'}
           aria-controls="rail"
           aria-expanded={!collapsed}
-          aria-label={t(collapsed ? 'connectPage.nav.expand' : 'connectPage.nav.collapse')}
+          label={t(collapsed ? 'connectPage.nav.expand' : 'connectPage.nav.collapse')}
           onClick={onToggle}
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-            <path
-              d={collapsed ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </Button>
+        />
       </div>
       {NAV.map((group) => (
         <div

@@ -13,6 +13,8 @@ import { renderHook, act } from '@testing-library/react-native';
 
 import { useMapHandlers } from '@/features/maps/components/regional/useMapHandlers';
 import { useUnderPoint } from '@/features/maps/components/regional/useUnderPoint';
+import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
+import type { MapSelection } from '@/features/maps/lib/mapSelection';
 import {
   buildRegionalLayers,
   buildRegionalSources,
@@ -98,17 +100,20 @@ const EMPTY_ANSWER = { total: 0, truncated: false, traceCap: 0, groups: [] };
 
 const TAP: [number, number] = [6.6321, 46.5197];
 
-async function mount({ zoom = 14, heatmapShown = true } = {}) {
-  const setSelectedSectionId = jest.fn();
+async function mount({
+  zoom = 14,
+  heatmapShown = true,
+  initial = null,
+}: { zoom?: number; heatmapShown?: boolean; initial?: MapSelection | null } = {}) {
   const setSpider = jest.fn();
   const rendered = await renderHook(() => {
     const underPoint = useUnderPoint();
+    const held = useMapSelection(initial);
     const handlers = useMapHandlers({
       activities: [],
-      selected: null,
-      setSelected: jest.fn(),
-      setSelectedSectionId,
-      setSelectedRouteId: jest.fn(),
+      selected: held.selected,
+      select: held.select,
+      dropSelection: held.dropSelection,
       chooseSection: jest.fn(),
       setSpider,
       heatmapShown,
@@ -119,7 +124,7 @@ async function mount({ zoom = 14, heatmapShown = true } = {}) {
       currentZoomLevel: { current: zoom },
       bearingAnim: { setValue: jest.fn() },
     } as never);
-    return { handlers, traceUrl: underPoint.traceUrl };
+    return { handlers, traceUrl: underPoint.traceUrl, selection: held.selection };
   });
   const press = (feature: unknown = null) =>
     act(async () => {
@@ -130,7 +135,7 @@ async function mount({ zoom = 14, heatmapShown = true } = {}) {
         features: [],
       } as never);
     });
-  return { rendered, press, setSelectedSectionId, setSpider };
+  return { rendered, press, setSpider };
 }
 
 beforeEach(() => {
@@ -166,11 +171,14 @@ describe('a tap on the heatmap', () => {
     ['below zoom 11', { zoom: 10.9 }],
     ['with the heatmap off', { heatmapShown: false }],
   ])('only dismisses %s', async (_name, options) => {
-    const { press, setSelectedSectionId, setSpider } = await mount(options);
+    const { rendered, press, setSpider } = await mount({
+      ...options,
+      initial: { kind: 'section', sectionId: 'ridge' },
+    });
     await press();
     expect(maps.getActivitiesUnderPoint).not.toHaveBeenCalled();
     expect(opened).toHaveLength(0);
-    expect(setSelectedSectionId).toHaveBeenCalledWith(null);
+    expect(rendered.result.current.selection).toBeNull();
     expect(setSpider).toHaveBeenCalledWith(null);
   });
 

@@ -212,6 +212,11 @@
   min-height: var(--web-size-control);
 }
 
+[data-kit='detail-steps'] {
+  display: flex;
+  gap: var(--space-xs);
+}
+
 [data-kit='detail-glyph'] {
   display: inline-flex;
   color: var(--colour-text-secondary);

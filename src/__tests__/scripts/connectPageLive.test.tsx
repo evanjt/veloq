@@ -37,6 +37,8 @@ const set = (done: boolean) => ({
 
 function answer(doneCount: number, restEndsAt: number | null): LiveAnswer {
   return {
+    weightSymbol: 'kg',
+    exerciseVolumes: [doneCount * 320],
     session: {
       id: 's1',
       weightUnit: 'kilogram',

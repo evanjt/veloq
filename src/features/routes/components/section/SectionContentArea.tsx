@@ -9,17 +9,9 @@ import {
   type PerformanceSubject,
   type SectionStreamsState,
 } from './SectionPerformanceSection';
-import { SectionStatsCards } from './SectionStatsCards';
-import { SectionEfficiencyCard } from './SectionEfficiencyCard';
-import { useExperimental } from '@/features/settings/light';
-import { SectionCorrelationCard } from './SectionCorrelationCard';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
-import { attemptBasis } from '@/features/routes/lib/attemptBasis';
 import type { SectionTimeRange } from '@/features/routes/constants';
-import type { CalendarSummary } from './SectionStatsCards';
 import type {
-  EfficiencyTrend,
-  FfiSectionCorrelation,
   FfiAttemptHistograms,
   FfiSectionLapCurves,
   FfiRecordProgressions,
@@ -36,12 +28,6 @@ interface SectionContentAreaProps {
   isDark: boolean;
   /** What the attempts are of, a section unless said otherwise. */
   subject?: PerformanceSubject | undefined;
-  /** The performance read's efficiency trend for the sport on screen. */
-  efficiencyTrend?: EfficiencyTrend | null | undefined;
-  /** The engine's wellness correlations for the range and sport on screen. */
-  correlations: FfiSectionCorrelation[];
-  /** The pairs the engine required before a correlation carries a figure. */
-  correlationFloor: number;
   /** The section is removed; with `onToggleDisable`, a banner offers it back. */
   isSectionDisabled?: boolean | undefined;
   /** Sections close enough to merge; with `onMergePress`, a banner opens them. */
@@ -74,7 +60,6 @@ interface SectionContentAreaProps {
    * record. Until then no record mark is drawn. Absent means settled.
    */
   recordsSettled?: boolean | undefined;
-  calendarSummary: CalendarSummary | null;
   /** The sport whose efforts are on screen, the one the engine answered for.
    *  Units follow it: a section has no sport of its own. */
   effectiveSportType?: string | undefined;
@@ -98,16 +83,13 @@ interface SectionContentAreaProps {
   sportOptions?: readonly SportTypeOption[] | undefined;
   /** Called with the chip tapped. */
   onSelectSport?: ((sport: string) => void) | undefined;
-  /** Rows that open the supporting detail pages. */
+  /** The rows that open the pages and sheets the card keeps off its own scroll. */
   children?: React.ReactNode;
 }
 
 export function SectionContentArea({
   isDark,
   subject = 'section',
-  efficiencyTrend,
-  correlations,
-  correlationFloor,
   isSectionDisabled = false,
   mergeCandidates,
   combinedChartData,
@@ -126,7 +108,6 @@ export function SectionContentArea({
   bestForwardIsRecord,
   bestReverseIsRecord,
   recordsSettled,
-  calendarSummary,
   effectiveSportType,
   navActivityId,
   effectiveReferenceId,
@@ -147,11 +128,6 @@ export function SectionContentArea({
   children,
 }: SectionContentAreaProps) {
   const { t } = useTranslation();
-  // A route's chart plots moving time, so every figure beside it is a time.
-  const basis = attemptBasis(effectiveSportType, subject === 'route');
-  const efficiencyOn = useExperimental('efficiencyTrends');
-  const correlationsOn = useExperimental('sectionCorrelations');
-
   return (
     <View style={styles.contentSection}>
       {isSectionDisabled && onToggleDisable ? (
@@ -219,30 +195,6 @@ export function SectionContentArea({
         sportOptions={sportOptions}
         onSelectSport={onSelectSport}
       />
-
-      {/* Aerobic efficiency across matched efforts and the wellness and speed
-          card are experimental cards their own switches show */}
-      {efficiencyOn ? <SectionEfficiencyCard trend={efficiencyTrend} isDark={isDark} /> : null}
-
-      {correlationsOn ? (
-        <SectionCorrelationCard
-          correlations={correlations}
-          floor={correlationFloor}
-          isDark={isDark}
-        />
-      ) : null}
-
-      {/* Calendar performance history */}
-      {calendarSummary ? (
-        <SectionStatsCards
-          calendarSummary={calendarSummary}
-          isDark={isDark}
-          basis={basis}
-          onSetAsReference={onSetAsReference}
-          referenceActivityId={effectiveReferenceId}
-          recordsSettled={recordsSettled}
-        />
-      ) : null}
 
       {children}
     </View>

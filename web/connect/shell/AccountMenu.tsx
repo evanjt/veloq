@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTextSize, type TextSizeChoice, type ThemeChoice } from '../appearance';
 import { LanguageMenu } from '../LanguageMenu';
-import { Button, ConfirmDialog, PopoverFrame, SegmentedControl, Switch } from '../ui';
+import { Button, ConfirmDialog, IconButton, PopoverFrame, SegmentedControl, Switch } from '../ui';
 
 export function AccountMenu({
   phone,
@@ -59,24 +59,13 @@ export function AccountMenu({
         align="end"
         className="details"
         trigger={
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={t('connectPage.nav.account')}
+          <IconButton
+            icon="person"
+            text={t('connectPage.nav.account')}
+            label={t('connectPage.nav.account')}
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-          >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-              <circle cx="12" cy="9" r="3.5" fill="none" stroke="currentColor" strokeWidth={1.75} />
-              <path
-                d="M5 20a7 7 0 0 1 14 0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.75}
-                strokeLinecap="round"
-              />
-            </svg>
-          </Button>
+          />
         }
       >
         <div id="account-menu">

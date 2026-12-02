@@ -82,7 +82,13 @@ describe('insights page', () => {
 
   const page = () =>
     renderConnect(
-      <InsightsPane parts={{ data: reply }} openCard={null} onOpenCard={() => {}} planned={[]} />
+      <InsightsPane
+        parts={{ data: reply }}
+        onRetry={() => {}}
+        openCard={null}
+        onOpenCard={() => {}}
+        planned={[]}
+      />
     );
 
   it('carries no Today strip, no record tables and no Strength link', () => {
@@ -96,18 +102,14 @@ describe('insights page', () => {
     expect(container.querySelector('a[href="#/insights?type=strength"]')).toBeNull();
   });
 
-  it('links to the Fitness, Sections and Routes pages and the recent records list', () => {
+  it('links only to the recent records list, which the sidebar does not repeat', () => {
     const { container } = page();
 
     const hrefs = [...container.querySelectorAll('#insights-links a')].map((link) =>
       link.getAttribute('href')
     );
-    expect(hrefs).toEqual([
-      '#/fitness',
-      '#/sections?ssort=visits',
-      '#/routes',
-      '#/sections?recent=14',
-    ]);
+    expect(hrefs).toEqual(['#/sections?recent=14']);
+    expect(container.querySelector('#insights-links a')?.getAttribute('data-kit')).toBe('button');
   });
 });
 
@@ -130,7 +132,13 @@ describe('insight drawer', () => {
   function Harness({ initial }: { initial: string | null }) {
     const [open, setOpen] = React.useState<string | null>(initial);
     return (
-      <InsightsPane parts={{ data: reply }} openCard={open} onOpenCard={setOpen} planned={[]} />
+      <InsightsPane
+        parts={{ data: reply }}
+        onRetry={() => {}}
+        openCard={open}
+        onOpenCard={setOpen}
+        planned={[]}
+      />
     );
   }
 
@@ -160,6 +168,21 @@ describe('insight drawer', () => {
       fireEvent.click(container.querySelector('#insight-drawer [data-action="close"]') as Element);
     });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Section card' }));
+  });
+
+  it('closes the drawer on Escape and has a labelled close button', () => {
+    mockInsights = [withTarget];
+    const { container } = renderConnect(<Harness initial={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Section card' }));
+    expect(container.querySelector('#insight-drawer')).not.toBeNull();
+    expect(
+      container.querySelector('#insight-drawer [data-action="close"]')?.getAttribute('aria-label')
+    ).toBe('connectPage.insights.closeCard');
+
+    act(() => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    expect(container.querySelector('#insight-drawer')).toBeNull();
   });
 
   it('draws every category in one grid with a category label on each card', () => {

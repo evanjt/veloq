@@ -54,7 +54,9 @@ const screenData = {
   months: [],
 };
 
-const panels = { screen: { data: screenData, loading: false, refreshing: false, error: null } };
+const panels = {
+  screen: { data: screenData, loading: false, refreshing: false, error: null, retry: () => {} },
+};
 
 function Harness() {
   const route = { screen: 'fitness', id: null, query: [['tab', 'calendar']] as [string, string][] };

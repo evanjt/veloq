@@ -740,7 +740,8 @@
     "keyLabel": "Clave personal",
     "connect": "Conectar",
     "disconnect": "Desconectar",
-    "disconnectHint": "Al desconectar se quita la clave de este dispositivo. Las salidas ya descargadas se conservan.",
+    "disconnectConfirmTitle": "¿Desconectar Garmin?",
+    "disconnectConfirmMessage": "La clave se quita de este dispositivo y, para volver a conectar, hay que crear una nueva. Las salidas ya descargadas se conservan.",
     "statusConnected": "Conectado",
     "statusConnectedAs": "Conectado como {{name}}",
     "accountFallback": "tu cuenta de Garmin",
@@ -837,7 +838,8 @@
     "saveToDevice": "Guardar en el dispositivo",
     "shareFailedTitle": "No compartido",
     "shareFailed": "No se pudo abrir el menú de compartir. Inténtalo de nuevo.",
-    "shareUnavailable": "Este dispositivo no puede compartir archivos."
+    "shareUnavailable": "Este dispositivo no puede compartir archivos.",
+    "title": "Exportar"
   },
   "feed": {
     "remote": {
@@ -1492,7 +1494,8 @@
     "underPointFilterAll": "Todas",
     "underPointOpenRoute": "Abrir la ruta {{name}}",
     "underPointOpenSection": "Abrir la sección {{name}}",
-    "whatIsHere": "Bajo este punto"
+    "whatIsHere": "Bajo este punto",
+    "closeCalendarCard": "Cerrar calendario"
   },
   "metrics": {
     "activityCount": "Actividades",
@@ -2154,7 +2157,8 @@
     "estimated": "Estimado",
     "estimatedValue": "{{value}}, estimado",
     "legendEstimated": "Tiempo estimado",
-    "methodEstimated": "{{method}} Un paso que empieza o termina dentro de la sección, cerca de una puerta, se cronometra hasta esa puerta a su propia velocidad. Se marca como estimado cuando la proyección es de 10 m o más. Una estimación solo mantiene el récord si ningún paso en esa dirección se cronometró en tierra."
+    "methodEstimated": "{{method}} Un paso que empieza o termina dentro de la sección, cerca de una puerta, se cronometra hasta esa puerta a su propia velocidad. Se marca como estimado cuando la proyección es de 10 m o más. Una estimación solo mantiene el récord si ningún paso en esa dirección se cronometró en tierra.",
+    "calendarLink": "Calendario"
   },
   "thresholds": {
     "title": "Umbrales y perfil",
@@ -3648,7 +3652,8 @@
       "connecting": "Conectando",
       "connected": "Conectado a tu teléfono",
       "update": "Actualiza Veloq en tu teléfono",
-      "unsupported": "No compatible"
+      "unsupported": "No compatible",
+      "phoneNeedsUpdate": "El teléfono necesita una actualización"
     },
     "unsupported": "Este navegador no puede vincularse con el teléfono. Prueba una versión actual de Chrome, Edge o Firefox.",
     "notice": {
@@ -3665,6 +3670,7 @@
       "map": "Mapa",
       "settings": "Ajustes"
     },
+    "newTab": "(se abre en una pestaña nueva)",
     "railLabel": "Pantallas",
     "nav": {
       "training": "Entrenamiento",
@@ -3708,7 +3714,9 @@
     },
     "update": {
       "heading": "Actualiza Veloq en tu teléfono",
-      "body": "Esta página y Veloq en tu teléfono no usan la misma versión del enlace. Actualiza Veloq en tu teléfono y vuelve a abrir esta página."
+      "body": "Esta página y Veloq en tu teléfono no usan la misma versión del enlace. Actualiza Veloq en tu teléfono y vuelve a abrir esta página.",
+      "banner": "Una parte de esta página necesita una versión más reciente de Veloq en tu teléfono. Actualízala y vuelve a abrir esta página.",
+      "dismiss": "Cerrar"
     },
     "keys": {
       "heading": "Atajos de teclado",
@@ -4004,7 +4012,7 @@
       "colMuscle": "Músculo",
       "colWeightedSets": "Series ponderadas",
       "colReps": "Repeticiones",
-      "colVolume": "Volumen (kg)",
+      "colVolume": "Volumen ({{unit}})",
       "colExercises": "Ejercicios",
       "colWeekOf": "Semana del",
       "colSessions": "Sesiones",
@@ -4470,7 +4478,24 @@
       "loading": "Leyendo desde el teléfono",
       "timeout": "El teléfono no respondió",
       "failed": "El teléfono no pudo leer esto",
-      "retry": "Intentar de nuevo"
+      "retry": "Intentar de nuevo",
+      "failedSubject": "No se pudo leer {{subject}}",
+      "unsupported": "Necesita una versión más reciente de Veloq en tu teléfono",
+      "subject": {
+        "fitness": "Forma física",
+        "activity": "Actividad",
+        "library": "Biblioteca",
+        "insights": "Análisis",
+        "routes": "Rutas",
+        "section": "Sección",
+        "recording": "Grabación",
+        "exercise": "Ejercicio",
+        "settings": "Ajustes",
+        "map": "Mapa",
+        "thresholds": "Umbrales",
+        "detection": "Detección",
+        "preview": "Vista previa"
+      }
     },
     "palette": {
       "title": "Buscar",
@@ -4652,6 +4677,8 @@
       "replace": "Reemplazar",
       "saved": "Entrenamientos guardados",
       "noneSaved": "No hay entrenamientos guardados",
+      "missingName": "Ponle un nombre al entrenamiento.",
+      "missingExercises": "Añade al menos un ejercicio.",
       "failed": "El teléfono no respondió",
       "delete": "Eliminar",
       "deleted_one": "Entrenamientos eliminados: {{count}}",
@@ -4665,7 +4692,7 @@
       "empty": "Añade un ejercicio de la lista",
       "unnamedExercise": "Ejercicio",
       "reps": "Repeticiones",
-      "kg": "Peso (kg)",
+      "weight": "Peso ({{unit}})",
       "secs": "Duración (s)",
       "removeSet": "Quitar serie",
       "removeSetOf": "Quitar la serie {{set}} de {{exercise}}",
@@ -4689,7 +4716,6 @@
     "live": {
       "open": "Seguir la sesión en directo",
       "heading": "Sesión en directo",
-      "failed": "El teléfono no respondió",
       "none": "No se está registrando ninguna sesión de fuerza",
       "noneDetail": "La sesión de fuerza empieza en el teléfono y sus series aparecen aquí a medida que se registran.",
       "now": "Ahora",
@@ -4703,6 +4729,7 @@
       "previous": "Antes: {{done}} de {{of}} series hechas",
       "next": "Después: {{done}} de {{of}} series hechas",
       "all": "Sesión",
+      "volumeByExercise": "Volumen por ejercicio",
       "exercise": "Ejercicio",
       "set": "Serie",
       "divider": "Cambiar el tamaño de la tabla de la sesión",

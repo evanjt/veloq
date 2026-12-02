@@ -15,6 +15,7 @@ import {
   type MapSheetCardRegistry,
 } from '@/shared/app/MapSheetCards';
 import type { MapSheetCardParams } from '@/shared/app/mapSheetHost';
+import { RouteCalendarCard, SectionCalendarCard } from './DetailCalendarCard';
 import { RouteDetailCard } from './RouteDetailCard';
 import { SectionDetailCard } from './SectionDetailCard';
 import { SectionHistoryCard } from './SectionHistoryCard';
@@ -43,12 +44,22 @@ function SectionLaps({ id, params }: MapSheetCardProps) {
   return <SectionLapsCard id={id} range={params.range} sport={params.sport} />;
 }
 
+function SectionCalendar({ id, params }: MapSheetCardProps) {
+  return <SectionCalendarCard id={id} range={params.range} sport={params.sport} />;
+}
+
+function RouteCalendar({ id, params }: MapSheetCardProps) {
+  return <RouteCalendarCard id={id} range={params.range} sport={params.sport} />;
+}
+
 export const DETAIL_CARDS: MapSheetCardRegistry = {
   route: RouteCard,
   section: SectionCard,
   activity: ActivityCard,
   'section-history': SectionHistory,
   'section-laps': SectionLaps,
+  'section-calendar': SectionCalendar,
+  'route-calendar': RouteCalendar,
 };
 
 /** The host's sheet of cards. `rootParams` are what the host's route was opened with. */

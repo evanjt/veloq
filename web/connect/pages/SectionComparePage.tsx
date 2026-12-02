@@ -20,7 +20,7 @@ import {
   sectionFigureRows,
 } from '../sectionCompare';
 import { Card, CardHeader, EmptyState } from '../ui';
-import { useQueries, useReads } from '../useRead';
+import { useQueries, useReads, useRetryFailed } from '../useRead';
 import type { Methods } from '../schema';
 import { dayOf } from './Strength';
 import type { PageProps } from './types';
@@ -32,10 +32,15 @@ export function SectionComparePage({ route }: PageProps) {
   const queries = useQueries();
   const ids = readSectionIds(queryValue(route, 'ids'));
   const dropped = droppedPast(queryValue(route, 'ids'), MAX_SECTIONS);
-  const details = useReads(ids.map((id) => ({ method: 'section.detail', args: { id } })));
-  const performances = useReads(
-    ids.map((id) => ({ method: 'section.performance', args: askOf(id, 'all', null) }))
-  );
+  const detailAsks = ids.map((id) => ({ method: 'section.detail', args: { id } }));
+  const performanceAsks = ids.map((id) => ({
+    method: 'section.performance',
+    args: askOf(id, 'all', null),
+  }));
+  const details = useReads(detailAsks);
+  const performances = useReads(performanceAsks);
+  const retryDetails = useRetryFailed(detailAsks, details);
+  const retryPerformances = useRetryFailed(performanceAsks, performances);
 
   if (ids.length < 2) {
     return (
@@ -79,7 +84,16 @@ export function SectionComparePage({ route }: PageProps) {
         kind="section"
         rows={facts.map((section) => ({ id: section.id, label: section.name ?? section.id }))}
       />
-      {failed?.error ? <ReadNotice error={failed.error} /> : null}
+      {failed?.error ? (
+        <ReadNotice
+          error={failed.error}
+          subject={t('connectPage.compare.title')}
+          onRetry={() => {
+            retryDetails();
+            retryPerformances();
+          }}
+        />
+      ) : null}
       <div id="section-compare-tiles">
         {facts.map((section, at) => {
           const points = charted[at] ?? [];

@@ -146,10 +146,4 @@ afterAll(() => {
   tempDirs.removeAll();
 });
 
-// A vault test guards an edge case, copy, layout or the tooling rather than
-// something an athlete would lose, so it runs only when VELOQ_VAULT=1, which
-// `npm run test:vault` sets. A whole vault suite is named `*.vault.test.ts`.
-const inVault = process.env.VELOQ_VAULT === '1';
-global.vaultIt = inVault ? it : it.skip;
-global.vaultTest = inVault ? test : test.skip;
-global.vaultDescribe = inVault ? describe : describe.skip;
+require('./jest.vaultGlobals');

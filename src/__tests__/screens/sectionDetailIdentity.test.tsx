@@ -76,13 +76,11 @@ jest.mock('@/shared/ui', () => {
     useScrollEndInset: () => 0,
   };
 });
-const mockExportSectionGpx = jest.fn();
+const mockOpenExportSheet = jest.fn();
+jest.mock('@/shared/app/exportSheet', () => ({
+  openExportSheet: (input: unknown) => mockOpenExportSheet(input),
+}));
 jest.mock('@/features/settings', () => ({
-  useGpxExport: () => ({
-    exportGpx: jest.fn(),
-    exportSectionGpx: mockExportSectionGpx,
-    exporting: false,
-  }),
   useDebugStore: (select: (s: { enabled: boolean }) => unknown) => select({ enabled: false }),
 }));
 
@@ -150,7 +148,6 @@ const mockUseSectionActions = jest.fn((_options: Record<string, unknown>) => ({}
 let capturedSaveName: ((name: string) => void) | undefined;
 let capturedOverflowMenu: { onSendToWatch?: () => void } | undefined;
 let capturedActivitySelect: ((activityId: string | null) => void) | undefined;
-let capturedEfficiencyTrend: unknown;
 let capturedContentArea:
   { streams?: unknown; bestForwardIsRecord?: boolean; bestReverseIsRecord?: boolean } | undefined;
 let mockSelectedSport: string | undefined;
@@ -217,19 +214,19 @@ function mockRoutes() {
       return null;
     },
     SectionContentArea: (props: {
+      children?: unknown;
       onActivitySelect: (activityId: string | null) => void;
-      efficiencyTrend?: unknown;
       streams?: unknown;
       bestForwardIsRecord?: boolean;
       bestReverseIsRecord?: boolean;
     }) => {
       capturedActivitySelect = props.onActivitySelect;
-      capturedEfficiencyTrend = props.efficiencyTrend;
       capturedContentArea = props;
-      return null;
+      return props.children;
     },
     SectionDebugPanel: component,
-    SectionDetailLinks: component,
+    DetailCardLinks: jest.requireActual('@/features/routes/components/section/DetailCardLinks')
+      .DetailCardLinks,
     useSectionMergeFlow: () => noop,
     sectionHeroName: jest.requireActual('@/features/routes/components/section/SectionHeader')
       .sectionHeroName,
@@ -267,7 +264,6 @@ describe('section detail screen', () => {
     jest.clearAllMocks();
     capturedSaveName = undefined;
     capturedActivitySelect = undefined;
-    capturedEfficiencyTrend = undefined;
     mockSelectedSport = undefined;
     mockScreenOptions = {};
     mockSearchParams = { id: 'sec-1' };
@@ -360,46 +356,6 @@ describe('section detail screen', () => {
       expect(card?.state.attemptId).toBe('attempt-e');
     }
   );
-});
-
-/**
- * Scenario: a section ridden and run, with the Run chip picked.
- *
- * Expected behaviour: the efficiency card is handed the trend the performance
- * read carries for the sport it answered, not one the detail bundle took for
- * the sport with the most outings.
- */
-describe('section detail efficiency trend', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    capturedEfficiencyTrend = undefined;
-  });
-
-  it('hands the content area the performance read trend for the picked sport', async () => {
-    mockSelectedSport = 'Run';
-    const runTrend = { sportType: 'Run', points: [], effortCount: 3 };
-    mockUseSectionDetailPerformance.mockImplementation((...args: unknown[]) => ({
-      data: {
-        sportType: args[2],
-        sportCounts: [
-          { sportType: 'Ride', count: 4 },
-          { sportType: 'Run', count: 3 },
-        ],
-        performances: {},
-        chartData: { points: [] },
-        excludedPoints: [],
-        lapRecords: [],
-        efficiencyTrend: args[2] === 'Run' ? runTrend : undefined,
-      },
-      error: undefined,
-    }));
-
-    await render(<SectionDetailScreen />);
-    await act(async () => {});
-
-    expect(mockUseSectionDetailPerformance.mock.calls.at(-1)?.[2]).toBe('Run');
-    expect(capturedEfficiencyTrend).toBe(runTrend);
-  });
 });
 
 /**
@@ -573,13 +529,12 @@ describe('section detail open timing', () => {
 });
 
 /**
- * Scenario: the athlete shares a section from its detail page.
+ * Scenario: the athlete exports a section from its detail page.
  *
- * Expected behaviour: the export names the section by its id and passes the
- * engine no points, so the engine writes the stored line with each point's
- * elevation under the name the section is shown by.
+ * Expected behaviour: the card's export row opens the export sheet for the section by its id, so
+ * the engine writes the stored line under the name the section is shown by.
  */
-describe('section detail GPX export', () => {
+describe('section detail export', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSearchParams = { id: 'sec-1' };
@@ -594,14 +549,25 @@ describe('section detail GPX export', () => {
     mockSection.polyline = [];
   });
 
-  it('shares the section by its id', async () => {
+  it('opens the export sheet for the section by its id', async () => {
     const screen = await render(<SectionDetailScreen />);
     await act(async () => {});
 
-    await fireEvent.press(screen.getByTestId('section-export-gpx'));
+    await fireEvent.press(screen.getByTestId('section-open-export'));
 
-    expect(mockExportSectionGpx).toHaveBeenCalledTimes(1);
-    expect(mockExportSectionGpx.mock.calls[0]?.[0]).toBe('sec-1');
+    expect(mockOpenExportSheet).toHaveBeenCalledTimes(1);
+    expect(mockOpenExportSheet.mock.calls[0]?.[0]).toMatchObject({
+      subject: 'section',
+      id: 'sec-1',
+    });
+  });
+
+  it('offers no export when the section has no line', async () => {
+    mockSection.polyline = [];
+    const screen = await render(<SectionDetailScreen />);
+    await act(async () => {});
+
+    expect(screen.queryByTestId('section-open-export')).toBeNull();
   });
 });
 

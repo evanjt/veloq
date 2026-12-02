@@ -4,6 +4,7 @@
 
 import { Group, Modal } from '@mantine/core';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { Button, type ButtonVariant } from './Button';
 
@@ -17,6 +18,7 @@ export function Dialog(props: {
   children?: ReactNode;
   actions?: ReactNode;
 }) {
+  const { t } = useTranslation();
   // The page's own Escape closes the activity behind, which a dialog's Escape must not do too.
   const keep = (event: KeyboardEvent) => event.key === 'Escape' && event.stopPropagation();
   return (
@@ -29,7 +31,8 @@ export function Dialog(props: {
       trapFocus
       returnFocus
       closeOnEscape
-      withCloseButton={false}
+      withCloseButton
+      closeButtonProps={{ 'aria-label': t('common.close') }}
       onKeyDown={keep}
       data-anchor={props.anchor}
     >

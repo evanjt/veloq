@@ -13,11 +13,12 @@ import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { parse, tabOf, write } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
-import { Button, ToastProvider } from '../../../web/connect/ui';
+import { Button, LinkButton, Menu, ToastProvider } from '../../../web/connect/ui';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import {
   blankDraft,
   canSave,
+  missingFields,
   editedSet,
   fromGroup,
   isChanged,
@@ -48,9 +49,9 @@ jest.mock('@mantine/notifications', () => ({
   ...require('../__shared__/connectNotificationsStandIn'),
 }));
 
-const SET = (reps: number, weightKg: number): DraftSet => ({
+const SET = (reps: number, weight: number): DraftSet => ({
   reps,
-  weightKg,
+  weight,
   durationSecs: null,
   side: null,
   warmUp: false,
@@ -103,8 +104,8 @@ describe('the draft', () => {
 
   it('edits one value of one set and leaves the others', () => {
     const draft = withExercise(blankDraft(), 0, 1, [SET(8, 40), SET(8, 40)]);
-    const edited = editedSet(draft, 0, 1, 'weightKg', 42.5);
-    expect(edited.exercises[0].sets.map((set) => set.weightKg)).toEqual([40, 42.5]);
+    const edited = editedSet(draft, 0, 1, 'weight', 42.5);
+    expect(edited.exercises[0].sets.map((set) => set.weight)).toEqual([40, 42.5]);
     expect(editedSet(draft, 3, 0, 'reps', 1)).toBe(draft);
   });
 
@@ -199,6 +200,15 @@ describe('the draft', () => {
     expect(canSave(named)).toBe(true);
     expect(saveAsk(named).name).toBe('Push');
     expect(saveAsk({ ...named, id: 'saved-1' }).id).toBe('saved-1');
+  });
+
+  it('names each missing field of an unsaveable draft, and none for a saveable one', () => {
+    expect(missingFields(blankDraft())).toEqual(['name', 'exercises']);
+    expect(missingFields({ ...blankDraft(), name: '   ' })).toEqual(['name', 'exercises']);
+    expect(missingFields({ ...blankDraft(), name: 'Push' })).toEqual(['exercises']);
+    const exercised = withExercise(blankDraft(), 0, 1, []);
+    expect(missingFields(exercised)).toEqual(['name']);
+    expect(missingFields({ ...exercised, name: 'Push' })).toEqual([]);
   });
 
   it('reads a typed number: empty clears, a bad one is refused', () => {
@@ -392,6 +402,34 @@ describe('the builder page', () => {
         },
       },
     ]);
+    root.unmount();
+  });
+});
+
+describe('saving an unsaveable draft on the page', () => {
+  it('keeps Save enabled, and a click names each missing field and writes nothing', async () => {
+    const phone = fakeSession();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        phone.wrap(<WorkoutsPage route={{ screen: 'workouts', id: null, query: [] }} />)
+      );
+    });
+    await settle();
+    const save = () =>
+      buttonsOf(root).find((button) => button.props.children === 'connectPage.workouts.save');
+    expect(save()?.props.disabled).toBe(false);
+    expect(root.root.findAllByProps({ id: 'workout-missing' })).toHaveLength(0);
+    await act(async () => {
+      save()?.props.onClick();
+    });
+    await settle();
+    const alert = root.root.findByProps({ id: 'workout-missing' });
+    expect(alert.props.tone).toBe('error');
+    const text = JSON.stringify(root.toJSON());
+    expect(text).toContain('connectPage.workouts.missingName');
+    expect(text).toContain('connectPage.workouts.missingExercises');
+    expect(phone.callsOf('strength.saveWorkout')).toEqual([]);
     root.unmount();
   });
 });
@@ -643,6 +681,10 @@ describe('replacing the draft on the page', () => {
     });
     await settle();
   };
+  const newWorkoutLink = (root: ReactTestRenderer) =>
+    root.root
+      .findAllByType(LinkButton)
+      .find((link) => link.props.children === 'connectPage.workouts.blank')!;
   const cards = (root: ReactTestRenderer) =>
     root.root.findByProps({ id: 'workout-exercises' }).findAllByType('li').length;
   const nameValue = (root: ReactTestRenderer) =>
@@ -677,7 +719,10 @@ describe('replacing the draft on the page', () => {
     const root = await open({ screen: 'workouts', id: null, query: [] });
     await press(root, 'connectPage.workouts.startFrom');
     expect(cards(root)).toBe(1);
-    await press(root, 'connectPage.workouts.blank');
+    await act(async () => {
+      newWorkoutLink(root).props.onClick();
+    });
+    await settle();
     await act(async () => {
       root.root.findByProps({ confirmLabel: 'connectPage.workouts.replace' }).props.onConfirm();
     });
@@ -691,6 +736,51 @@ describe('replacing the draft on the page', () => {
     const labels = buttonsOf(root).map((button) => button.props.children);
     expect(labels.filter((label) => label === 'connectPage.workouts.addExercise')).toHaveLength(2);
     expect(labels.filter((label) => label === 'connectPage.workouts.startFrom')).toHaveLength(1);
+    root.unmount();
+  });
+
+  it('offers New workout as a link to the workouts screen, which a plain click starts blank', async () => {
+    const root = await open({ screen: 'workouts', id: null, query: [] });
+    expect(newWorkoutLink(root).props.href).toBe('#/workouts');
+    root.unmount();
+  });
+
+  it('offers Copy sets from as a menu of the sessions that did the same exercise, and fills the sets from the one picked', async () => {
+    const same = {
+      ...group,
+      exercises: [{ ...group.exercises[0]!, sets: [SET(8, 60), SET(8, 60)] }],
+    };
+    const phone = fakePhone((method: string) => {
+      if (method === 'strength.picker') return { rows: ROWS, equipment: [], muscles: [] };
+      if (method === 'strength.workouts') return { workouts: [] };
+      if (method === 'strength.workout') {
+        return {
+          workout: {
+            ...saved,
+            exercises: [{ ...saved.exercises[0]!, name: 1, sets: [SET(5, 80)] }],
+          },
+        };
+      }
+      if (method === 'strength.groups') return { groups: [same] };
+      throw new Error(`unexpected read ${method}`);
+    });
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        phone.wrap(<WorkoutsPage route={{ screen: 'workout', id: 'saved-1', query: [] }} />)
+      );
+    });
+    await settle();
+    const menu = root.root
+      .findAllByType(Menu)
+      .find((candidate) => candidate.props.trigger === 'connectPage.workouts.copyFrom')!;
+    expect(menu.props.items).toHaveLength(1);
+    expect(root.root.findAllByProps({ id: 'set-0-1-reps' }).length).toBe(0);
+    await act(async () => {
+      menu.props.items[0].onSelect();
+    });
+    await settle();
+    expect(root.root.findAllByProps({ id: 'set-0-1-reps' }).length).toBeGreaterThan(0);
     root.unmount();
   });
 });
