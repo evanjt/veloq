@@ -1,16 +1,16 @@
 // The export pane: save the whole library from the phone as one ZIP file. The athlete may name a
-// first date and whether each ride's original file goes in; the pane shows the phone writing the
-// archive as rides done, then the bytes saved against its length. A link that dropped mid-pull
+// period, of which the archive keeps rides from its first day on, and whether each ride's original
+// file goes in; the pane shows the phone writing the archive as rides done, then the bytes saved against its length. A link that dropped mid-pull
 // reads as resumed, because the session carries on from the bytes already saved.
 
-import { dayStartEpochSeconds } from '@/shared/time/startDate';
 import type { ParseKeys } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ExportOptions } from './exportArchive';
+import { boundsOf, type Period } from './period';
 import type { LibraryExport } from './session';
-import { Alert, Button, Checkbox, TextField } from './ui';
+import { Alert, Button, Checkbox, PeriodPicker } from './ui';
 
 const PHASE_KEY = {
   building: 'connectPage.export.building',
@@ -24,11 +24,13 @@ const RUNNING: readonly LibraryExport['phase'][] = ['building', 'reading', 'wait
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
-/** Midnight of a `YYYY-MM-DD` date in the space activity dates are stored in, or null for none. */
-export function sinceOf(date: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  const at = dayStartEpochSeconds(date);
-  return Number.isNaN(at) ? null : at;
+/**
+ * The first moment a period keeps, midnight of its first day in the space activity dates are
+ * stored in, or null for all time. The archive takes a first date only, so a period's last day
+ * does not cut it.
+ */
+export function sinceOf(period: Period | null, today: Date): number | null {
+  return boundsOf(period, today).oldestTs;
 }
 
 export function ExportPane({
@@ -39,20 +41,14 @@ export function ExportPane({
   exportLibrary: (options: ExportOptions) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [since, setSince] = useState('');
+  const [period, setPeriod] = useState<Period | null>(null);
   const [originals, setOriginals] = useState(true);
   const running = libraryExport !== null && RUNNING.includes(libraryExport.phase);
   return (
     <section id="export">
       <h2>{t('connectPage.export.title')}</h2>
       <p className="note">{t('connectPage.export.note')}</p>
-      <TextField
-        id="export-since"
-        type="date"
-        label={t('connectPage.export.since')}
-        value={since}
-        onChange={setSince}
-      />
+      <PeriodPicker value={period} onChange={setPeriod} />
       <Checkbox
         id="export-originals"
         label={t('connectPage.export.originals')}
@@ -61,9 +57,9 @@ export function ExportPane({
       />
       <Button
         id="export-start"
-        variant="secondary"
+        variant="primary"
         disabled={running}
-        onClick={() => void exportLibrary({ since: sinceOf(since), originals })}
+        onClick={() => void exportLibrary({ since: sinceOf(period, new Date()), originals })}
       >
         {t('connectPage.export.start')}
       </Button>

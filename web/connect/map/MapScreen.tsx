@@ -44,7 +44,7 @@ import { sportMark } from "../preview";
 import { SportGlyph } from "../SportGlyph";
 import { useTableLabels } from "../tableLabels";
 import { nextOrder, orderRows, sortProp } from "../tableOrder";
-import { RANGE_LABELS, RANGES, rangeBounds, type RangePreset } from "../table";
+import { boundsOf } from "../period";
 import { sportFamilyColours } from "../theme";
 import {
   Badge,
@@ -55,6 +55,7 @@ import {
   ContextMenu,
   DataTable,
   SearchField,
+  PeriodPicker,
   SegmentedControl,
   SplitPane,
   type Column,
@@ -97,6 +98,7 @@ import {
   recencyAge,
   selectionRef,
   sportFamilyOf,
+  dayLabel,
   timelineDay,
   timelineIndex,
   toggleFamily,
@@ -302,7 +304,7 @@ export function windowFor(
   state: Pick<MapState, "range">,
   now: Date,
 ): { startDate: number; endDate: number } {
-  const { oldestTs, newestTs } = rangeBounds(state.range, now);
+  const { oldestTs, newestTs } = boundsOf(state.range, now);
   return {
     startDate: oldestTs ?? 0,
     endDate: newestTs ?? localWallClockToEpochSeconds(now) + DAY_SECONDS,
@@ -346,7 +348,7 @@ export function MapScreen({
   methods: readonly string[];
   route: Route;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const sportName = useSportName();
   const state = useMemo(() => readMapQuery(route), [route]);
   const base: PageBase = state.base ?? baseForScheme(isDarkScheme());
@@ -747,13 +749,29 @@ export function MapScreen({
     return everyActivity.find((a) => a.activityId === hovered)?.name ?? "";
   }, [hovered, sections, routes, everyActivity, lineName]);
 
+  // The card is named by what it holds, so it never shares a landmark name with the list pane.
+  const selectionLabel = useMemo(() => {
+    if (!selection) return "";
+    if (selection.kind === "point") {
+      return `${selection.at[1].toFixed(4)}, ${selection.at[0].toFixed(4)}`;
+    }
+    if (selection.kind === "section") {
+      const line = sections.find((held) => held.id === selection.id);
+      if (line) return lineName(line, "section");
+    }
+    if (selection.kind === "route") {
+      const line = routes.find((held) => held.id === selection.id);
+      if (line) return lineName(line, "route");
+    }
+    return (
+      everyActivity.find((a) => a.activityId === selection.id)?.name ??
+      selection.id
+    );
+  }, [selection, sections, routes, everyActivity, lineName]);
+
   const reason = screen?.screen.emptyReason ?? null;
   const unmapped = screen?.screen.unmapped;
 
-  const rangeOptions = RANGES.map((preset) => ({
-    value: preset,
-    label: t(RANGE_LABELS[preset]),
-  }));
   const bandOptions = BANDS.map((band) => ({
     value: band,
     label:
@@ -919,14 +937,17 @@ export function MapScreen({
                   value={needle}
                   onChange={setNeedle}
                 />
-                <SegmentedControl
-                  hideLabel
-                  fill
-                  label={t("connectPage.library.range")}
-                  value={state.range ?? ("" as RangePreset)}
-                  options={rangeOptions}
+                <PeriodPicker
+                  value={state.range}
                   onChange={(range) =>
-                    change({ range: state.range === range ? null : range })
+                    change({
+                      range:
+                        range.kind === "preset" && range.id === "allTime"
+                          ? null
+                          : range,
+                      since: null,
+                      until: null,
+                    })
                   }
                 />
                 <ChipGroup label={t("connectPage.library.sportLabel")}>
@@ -1267,17 +1288,20 @@ export function MapScreen({
                 until={untilAt}
                 dayAt={dayAt}
                 marks={marks}
+                locale={i18n.language}
                 disabled={!days}
                 onScrub={scrub}
               />
               <output id="map-timeline-day">
-                {days ? `${dayAt(sinceAt)} – ${dayAt(untilAt)}` : ""}
+                {days
+                  ? `${dayLabel(dayAt(sinceAt), i18n.language)} – ${dayLabel(dayAt(untilAt), i18n.language)}`
+                  : ""}
               </output>
             </div>
             {selection ? (
               <SelectionCard
                 id="map-selection"
-                label={t("maps.layerActivities")}
+                label={selectionLabel}
                 {...(selection.kind === "point"
                   ? {}
                   : { open: { screen: selection.kind, id: selection.id } })}

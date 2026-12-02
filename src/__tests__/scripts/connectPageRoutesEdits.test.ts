@@ -316,8 +316,23 @@ describe('undoOf', () => {
       'connectPage.undo.sectionsShown',
       { kind: 'setEnabledMany', ids: ['s1', 's2'], enabled: false },
     ],
+    [
+      { kind: 'setReference', id: 'r1', activityId: 'a2', was: 'a1' },
+      'connectPage.undo.reference',
+      { kind: 'setReference', id: 'r1', activityId: 'a1', was: 'a2' },
+    ],
+    [
+      { kind: 'resetReference', id: 'r1', was: 'a1' },
+      'connectPage.undo.reference',
+      { kind: 'setReference', id: 'r1', activityId: 'a1', was: null },
+    ],
   ])('offers the reverse of %j with its notice', (edit, notice, reverse) => {
     expect(undoOf(edit)).toEqual({ notice, reverse });
+  });
+
+  it('offers nothing when the route had no reference to go back to', () => {
+    expect(undoOf({ kind: 'setReference', id: 'r1', activityId: 'a2', was: null })).toBeNull();
+    expect(undoOf({ kind: 'resetReference', id: 'r1', was: null })).toBeNull();
   });
 
   it('offers nothing for an edit nothing reverts', () => {

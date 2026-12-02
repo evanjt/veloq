@@ -212,10 +212,12 @@ pub(crate) fn route_lines_collection(conn: &Connection) -> rusqlite::Result<Stri
     let Some((_, lines)) = layer_with_generation(conn)? else {
         return Ok(EMPTY_COLLECTION.to_string());
     };
+    let last_dates = crate::persistence::routes::pooled::route_last_dates(conn);
     Ok(route_lines_features(lines.iter().filter_map(|line| {
         codec::decode_polyline(&line.polyline).map(|points| RouteLinePoints {
             route_id: &line.route_id,
             number: line.number,
+            last_date: last_dates.get(&line.route_id).copied(),
             points,
         })
     })))
@@ -225,7 +227,8 @@ pub(crate) fn route_lines_collection(conn: &Connection) -> rusqlite::Result<Stri
 /// with a line to draw, in the map read's order.
 ///
 /// Each carries the section's `id`, `name` or null, `visitCount`,
-/// `distanceMeters`, `palette`, the colour key the routes use too, and
+/// `distanceMeters`, `lastDate` (epoch seconds of the newest traversal, or
+/// null), `palette`, the colour key the routes use too, and
 /// `colorIndex`, the section palette slot. A section whose polyline does
 /// not decode, or that is left under two finite points, is left out. Each line
 /// is thinned by [`for_collection`]; a section's own read keeps the full one.
@@ -257,9 +260,10 @@ pub(crate) fn sections_features<'a>(
         } else {
             0.0
         };
+        let last_date = last_date_json(section.last_date);
         let _ = write!(
             out,
-            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"name":{name},"visitCount":{},"distanceMeters":{distance},"palette":{},"colorIndex":{}}},"geometry":{{"type":"LineString","coordinates":["#,
+            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"name":{name},"visitCount":{},"distanceMeters":{distance},"lastDate":{last_date},"palette":{},"colorIndex":{}}},"geometry":{{"type":"LineString","coordinates":["#,
             section.visit_count,
             route_palette_key(&section.id),
             section_colour_index(&section.id),
@@ -627,12 +631,15 @@ pub(crate) fn section_passes_collection(conn: &Connection, section_id: &str) -> 
 struct RouteLinePoints<'a> {
     route_id: &'a str,
     number: Option<u32>,
+    /// Start of the newest attempt, epoch seconds.
+    last_date: Option<f64>,
     points: Vec<GpsPoint>,
 }
 
 /// One `LineString` feature per route with a line to draw, in layer order.
 ///
-/// Each carries the route's `id`, its `number` or null, and `palette`, the
+/// Each carries the route's `id`, its `number` or null, `lastDate`, the start
+/// of its newest attempt in epoch seconds or null, and `palette`, the
 /// route's colour key, which the page reduces modulo its route palette. A
 /// route left with fewer than two finite points is left out.
 fn route_lines_features<'a>(lines: impl IntoIterator<Item = RouteLinePoints<'a>>) -> String {
@@ -651,9 +658,10 @@ fn route_lines_features<'a>(lines: impl IntoIterator<Item = RouteLinePoints<'a>>
             .number
             .map_or_else(|| "null".to_string(), |n| n.to_string());
         let palette = route_palette_key(line.route_id);
+        let last_date = last_date_json(line.last_date);
         let _ = write!(
             out,
-            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"number":{number},"palette":{palette}}},"geometry":{{"type":"LineString","coordinates":["#
+            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"number":{number},"lastDate":{last_date},"palette":{palette}}},"geometry":{{"type":"LineString","coordinates":["#
         );
         push_positions(&mut out, &line.points);
         out.push_str("]}}");
@@ -661,6 +669,12 @@ fn route_lines_features<'a>(lines: impl IntoIterator<Item = RouteLinePoints<'a>>
     }
     out.push_str("]}");
     out
+}
+
+/// A last-attempt date as JSON: the epoch seconds, or null when there is none.
+fn last_date_json(date: Option<f64>) -> String {
+    date.filter(|d| d.is_finite())
+        .map_or_else(|| "null".to_string(), |d| format!("{d}"))
 }
 
 /// A route's colour key: the 31-multiplier hash of its id's UTF-16 units,
@@ -833,6 +847,7 @@ mod tests {
             distance_meters: 3000.0,
             klass: None,
             max_grade_percent: None,
+            last_date: Some(1_700_000_000.0),
             encoded_polyline: codec::encode_polyline(points),
         }
     }
@@ -860,6 +875,10 @@ mod tests {
         let drawn: Vec<Vec<f64>> =
             serde_json::from_value(value["features"][0]["geometry"]["coordinates"].clone())
                 .expect("positions");
+        assert_eq!(
+            value["features"][0]["properties"]["lastDate"],
+            1_700_000_000.0
+        );
         assert!(drawn.len() <= 30, "{} vertices", drawn.len());
         assert!(drawn.len() >= 3, "{} vertices", drawn.len());
         let at = |p: &Vec<f64>| GpsPoint::new(p[1], p[0]);
@@ -921,6 +940,7 @@ mod tests {
         RouteLinePoints {
             route_id,
             number,
+            last_date: number.map(|n| 1_700_000_000.0 + f64::from(n)),
             points: points
                 .iter()
                 .map(|&(lat, lng)| GpsPoint::new(lat, lng))
@@ -947,11 +967,11 @@ mod tests {
         assert_eq!(features.len(), 2, "{text}");
         assert_eq!(
             features[0]["properties"],
-            serde_json::json!({"id": "r_1", "number": 3, "palette": 112548})
+            serde_json::json!({"id": "r_1", "number": 3, "lastDate": 1_700_000_003_i64, "palette": 112548})
         );
         assert_eq!(
             features[1]["properties"],
-            serde_json::json!({"id": "r_3", "number": null, "palette": 112550})
+            serde_json::json!({"id": "r_3", "number": null, "lastDate": null, "palette": 112550})
         );
         assert_eq!(features[0]["id"], "r_1");
         assert_eq!(

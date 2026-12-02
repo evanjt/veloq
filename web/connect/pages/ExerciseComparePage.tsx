@@ -2,12 +2,14 @@
 // one-rep estimate and best-set weight over time on shared axes, and their sessions in one table
 // interleaved by date with the exercise named on each row.
 
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
 import { compareLineColour } from '../charts/colours';
+import { CompareAdd } from '../CompareAdd';
 import { CompareLegend } from '../CompareLegend';
-import { compareColour, droppedPast, withoutCompared, writeIds } from '../compare';
+import { compareColour, droppedPast, withAdded, withoutCompared, writeIds } from '../compare';
 import {
   MAX_EXERCISES,
   exerciseSeries,
@@ -22,7 +24,8 @@ import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
 import { Card, CardHeader, DataTable, EmptyState, type Column } from '../ui';
-import { useReads, useRetryFailed } from '../useRead';
+import { settledNow, wallSeconds } from '../fitness';
+import { useRead, useReads, useRetryFailed } from '../useRead';
 import { bestSetText } from './Exercise';
 import { dayOf } from './Strength';
 import type { PageProps } from './types';
@@ -41,10 +44,42 @@ export function ExerciseComparePage({ route }: PageProps) {
   const reads = useReads(asks);
   const retry = useRetryFailed(asks, reads);
 
+  const [needle, setNeedle] = useState('');
+  const matches = useRead('strength.picker', {
+    equipment: [],
+    region: null,
+    muscle: null,
+    query: needle.trim(),
+    afterCategory: null,
+    afterName: null,
+    nowWallSeconds: wallSeconds(settledNow()),
+  });
+  const seen = new Set<string>();
+  const candidates = (matches.data?.rows ?? []).flatMap((row) => {
+    const id = String(row.category);
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [{ id, name: row.displayName }];
+  });
+  const adder = (
+    <CompareAdd
+      label={t('connectPage.compare.addExercise')}
+      needle={needle}
+      onNeedle={setNeedle}
+      candidates={candidates}
+      taken={ids}
+      max={MAX_EXERCISES}
+      onAdd={(id) =>
+        replaceRoute(withQuery(route, { ids: writeIds(withAdded(ids, id, MAX_EXERCISES)) }))
+      }
+    />
+  );
+
   if (ids.length < 2) {
     return (
       <section id="compare-page">
         <EmptyState title={t('connectPage.compare.needTwoExercises')} />
+        {adder}
       </section>
     );
   }
@@ -135,12 +170,9 @@ export function ExerciseComparePage({ route }: PageProps) {
           replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
         }
       />
+      {adder}
       {failed?.error ? (
-        <ReadNotice
-          error={failed.error}
-          subject={t('connectPage.compare.title')}
-          onRetry={retry}
-        />
+        <ReadNotice error={failed.error} subject={t('connectPage.compare.title')} onRetry={retry} />
       ) : null}
       {chart(t('connectPage.strength.colOneRepMax'), oneRep)}
       {chart(t('connectPage.strength.colBestSet'), weight)}

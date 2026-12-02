@@ -2,8 +2,6 @@
   "unresolved": [
     "login-apikey-input-reveal",
     "section-rename-button",
-    "section-rename-input",
-    "section-rename-save",
     "strength-exercise-0",
     "strength-exercise-1-handle",
     "strength-group-.*-rest-value",

@@ -8,13 +8,10 @@
  * flight, where Cancel is disabled, is not ended by back either.
  */
 
-import React from 'react';
 import { Alert } from 'react-native';
-import { act, render, renderHook } from '@testing-library/react-native';
+import { act, renderHook } from '@testing-library/react-native';
 import { useSectionCreation } from '@/features/maps/hooks/useSectionCreation';
 import { useSectionTrim } from '@/features/routes/hooks/useSectionTrim';
-import { HeroNameRow } from '@/shared/ui/DetailHero';
-import type { TextFieldHandle } from '@/shared/ui/TextField';
 import { getEngine } from '@/shared/native/engine';
 import type { FrequentSection } from '@/types';
 import { stubHardwareBack, type HardwareBack } from '../__shared__/hardwareBack';
@@ -100,7 +97,10 @@ describe('section creation', () => {
 describe('section trim', () => {
   const section = {
     id: 'ridge',
-    polyline: Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i * 0.0001, lng: 7 })),
+    polyline: Array.from({ length: 20 }, (_, i) => ({
+      lat: 46 + i * 0.0001,
+      lng: 7,
+    })),
     distanceMeters: 400,
   } as unknown as FrequentSection;
 
@@ -143,43 +143,5 @@ describe('section trim', () => {
       finish([]);
     });
     expect(hook.result.current.isTrimming).toBe(false);
-  });
-});
-
-describe('hero rename', () => {
-  async function renderName(isEditing: boolean) {
-    const onCancel = jest.fn();
-    const inputRef = React.createRef<TextFieldHandle>();
-    await render(
-      <HeroNameRow
-        name="Ridge climb"
-        editable={{
-          isEditing,
-          editName: 'Ridge cl',
-          inputRef,
-          label: 'Name',
-          testIDPrefix: 'section',
-          onStartEdit: jest.fn(),
-          onSave: jest.fn(),
-          onCancel,
-          onChange: jest.fn(),
-        }}
-      />
-    );
-    return onCancel;
-  }
-
-  it('cancels the rename on back', async () => {
-    const onCancel = await renderName(true);
-
-    expect(back.press()).toBe(true);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('leaves back alone while the name is not being edited', async () => {
-    const onCancel = await renderName(false);
-
-    expect(back.press()).toBe(false);
-    expect(onCancel).not.toHaveBeenCalled();
   });
 });

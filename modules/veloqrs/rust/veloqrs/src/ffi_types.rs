@@ -2019,6 +2019,9 @@ pub struct FfiMapSection {
     /// Steepest grade (%) held over 300 m of the slice.
     /// Unit: percent.
     pub max_grade_percent: Option<f64>,
+    /// Start of the newest included, complete traversal; None when it has none.
+    /// Unit: epoch_second.
+    pub last_date: Option<f64>,
     /// Delta+varint encoded coordinates, as every other track leaves the engine.
     #[serde(with = "crate::remote::bytes")]
     pub encoded_polyline: Vec<u8>,

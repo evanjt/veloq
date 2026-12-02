@@ -34,13 +34,18 @@ const KIT_VARIANT = {
 // The theme sizes a control from the kit's size name: the compact control is the extra-small one.
 const KIT_SIZE = { sm: 'xs', md: 'md' } as const satisfies Record<ButtonSize, string>;
 
+// An outline destructive button draws its label and border in the danger family's shade 8, which
+// the theme sets to `error-text`. Shade 6 would be `danger-fill`, the solid fill, which reads at
+// 3.2 to 3.8:1 on the dark grounds and is not a text colour.
+const DESTRUCTIVE_COLOR = 'danger.8';
+
 const look = (
   variant: ButtonVariant,
   size: ButtonSize
-): { variant: string; size: string; color?: 'danger' } => ({
+): { variant: string; size: string; color?: string } => ({
   variant: KIT_VARIANT[variant],
   size: KIT_SIZE[size],
-  ...(variant === 'destructive' ? { color: 'danger' as const } : {}),
+  ...(variant === 'destructive' ? { color: DESTRUCTIVE_COLOR } : {}),
 });
 
 export function Button({

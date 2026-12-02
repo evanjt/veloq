@@ -20,6 +20,7 @@
 # `--list-guards` prints the guards a landing on BASE runs and exits, before anything is built.
 # `--list-lanes [BASE]` prints the lanes it runs, one per line, selected by the paths the landing touches,
 # and the Rust command the rust lane runs, the same way.
+# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds; past it the gate refuses.
 # DOCKET_LAND_BASE: the head the batch merged onto, set by `docket land`.
 # Unset, the gate runs as a job's: against the commit the branch was created at (the merge base
 # with main when the branch has no reflog), over the
@@ -28,6 +29,10 @@
 # back after.
 set -eu
 export LANG=en_AU.UTF-8
+# shellcheck source=bounded-step.sh
+. "$(dirname "$0")/bounded-step.sh"
+trap bounded_reap EXIT
+trap 'exit 1' HUP INT TERM
 
 cd "$(git rev-parse --show-toplevel)"
 landing=${DOCKET_LAND_BASE:+yes}
@@ -156,10 +161,19 @@ fi
 # that needs the install.
 if [ ! -x node_modules/.bin/tsc ] || { [ -n "$landing" ] &&
   touches '^(package-lock\.json|modules/veloqrs/rust/tracematch|modules/veloqrs/src/generated/)'; }; then
-  if ! scripts/provision-job-tree.sh >/dev/null; then
-    echo "gate: provisioning the tree failed (scripts/provision-job-tree.sh), so no gate ran" >&2
-    exit 1
-  fi
+  provision_status=0
+  run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || provision_status=$?
+  case $provision_status in
+    0) ;;
+    124 | 137)
+      echo "gate: provisioning the tree failed: it timed out after ${VELOQ_PROVISION_TIMEOUT:-900}s (scripts/provision-job-tree.sh), so no gate ran" >&2
+      exit 1
+      ;;
+    *)
+      echo "gate: provisioning the tree failed (scripts/provision-job-tree.sh), so no gate ran" >&2
+      exit 1
+      ;;
+  esac
   if [ ! -x node_modules/.bin/tsc ]; then
     echo "gate: provisioning left no install (node_modules/.bin/tsc is missing), so no gate ran" >&2
     exit 1
@@ -185,7 +199,7 @@ if [ -n "$landing" ]; then
 fi
 
 logs=$(mktemp -d)
-trap 'rm -rf "$logs"' EXIT
+trap 'bounded_reap; rm -rf "$logs"' EXIT
 
 # Independent checks run side by side. The gate is the one serial step every
 # landing waits on, so its wall clock is the fleet's throughput.

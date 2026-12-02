@@ -40,6 +40,7 @@ function fixture(): string {
   roots.push(root);
   for (const script of [
     'land-gate.sh',
+    'bounded-step.sh',
     'check-android-jvm.sh',
     'check-toolchain.mjs',
     'stage-job-work.sh',

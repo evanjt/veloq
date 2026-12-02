@@ -5,7 +5,7 @@
 import { SPORT_FAMILY_MEMBERS, type SportFamily } from '@/shared/native/sportTaxonomy.generated';
 
 import { queryValue, type Route, write } from '../router';
-import { RANGES, type RangePreset } from '../table';
+import { periodQuery, readPeriod, type Period } from '../period';
 import { orderKey } from '../tableOrder';
 import type { PageBase } from './style';
 
@@ -48,7 +48,8 @@ export const BASES = ['light', 'dark', 'satellite'] as const satisfies readonly 
 export type Viewport = { center: [number, number]; zoom: number };
 
 export type MapState = {
-  range: RangePreset | null;
+  /** The window the map reads; null reads the whole library. */
+  range: Period | null;
   /** The sport types kept; none keeps every sport. */
   sports: string[];
   band: Band;
@@ -104,7 +105,7 @@ const sameLayers = (a: readonly Layer[], b: readonly Layer[]) =>
 /** The state as hash query pairs; a default is not written. */
 export function mapQuery(state: MapState): [string, string][] {
   const query: [string, string][] = [];
-  if (state.range) query.push(['range', state.range]);
+  query.push(...periodQuery(state.range));
   if (state.sports.length) query.push(['sport', state.sports.join(',')]);
   if (state.band !== 'all') query.push(['band', state.band]);
   const layers = LAYERS.filter((layer) => state.layers.includes(layer));
@@ -138,7 +139,7 @@ export function readMapQuery(route: Route): MapState {
   const layers = get('layers');
   const selected = get('selected');
   return {
-    range: RANGES.find((preset) => preset === get('range')) ?? null,
+    range: readPeriod(get),
     sports: (get('sport') ?? '').split(',').filter(Boolean),
     band: BANDS.find((band) => band === get('band')) ?? 'all',
     layers:
@@ -273,6 +274,30 @@ export type MonthMark = {
   /** Whether an activity falls in the month. */
   active: boolean;
 };
+
+/**
+ * The text under a month's tick: its name in the page's locale, with the year on January. A
+ * timeline of many months names only January, so the names do not run into each other.
+ */
+export function monthLabel(month: string, locale: string, crowded: boolean): string {
+  const january = month.slice(5) === '01';
+  if (crowded && !january) return '';
+  return new Date(`${month}-01T12:00:00Z`).toLocaleDateString(locale, {
+    timeZone: 'UTC',
+    month: 'short',
+    ...(january ? { year: 'numeric' } : {}),
+  });
+}
+
+/** A `YYYY-MM-DD` day in the page's locale. */
+export function dayLabel(day: string, locale: string): string {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString(locale, {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 export const DAY_SECONDS = 86_400;
 

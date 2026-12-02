@@ -9,6 +9,7 @@
 //
 // `--out` defaults to `connect-screenshots/`, which is git-ignored.
 
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -89,14 +90,18 @@ export const ROUTES: Record<string, Capture> = {
     hash: '#/activities',
     ready: `document.querySelectorAll('#feed-scroll tbody tr').length > 5`,
   },
+  'feed-selected': {
+    hash: `#/activities?id=${SHOWN_ACTIVITY}`,
+    ready: `document.querySelectorAll('#feed-scroll tbody tr').length > 5 && ${has('#detail-pane [data-kit]')}`,
+  },
   activity: {
     hash: `#/activity/${SHOWN_ACTIVITY}`,
-    ready: `document.querySelectorAll('#activity-summary dt').length > 3`,
+    ready: `document.querySelectorAll('#activity-tiles li').length > 3`,
   },
   // A range of the ride cut as a section: grips on the track, the distances and the name.
   'activity-create-section': {
     hash: `#/activity/${SHOWN_ACTIVITY}`,
-    ready: `document.querySelectorAll('#activity-summary dt').length > 3`,
+    ready: `document.querySelectorAll('#activity-tiles li').length > 3`,
     then: {
       do: `[...document.querySelectorAll('#activity-header button')].find((b) => b.textContent === 'Create section')?.click()`,
       until: has('#create-section'),
@@ -113,7 +118,7 @@ export const ROUTES: Record<string, Capture> = {
   },
   'activity-coloured': {
     hash: `#/activity/${SHOWN_ACTIVITY}`,
-    ready: `document.querySelectorAll('#activity-summary dt').length > 3 && document.querySelector('#activity-colour') !== null`,
+    ready: `document.querySelectorAll('#activity-tiles li').length > 3 && document.querySelector('#activity-colour') !== null`,
     // The track shaded by grade, with the pointer resting halfway along the charts.
     then: {
       do: `[...document.querySelectorAll('#activity-colour button')].at(-1)?.click();
@@ -125,7 +130,7 @@ export const ROUTES: Record<string, Capture> = {
   },
   'activity-no-gps': {
     hash: `#/activity/${UNTRACKED_ACTIVITY}`,
-    ready: has('#map-empty') + ` && document.querySelectorAll('#activity-summary dt').length > 2`,
+    ready: `${has('#activity-columns[data-map="none"]')} && document.querySelectorAll('#activity-tiles li').length > 2`,
   },
   fitness: { hash: '#/fitness', ready: has('#fitness-tiles') },
   'fitness-calendar': { hash: '#/fitness?tab=calendar', ready: has('#months tbody tr') },
@@ -147,14 +152,14 @@ export const ROUTES: Record<string, Capture> = {
   // The selection panel open on an activity, the markers coloured by age.
   'map-selected': {
     hash: `#/map?selected=${encodeURIComponent(`activity:${SHOWN_ACTIVITY}`)}&colour=recency`,
-    ready: has('#map-selection h2'),
+    ready: has('#map-selection .preview h3'),
   },
   // The panel folded to its chip.
   'map-collapsed': { hash: '#/map?panel=closed', ready: has('#map-chip') },
   // A section picked from its list, and the list pane holding sections.
   'map-section': {
     hash: `#/map?list=sections&selected=${encodeURIComponent('section:section-0')}`,
-    ready: has('#map-selection h2'),
+    ready: has('#map-selection .preview h3'),
   },
   routes: { hash: '#/routes', ready: has('#routes-list tbody tr') },
   sections: { hash: '#/sections', ready: has('#sections-list tbody tr') },
@@ -165,6 +170,15 @@ export const ROUTES: Record<string, Capture> = {
   'settings-display': {
     hash: '#/settings/display-settings',
     ready: has('#settings-rows li'),
+  },
+  'map-settings': { hash: '#/settings/map-settings', ready: has('#settings-maps dd') },
+  'summary-card-settings': {
+    hash: '#/settings/summary-card-settings',
+    ready: has('#settings-summary-card dd'),
+  },
+  'notification-settings': {
+    hash: '#/settings/notification-settings',
+    ready: has('#settings-notifications dd'),
   },
   'settings-thresholds': {
     hash: '#/settings/thresholds-settings',
@@ -206,37 +220,46 @@ export const ROUTES: Record<string, Capture> = {
   },
   'sections-retired': { hash: '#/sections?view=retired', ready: has('#sections-list tbody tr') },
   // The review queue: the primary button names the sections awaiting acceptance and is enabled,
-  // and a row awaiting acceptance is in the list.
+  // and pressing it asks the athlete to confirm accepting them, naming how many.
   'sections-review': {
     hash: '#/sections',
     ready: `[...document.querySelectorAll('.filter-bar button')].some((b) => /to review/.test(b.textContent) && !b.disabled) && ${has('#sections-list tbody tr[data-row="section-5"]')}`,
+    then: {
+      do: `[...document.querySelectorAll('.filter-bar button')].find((b) => /to review/.test(b.textContent))?.click()`,
+      until: `document.querySelector('[role="dialog"]') !== null`,
+    },
   },
   // Three activities on the shared chart with its axes, and their tracks on the shared map.
   'compare-activities': {
     hash: `#/compare?ids=${COMPARED_RIDES.join(',')}`,
     ready: has('#compare-chart figure.chart'),
   },
+  // Two strength exercises on the shared chart, one line each for the best set and the one-rep max.
+  'compare-exercises': {
+    hash: '#/compare?kind=exercises&ids=0,28',
+    ready: has('#compare-page[data-compare-kind="exercises"] path.mark-line'),
+  },
   // Two sections, each tile's laps through the shared chart in its compare colour.
   'compare-sections': {
     hash: '#/compare?kind=sections&ids=section-0,section-1',
     ready: has('#section-compare-tiles figure.chart'),
   },
-  section: { hash: '#/section/section-0', ready: has('#detail-header .section-name') },
+  section: { hash: '#/section/section-0', ready: has('#section-header') },
   // The ends of the section's line as two grips on the map, with the length and grade between them.
   'section-edit-bounds': {
     hash: '#/section/section-0',
-    ready: has('#detail-header .section-name'),
+    ready: has('#section-header'),
     then: {
-      do: `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click()`,
+      do: `[...document.querySelectorAll('#section-header [data-kit="detail-actions"] button')].find((b) => b.textContent === 'Edit bounds')?.click()`,
       until: has('#section-editor'),
     },
   },
   // The same editor with the ride's own track shown beyond the ends.
   'section-edit-beyond': {
     hash: '#/section/section-0',
-    ready: has('#detail-header .section-name'),
+    ready: has('#section-header'),
     then: {
-      do: `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click();
+      do: `[...document.querySelectorAll('#section-header [data-kit="detail-actions"] button')].find((b) => b.textContent === 'Edit bounds')?.click();
         setTimeout(() => [...document.querySelectorAll('#section-editor button')].find((b) => b.textContent === 'Beyond the ends')?.click(), 400)`,
       until: `document.querySelector('#section-editor [role="radio"][aria-checked="true"]')?.textContent === 'Beyond the ends'`,
     },
@@ -245,6 +268,10 @@ export const ROUTES: Record<string, Capture> = {
   'section-merge-chosen': {
     hash: '#/section/section-0?tab=merge&candidate=section-1',
     ready: has('#detail-body tbody tr'),
+    then: {
+      do: `document.querySelector('[data-kit="tabs"]')?.scrollIntoView({ block: 'start' })`,
+      until: 'true',
+    },
   },
   'section-spread': {
     hash: '#/section/section-0?view=spread',
@@ -254,17 +281,31 @@ export const ROUTES: Record<string, Capture> = {
     hash: '#/section/section-0?view=delta',
     ready: has('#detail-chart svg'),
   },
+  // The laps table sits below the header and the charts, so the table is brought to the top of the shot.
   'section-laps': {
     hash: '#/section/section-0',
     ready: has('#section-laps tbody tr'),
+    then: {
+      do: `document.querySelector('#section-laps')?.scrollIntoView({ block: 'start' })`,
+      until: 'true',
+    },
   },
+  // The ledger sits below the laps table, so the tabs are brought to the top of the shot.
   'section-history': {
     hash: '#/section/section-0?tab=history',
     ready: has('#detail-body .history li'),
+    then: {
+      do: `document.querySelector('[data-kit="tabs"]')?.scrollIntoView({ block: 'start' })`,
+      until: 'true',
+    },
   },
   'section-merge': {
     hash: '#/section/section-0?tab=merge',
     ready: has('#detail-body tbody tr'),
+    then: {
+      do: `document.querySelector('[data-kit="tabs"]')?.scrollIntoView({ block: 'start' })`,
+      until: 'true',
+    },
   },
   strength: {
     hash: '#/strength?period=3m',
@@ -280,11 +321,11 @@ export const ROUTES: Record<string, Capture> = {
   },
   'strength-muscle': {
     hash: '#/strength?period=3m&muscle=chest',
-    ready: has('#strength-exercises tbody tr') + ' && ' + has('.body-figure-muscle[data-chosen]'),
+    ready: has('#strength-exercises tbody tr') + ' && ' + has('[data-muscle][data-chosen]'),
   },
   exercise: { hash: '#/exercise/0', ready: has('#exercise-sessions tbody tr') },
   recordings: { hash: '#/recordings', ready: has('#recordings-list tr[data-row]') },
-  recording: { hash: '#/recording/recording-1', ready: has('#recording-stats dt') },
+  recording: { hash: '#/recording/recording-1', ready: has('#recording-stats li') },
   workouts: { hash: '#/workouts', ready: has('#workouts-saved tbody tr') },
   'workouts-edit': {
     hash: '#/workout/workout-1',
@@ -443,6 +484,8 @@ export async function captureScreenshots(options: Options): Promise<Report> {
   const built = buildPage();
   let shared: ConnectBrowser | null = null;
   const report: Report = { written: [], failed: [] };
+  // The capture that first drew each PNG, by size, scheme and digest, so a repeat can be named.
+  const firstDrawn = new Map<string, string>();
   try {
     shared = await launchConnectBrowser(executable, built.dir);
     for (const name of names) {
@@ -461,6 +504,18 @@ export async function captureScreenshots(options: Options): Promise<Report> {
             writeFileSync(resolve(options.out, `${stem}.png`), png);
             report.written.push(`${stem}.png`);
             if (problem !== null) report.failed.push({ name, size, scheme, message: problem });
+            const digest = `${size.width}x${size.height} ${scheme} ${createHash('sha256').update(png).digest('hex')}`;
+            const first = firstDrawn.get(digest);
+            if (first !== undefined && first !== name) {
+              report.failed.push({
+                name,
+                size,
+                scheme,
+                message: `repeats ${first}: its PNG is byte-identical to ${first} at ${size.width} ${scheme}, so one state is shown twice`,
+              });
+            } else {
+              firstDrawn.set(digest, name);
+            }
             const clipped = await clippedBadges(page);
             if (clipped.length > 0) {
               report.failed.push({

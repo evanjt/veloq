@@ -1721,6 +1721,73 @@ mod tests {
         assert_eq!(sections[0].visit_count, expected);
     }
 
+    /// Scenario: a section taken on two dates, one pass excluded.
+    ///
+    /// Expected behaviour: the last date is the newest included pass, and a
+    /// section with no included pass has none.
+    #[test]
+    fn a_sections_last_date_is_its_newest_included_pass() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let mut engine = engine_with_a_section(&tmp);
+        let line = vec![
+            GpsPoint {
+                latitude: 46.2,
+                longitude: 7.3,
+                elevation: None,
+            },
+            GpsPoint {
+                latitude: 46.21,
+                longitude: 7.3,
+                elevation: None,
+            },
+        ];
+        engine
+            .add_activity("a2".to_string(), line, "Ride".to_string())
+            .unwrap();
+        let metrics = |id: &str, date: i64| {
+            engine
+                .db
+                .execute(
+                    "INSERT OR REPLACE INTO activity_metrics (activity_id, name, date, distance,
+                        moving_time, elapsed_time, elevation_gain, sport_type)
+                     VALUES (?, 'ride', ?, 1000.0, 100, 100, 0.0, 'Ride')",
+                    params![id, date],
+                )
+                .unwrap();
+        };
+        metrics("a1", 1_700_000_000);
+        metrics("a2", 1_800_000_000);
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                    start_index, end_index, distance_meters)
+                 VALUES ('s0', 'a2', 'same', 1, 5, 400.0)",
+                [],
+            )
+            .unwrap();
+        let dates = crate::persistence::sections::pooled::section_last_dates(&engine.db);
+        assert_eq!(dates.get("s0"), Some(&1_800_000_000.0));
+
+        engine
+            .db
+            .execute(
+                "UPDATE section_activities SET excluded = 1 WHERE activity_id = 'a2'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            crate::persistence::sections::pooled::section_last_dates(&engine.db).get("s0"),
+            Some(&1_700_000_000.0)
+        );
+        engine
+            .db
+            .execute("UPDATE section_activities SET excluded = 1", [])
+            .unwrap();
+        assert!(crate::persistence::sections::pooled::section_last_dates(&engine.db).is_empty());
+    }
+
     /// Scenario: one section row cannot be decoded among several.
     ///
     /// Expected behaviour: the screen read lists every other section and the

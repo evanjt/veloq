@@ -2,17 +2,32 @@
 // No browser API, so a test drives it. The numbers shown are the engine's: this
 // file only says which window each ask covers.
 
+import { boundsOf, preset, trailingDays, windowOf, type Period } from './period';
 import type { Methods } from './schema';
 
-/** The ranges the range control offers, in days. */
-export const RANGES = [42, 90, 180, 365] as const;
+/** The period the page shows when its address names none. */
+export const FITNESS_PERIOD: Period = preset('last90Days');
 
-/** The next longer range the control offers than `days`, or null when none is longer. */
+/** The spans, in days, the screen read works out its season and decoupling figures over. */
+export const SCREEN_SPAN_DAYS = [42, 90, 180, 365] as const;
+
+/** The next longer span the screen read offers than `days`, or null when none is longer. */
 export const widerRange = (days: number): number | null =>
-  RANGES.find((range) => range > days) ?? null;
+  SCREEN_SPAN_DAYS.find((span) => span > days) ?? null;
 
-/** The periods the best efforts control offers, in days, 0 for all time. */
-export const BEST_EFFORT_PERIODS = [0, 90, 365] as const;
+/** The preset that covers each span the screen read offers. */
+const SPAN_PRESETS: Record<(typeof SCREEN_SPAN_DAYS)[number], Period> = {
+  42: preset('last42Days'),
+  90: preset('last90Days'),
+  180: preset('last6Months'),
+  365: preset('last12Months'),
+};
+
+/** The period that widens a window to the next longer span, or null when none is longer. */
+export function widerPeriod(period: Period | null, today: Date): Period | null {
+  const days = widerRange(trailingDays(period, today));
+  return days === null ? null : SPAN_PRESETS[days as keyof typeof SPAN_PRESETS];
+}
 
 type Method = keyof Methods;
 
@@ -61,41 +76,76 @@ function daysBefore(date: Date, days: number): Date {
   return day;
 }
 
-/** The trailing window of `days` whole local days through the end of today. */
-function trailing(days: number, now: Date) {
-  const end = midnight(now);
-  end.setHours(23, 59, 59, 0);
-  return { start: daysBefore(now, days), end };
+/** The day wall-clock epoch seconds read, `YYYY-MM-DD`: the digits are a calendar reading stored as UTC. */
+const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10); // true-instant: wall-clock digits stored as UTC
+
+/**
+ * The days a curve ask takes and the end it names. A period that closed before today is asked by
+ * its own days and last second, since the phone holds no curve that ends before today and works
+ * it out from the rides. Any other period reaches back from today and names no end.
+ */
+function curveWindow(period: Period, now: Date): { days: number; ending: { endTs?: number } } {
+  const { days, endTs } = windowOf(period, now);
+  return endTs === null
+    ? { days: trailingDays(period, now), ending: {} }
+    : { days, ending: { endTs } };
 }
 
-/** The panels whose window is the range: each is asked again when the range changes. */
-export function rangeAsks(days: number, now: Date, sport = 'Ride'): PanelAsk[] {
-  const { start, end } = trailing(days, now);
-  const window = { startTs: wallSeconds(start), endTs: wallSeconds(end) };
+/**
+ * The panels whose window is the page's period: each is asked again when the period changes.
+ * All time reads from the first day the engine could hold. The curves take a count of days back
+ * from today, so they reach the period's first day and read on to the present, unless the period
+ * closed before today, when they are asked for that window by its last second.
+ */
+export function periodAsks(period: Period, now: Date, sport = 'Ride'): PanelAsk[] {
+  const { oldestTs, newestTs } = boundsOf(period, now);
+  const startTs = oldestTs ?? 0;
+  const endTs =
+    newestTs ?? wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59));
+  const window = { startTs, endTs };
+  const { days, ending } = curveWindow(period, now);
   return [
     {
       slot: 'wellness',
       method: 'fitness.wellness',
-      params: { oldest: dayOf(start), newest: dayOf(end) },
+      params: { oldest: dayOfWall(startTs), newest: dayOfWall(endTs) },
     },
     { slot: 'loads', method: 'fitness.loads', params: window },
     {
       slot: 'zones',
       method: 'fitness.zones',
-      params: { sportType: sport, zoneType: sport === 'Ride' ? 'power' : 'hr', ...window },
+      params: {
+        sportType: sport,
+        zoneType: sport === 'Ride' ? 'power' : 'hr',
+        ...window,
+      },
     },
-    { slot: 'powerCurve', method: 'fitness.powerCurve', params: { sport: 'Ride', days } },
+    {
+      slot: 'powerCurve',
+      method: 'fitness.powerCurve',
+      params: { sport: 'Ride', days, ...ending },
+    },
     {
       slot: 'paceCurve',
       method: 'fitness.paceCurve',
-      params: { sport: sport === 'Swim' ? 'Swim' : 'Run', days, gap: false },
+      params: {
+        sport: sport === 'Swim' ? 'Swim' : 'Run',
+        days,
+        gap: false,
+        ...ending,
+      },
     },
   ];
 }
 
-/** The best efforts ask, which has its own period and does not follow the range. */
-export function bestEffortsAsk(days: number): PanelAsk {
-  return { slot: 'bestEfforts', method: 'fitness.bestEfforts', params: { days } };
+/** The best efforts ask, which follows the page's period over the same window as the curves. */
+export function bestEffortsAsk(period: Period, now: Date): PanelAsk {
+  const { days, ending } = curveWindow(period, now);
+  return {
+    slot: 'bestEfforts',
+    method: 'fitness.bestEfforts',
+    params: { days, ...ending },
+  };
 }
 
 const wallDay = (date: Date, end: boolean) => {
@@ -120,7 +170,7 @@ export function screenAsk(now: Date): PanelAsk {
     slot: 'screen',
     method: 'fitness.screen',
     params: {
-      spanDays: [...RANGES],
+      spanDays: [...SCREEN_SPAN_DAYS],
       windows: {
         heatmapFirstDay: dayOf(daysBefore(today, 364)),
         heatmapLastDay: dayOf(today),

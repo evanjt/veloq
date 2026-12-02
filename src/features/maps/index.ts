@@ -100,11 +100,9 @@ export { computeAttribution } from './lib/computeAttribution';
 export { mapDataLicenceEntries } from './lib/mapSourceCredits';
 export {
   filterSheetBodyTakesDrag,
-  filterSheetDragHeight,
-  filterSheetExpandedAfterDrag,
   filterSheetFootCover,
+  filterSheetKeyboardLift,
   filterSheetMaxHeight,
-  filterSheetSettleHeight,
   filterSheetStops,
 } from './lib/filterSheet';
 export {

@@ -592,6 +592,7 @@ fn sample_params(method: &str) -> &'static str {
         "settings.set" => r#"{"key":"veloq-theme-preference","value":"dark"}"#,
         "settings.setThreshold" => r#"{"sport":"Ride","field":"ftp","value":250.0}"#,
         "settings.profile"
+        | "settings.preferences"
         | "settings.thresholds"
         | "status.backgroundJobs"
         | "status.cache"
@@ -1461,6 +1462,107 @@ fn the_power_curve_is_the_stored_curve_and_null_when_never_fetched() {
     assert_eq!(none["curve"], Value::Null);
 }
 
+/// An intervals.icu ride of `watts` held for `secs` seconds from `start`.
+fn add_powered_ride(engine: &PersistentEngine, id: &str, start: i64, watts: f64, secs: usize) {
+    use crate::net::types::StreamDto;
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                     start_date, name, distance_meters, duration_secs)
+             VALUES (?1, 'Ride', 0, 0, 0, 0, ?2, ?1, 0, 0)",
+            rusqlite::params![id, start],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type)
+             VALUES (?1, ?1, ?2, 0, 0, 0, 0, 'Ride')",
+            rusqlite::params![id, start],
+        )
+        .unwrap();
+    let series = |kind: &str, data: Vec<f64>| StreamDto {
+        kind: kind.into(),
+        data: data.into_iter().map(Some).collect(),
+        data2: None,
+    };
+    engine
+        .store_trackless_streams(
+            id,
+            &[
+                series("time", (0..secs).map(|t| t as f64).collect()),
+                series("watts", vec![watts; secs]),
+            ],
+        )
+        .unwrap();
+}
+
+/// Scenario: a custom range closed in 2023 on a library whose stored curve
+/// covers the last 42 days. Expected behaviour: the three curve reads answer
+/// from the rides inside the range, never from the stored curve that ends
+/// today.
+#[test]
+fn a_curve_read_for_a_window_that_closed_earlier_is_worked_out_from_its_rides() {
+    let engine = engine_with_fitness();
+    let end: i64 = 1_700_000_000;
+    add_powered_ride(&engine, "i-in-range", end - 10 * 86_400, 280.0, 1300);
+
+    let got = result_of(
+        &engine,
+        "fitness.powerCurve",
+        &format!(r#"{{"sport":"Ride","days":42,"endTs":{end}}}"#),
+    );
+
+    assert_eq!(got["curve"]["source"], "veloq");
+    assert_ne!(got["curve"]["watts"], json!([900.0, 420.0, 310.0]));
+    let held: Vec<&str> = got["curve"]["activityIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(!held.is_empty() && held.iter().all(|id| *id == "i-in-range"));
+
+    let none = result_of(
+        &engine,
+        "fitness.powerCurve",
+        &format!(
+            r#"{{"sport":"Ride","days":42,"endTs":{}}}"#,
+            end - 400 * 86_400
+        ),
+    );
+    assert_eq!(none["curve"], Value::Null, "no ride, so no curve");
+
+    let pace = result_of(
+        &engine,
+        "fitness.paceCurve",
+        &format!(r#"{{"sport":"Run","days":42,"endTs":{end},"gap":true}}"#),
+    );
+    assert_eq!(pace["curve"], Value::Null);
+
+    let efforts = result_of(
+        &engine,
+        "fitness.bestEfforts",
+        &format!(r#"{{"days":42,"endTs":{end}}}"#),
+    );
+    let ride = efforts["sports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["sport"] == "Ride")
+        .unwrap();
+    assert_eq!(ride["fetched"], true);
+    assert!(
+        ride["efforts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["activityId"] == "i-in-range")
+    );
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_pace_curve_is_null_when_never_fetched() {
@@ -1946,6 +2048,40 @@ fn no_allowed_setting_key_is_a_credential_or_an_account_key() {
 }
 
 #[test]
+fn the_stored_preference_objects_are_not_readable_as_settings() {
+    for key in [
+        "veloq-map-preferences",
+        "veloq-notification-preferences",
+        "dashboard_summary_card",
+    ] {
+        assert!(!SETTING_KEYS.contains(&key), "{key}");
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn preferences_answer_named_fields_and_no_stored_json() {
+    let engine = engine_with_rides();
+    engine
+        .set_setting(
+            "veloq-notification-preferences",
+            r#"{"enabled":true,"privacyAccepted":true,"pendingUnregister":false,"pendingUnregisterAthleteId":"i77","categories":{"sectionPr":true,"fitnessMilestone":false}}"#,
+        )
+        .unwrap();
+    engine
+        .set_setting("veloq-map-preferences", r#"{"defaultStyle":"dark"}"#)
+        .unwrap();
+    let got = reply(&engine, r#"{"id":1,"method":"settings.preferences"}"#);
+    assert_eq!(got["result"]["maps"]["defaultStyle"], "dark");
+    assert_eq!(got["result"]["summaryCard"]["heroMetric"], "fitness");
+    assert_eq!(
+        got["result"]["notifications"],
+        json!({"enabled": true, "sectionPr": true, "fitnessMilestone": false})
+    );
+    assert!(!got.to_string().contains("i77"));
+}
+
+#[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_profile_is_the_profile_the_phone_reads() {
     let engine = engine_with_rides();
@@ -2262,6 +2398,7 @@ fn section(id: &str, name: Option<&str>, points: &[(f64, f64)]) -> crate::FfiMap
         distance_meters: 412.5,
         klass: None,
         max_grade_percent: None,
+        last_date: Some(1_700_000_000.0),
         encoded_polyline: encoded(points),
     }
 }
@@ -2293,6 +2430,7 @@ fn the_section_layer_writes_one_feature_per_section_with_a_line() {
     assert_eq!(feature["properties"]["name"], "Col \"1\"");
     assert_eq!(feature["properties"]["visitCount"], 7);
     assert_eq!(feature["properties"]["distanceMeters"], 412.5);
+    assert_eq!(feature["properties"]["lastDate"], 1_700_000_000_i64);
     assert_eq!(
         feature["properties"]["palette"],
         crate::basemap::palette_key("s_a")

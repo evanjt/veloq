@@ -453,7 +453,8 @@ impl PersistentEngine {
         index: SeriesIndex,
     ) -> SqlResult<()> {
         let packed = pack_activity_streams(raw, index);
-        if index == SeriesIndex::Track && !packed.is_empty() {
+        let wrote = !packed.is_empty();
+        if index == SeriesIndex::Track && wrote {
             // Rows in the server's index are addressed against other samples,
             // so none of them may stay beside these. An activity stored
             // without a track that later gains one is the case: its rows would
@@ -487,6 +488,14 @@ impl PersistentEngine {
                 &format!("UPDATE section_activities SET {cleared} = 0 WHERE activity_id = ? AND {cleared} = 1"),
                 params![activity_id],
             )?;
+        }
+        // The figures are kept before the prune, so an activity outside the
+        // window is summarised from the streams it is about to lose. A failure
+        // to summarise leaves the streams written: the figures are derived.
+        if wrote
+            && let Err(e) = super::fitness::curves_local::summarise_streamed(&self.db, activity_id)
+        {
+            log::warn!("[Streams] {activity_id}: ride curve figures not kept: {e}");
         }
         // The prune runs on the way out, so an intervals.icu activity outside
         // the window is written and deleted inside this one call. That is

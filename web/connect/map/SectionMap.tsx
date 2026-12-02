@@ -49,6 +49,8 @@ export function SectionMap(props: {
   onPickCandidate: (id: string) => void;
   /** Present while the section's ends are being edited. */
   editor?: BoundsEditor | null;
+  /** Names the map for assistive technology; a page with several maps names each apart. */
+  label?: string;
 }) {
   const { t } = useTranslation();
   const { queries, id } = props;
@@ -141,7 +143,7 @@ export function SectionMap(props: {
 
   return (
     <MapPane
-      label={t('connectPage.screens.map')}
+      label={props.label ?? t('connectPage.screens.map')}
       base={base}
       spec={spec}
       camera={framed ? { bounds: framed } : fit?.id === id ? { bounds: fit.bounds } : {}}

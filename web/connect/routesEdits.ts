@@ -19,8 +19,8 @@ export type Edit =
   | { kind: 'sectionPass'; id: string; activityId: string; excluded: boolean }
   | { kind: 'renameRoute'; id: string; name: string; was: string }
   | { kind: 'routePass'; id: string; activityId: string; excluded: boolean }
-  | { kind: 'setReference'; id: string; activityId: string }
-  | { kind: 'resetReference'; id: string }
+  | { kind: 'setReference'; id: string; activityId: string; was: string | null }
+  | { kind: 'resetReference'; id: string; was: string | null }
   | { kind: 'heatmap'; activityId: string; hidden: boolean }
   | { kind: 'heatmapMany'; activityIds: string[]; hidden: boolean };
 
@@ -126,6 +126,8 @@ export function invalidatesOf(edit: Edit): Matcher {
       return ['activity.detail'];
     case 'renameRoute':
     case 'routePass':
+    case 'setReference':
+    case 'resetReference':
       return ROUTE_READS;
     default:
       return SECTION_READS;
@@ -265,6 +267,20 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
         notice: edit.excluded ? 'connectPage.undo.excluded' : 'connectPage.undo.included',
         reverse: { ...edit, excluded: !edit.excluded },
       };
+    case 'setReference':
+      return edit.was === null
+        ? null
+        : {
+            notice: 'connectPage.undo.reference',
+            reverse: { ...edit, activityId: edit.was, was: edit.activityId },
+          };
+    case 'resetReference':
+      return edit.was === null
+        ? null
+        : {
+            notice: 'connectPage.undo.reference',
+            reverse: { kind: 'setReference', id: edit.id, activityId: edit.was, was: null },
+          };
     case 'heatmap':
     case 'heatmapMany':
       return {
@@ -282,6 +298,101 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
       return null;
   }
 }
+
+/** How a Connect write is made safe: an undo that takes it back, or a confirm that names what it costs. */
+export type WritePolicy = { safe: 'undo' | 'confirm'; reason: string };
+
+/**
+ * The one table of the rule for Connect writes. A write that can be taken back sends an undo and
+ * asks nothing. One that cannot asks first, naming the item and what it costs. Every write in
+ * `methods.json` is listed, and `check:connect-write-policy` refuses one that is not.
+ */
+export const WRITE_POLICY: Record<string, WritePolicy> = {
+  'section.rename': { safe: 'undo', reason: 'renamed back to the old name' },
+  'section.setLift': { safe: 'undo', reason: 'set back to the old value' },
+  'section.accept': { safe: 'undo', reason: 'section.unaccept returns it to suggested' },
+  'section.acceptMany': { safe: 'undo', reason: 'section.unaccept returns them to suggested' },
+  'section.acceptAll': { safe: 'undo', reason: 'section.unaccept returns them to suggested' },
+  'section.unaccept': { safe: 'undo', reason: 'section.accept returns them to accepted' },
+  'section.enable': { safe: 'undo', reason: 'section.disable turns it off again' },
+  'section.disable': { safe: 'undo', reason: 'section.enable turns it on again' },
+  'section.setEnabledMany': { safe: 'undo', reason: 'the opposite switch is sent' },
+  'section.delete': {
+    safe: 'undo',
+    reason: 'retires the section and section.restore brings it back',
+  },
+  'section.excludeActivity': { safe: 'undo', reason: 'section.includeActivity counts it again' },
+  'section.includeActivity': {
+    safe: 'undo',
+    reason: 'section.excludeActivity leaves it out again',
+  },
+  'section.excludeLap': { safe: 'undo', reason: 'section.includeLap counts it again' },
+  'section.includeLap': { safe: 'undo', reason: 'section.excludeLap leaves it out again' },
+  'section.editBounds': { safe: 'undo', reason: 'the engine answers the edit that reverts it' },
+  'section.create': {
+    safe: 'undo',
+    reason: 'the athlete retires it with section.delete, which section.restore reverses',
+  },
+  'section.merge': { safe: 'undo', reason: 'the engine answers the split that reverts it' },
+  'section.restore': { safe: 'undo', reason: 'section.delete retires it again' },
+  'route.rename': { safe: 'undo', reason: 'renamed back to the old name' },
+  'route.excludeActivity': { safe: 'undo', reason: 'route.includeActivity counts it again' },
+  'route.includeActivity': { safe: 'undo', reason: 'route.excludeActivity leaves it out again' },
+  'route.setReference': { safe: 'undo', reason: 'set back to the previous reference' },
+  'route.resetReference': { safe: 'undo', reason: 'set back to the previous reference' },
+  'heatmap.setHidden': { safe: 'undo', reason: 'the opposite switch is sent' },
+  'heatmap.setHiddenMany': { safe: 'undo', reason: 'the opposite switch is sent' },
+  'detection.setEnabled': {
+    safe: 'confirm',
+    reason: 'a change recuts every section and route, which no undo takes back',
+  },
+  'detection.setStrictness': {
+    safe: 'confirm',
+    reason: 'a change recuts every section and route, which no undo takes back',
+  },
+  'detection.setSectionConfig': {
+    safe: 'confirm',
+    reason: 'a change recuts every section and route, which no undo takes back',
+  },
+  'settings.set': { safe: 'undo', reason: 'a setting is one value the athlete can set back' },
+  'settings.setThreshold': {
+    safe: 'undo',
+    reason: 'a threshold is one value the athlete can set back',
+  },
+  'strength.saveWorkout': {
+    safe: 'undo',
+    reason: 'a saved workout is edited or deleted with its own undo',
+  },
+  'strength.renameWorkout': { safe: 'undo', reason: 'renamed back to the old name' },
+  'strength.deleteWorkout': {
+    safe: 'confirm',
+    reason:
+      'the undo is rebuilt in the browser and ends with the notice, so the dialog names the workout',
+  },
+  'strength.restoreWorkout': { safe: 'undo', reason: 'strength.deleteWorkout removes it again' },
+  'strength.liveEdit': {
+    safe: 'undo',
+    reason: 'the session in progress is edited again from its own screen',
+  },
+  'import.begin': {
+    safe: 'confirm',
+    reason: 'the athlete picks the archive and the commit asks before it changes the library',
+  },
+  'import.commit': {
+    safe: 'confirm',
+    reason: 'the athlete picks the archive and the commit asks before it changes the library',
+  },
+  'import.cancel': {
+    safe: 'undo',
+    reason: 'nothing was written to the library, so nothing is lost',
+  },
+  'export.begin': { safe: 'undo', reason: 'writes a spool and nothing in the library' },
+  'export.status': { safe: 'undo', reason: 'reads a spool and nothing in the library' },
+  'export.read': { safe: 'undo', reason: 'reads a spool and nothing in the library' },
+  'export.done': { safe: 'undo', reason: 'deletes a spool the page can ask for again' },
+  'garmin.connectKey': { safe: 'undo', reason: 'garmin.disconnect removes the key again' },
+  'garmin.disconnect': { safe: 'confirm', reason: 'the key is removed and must be pasted again' },
+};
 
 /**
  * The write that puts an edit back, from the edit and what the phone answered. Accepting several

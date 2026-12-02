@@ -104,6 +104,11 @@ interface RecordingMapProps {
   onOpenRoutePicker?: (() => void) | undefined;
   /** Height over the map's foot that something else covers, which the credit sits above. */
   coveredBottom?: number | undefined;
+  /**
+   * Pan, zoom and rotate on a map inside a scroll view are off, so the drag scrolls the page. The
+   * map is then a preview only.
+   */
+  interactive?: boolean | undefined;
   style?: ViewStyle | undefined;
 }
 
@@ -121,6 +126,7 @@ function RecordingMapInner({
   onStopFollowing,
   onOpenRoutePicker,
   coveredBottom,
+  interactive = true,
   style,
 }: RecordingMapProps) {
   const { isDark } = useTheme();
@@ -310,6 +316,9 @@ function RecordingMapInner({
         interactiveLayers={INTERACTIVE_LAYERS}
         onPress={handlePress}
         onRegionDidChange={handleRegionDidChange}
+        scrollEnabled={interactive}
+        zoomEnabled={interactive}
+        rotateEnabled={interactive}
       />
       <AttributionOverlay
         ref={attributionRef}

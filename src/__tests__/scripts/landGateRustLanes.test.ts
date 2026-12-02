@@ -31,6 +31,7 @@ function fixture(): { root: string; base: string } {
   roots.push(root);
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
+  cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
   write(root, ENGINE_FILE, 'pub fn one() {}\n');
   write(root, 'src/feature.ts', 'export const feature = 1;\n');
   runGit(['init', '-q', '-b', 'main'], root);

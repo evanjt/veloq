@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   Keyboard,
+  Platform,
   type LayoutChangeEvent,
   type ScrollViewInstance,
 } from 'react-native';
@@ -13,21 +14,14 @@ import { useTranslation } from 'react-i18next';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, {
-  runOnJS,
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import {
   FILTER_CHIP,
   DEFAULT_MAP_PERIOD,
   filterSheetBodyTakesDrag,
-  filterSheetDragHeight,
   filterSheetFootCover,
+  filterSheetKeyboardLift,
   filterSheetMaxHeight,
-  filterSheetSettleHeight,
   filterSheetStops,
   getPeriodStart,
   MapEmptyState,
@@ -52,7 +46,7 @@ import {
   TextLink,
 } from '@/shared/ui';
 import { useFootCover } from '@/shared/ui/bottomPills';
-import { useGestureCallback } from '@/shared/ui/useGestureCallback';
+import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
 import { MapSheetCreditLine } from '@/shared/ui/MapSheetCreditLine';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import { logScreenRender } from '@/shared/debug/renderTimer';
@@ -65,8 +59,6 @@ import {
   colorWithOpacity,
   controlHeight,
   darkColors,
-  duration,
-  easing,
   ink,
   layers,
   layout,
@@ -101,11 +93,6 @@ const MAX_SEARCH_RESULTS = 5;
  * sheet over the map's background, and the map with its WebView a frame later.
  */
 const MAP_STAGE = 1;
-
-// A vertical drag this far claims the gesture; a horizontal one this far leaves
-// it to the chip rows, which scroll sideways.
-const SHEET_DRAG_ACTIVATION = 12;
-const SHEET_SETTLE = { duration: duration.standard, easing: easing.standard };
 
 // Distance thresholds in meters (metric) and labels for both systems
 function getDistanceOptions(
@@ -181,14 +168,6 @@ function MapScreenContent() {
   // The sheet's height moves on the UI thread with the finger and its settling, and the credit
   // line inside it moves with the sheet's frame. The height it last settled on is React state, which the bottom
   // pills and the map's popups read, so they move when the sheet settles.
-  const sheetHeight = useSharedValue(0);
-  const sheetTarget = useSharedValue(0);
-  const sheetDragStart = useSharedValue(0);
-  const sheetDragging = useSharedValue(false);
-  // Whether the drag in progress moves the sheet, decided once it starts.
-  const dragMovesSheet = useSharedValue(true);
-  const [settledHeight, setSettledHeight] = useState(0);
-  const settleOnJS = useGestureCallback(setSettledHeight);
   const [handleRowHeight, setHandleRowHeight] = useState(0);
   const [loweredRows, setLoweredRows] = useState(0);
   const [raisedRows, setRaisedRows] = useState(0);
@@ -199,7 +178,6 @@ function MapScreenContent() {
   // The bottom pills rise over the sheet while the tab is in front.
   const pillClearance = useBottomClearance({ insetTaken: false });
   const focused = useIsFocused();
-  useFootCover('mapSheet', focused ? filterSheetFootCover(settledHeight, pillClearance) : null);
   // The raised sheet stops under the map's top controls and its filters scroll past that.
   const insetTop = useSafeAreaInsets().top;
   const [screenHeight, setScreenHeight] = useState(0);
@@ -208,6 +186,7 @@ function MapScreenContent() {
   }, []);
   // The keyboard comes up over the foot of the screen with the name search in the raised sheet.
   // The sheet lifts by its height and its cap drops by the same amount, so the field stays above it.
+  // Android resizes the window instead, so the lift is zero there.
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', (event) => {
@@ -219,7 +198,8 @@ function MapScreenContent() {
       hidden.remove();
     };
   }, []);
-  const sheetMaxHeight = filterSheetMaxHeight(screenHeight, insetTop, keyboardHeight);
+  const keyboardLift = filterSheetKeyboardLift(Platform.OS, keyboardHeight);
+  const sheetMaxHeight = filterSheetMaxHeight(screenHeight, insetTop, keyboardLift);
 
   // Get sync state from engine cache
   const { isReady, cacheStats } = useActivityBoundsCache();
@@ -238,7 +218,6 @@ function MapScreenContent() {
   const [resultsOpen, setResultsOpen] = useState(false);
   // The filter sheet opens lowered, the sport chips and the period alone over the map.
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const expandOnJS = useGestureCallback(setSheetExpanded);
 
   // Lowered the sheet shows the handle, the rows under it and the foot line, raised it adds the
   // rows below the first ones. Nothing is placed before the lowered rows are measured.
@@ -260,32 +239,26 @@ function MapScreenContent() {
     filtersOffset.value = event.contentOffset.y;
   });
 
-  // A tap on the handle, or rows changing height while no finger holds the sheet, takes it to
-  // its state's stop. A drag that has just settled is already on its way there.
-  const sheetStop = sheetExpanded ? raisedHeight : loweredHeight;
-  const sheetPlaced = useRef(false);
-  useEffect(() => {
-    if (!sheetMeasured || sheetDragging.value || sheetTarget.value === sheetStop) return;
-    sheetTarget.value = sheetStop;
-    if (!sheetPlaced.current) {
-      sheetPlaced.current = true;
-      sheetHeight.value = sheetStop;
-      setSettledHeight(sheetStop);
-      return;
-    }
-    sheetHeight.value = withTiming(sheetStop, SHEET_SETTLE, (finished) => {
-      if (finished) runOnJS(settleOnJS)(sheetStop);
-    });
-  }, [sheetMeasured, sheetStop, sheetHeight, sheetTarget, sheetDragging, settleOnJS]);
+  // The sheet's height moves on the UI thread with the finger and its settling, and the credit
+  // line inside it moves with the sheet's frame. The bottom pills and the map's popups read the
+  // height it last settled on, so they move when the sheet settles.
+  const {
+    style: sheetStyle,
+    settledHeight,
+    drag: sheetDrag,
+  } = useInScreenSheet({
+    measured: sheetMeasured,
+    lowered: loweredHeight,
+    raised: raisedHeight,
+    expanded: sheetExpanded,
+    onExpandedChange: setSheetExpanded,
+  });
+  useFootCover('mapSheet', focused ? filterSheetFootCover(settledHeight, pillClearance) : null);
 
   // A lowered sheet shows its first rows, so filters scrolled at the raised stop go back to the top.
   useEffect(() => {
     if (!sheetExpanded) filtersRef.current?.scrollTo({ y: 0, animated: true });
   }, [sheetExpanded]);
-
-  const sheetStyle = useAnimatedStyle(() =>
-    sheetHeight.value > 0 ? { height: sheetHeight.value } : {}
-  );
 
   // Memoize period start date to keep reference stable across renders
   const periodStart = useMemo(() => getPeriodStart(period), [period]);
@@ -442,58 +415,16 @@ function MapScreenContent() {
     );
   };
 
-  // The drag runs on the UI thread: the sheet follows the finger between its stops and settles
-  // on the one the drag rule picks, and only then does React hear of it. A drag on the filter list
-  // is the body's: once the list scrolls it moves the sheet only when it is at its top and the
-  // drag goes down, and otherwise the list takes the drag.
-  const sheetDrag = (testID: string, body = false) =>
-    Gesture.Pan()
-      .withTestId(testID)
-      .enabled(sheetMeasured)
-      .activeOffsetY([-SHEET_DRAG_ACTIVATION, SHEET_DRAG_ACTIVATION])
-      .failOffsetX([-SHEET_DRAG_ACTIVATION, SHEET_DRAG_ACTIVATION])
-      .onBegin(() => {
-        sheetDragStart.value = sheetHeight.value;
-      })
-      .onStart((event) => {
-        dragMovesSheet.value =
-          !body ||
-          !filtersScroll ||
-          filterSheetBodyTakesDrag(filtersOffset.value, event.translationY);
-        if (!dragMovesSheet.value) return;
-        sheetDragging.value = true;
-      })
-      .onUpdate((event) => {
-        if (!dragMovesSheet.value) return;
-        sheetHeight.value = filterSheetDragHeight(
-          sheetDragStart.value,
-          event.translationY,
-          loweredHeight,
-          raisedHeight
-        );
-      })
-      .onEnd((event) => {
-        if (!dragMovesSheet.value) return;
-        const stop = filterSheetSettleHeight(
-          sheetExpanded,
-          event.translationY,
-          event.velocityY,
-          loweredHeight,
-          raisedHeight
-        );
-        sheetTarget.value = stop;
-        sheetHeight.value = withTiming(stop, SHEET_SETTLE, (finished) => {
-          if (finished) runOnJS(settleOnJS)(stop);
-        });
-        runOnJS(expandOnJS)(stop === raisedHeight && stop !== loweredHeight);
-      })
-      .onFinalize(() => {
-        sheetDragging.value = false;
-      });
+  // A drag on the filter list is the body's: once the list scrolls it moves the sheet only when
+  // it is at its top and the drag goes down, and otherwise the list takes the drag.
+  const bodyClaims = (translationY: number) => {
+    'worklet';
+    return !filtersScroll || filterSheetBodyTakesDrag(filtersOffset.value, translationY);
+  };
   const handleDrag = sheetDrag('map-filter-handle-drag');
   // The filter list scrolls on the native gesture, and the body drag runs beside it.
   const filtersNative = Gesture.Native();
-  const filtersDrag = Gesture.Simultaneous(sheetDrag('map-filter-drag', true), filtersNative);
+  const filtersDrag = Gesture.Simultaneous(sheetDrag('map-filter-drag', bodyClaims), filtersNative);
 
   // A failed map read is named over the map and its sheet rather than taking
   // the tab away, so the period and filters stay to retry from.
@@ -580,7 +511,7 @@ function MapScreenContent() {
         style={[
           styles.sheet,
           sheetMaxHeight !== undefined && { maxHeight: sheetMaxHeight },
-          { bottom: keyboardHeight },
+          { bottom: keyboardLift },
           sheetStyle,
         ]}
         pointerEvents="box-none"
@@ -667,7 +598,9 @@ function MapScreenContent() {
                       testID="map-filter-summary"
                       style={[styles.infoText, styles.filterSummary, isDark && styles.infoTextDark]}
                     >
-                      {t('mapScreen.searchFilteredBy', { filters: hiddenFilterNames.join(', ') })}
+                      {t('mapScreen.searchFilteredBy', {
+                        filters: hiddenFilterNames.join(', '),
+                      })}
                     </Text>
                     <Button
                       label={t('mapScreen.emptyClearFilters')}

@@ -3540,7 +3540,8 @@
       "sectionsShown": "Sektioner vist",
       "excluded": "Aktivitet udeladt",
       "included": "Aktivitet medtaget igen",
-      "renamed": "Navn ændret"
+      "renamed": "Navn ændret",
+      "reference": "Reference ændret"
     },
     "title": "Veloq Connect",
     "language": "Sprog",
@@ -3648,13 +3649,15 @@
       "moreFilters": "Flere filtre",
       "summary": "Oversigt",
       "fitnessTrend": "Form de seneste 30 dage",
-      "range": "Periode",
       "sortNote_one": "Sorteret blandt den {{count}} aktivitet, der er indlæst indtil videre; flere indlæses, når du ruller.",
       "sortNote_other": "Sorteret blandt de {{count}} aktiviteter, der er indlæst indtil videre; flere indlæses, når du ruller.",
       "all": "Alle",
       "open": "Åbn aktivitet",
       "detailLabel": "Aktivitetsdetaljer",
-      "clearSearch": "Ryd søgningen"
+      "clearSearch": "Ryd søgningen",
+      "transferMenu": "Import og eksport",
+      "importFiles": "Importér filer",
+      "exportWhole": "Eksportér hele biblioteket"
     },
     "families": {
       "ride": "Cykling",
@@ -3817,13 +3820,14 @@
       "axis": "Vandret akse",
       "legend": "Linjer og zoner i diagrammet",
       "reset": "Nulstil zoom",
+      "zoomIn": "Zoom ind",
+      "zoomOut": "Zoom ud",
+      "hint": "Træk for at zoome, dobbeltklik for at nulstille",
       "pace": "Tempo"
     },
     "fitness": {
-      "range": "Periode",
       "days_one": "{{count}} dag",
       "days_other": "{{count}} dage",
-      "allTime": "Altid",
       "period": "Periode",
       "bestEfforts": "Bedste præstationer",
       "thresholds": "Tærskler",
@@ -3899,12 +3903,6 @@
     },
     "strength": {
       "heading": "Styrke",
-      "period": "Periode",
-      "period7d": "7 dage",
-      "period1m": "30 dage",
-      "period3m": "3 måneder",
-      "period6m": "6 måneder",
-      "period1y": "1 år",
       "owed_one": "{{count}} styrkeaktivitet har endnu ingen sæt på din telefon.",
       "owed_other": "{{count}} styrkeaktiviteter har endnu ingen sæt på din telefon.",
       "muscles": "Muskler",
@@ -4007,7 +4005,8 @@
         "storage": "Lager",
         "profile": "Profil",
         "thresholds": "Tærskler og zoner",
-        "garmin": "Garmin-forbindelse"
+        "garmin": "Garmin-forbindelse",
+        "importExport": "Import og eksport"
       },
       "garmin": {
         "intro": "Hent din personlige nøgle hos Garmin Connect, indsæt den her, og din telefon kontrollerer den hos Garmin og gemmer den i sin nøglering. Nøglen bliver ikke på denne side.",
@@ -4029,7 +4028,10 @@
           "noActivityAccess": "Garmin godtog nøglen, men giver den ikke adgang til aktiviteter, så den blev ikke gemt.",
           "notKept": "Telefonen kunne ikke gemme nøglen i sin nøglering.",
           "refused": "Det blev ikke tilladt på telefonen, så intet blev gemt."
-        }
+        },
+        "disconnectTitle": "Afbryd Garmin?",
+        "disconnectBody": "Garmin-nøglen fjernes fra telefonen. For at forbinde igen skal du indsætte en ny nøgle.",
+        "disconnectConfirm": "Afbryd"
       },
       "phoneOnly": {
         "sensors": {
@@ -4060,12 +4062,9 @@
         "units": "Enheder",
         "primarySport": "Primær sport",
         "wellnessSmoothing": "Udjævning af velvære",
-        "map": "Kort",
         "routes": "Ruter",
-        "notifications": "Notifikationer",
         "recording": "Optagelse",
         "experimental": "Eksperimentelle funktioner",
-        "summaryCard": "Opsummeringskort",
         "singleKeys": "Enkelttastgenveje"
       },
       "options": {
@@ -4136,7 +4135,8 @@
           "name": "Zone {{n}}",
           "note": "En sport, hvis intervals.icu-sportsindstillinger ikke har zoner, viser standardgrænserne."
         }
-      }
+      },
+      "saveLibraryLink": "Gem biblioteket på denne computer"
     },
     "compare": {
       "heading_one": "Sammenligner {{count}} aktivitet",
@@ -4169,7 +4169,11 @@
       "needTwoExercises": "Vælg to eller flere øvelser at sammenligne.",
       "remove": "Fjern {{name}} fra sammenligningen",
       "export": "Eksportér",
-      "droppedItems": "Højst {{max}}. Udeladt: {{names}}."
+      "droppedItems": "Højst {{max}}. Udeladt: {{names}}.",
+      "add": "Tilføj en aktivitet",
+      "addSection": "Tilføj en sektion",
+      "addExercise": "Tilføj en øvelse",
+      "openFull": "Åbn hele sammenligningen"
     },
     "filter": {
       "activities": "Filtrer aktiviteter",
@@ -4315,11 +4319,6 @@
       "allTime": "Hele perioden",
       "span": "{{from}} til {{to}}"
     },
-    "ranges": {
-      "last90Days": "Seneste 90 dage",
-      "thisYear": "I år",
-      "lastYear": "Sidste år"
-    },
     "insights": {
       "waiting": "Læser dine indsigter fra telefonen.",
       "failed": "Indsigterne kunne ikke laves ud fra det, telefonen sendte.",
@@ -4359,12 +4358,12 @@
       "failed": "Importen mislykkedes",
       "stored": "Gemt",
       "alreadyStored": "Allerede i biblioteket",
-      "failedCount": "Mislykkedes"
+      "failedCount": "Mislykkedes",
+      "refusedType": "Kun .zip-, .fit- og .fit.gz-filer kan importeres."
     },
     "export": {
       "title": "Eksportér bibliotek",
       "note": "Gem alle aktiviteter i biblioteket som én ZIP-fil. Hold telefonen åben og forrest, mens filen skrives og sendes. Sporene er ikke beskåret, og filen indeholder din hjemmeplacering, så del den med omhu.",
-      "since": "Aktiviteter siden",
       "originals": "Medtag originale filer",
       "start": "Eksportér alt",
       "building": "Telefonen skriver arkivet: {{done}} af {{rides}} aktiviteter",
@@ -4416,13 +4415,10 @@
         "exercise": "Øvelser",
         "workout": "Træninger",
         "recording": "Optagelser"
-      }
+      },
+      "exportLibrary": "Eksportér biblioteket"
     },
     "sections": {
-      "acceptAll": "Godkend alle",
-      "acceptAllTitle": "Godkend alle fundne sektioner?",
-      "acceptAllBody_one": "Fundne sektioner, der godkendes: {{count}}. Hver beholdes, som den er.",
-      "acceptAllBody_other": "Fundne sektioner, der godkendes: {{count}}. Hver beholdes, som den er.",
       "acceptAllCount_one": "Godkend alle ({{count}} til gennemgang)",
       "acceptAllCount_other": "Godkend alle ({{count}} til gennemgang)",
       "acceptedAll_one": "Sektioner godkendt: {{count}}",
@@ -4462,7 +4458,6 @@
       "left": "Venstre",
       "counted": "Vist på listen",
       "settings": "Indstillinger",
-      "referenceChangeBody": "Aktiviteter sammenlignes med referencen.",
       "referenceConfirm": "Skift reference",
       "liftChanged": "Ændrede flaget for løftegrund",
       "liftGround": "Løftegrund",
@@ -4484,7 +4479,6 @@
       "overTime": "Over tid",
       "overlap": "Overlap",
       "power": "Effekt",
-      "range": "Interval",
       "range_90d": "90 dage",
       "range_1y": "1 år",
       "range_all": "Hele tiden",
@@ -4551,7 +4545,8 @@
       "mergeLaps_other": "Omgange målt på den beholdte linje: {{count}}.",
       "actions": "Strækningshandlinger",
       "hidden": "Strækningen er skjult",
-      "deleted": "Strækningen er slettet for altid"
+      "retire": "Udfas",
+      "retiredToast": "{{name}} udfaset"
     },
     "workouts": {
       "open": "Byg en træning",
@@ -4595,7 +4590,7 @@
       "equipment": "Udstyr",
       "daysAgo": "for {{days}} d siden",
       "confirmDelete": "Slet {{name}}?",
-      "confirmDeleteBody": "Træningen fjernes fra din telefon. Sessioner, du allerede har udført, beholder deres sæt.",
+      "confirmDeleteBody": "Træningen fjernes fra din telefon. Sessioner, du allerede har udført, beholder deres sæt.Fortryd er kun tilgængelig, mens beskeden er åben.",
       "colLastDone": "Sidst udført",
       "cancel": "Annuller"
     },

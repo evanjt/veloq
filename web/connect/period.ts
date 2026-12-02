@@ -16,6 +16,22 @@ export const PRESETS = [
   'allTime',
 ] as const;
 
+/** The hash keys a period occupies. */
+const PERIOD_KEYS = ['range', 'from', 'to'] as const;
+
+/**
+ * The changes to a route's query that make `period` the page's window: every period key cleared,
+ * then the period's own written unless it is the page's default, which the address leaves out.
+ */
+export function periodChanges(period: Period, fallback: Period): Record<string, string | null> {
+  const changes: Record<string, string | null> = Object.fromEntries(
+    PERIOD_KEYS.map((key) => [key, null])
+  );
+  if (JSON.stringify(period) !== JSON.stringify(fallback))
+    for (const [key, value] of periodQuery(period)) changes[key] = value;
+  return changes;
+}
+
 /** Presets only some pages offer. */
 export const EXTRA_PRESETS = ['last42Days'] as const;
 
@@ -163,6 +179,30 @@ export function windowOf(
   const todayStart = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 1000;
   return { days, endTs: newestTs !== null && newestTs < todayStart ? newestTs : null };
 }
+
+/**
+ * The trailing days an ask that takes only a count of days back from today needs to reach a
+ * period's first day, today included; 0 for all time, which those asks read as no limit. Such an
+ * ask cannot stop short of today, so a past custom range reads on to the present.
+ */
+export function trailingDays(period: Period | null, today: Date): number {
+  const span = period ? daySpan(period, today) : null;
+  if (!span) return 0;
+  const first = Date.UTC(span.first.y, span.first.m, span.first.d);
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.max(1, Math.round((now - first) / 86_400_000) + 1);
+}
+
+/** The days an engine read takes to cover all time, which is longer than any library. */
+export const ALL_TIME_DAYS = 36_500;
+
+/** The days back from today an engine read takes to cover a period; all time is a library's worth. */
+export const rangeDays = (period: Period | null, today: Date): number =>
+  trailingDays(period, today) || ALL_TIME_DAYS;
+
+/** A period as one word for a file name: a preset's id, or the two days. */
+export const periodSlug = (period: Period): string =>
+  period.kind === 'preset' ? period.id : `${period.from}_${period.to}`;
 
 /** The label of a period: a preset's name, or the two days in the page's locale. */
 export function periodLabel(period: Period | null, t: TFunction, locale: string): string {

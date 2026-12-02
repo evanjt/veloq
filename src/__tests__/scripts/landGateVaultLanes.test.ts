@@ -32,6 +32,7 @@ function fixture(): { root: string; base: string } {
   roots.push(root);
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
+  cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
   write(root, `${ENGINE}/src/lib.rs`, 'pub fn one() {}\n');
   write(root, `${ENGINE}/src/routes/mod.rs`, 'pub fn route() {}\n');
   write(root, `${ENGINE}/tests/journal_mode.rs`, 'fn t() {}\n');

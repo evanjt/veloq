@@ -8,6 +8,7 @@
  * certificate than the one paired is refused, and the page pairs afresh.
  */
 
+import { preset, type Period } from '../../../web/connect/period';
 import { readFileSync } from 'fs';
 import path from 'path';
 import type { ParseKeys } from 'i18next';
@@ -54,7 +55,7 @@ import {
   writeNotice,
   type State,
 } from '../../../web/connect/link';
-import { bestEffortsAsk, rangeAsks, screenAsk } from '../../../web/connect/fitness';
+import { bestEffortsAsk, periodAsks, screenAsk } from '../../../web/connect/fitness';
 import { settingsAsks } from '../../../web/connect/settingsReads';
 import { canRetry, isLinking } from '../../../web/connect/connection';
 import { QueryClient, type Transport } from '../../../web/connect/query';
@@ -141,7 +142,12 @@ describe('the derivations the engine repeats', () => {
 
   vaultIt('writes an invitation that lasts the two minutes the engine allows', () => {
     const code = JSON.parse(
-      invitation({ room: 'room-0123456789abcdefghij', secret: SEVENS, fp: BROWSER, now: 1000 })
+      invitation({
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        fp: BROWSER,
+        now: 1000,
+      })
     );
     expect(code).toEqual({
       v: 1,
@@ -207,7 +213,11 @@ describe('the connect page state machine', () => {
 
     const connecting: State = { name: 'connecting', phone: PHONE, attempt: 2 };
     const reconnecting = step(connecting, { type: 'retry' });
-    expect(reconnecting.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 2 });
+    expect(reconnecting.state).toEqual({
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 2,
+    });
     expect(reconnecting.effects).toEqual([{ do: 'hangUp' }, { do: 'retry', delay: 0 }]);
 
     const updating: State = { name: 'update', phone: PHONE };
@@ -246,8 +256,15 @@ describe('the connect page state machine', () => {
   vaultIt(
     'tells an unreachable phone from a plain drop, and keeps the word until a channel opens',
     () => {
-      const connecting: State = { name: 'connecting', phone: PHONE, attempt: 0 };
-      const unreachable = step(connecting, { type: 'drop', cause: 'unreachable' });
+      const connecting: State = {
+        name: 'connecting',
+        phone: PHONE,
+        attempt: 0,
+      };
+      const unreachable = step(connecting, {
+        type: 'drop',
+        cause: 'unreachable',
+      });
       expect(unreachable.state).toEqual({
         name: 'waiting',
         phone: PHONE,
@@ -257,16 +274,34 @@ describe('the connect page state machine', () => {
       expect(doing(unreachable)).toEqual(['hangUp', 'retry']);
 
       const plain = step(connecting, { type: 'drop' });
-      expect(plain.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 1 });
+      expect(plain.state).toEqual({
+        name: 'waiting',
+        phone: PHONE,
+        attempt: 1,
+      });
 
       const closed = step(unreachable.state, { type: 'relayClosed' });
-      expect(closed.state).toMatchObject({ name: 'waiting', unreachable: true, attempt: 2 });
+      expect(closed.state).toMatchObject({
+        name: 'waiting',
+        unreachable: true,
+        attempt: 2,
+      });
       const again = step(closed.state, { type: 'drop' });
-      expect(again.state).toMatchObject({ name: 'waiting', unreachable: true, attempt: 3 });
+      expect(again.state).toMatchObject({
+        name: 'waiting',
+        unreachable: true,
+        attempt: 3,
+      });
       const offered = step(again.state, { type: 'peer' });
-      expect(offered.state).toMatchObject({ name: 'connecting', unreachable: true });
+      expect(offered.state).toMatchObject({
+        name: 'connecting',
+        unreachable: true,
+      });
       const second = step(offered.state, { type: 'drop' });
-      expect(second.state).toMatchObject({ name: 'waiting', unreachable: true });
+      expect(second.state).toMatchObject({
+        name: 'waiting',
+        unreachable: true,
+      });
 
       const open = step(offered.state, { type: 'open' });
       expect(open.state.name).toBe('connected');
@@ -280,12 +315,22 @@ describe('the connect page state machine', () => {
   );
 
   vaultIt('pairs afresh with a notice when the phone answered the offer but no path formed', () => {
-    const code = { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 };
-    const proving: State = { name: 'proving', invitation: code, phone: PHONE };
+    const code = {
+      room: 'room-0123456789abcdefghij',
+      secret: SEVENS,
+      exp: 2000,
+    };
+    const proving: State = {
+      name: 'proving',
+      invitation: code,
+      phone: PHONE,
+    };
     const next = step(proving, { type: 'drop', cause: 'unreachable' });
     expect(next.state).toEqual({ name: 'unpaired', notice: 'unreachable' });
     expect(doing(next)).toEqual(['hangUp', 'signOut', 'invite']);
-    expect(step(proving, { type: 'drop' }).state).toEqual({ name: 'unpaired' });
+    expect(step(proving, { type: 'drop' }).state).toEqual({
+      name: 'unpaired',
+    });
   });
 
   vaultIt('waits longer after each failed try, up to a cap', () => {
@@ -296,7 +341,10 @@ describe('the connect page state machine', () => {
 
   it('refuses a phone that answers with another certificate, and pairs afresh', () => {
     const connecting: State = { name: 'connecting', phone: PHONE, attempt: 0 };
-    const next = step(connecting, { type: 'answered', fingerprint: 'sha-256 EE:EE' });
+    const next = step(connecting, {
+      type: 'answered',
+      fingerprint: 'sha-256 EE:EE',
+    });
     expect(next.state).toEqual({ name: 'unpaired', notice: 'refused' });
     expect(doing(next)).toEqual(['hangUp', 'signOut', 'forget', 'invite']);
   });
@@ -319,7 +367,11 @@ describe('the connect page state machine', () => {
   vaultIt(
     'leaves the relay room once the channel is open, so a second tab can meet the phone',
     () => {
-      const connecting: State = { name: 'connecting', phone: PHONE, attempt: 0 };
+      const connecting: State = {
+        name: 'connecting',
+        phone: PHONE,
+        attempt: 0,
+      };
       const opened = step(connecting, { type: 'open' });
       expect(opened.state.name).toBe('connected');
       expect(doing(opened)).toContain('leaveRelay');
@@ -328,7 +380,11 @@ describe('the connect page state machine', () => {
   );
 
   it('pairs only once the phone confirms, then remembers it', () => {
-    const code = { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 };
+    const code = {
+      room: 'room-0123456789abcdefghij',
+      secret: SEVENS,
+      exp: 2000,
+    };
     let state = step({ name: 'unpaired' }, { type: 'invited', invitation: code }).state;
     expect(state.name).toBe('inviting');
     state = step(state, { type: 'peer' }).state;
@@ -342,7 +398,10 @@ describe('the connect page state machine', () => {
     expect(doing(proved)).toEqual(['pollStatus']);
     expect(doing(step(proved.state, { type: 'status', value: 'waiting' }))).toEqual(['pollStatus']);
 
-    const confirmed = step(proved.state, { type: 'status', value: 'confirmed' });
+    const confirmed = step(proved.state, {
+      type: 'status',
+      value: 'confirmed',
+    });
     expect(confirmed.state.name).toBe('connected');
     expect(confirmed.effects).toEqual([
       { do: 'leaveRelay' },
@@ -354,7 +413,11 @@ describe('the connect page state machine', () => {
   it('starts over when the phone declines, or the proof fails', () => {
     const confirming: State = {
       name: 'confirming',
-      invitation: { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 },
+      invitation: {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      },
       phone: PHONE,
     };
     const declined = step(confirming, { type: 'status', value: 'declined' });
@@ -370,7 +433,11 @@ describe('the connect page state machine', () => {
   vaultIt(
     'carries a refusal or a decline onto the new code, until the next code or a pairing replaces it',
     () => {
-      const code = { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 };
+      const code = {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      };
       const refused = step(
         { name: 'unpaired', notice: 'refused' },
         { type: 'invited', invitation: code }
@@ -383,23 +450,42 @@ describe('the connect page state machine', () => {
       });
 
       const kept = step(refused.state, { type: 'relayClosed' });
-      expect(kept.state).toMatchObject({ name: 'inviting', notice: 'refused', attempt: 1 });
+      expect(kept.state).toMatchObject({
+        name: 'inviting',
+        notice: 'refused',
+        attempt: 1,
+      });
 
-      const proving = step(refused.state, { type: 'answered', fingerprint: PHONE });
-      expect(proving.state).toEqual({ name: 'proving', invitation: code, phone: PHONE });
+      const proving = step(refused.state, {
+        type: 'answered',
+        fingerprint: PHONE,
+      });
+      expect(proving.state).toEqual({
+        name: 'proving',
+        invitation: code,
+        phone: PHONE,
+      });
 
       const expired = step(refused.state, { type: 'expired' });
       expect(expired.state).toEqual({ name: 'unpaired' });
 
       const plain = step({ name: 'unpaired' }, { type: 'invited', invitation: code });
-      expect(plain.state).toEqual({ name: 'inviting', invitation: code, attempt: 0 });
+      expect(plain.state).toEqual({
+        name: 'inviting',
+        invitation: code,
+        attempt: 0,
+      });
     }
   );
 
   vaultIt(
     'keeps the code on screen while the relay is unreachable, and tries its room again later',
     () => {
-      const code = { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 };
+      const code = {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      };
       const inviting = step({ name: 'unpaired' }, { type: 'invited', invitation: code }).state;
       const first = step(inviting, { type: 'relayClosed' });
       expect(first.state).toMatchObject({ name: 'inviting', invitation: code });
@@ -431,26 +517,41 @@ describe('the connect page state machine', () => {
   vaultIt(
     'rejoins the code on screen at the first delay each time its relay room had opened',
     () => {
-      const code = { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 };
+      const code = {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      };
       let state = step({ name: 'unpaired' }, { type: 'invited', invitation: code }).state;
       for (let cycle = 0; cycle < 3; cycle += 1) {
         state = step(state, { type: 'relayOpened' }).state;
         const closed = step(state, { type: 'relayClosed' });
         expect(closed.effects).toEqual([{ do: 'rejoin', room: code.room, delay: retryDelay(0) }]);
-        expect(closed.state).toMatchObject({ name: 'inviting', invitation: code, attempt: 1 });
+        expect(closed.state).toMatchObject({
+          name: 'inviting',
+          invitation: code,
+          attempt: 1,
+        });
         state = closed.state;
       }
     }
   );
 
   vaultIt('ignores the relay closing once the phone is connected directly', () => {
-    expect(step(connected(), { type: 'relayClosed' })).toEqual({ state: connected(), effects: [] });
+    expect(step(connected(), { type: 'relayClosed' })).toEqual({
+      state: connected(),
+      effects: [],
+    });
   });
 
   vaultIt('starts over when the phone leaves the room before the connection opens', () => {
     const inviting: State = {
       name: 'inviting',
-      invitation: { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 },
+      invitation: {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      },
       attempt: 0,
     };
     const fromInviting = step(inviting, { type: 'bye' });
@@ -458,26 +559,45 @@ describe('the connect page state machine', () => {
     expect(doing(fromInviting)).toEqual(['hangUp', 'signOut', 'invite']);
 
     const fromWaiting = step({ name: 'waiting', phone: PHONE, attempt: 1 }, { type: 'bye' });
-    expect(fromWaiting.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 2 });
+    expect(fromWaiting.state).toEqual({
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 2,
+    });
     expect(doing(fromWaiting)).toEqual(['hangUp', 'retry']);
 
-    const connecting: State = { name: 'connecting', phone: PHONE, attempt: 0 };
+    const connecting: State = {
+      name: 'connecting',
+      phone: PHONE,
+      attempt: 0,
+    };
     const fromConnecting = step(connecting, { type: 'bye' });
-    expect(fromConnecting.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 1 });
+    expect(fromConnecting.state).toEqual({
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 1,
+    });
     expect(doing(fromConnecting)).toEqual(['hangUp', 'retry']);
   });
 
   vaultIt('keeps a confirmation waiting when the phone leaves the room after accepting', () => {
     const confirming: State = {
       name: 'confirming',
-      invitation: { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 },
+      invitation: {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      },
       phone: PHONE,
     };
     const left = step(confirming, { type: 'bye' });
     expect(left).toEqual({ state: confirming, effects: [] });
     expect(doing(step(left.state, { type: 'status', value: 'waiting' }))).toEqual(['pollStatus']);
 
-    const confirmed = step(left.state, { type: 'status', value: 'confirmed' });
+    const confirmed = step(left.state, {
+      type: 'status',
+      value: 'confirmed',
+    });
     expect(confirmed.state.name).toBe('connected');
     expect(confirmed.effects).toEqual([
       { do: 'leaveRelay' },
@@ -489,20 +609,34 @@ describe('the connect page state machine', () => {
   vaultIt('keeps a proof waiting when the phone leaves the room before the proof is sent', () => {
     const proving: State = {
       name: 'proving',
-      invitation: { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 },
+      invitation: {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      },
       phone: PHONE,
     };
-    expect(step(proving, { type: 'bye' })).toEqual({ state: proving, effects: [] });
+    expect(step(proving, { type: 'bye' })).toEqual({
+      state: proving,
+      effects: [],
+    });
   });
 
   vaultIt('ignores the relay leaving once the phone is connected directly', () => {
-    expect(step(connected(), { type: 'bye' })).toEqual({ state: connected(), effects: [] });
+    expect(step(connected(), { type: 'bye' })).toEqual({
+      state: connected(),
+      effects: [],
+    });
   });
 
   vaultIt('makes a new code when the open one runs out before the phone joins', () => {
     const inviting: State = {
       name: 'inviting',
-      invitation: { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 },
+      invitation: {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      },
       attempt: 0,
     };
     const next = step(inviting, { type: 'expired' });
@@ -531,7 +665,11 @@ describe('the page learns what the phone speaks before it asks for anything', ()
   });
 
   vaultIt('keeps the method list the phone names and reads the feed from it', () => {
-    const next = step(opened(), { type: 'hello', protocol: PAGE_PROTOCOL, methods: listed });
+    const next = step(opened(), {
+      type: 'hello',
+      protocol: PAGE_PROTOCOL,
+      methods: listed,
+    });
     expect(next.state).toMatchObject({ name: 'connected', methods: listed });
     expect(next.effects).toEqual([{ do: 'speak', version: PAGE_PROTOCOL }]);
   });
@@ -543,7 +681,10 @@ describe('the page learns what the phone speaks before it asks for anything', ()
       methods: listed,
       device: 'Pixel 8',
     });
-    expect(named.state).toMatchObject({ name: 'connected', device: 'Pixel 8' });
+    expect(named.state).toMatchObject({
+      name: 'connected',
+      device: 'Pixel 8',
+    });
     for (const device of [undefined, '', '  ']) {
       const unnamed = step(opened(), {
         type: 'hello',
@@ -551,13 +692,20 @@ describe('the page learns what the phone speaks before it asks for anything', ()
         methods: listed,
         device,
       });
-      expect(unnamed.state).toMatchObject({ name: 'connected', methods: listed });
+      expect(unnamed.state).toMatchObject({
+        name: 'connected',
+        methods: listed,
+      });
       expect((unnamed.state as { device?: string }).device).toBeUndefined();
     }
   });
 
   vaultIt('connects with the methods the phone listed and asks nothing itself', () => {
-    const next = step(opened(), { type: 'hello', protocol: PAGE_PROTOCOL, methods: listed });
+    const next = step(opened(), {
+      type: 'hello',
+      protocol: PAGE_PROTOCOL,
+      methods: listed,
+    });
     expect(next.state).toMatchObject({ name: 'connected', methods: listed });
     expect(doing(next)).toEqual(['speak']);
   });
@@ -582,8 +730,15 @@ describe('the page learns what the phone speaks before it asks for anything', ()
   });
 
   vaultIt('speaks the previous version to a phone that names only the previous version', () => {
-    const next = step(opened(), { type: 'hello', protocol: PAGE_MIN_PROTOCOL, methods: listed });
-    expect(next.state).toMatchObject({ name: 'connected', version: PAGE_MIN_PROTOCOL });
+    const next = step(opened(), {
+      type: 'hello',
+      protocol: PAGE_MIN_PROTOCOL,
+      methods: listed,
+    });
+    expect(next.state).toMatchObject({
+      name: 'connected',
+      version: PAGE_MIN_PROTOCOL,
+    });
     expect(next.effects).toEqual([{ do: 'speak', version: PAGE_MIN_PROTOCOL }]);
   });
 
@@ -595,7 +750,10 @@ describe('the page learns what the phone speaks before it asks for anything', ()
       maxProtocol: PAGE_PROTOCOL + 1,
       methods: listed,
     });
-    expect(next.state).toMatchObject({ name: 'connected', version: PAGE_PROTOCOL });
+    expect(next.state).toMatchObject({
+      name: 'connected',
+      version: PAGE_PROTOCOL,
+    });
   });
 
   vaultIt(
@@ -667,14 +825,19 @@ describe('the page learns what the phone speaks before it asks for anything', ()
         invitation: { room: 'room', secret: SEVENS, exp: 0 },
         phone: PHONE,
       };
-      expect(step(proving, { type: 'mismatch' }).state).toEqual({ name: 'update', phone: PHONE });
+      expect(step(proving, { type: 'mismatch' }).state).toEqual({
+        name: 'update',
+        phone: PHONE,
+      });
     }
   );
 
   vaultIt('leaves the update state only by unlinking', () => {
     const update: State = { name: 'update', phone: PHONE };
     expect(step(update, { type: 'drop' }).state).toBe(update);
-    expect(step(update, { type: 'forget' }).state).toEqual({ name: 'unpaired' });
+    expect(step(update, { type: 'forget' }).state).toEqual({
+      name: 'unpaired',
+    });
   });
 });
 
@@ -1014,7 +1177,10 @@ describe('an ask a newer one in its slot supersedes is withdrawn', () => {
   });
 
   vaultIt('writes a cancel the engine reads, with no id of its own', () => {
-    expect(JSON.parse(cancelMessage(7))).toEqual({ method: 'cancel', params: { id: 7 } });
+    expect(JSON.parse(cancelMessage(7))).toEqual({
+      method: 'cancel',
+      params: { id: 7 },
+    });
   });
 });
 
@@ -1040,17 +1206,32 @@ describe('the feed screen asks the phone for a filtered page', () => {
 
   vaultIt('asks the page again with the chosen family and search, from the top', () => {
     const ask = feedPageAsk({ families: ['run'], needle: 'track' }, 0);
-    expect(ask).toMatchObject({ offset: 0, sportFamilies: ['run'], needle: 'track' });
+    expect(ask).toMatchObject({
+      offset: 0,
+      sportFamilies: ['run'],
+      needle: 'track',
+    });
   });
 
   vaultIt('asks the page within the chosen span of start times', () => {
     const ask = feedPageAsk({ families: [], needle: '', oldestTs: 100, newestTs: 200 }, 100);
-    expect(ask).toMatchObject({ offset: 100, limit: FEED_PAGE_SIZE, oldestTs: 100, newestTs: 200 });
+    expect(ask).toMatchObject({
+      offset: 100,
+      limit: FEED_PAGE_SIZE,
+      oldestTs: 100,
+      newestTs: 200,
+    });
   });
 
   vaultIt('asks the page within the chosen distance and moving time bounds', () => {
     const ask = feedPageAsk(
-      { ...none, minDistance: 5000, maxDistance: 10000, minMovingTime: 600, maxMovingTime: 3600 },
+      {
+        ...none,
+        minDistance: 5000,
+        maxDistance: 10000,
+        minMovingTime: 600,
+        maxMovingTime: 3600,
+      },
       0
     );
     expect(ask).toMatchObject({
@@ -1085,7 +1266,11 @@ describe('the feed chips are the labels the phone read holds', () => {
         { activityId: 'ghost', label: 'Dropped' },
       ],
     });
-    expect(chips).toEqual({ old: ['Kept'], a: ['Lake loop PR', 'Hill ↑'], b: [] });
+    expect(chips).toEqual({
+      old: ['Kept'],
+      a: ['Lake loop PR', 'Hill ↑'],
+      b: [],
+    });
   });
 
   it('gives a label only to the page it was read for, and leaves held pages untouched', () => {
@@ -1166,7 +1351,10 @@ describe('the page reads the previous version, whose replies are one text messag
           '{"id":1,"result":{"protocol":2,"app":"0.4.1","methods":["feed.page"]}}',
           asked
         )
-      ).toEqual({ id: 1, result: { protocol: 2, app: '0.4.1', methods: ['feed.page'] } });
+      ).toEqual({
+        id: 1,
+        result: { protocol: 2, app: '0.4.1', methods: ['feed.page'] },
+      });
     }
   );
 
@@ -1309,10 +1497,43 @@ describe('the page keeps what the phone answered until the phone says the librar
 describe('the fitness page asks one read per panel', () => {
   const now = new Date(2026, 2, 15, 9, 30, 0);
 
+  it('asks a custom range for its own two days, and the curves for that window by its last second', () => {
+    const [wellness, loads, , power] = periodAsks(
+      { kind: 'custom', from: '2026-01-01', to: '2026-01-31' },
+      now
+    );
+    expect(wellness?.params).toEqual({
+      oldest: '2026-01-01',
+      newest: '2026-01-31',
+    });
+    expect(loads?.params).toEqual({
+      startTs: Date.UTC(2026, 0, 1) / 1000,
+      endTs: Date.UTC(2026, 0, 31, 23, 59, 59) / 1000,
+    });
+    expect(power?.params).toEqual({
+      sport: 'Ride',
+      days: 31,
+      endTs: Date.UTC(2026, 0, 31, 23, 59, 59) / 1000,
+    });
+  });
+
+  it('asks all time from the epoch, to the end of today', () => {
+    const [wellness, loads, , power] = periodAsks(preset('allTime'), now);
+    expect(wellness?.params).toEqual({
+      oldest: '1970-01-01',
+      newest: '2026-03-15',
+    });
+    expect(loads?.params).toEqual({
+      startTs: 0,
+      endTs: Date.UTC(2026, 2, 15, 23, 59, 59) / 1000,
+    });
+    expect(power?.params).toEqual({ sport: 'Ride', days: 0 });
+  });
+
   vaultIt(
     're-asks the range panels for a range change and leaves best efforts and the screen alone',
     () => {
-      const asks = rangeAsks(90, now);
+      const asks = periodAsks(preset('last90Days'), now);
       expect(asks.map((ask) => ask.slot)).toEqual([
         'wellness',
         'loads',
@@ -1327,7 +1548,9 @@ describe('the fitness page asks one read per panel', () => {
         'fitness.powerCurve',
         'fitness.paceCurve',
       ]);
-      expect(asks.some((ask) => ask.slot === bestEffortsAsk(0).slot)).toBe(false);
+      expect(asks.some((ask) => ask.slot === bestEffortsAsk(preset('last90Days'), now).slot)).toBe(
+        false
+      );
       expect(asks.some((ask) => ask.slot === screenAsk(now).slot)).toBe(false);
     }
   );
@@ -1335,23 +1558,67 @@ describe('the fitness page asks one read per panel', () => {
   vaultIt(
     'asks the days the range shows, in the wall clock the engine stores activities in',
     () => {
-      const [wellness, loads, zones, power, pace] = rangeAsks(30, now);
-      expect(wellness?.params).toEqual({ oldest: '2026-02-13', newest: '2026-03-15' });
+      const [wellness, loads, zones, power, pace] = periodAsks(preset('last30Days'), now);
+      expect(wellness?.params).toEqual({
+        oldest: '2026-02-14',
+        newest: '2026-03-15',
+      });
       expect(loads?.params).toEqual({
-        startTs: Date.UTC(2026, 1, 13) / 1000,
+        startTs: Date.UTC(2026, 1, 14) / 1000,
         endTs: Date.UTC(2026, 2, 15, 23, 59, 59) / 1000,
       });
-      expect(zones?.params).toMatchObject({ sportType: 'Ride', zoneType: 'power' });
+      expect(zones?.params).toMatchObject({
+        sportType: 'Ride',
+        zoneType: 'power',
+      });
       expect(power?.params).toEqual({ sport: 'Ride', days: 30 });
       expect(pace?.params).toEqual({ sport: 'Run', days: 30, gap: false });
     }
   );
 
-  vaultIt('asks best efforts for its own period, and the screen for the calendar windows', () => {
-    expect(bestEffortsAsk(365)).toMatchObject({
+  vaultIt('asks the curves for a window that closed earlier by its last second', () => {
+    const closed: Period = {
+      kind: 'custom',
+      from: '2026-02-01',
+      to: '2026-02-28',
+    };
+    const endTs = Date.UTC(2026, 1, 28, 23, 59, 59) / 1000;
+    const [wellness, loads, , power, pace] = periodAsks(closed, now);
+    expect(wellness?.params).toEqual({
+      oldest: '2026-02-01',
+      newest: '2026-02-28',
+    });
+    expect(loads?.params).toEqual({
+      startTs: Date.UTC(2026, 1, 1) / 1000,
+      endTs,
+    });
+    expect(power?.params).toEqual({ sport: 'Ride', days: 28, endTs });
+    expect(pace?.params).toEqual({
+      sport: 'Run',
+      days: 28,
+      gap: false,
+      endTs,
+    });
+    expect(bestEffortsAsk(closed, now).params).toEqual({ days: 28, endTs });
+  });
+
+  vaultIt('names no end for a window that runs to today', () => {
+    const [, , , power, pace] = periodAsks(preset('last30Days'), now);
+    expect(power?.params).not.toHaveProperty('endTs');
+    expect(pace?.params).not.toHaveProperty('endTs');
+    expect(bestEffortsAsk(preset('last30Days'), now).params).toEqual({
+      days: 30,
+    });
+  });
+
+  vaultIt('asks best efforts over the page period, and the screen for the calendar windows', () => {
+    expect(bestEffortsAsk(preset('last30Days'), now)).toMatchObject({
       slot: 'bestEfforts',
       method: 'fitness.bestEfforts',
-      params: { days: 365 },
+      params: { days: 30 },
+    });
+    expect(bestEffortsAsk(preset('allTime'), now).params).toEqual({
+      days: 0,
     });
     const screen = screenAsk(now);
     expect(screen.method).toBe('fitness.screen');
@@ -1370,6 +1637,7 @@ describe('the settings screen reads the phone settings and statuses, read-only',
     expect(asks.map((ask) => ask.method)).toEqual([
       'settings.get',
       'settings.profile',
+      'settings.preferences',
       'status.backgroundJobs',
       'status.cache',
       'status.backup',
@@ -1409,7 +1677,7 @@ describe('the settings screen reads the phone settings and statuses, read-only',
 
   vaultIt('cuts a long stored value', () => {
     const [row] = settingRows({
-      values: [{ key: 'veloq-map-preferences', value: 'x'.repeat(500) }],
+      values: [{ key: 'veloq-route-settings', value: 'x'.repeat(500) }],
       refused: [],
     });
     expect(row.value?.length).toBeLessThan(200);
@@ -1424,7 +1692,10 @@ describe('the settings screen reads the phone settings and statuses, read-only',
       connectedSince: null,
     });
     expect(
-      deviceLines({ devices: [device('1', 'Laptop'), device('2', 'Desk')], thisBrowser: '2' })
+      deviceLines({
+        devices: [device('1', 'Laptop'), device('2', 'Desk')],
+        thisBrowser: '2',
+      })
     ).toEqual([
       { name: 'Laptop', thisBrowser: false },
       { name: 'Desk', thisBrowser: true },
@@ -1456,7 +1727,10 @@ describe('the page acts on the phone saying why it is leaving', () => {
   vaultIt(
     'goes to waiting at once with the reason, hanging up and retrying, when the phone leaves',
     () => {
-      const background = step(connected(), { type: 'farewell', reason: 'background' });
+      const background = step(connected(), {
+        type: 'farewell',
+        reason: 'background',
+      });
       expect(background.state).toEqual({
         name: 'waiting',
         phone: PHONE,
@@ -1467,7 +1741,12 @@ describe('the page acts on the phone saying why it is leaving', () => {
 
       for (const reason of ['switchedOff', 'disconnected'] as const) {
         const next = step(connected(), { type: 'farewell', reason });
-        expect(next.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 1, reason });
+        expect(next.state).toEqual({
+          name: 'waiting',
+          phone: PHONE,
+          attempt: 1,
+          reason,
+        });
         expect(next.effects).toEqual([
           { do: 'hangUp' },
           { do: 'signOut' },
@@ -1486,7 +1765,11 @@ describe('the page acts on the phone saying why it is leaving', () => {
   vaultIt('treats a declined pairing as the phone declining', () => {
     const confirming: State = {
       name: 'confirming',
-      invitation: { room: 'room-0123456789abcdefghij', secret: SEVENS, exp: 2000 },
+      invitation: {
+        room: 'room-0123456789abcdefghij',
+        secret: SEVENS,
+        exp: 2000,
+      },
       phone: PHONE,
     };
     const next = step(confirming, { type: 'farewell', reason: 'declined' });
@@ -1495,22 +1778,45 @@ describe('the page acts on the phone saying why it is leaving', () => {
   });
 
   vaultIt('changes nothing for a farewell that arrives while already waiting', () => {
-    const waiting: State = { name: 'waiting', phone: PHONE, attempt: 3, reason: 'background' };
+    const waiting: State = {
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 3,
+      reason: 'background',
+    };
     const next = step(waiting, { type: 'farewell', reason: 'removed' });
     expect(next.state).toEqual(waiting);
     expect(next.effects).toEqual([]);
   });
 
   vaultIt('forgets the reason once the phone is back', () => {
-    const waiting: State = { name: 'waiting', phone: PHONE, attempt: 1, reason: 'background' };
+    const waiting: State = {
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 1,
+      reason: 'background',
+    };
     const next = step(waiting, { type: 'peer' });
-    expect(next.state).toEqual({ name: 'connecting', phone: PHONE, attempt: 1 });
+    expect(next.state).toEqual({
+      name: 'connecting',
+      phone: PHONE,
+      attempt: 1,
+    });
   });
 
   vaultIt('keeps the reason through a failed retry while the phone stays away', () => {
-    const waiting: State = { name: 'waiting', phone: PHONE, attempt: 1, reason: 'background' };
-    expect(step(waiting, { type: 'drop' }).state).toMatchObject({ reason: 'background' });
-    expect(step(waiting, { type: 'relayClosed' }).state).toMatchObject({ reason: 'background' });
+    const waiting: State = {
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 1,
+      reason: 'background',
+    };
+    expect(step(waiting, { type: 'drop' }).state).toMatchObject({
+      reason: 'background',
+    });
+    expect(step(waiting, { type: 'relayClosed' }).state).toMatchObject({
+      reason: 'background',
+    });
   });
 
   vaultIt('reads a farewell off the channel under request id 0, and nothing else', async () => {
@@ -1525,7 +1831,10 @@ describe('the page acts on the phone saying why it is leaving', () => {
     expect(await read(0, { event: 'farewell' })).toBeUndefined();
     expect(await read(0, { event: 'changed', generation: 2 })).toBeUndefined();
     expect(
-      await read(1, { id: 1, result: { event: 'farewell', reason: 'removed' } })
+      await read(1, {
+        id: 1,
+        result: { event: 'farewell', reason: 'removed' },
+      })
     ).toBeUndefined();
     expect(farewellOf({ id: 1, result: 5 })).toBeUndefined();
   });
@@ -1535,13 +1844,18 @@ describe('the page tells the athlete how long the phone has been waited for', ()
   const waiting: State = { name: 'waiting', phone: PHONE, attempt: 0 };
 
   it('marks a waiting page long once the runner says the wait has run on', () => {
-    expect(step(waiting, { type: 'stillWaiting' }).state).toEqual({ ...waiting, long: true });
+    expect(step(waiting, { type: 'stillWaiting' }).state).toEqual({
+      ...waiting,
+      long: true,
+    });
   });
 
   it('keeps the mark through a failed retry and a closed relay', () => {
     const long: State = { ...waiting, long: true };
     expect(step(long, { type: 'drop' }).state).toMatchObject({ long: true });
-    expect(step(long, { type: 'relayClosed' }).state).toMatchObject({ long: true });
+    expect(step(long, { type: 'relayClosed' }).state).toMatchObject({
+      long: true,
+    });
   });
 
   it('clears the mark when the page starts again', () => {
@@ -1567,7 +1881,10 @@ function standInSession(phone: string, withSecret = true) {
   const kept = new Map<string, unknown>([
     [
       'certificate',
-      { expires: 1e12, getFingerprints: () => [{ algorithm: 'sha-256', value: 'AA:AA' }] },
+      {
+        expires: 1e12,
+        getFingerprints: () => [{ algorithm: 'sha-256', value: 'AA:AA' }],
+      },
     ],
     ['phone', phone],
     ...(withSecret ? [['roomSecret', new Uint8Array(32).fill(9)] as const] : []),

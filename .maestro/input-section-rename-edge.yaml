@@ -40,13 +40,13 @@ tags:
           id: "section-rename-button"
       - extendedWaitUntil:
           visible:
-            id: "section-rename-input"
+            id: "rename-input"
           timeout: 5000
       - eraseText:
           charactersToErase: 200
       - inputText: "A Very Long Section Name That Exceeds Normal Length Expectations And Should Be Handled Gracefully By The App"
       - tapOn:
-          id: "section-rename-save"
+          id: "rename-save"
       # Verify no crash
       - extendedWaitUntil:
           visible:
@@ -60,13 +60,13 @@ tags:
           id: "section-rename-button"
       - extendedWaitUntil:
           visible:
-            id: "section-rename-input"
+            id: "rename-input"
           timeout: 5000
       - eraseText:
           charactersToErase: 200
       - inputText: "Test Cote d'Azur - Section No1"
       - tapOn:
-          id: "section-rename-save"
+          id: "rename-save"
       # Verify no crash
       - extendedWaitUntil:
           visible:

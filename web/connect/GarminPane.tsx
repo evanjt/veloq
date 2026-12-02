@@ -14,7 +14,7 @@ import { formatPullMonth, garminPullKey } from '../../src/shared/net/garminPullK
 import { canSend, resultKey, wasKept } from './garminSettings';
 import { refusalText } from './link';
 import type { FfiGarminPull } from './schema';
-import { Alert, Button, ExternalLink, TextField } from './ui';
+import { Alert, Button, ConfirmDialog, ExternalLink, TextField } from './ui';
 import { useRead, useWrite } from './useRead';
 
 /** The Garmin pull's status line and its counts, as the settings screen words them. */
@@ -70,7 +70,9 @@ export function GarminPane() {
     }
   }, [pasted, run, state, t]);
 
+  const [confirming, setConfirming] = useState(false);
   const disconnect = useCallback(async () => {
+    setConfirming(false);
     setNotice(null);
     try {
       await run('garmin.disconnect', { unused: null }, { invalidates: ['garmin.state'] });
@@ -104,10 +106,21 @@ export function GarminPane() {
           id="garmin-disconnect"
           variant="destructive"
           disabled={pending}
-          onClick={() => void disconnect()}
+          onClick={() => setConfirming(true)}
         >
           {t('connectPage.settings.garmin.disconnect')}
         </Button>
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog
+          open
+          title={t('connectPage.settings.garmin.disconnectTitle')}
+          description={t('connectPage.settings.garmin.disconnectBody')}
+          confirmLabel={t('connectPage.settings.garmin.disconnectConfirm')}
+          cancelLabel={t('common.cancel')}
+          onConfirm={() => void disconnect()}
+          onClose={() => setConfirming(false)}
+        />
       ) : null}
       {connected && !replacing ? (
         <Button id="garmin-replace" variant="secondary" onClick={() => setReplacing(true)}>

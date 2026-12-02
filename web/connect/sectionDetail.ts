@@ -4,29 +4,23 @@
 // lap's delta curve. The engine computes every figure; this only selects and
 // lays out what it answered. Pure, so a test drives it without a browser.
 
+import { preset, rangeDays, type Period } from './period';
 import type { Methods } from './schema';
 
 export type Performance = Methods['section.performance']['result'];
 export type Detail = Methods['section.detail']['result'];
 
-export type RangeId = '90d' | '1y' | 'all';
+/** The period a section or route opens on when its address names none. */
+export const SECTION_PERIOD: Period = preset('last12Months');
 
-/** The ranges the page offers, each in days; `all` is longer than any library. */
-export const RANGES: readonly { id: RangeId; days: number }[] = [
-  { id: '90d', days: 90 },
-  { id: '1y', days: 365 },
-  { id: 'all', days: 36_500 },
-];
-
-export const OPENING_RANGE: RangeId = '1y';
-
-export const isRange = (value: string | null): value is RangeId =>
-  RANGES.some((range) => range.id === value);
-
-/** The ask of `section.performance` for a range and a sport; no sport lets the engine choose. */
-export function askOf(id: string, range: RangeId, sport: string | null) {
-  const days = RANGES.find((candidate) => candidate.id === range)?.days ?? 365;
-  return { id, timeRangeDays: days, sportFilter: sport, highlightActivityId: null };
+/** The ask of `section.performance` for a period and a sport; no sport lets the engine choose. */
+export function askOf(id: string, period: Period, sport: string | null, today: Date) {
+  return {
+    id,
+    timeRangeDays: rangeDays(period, today),
+    sportFilter: sport,
+    highlightActivityId: null,
+  };
 }
 
 export type Direction = 'forward' | 'reverse';

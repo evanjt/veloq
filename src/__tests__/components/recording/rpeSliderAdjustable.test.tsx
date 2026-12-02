@@ -1,16 +1,19 @@
 /**
  * Scenario: the effort control on a finished strength session, reached by a
- * screen reader, a switch or a finger that lands on the thumb.
+ * screen reader, a switch or a finger that lands on the track.
  *
  * Expected behaviour: the track is one adjustable element that names its value
  * and band, steps by one inside 1 to 10, draws its value text in an ink rather
  * than in the band hue, and follows a drag by how far the finger moved, so a
- * nudge from the thumb stays near where it started.
+ * nudge from the thumb stays near where it started. A vertical drag falls
+ * through to the scroll view, and a drag the scroll view takes back commits
+ * nothing.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { StyleSheet } from 'react-native';
+import { Gesture } from 'react-native-gesture-handler';
 
 import { RpeSlider } from '@/features/recording/components/RpeSlider';
 import { colors, zoneColour } from '@/theme';
@@ -20,6 +23,59 @@ jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysOnly()
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
 const TRACK_WIDTH = 270;
+
+type Pan = ReturnType<typeof Gesture.Pan>;
+type Tap = ReturnType<typeof Gesture.Tap>;
+type PanHandlers = {
+  onBegin?: (e: { x: number }) => void;
+  onUpdate?: (e: { translationX: number }) => void;
+  onEnd?: (e: object, success: boolean) => void;
+};
+type TapHandlers = { onEnd?: (e: { x: number }, success: boolean) => void };
+
+let pans: Pan[] = [];
+let taps: Tap[] = [];
+
+beforeEach(() => {
+  pans = [];
+  taps = [];
+  const realPan = Gesture.Pan.bind(Gesture);
+  jest.spyOn(Gesture, 'Pan').mockImplementation(() => {
+    const gesture = realPan();
+    pans.push(gesture);
+    return gesture;
+  });
+  const realTap = Gesture.Tap.bind(Gesture);
+  jest.spyOn(Gesture, 'Tap').mockImplementation(() => {
+    const gesture = realTap();
+    taps.push(gesture);
+    return gesture;
+  });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+function slider(): Pan {
+  const pan = pans[pans.length - 1];
+  if (!pan) throw new Error('no pan gesture was built');
+  return pan;
+}
+
+function handlersOf(pan: Pan): PanHandlers {
+  return (pan as unknown as { handlers: PanHandlers }).handlers;
+}
+
+function tapHandlers(): TapHandlers {
+  const tap = taps[taps.length - 1];
+  if (!tap) throw new Error('no tap gesture was built');
+  return (tap as unknown as { handlers: TapHandlers }).handlers;
+}
+
+function configOf(pan: Pan): Record<string, number | undefined> {
+  return (pan as unknown as { config: Record<string, number | undefined> }).config;
+}
 
 async function renderSlider(value: number) {
   const onValueChange = jest.fn();
@@ -33,32 +89,6 @@ async function renderSlider(value: number) {
 
 async function stepAction(track: ReactTestInstance, actionName: 'increment' | 'decrement') {
   await fireEvent(track, 'accessibilityAction', { nativeEvent: { actionName } });
-}
-
-/** One touch's responder event, as the touch system reports it at `pageX`. */
-function touch(pageX: number, locationX: number, timeStamp: number, startPageX: number) {
-  return {
-    nativeEvent: { pageX, locationX, pageY: 0, locationY: 16, timestamp: timeStamp },
-    touchHistory: {
-      numberActiveTouches: 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: timeStamp,
-      touchBank: [
-        {
-          touchActive: true,
-          startPageX,
-          startPageY: 0,
-          startTimeStamp: 0,
-          currentPageX: pageX,
-          currentPageY: 0,
-          currentTimeStamp: timeStamp,
-          previousPageX: startPageX,
-          previousPageY: 0,
-          previousTimeStamp: 0,
-        },
-      ],
-    },
-  };
 }
 
 describe('RpeSlider', () => {
@@ -102,17 +132,47 @@ describe('RpeSlider', () => {
     }
   });
 
+  it('lets a vertical drag fall through to the scroll view', async () => {
+    await renderSlider(7);
+    const config = configOf(slider());
+
+    expect(config.activeOffsetXStart).toBeLessThan(0);
+    expect(config.activeOffsetXEnd).toBeGreaterThan(0);
+    expect(config.failOffsetYStart).toBeLessThan(0);
+    expect(config.failOffsetYEnd).toBeGreaterThan(0);
+  });
+
   it('follows a drag that starts on the thumb by how far the finger moved', async () => {
-    const { onValueChange, track } = await renderSlider(7);
-    // The thumb at 7 sits two thirds along the track. The touch system may
-    // report later positions relative to whichever view is under the finger,
-    // here the 28 dp thumb, so a 30 dp nudge right reads as a small locationX.
-    const trackPageX = 40;
+    const { onValueChange } = await renderSlider(7);
+    // The thumb at 7 sits two thirds along the track. The drag is measured from
+    // where the touch went down, so a 30 dp nudge right reads as one step up.
     const startX = (6 / 9) * TRACK_WIDTH;
-    const start = trackPageX + startX;
-    await fireEvent(track, 'responderGrant', touch(start, startX, 1, start));
-    await fireEvent(track, 'responderMove', touch(start + 30, 18, 2, start));
-    await fireEvent(track, 'responderRelease', touch(start + 30, 18, 3, start));
+    const handlers = handlersOf(slider());
+    await act(async () => {
+      handlers.onBegin?.({ x: startX });
+      handlers.onUpdate?.({ translationX: 30 });
+      handlers.onEnd?.({}, true);
+    });
     expect(onValueChange).toHaveBeenLastCalledWith(8);
+  });
+
+  it('commits nothing when the scroll view takes the drag back', async () => {
+    const { onValueChange } = await renderSlider(7);
+    const startX = (6 / 9) * TRACK_WIDTH;
+    const handlers = handlersOf(slider());
+    await act(async () => {
+      handlers.onBegin?.({ x: startX });
+      handlers.onUpdate?.({ translationX: -150 });
+      handlers.onEnd?.({}, false);
+    });
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('sets the value under a tap on the track', async () => {
+    const { onValueChange } = await renderSlider(7);
+    await act(async () => {
+      tapHandlers().onEnd?.({ x: 30 }, true);
+    });
+    expect(onValueChange).toHaveBeenLastCalledWith(2);
   });
 });

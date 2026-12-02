@@ -199,7 +199,7 @@
 
 #compare-table td[data-best='true'] {
   font-weight: 600;
-  color: var(--primary);
+  color: var(--colour-action-link);
 }
 
 #compare-table th.compare-line-0 {
@@ -370,4 +370,21 @@
 /* The list is the page, so it starts close under the top bar. */
 #content:has(#library) {
   padding-top: var(--space-sm);
+}
+
+#compare-pane-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-xs);
+}
+
+#compare-pane-list .swatch {
+  display: inline-block;
+  inline-size: var(--space-sm);
+  block-size: var(--space-sm);
+  margin-inline-end: var(--space-xs);
+  border-radius: 50%;
+  background: currentColor;
 }

@@ -1091,12 +1091,9 @@ export const SETTING_LABELS: readonly (readonly [key: string, label: ParseKeys])
   ['veloq-unit-preference', 'connectPage.settings.values.units'],
   ['veloq-primary-sport', 'connectPage.settings.values.primarySport'],
   ['veloq-wellness-smoothing', 'connectPage.settings.values.wellnessSmoothing'],
-  ['veloq-map-preferences', 'connectPage.settings.values.map'],
   ['veloq-route-settings', 'connectPage.settings.values.routes'],
-  ['veloq-notification-preferences', 'connectPage.settings.values.notifications'],
   ['veloq-recording-preferences', 'connectPage.settings.values.recording'],
   ['veloq-experimental', 'connectPage.settings.values.experimental'],
-  ['dashboard_summary_card', 'connectPage.settings.values.summaryCard'],
 ];
 
 /** One line of the settings view. No row can be changed from the page yet. */

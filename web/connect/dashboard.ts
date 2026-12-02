@@ -2,7 +2,8 @@
 // drives it. The numbers shown are the engine's: this file only chooses which
 // rows go where and how they are ordered.
 
-import { BEST_EFFORT_PERIODS, RANGES } from './fitness';
+import { FITNESS_PERIOD } from './fitness';
+import { periodQuery, readPeriod, type Period } from './period';
 import type { Route } from './router';
 import { queryValue } from './router';
 import type { Trend } from './charts/scale';
@@ -13,41 +14,35 @@ import { orderRows } from './tableOrder';
 export const FITNESS_SPORTS = ['Ride', 'Run', 'Swim'] as const;
 export type FitnessSport = (typeof FITNESS_SPORTS)[number];
 
-/** The range shown when the address names none. */
-export const DEFAULT_RANGE = RANGES[1];
-
 export type FitnessChoices = {
-  range: number;
+  /** The window every panel but the calendar reads, Best efforts included. */
+  period: Period;
   sport: FitnessSport;
   open: string | null;
-  /** The best efforts period in days, 0 for all time. */
-  best: number;
 };
 
-/** The range, sport and open activity an address holds; anything unknown is the default. */
+/** The period, sport and open activity an address holds; anything unknown is the default. */
 export function fitnessChoices(route: Route): FitnessChoices {
-  const range = Number(queryValue(route, 'range'));
   const sport = queryValue(route, 'sport');
-  const best = Number(queryValue(route, 'best'));
   return {
-    range: (RANGES as readonly number[]).includes(range) ? range : DEFAULT_RANGE,
+    period: readPeriod((key) => queryValue(route, key)) ?? FITNESS_PERIOD,
     sport: (FITNESS_SPORTS as readonly string[]).includes(sport ?? '')
       ? (sport as FitnessSport)
       : FITNESS_SPORTS[0],
     open: queryValue(route, 'open') || null,
-    best: (BEST_EFFORT_PERIODS as readonly number[]).includes(best) ? best : BEST_EFFORT_PERIODS[0],
   };
 }
+
+const samePeriod = (a: Period, b: Period) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The route with these choices written into its query; a default is left out. */
 export function fitnessQuery(route: Route, choices: FitnessChoices): Route {
   const query: [string, string][] = route.query.filter(
-    ([key]) => key !== 'range' && key !== 'sport' && key !== 'open' && key !== 'best'
+    ([key]) => !['range', 'from', 'to', 'sport', 'open'].includes(key)
   );
-  if (choices.range !== DEFAULT_RANGE) query.push(['range', String(choices.range)]);
+  if (!samePeriod(choices.period, FITNESS_PERIOD)) query.push(...periodQuery(choices.period));
   if (choices.sport !== FITNESS_SPORTS[0]) query.push(['sport', choices.sport]);
   if (choices.open) query.push(['open', choices.open]);
-  if (choices.best !== BEST_EFFORT_PERIODS[0]) query.push(['best', String(choices.best)]);
   return { ...route, query };
 }
 

@@ -2583,6 +2583,26 @@ pub(crate) mod pooled {
         sports
     }
 
+    /// The start of each route's newest included attempt, in one statement.
+    /// A route with none has no entry.
+    pub(crate) fn route_last_dates(conn: &Connection) -> HashMap<String, f64> {
+        let read = || -> SqlResult<HashMap<String, f64>> {
+            conn.prepare(
+                "SELECT m.route_id, MAX(am.date)
+                 FROM activity_matches m
+                 JOIN activity_metrics am ON am.activity_id = m.activity_id
+                 WHERE m.excluded = 0
+                 GROUP BY m.route_id",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as f64)))?
+            .collect()
+        };
+        read().unwrap_or_else(|error| {
+            log::warn!("[routes] last dates unreadable: {error:?}");
+            HashMap::new()
+        })
+    }
+
     /// One route group by id, with its own name read and no other route's.
     pub(crate) fn group_by_id(conn: &Connection, group_id: &str) -> Option<RouteGroup> {
         let names = route_names_for(conn, &[group_id]);

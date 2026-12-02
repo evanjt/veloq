@@ -3387,7 +3387,8 @@
       },
       "toggleSidebar": "Siitelischte iiklappe oder usklappe",
       "toggleTheme": "Design umschalte",
-      "showKeys": "Tastechürzel zeige"
+      "showKeys": "Tastechürzel zeige",
+      "exportLibrary": "Bibliothek exportieren"
     },
     "library": {
       "activities": "Aktivitäte",
@@ -3404,13 +3405,15 @@
       "moreFilters": "Meh Filter",
       "summary": "Zämmefassig",
       "fitnessTrend": "Fitness vo de letschte 30 Täg",
-      "range": "Zytruum",
       "all": "Alli",
       "open": "Aktivität öffne",
       "detailLabel": "Aktivitätsdetails",
       "clearSearch": "Suechi lösche",
       "sortNote_one": "Sortiert über die bisher glade {{count}} Aktivität; bim Scrolle werded wiiteri glade.",
-      "sortNote_other": "Sortiert über die bisher glade {{count}} Aktivitäte; bim Scrolle werded wiiteri glade."
+      "sortNote_other": "Sortiert über die bisher glade {{count}} Aktivitäte; bim Scrolle werded wiiteri glade.",
+      "transferMenu": "Import und Export",
+      "importFiles": "Dateien importieren",
+      "exportWhole": "Ganze Bibliothek exportieren"
     },
     "families": {
       "ride": "Velo",
@@ -3573,13 +3576,14 @@
       "time": "Ziit",
       "axis": "Horizontalachse",
       "legend": "Linie und Zone im Diagramm",
-      "reset": "Zoom zrüggsetze"
+      "reset": "Zoom zrüggsetze",
+      "zoomIn": "Vergrössere",
+      "zoomOut": "Verkleinere",
+      "hint": "Ziehe zum Zoome, Doppelklick zum Zruggsetze"
     },
     "fitness": {
-      "range": "Zytruum",
       "days_one": "{{count}} Tag",
       "days_other": "{{count}} Täg",
-      "allTime": "Gsamti Ziit",
       "period": "Zytruum",
       "bestEfforts": "Bestleischtige",
       "thresholds": "Schwellewärt",
@@ -3655,12 +3659,6 @@
     },
     "strength": {
       "heading": "Chraft",
-      "period": "Zytruum",
-      "period7d": "7 Täg",
-      "period1m": "30 Täg",
-      "period3m": "3 Monet",
-      "period6m": "6 Monet",
-      "period1y": "1 Jahr",
       "owed_one": "{{count}} Chrafttraining het uf dim Handy no kei Sätz.",
       "owed_other": "{{count}} Chrafttrainings händ uf dim Handy no kei Sätz.",
       "muscles": "Muskle",
@@ -3780,7 +3778,8 @@
         "backup": "Sicherig",
         "linkedDevices": "Verchnüpfti Grät",
         "storage": "Speicher",
-        "thresholds": "Schwelle und Zone"
+        "thresholds": "Schwelle und Zone",
+        "importExport": "Import und Export"
       },
       "phoneOnly": {
         "sensors": {
@@ -3812,12 +3811,9 @@
         "units": "Einheite",
         "primarySport": "Hauptsportart",
         "wellnessSmoothing": "Wellness-Glättig",
-        "map": "Charte",
         "routes": "Route",
-        "notifications": "Benachrichtigunge",
         "recording": "Aufzeichnig",
-        "experimental": "Experimentelli Funktione",
-        "summaryCard": "Zämmefassigscharte"
+        "experimental": "Experimentelli Funktione"
       },
       "options": {
         "system": "System",
@@ -3869,7 +3865,8 @@
           "name": "Zone {{n}}",
           "note": "E Sportart, wo i de intervals.icu-Sportiistellige kei Zone het, zeigt d Standardgrenze."
         }
-      }
+      },
+      "saveLibraryLink": "Bibliothek auf diesem Computer speichern"
     },
     "compare": {
       "heading_one": "Vergleich vo {{count}} Aktivität",
@@ -3902,7 +3899,11 @@
       "needTwoExercises": "Wähl zwei oder meh Übige zum Vergliiche us.",
       "remove": "{{name}} us em Vergliich entferne",
       "export": "Exportiere",
-      "droppedItems": "Höchstens {{max}}. Nid berücksichtigt: {{names}}."
+      "droppedItems": "Höchstens {{max}}. Nid berücksichtigt: {{names}}.",
+      "add": "Aktivität hinzufügen",
+      "addSection": "Abschnitt hinzufügen",
+      "addExercise": "Übung hinzufügen",
+      "openFull": "Vollständigen Vergleich öffnen"
     },
     "filter": {
       "activities": "Aktivitäte filtere",
@@ -4033,10 +4034,6 @@
       "power": "Leischtig"
     },
     "sections": {
-      "acceptAll": "Alli akzeptiere",
-      "acceptAllTitle": "Alli erkannte Abschnitt akzeptiere?",
-      "acceptAllBody_one": "Z akzeptierendi erkannti Abschnitt: {{count}}. Jede bliibt, wie er isch.",
-      "acceptAllBody_other": "Z akzeptierendi erkannti Abschnitt: {{count}}. Jede bliibt, wie er isch.",
       "acceptAllCount_one": "Alli akzeptiere ({{count}} z prüefe)",
       "acceptAllCount_other": "Alli akzeptiere ({{count}} z prüefe)",
       "acceptedAll_one": "Abschnitt akzeptiert: {{count}}",
@@ -4077,7 +4074,6 @@
       "left": "Links",
       "counted": "In der Liste aazeigt",
       "settings": "Istellige",
-      "referenceChangeBody": "Aktivitäte wärde mit de Referänz verglichä.",
       "referenceConfirm": "Referänz ändere",
       "liftChanged": "Lift-Kennzeichnig gänderet",
       "liftGround": "Lift-Gländ",
@@ -4099,7 +4095,6 @@
       "overTime": "Über d Ziit",
       "overlap": "Überlappig",
       "power": "Leischtig",
-      "range": "Zytruum",
       "range_90d": "90 Täg",
       "range_1y": "1 Jahr",
       "range_all": "Gsamte Zytruum",
@@ -4164,8 +4159,7 @@
       "mergeLaps_one": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
       "mergeLaps_other": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
       "actions": "Abschnittsaktione",
-      "hidden": "Abschnitt versteckt",
-      "deleted": "Abschnitt für immer glöscht"
+      "hidden": "Abschnitt versteckt"
     },
     "period": {
       "label": "Zeitraum",
@@ -4182,11 +4176,6 @@
       "lastYear": "Letztes Jahr",
       "allTime": "Gesamte Zeit",
       "span": "{{from}} bis {{to}}"
-    },
-    "ranges": {
-      "last90Days": "Letschti 90 Täg",
-      "thisYear": "Das Jahr",
-      "lastYear": "Letschts Jahr"
     },
     "insights": {
       "waiting": "Dini Iischichte werded vom Handy gläse.",
@@ -4295,12 +4284,12 @@
       "failed": "Import fehlgschlage",
       "stored": "Gspeicheret",
       "alreadyStored": "Scho i dr Bibliothek",
-      "failedCount": "Fehlgschlage"
+      "failedCount": "Fehlgschlage",
+      "refusedType": "Nur .zip-, .fit- und .fit.gz-Dateien können importiert werden."
     },
     "export": {
       "title": "Bibliothek exportieren",
       "note": "Speichere alli Aktivitäte vo dr Bibliothek als e ZIP-Datei. Lass s Telefon offe und im Vordergrund, solangs d Datei schriibt und sändet. D Spure sind nöd gchürzt und d Datei enthaltet din Wohnort, drum teil sie mit Vorsicht.",
-      "since": "Aktivitäte siit",
       "originals": "Originaldateien einschliessen",
       "start": "Alles exportieren",
       "building": "S Telefon schriibt s Archiv: {{done}} vo {{rides}} Aktivitäte",

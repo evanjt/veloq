@@ -478,3 +478,14 @@ export function readCompareView(
 export function compareViewQuery(view: CompareView): Record<'axis' | 'series', string | null> {
   return { axis: view.axis === 'distance' ? null : view.axis, series: view.series };
 }
+
+/** The set with `id` added at the end; unchanged when it is held already or the set is at `max`. */
+export function withAdded(ids: readonly string[], id: string, max: number): string[] {
+  if (ids.includes(id) || ids.length >= max) return [...ids];
+  return [...ids, id];
+}
+
+/** The rows the feed pane shows: the first three that any card has a value for. */
+export function paneFigures(rows: readonly CompareRow[], limit = 3): CompareRow[] {
+  return rows.filter((row) => row.cells.some((cell) => cell.text !== null)).slice(0, limit);
+}

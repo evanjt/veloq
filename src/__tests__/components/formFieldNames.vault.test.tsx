@@ -1,6 +1,6 @@
 /**
- * Scenario: the backup server form, the API key sign-in, manual entry and the
- * hero rename each drew their own input, and the first two named it by
+ * Scenario: the backup server form, the API key sign-in and manual entry each
+ * drew their own input, and the first two named it by
  * placeholder alone. A configured server showed three filled boxes, and a
  * screen reader read the address, then "demo, text field", then "secure text
  * field".
@@ -8,13 +8,12 @@
  * Expected behaviour: every one of those fields is found by its label while it
  * holds a value, on the shared field.
  */
-import React, { createRef } from 'react';
+import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 
 import { WebdavConfigForm } from '@/features/settings/components/WebdavConfigForm';
 import { ApiKeyLoginForm } from '@/features/auth/components/ApiKeyLoginForm';
 import { ManualEntryForm } from '@/features/recording/components/ManualEntryForm';
-import { HeroNameRow, type TextFieldHandle } from '@/shared/ui';
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
@@ -78,30 +77,5 @@ describe('manual entry', () => {
       expect(screen.getByLabelText(key).props.returnKeyType).toBe('done');
     }
     expect(screen.getByLabelText('recording.notes').props.multiline).toBe(true);
-  });
-});
-
-describe('the hero rename', () => {
-  it('names the rename field by its label', async () => {
-    await render(
-      <HeroNameRow
-        name="Old jetty"
-        editable={{
-          isEditing: true,
-          editName: 'Old jetty',
-          inputRef: createRef<TextFieldHandle>(),
-          label: 'Section name',
-          testIDPrefix: 'section',
-          onStartEdit: jest.fn(),
-          onSave: jest.fn(),
-          onCancel: jest.fn(),
-          onChange: jest.fn(),
-        }}
-      />
-    );
-
-    const field = screen.getByLabelText('Section name');
-    expect(field.props.value).toBe('Old jetty');
-    expect(field.props.keyboardAppearance).toBe('dark');
   });
 });

@@ -3540,7 +3540,8 @@
       "sectionsShown": "区間を表示しました",
       "excluded": "アクティビティを除外しました",
       "included": "アクティビティを再び含めました",
-      "renamed": "名前を変更しました"
+      "renamed": "名前を変更しました",
+      "reference": "基準を変更しました"
     },
     "title": "Veloq Connect",
     "language": "言語",
@@ -3648,13 +3649,15 @@
       "moreFilters": "その他のフィルター",
       "summary": "サマリー",
       "fitnessTrend": "過去30日間のフィットネス",
-      "range": "期間",
       "sortNote_one": "ここまでに読み込んだ{{count}}件のアクティビティの中で並べ替えています。スクロールすると続きを読み込みます。",
       "sortNote_other": "ここまでに読み込んだ{{count}}件のアクティビティの中で並べ替えています。スクロールすると続きを読み込みます。",
       "all": "すべて",
       "open": "アクティビティを開く",
       "detailLabel": "アクティビティの詳細",
-      "clearSearch": "検索をクリア"
+      "clearSearch": "検索をクリア",
+      "transferMenu": "インポートとエクスポート",
+      "importFiles": "ファイルをインポート",
+      "exportWhole": "ライブラリ全体をエクスポート"
     },
     "families": {
       "ride": "サイクリング",
@@ -3817,13 +3820,14 @@
       "axis": "横軸",
       "legend": "グラフの線とゾーン",
       "reset": "ズームをリセット",
+      "zoomIn": "拡大",
+      "zoomOut": "縮小",
+      "hint": "ドラッグで拡大、ダブルクリックでリセット",
       "pace": "ペース"
     },
     "fitness": {
-      "range": "期間",
       "days_one": "{{count}}日",
       "days_other": "{{count}}日",
-      "allTime": "全期間",
       "period": "期間",
       "bestEfforts": "ベストエフォート",
       "thresholds": "しきい値",
@@ -3899,12 +3903,6 @@
     },
     "strength": {
       "heading": "筋トレ",
-      "period": "期間",
-      "period7d": "7日間",
-      "period1m": "30日間",
-      "period3m": "3か月",
-      "period6m": "6か月",
-      "period1y": "1年",
       "owed_one": "筋トレのアクティビティ{{count}}件は、まだ端末にセットがありません。",
       "owed_other": "筋トレのアクティビティ{{count}}件は、まだ端末にセットがありません。",
       "muscles": "筋肉",
@@ -4007,7 +4005,8 @@
         "storage": "ストレージ",
         "profile": "プロフィール",
         "thresholds": "閾値とゾーン",
-        "garmin": "Garminコネクタ"
+        "garmin": "Garminコネクタ",
+        "importExport": "インポートとエクスポート"
       },
       "garmin": {
         "intro": "Garmin Connectで個人用キーを取得してここに貼り付けると、スマートフォンがGarminで確認してキーチェーンに保存します。キーはこのページには残りません。",
@@ -4029,7 +4028,10 @@
           "noActivityAccess": "Garminはキーを受け付けましたが、アクティビティの読み取りを許可しなかったため、保存されませんでした。",
           "notKept": "スマートフォンがキーをキーチェーンに保存できませんでした。",
           "refused": "スマートフォンで許可されなかったため、何も保存されていません。"
-        }
+        },
+        "disconnectTitle": "Garminを切断しますか？",
+        "disconnectBody": "Garminのキーがスマートフォンから削除されます。再接続するには新しいキーを貼り付けます。",
+        "disconnectConfirm": "切断"
       },
       "phoneOnly": {
         "sensors": {
@@ -4060,12 +4062,9 @@
         "units": "単位",
         "primarySport": "メインのスポーツ",
         "wellnessSmoothing": "ウェルネスの平滑化",
-        "map": "マップ",
         "routes": "ルート",
-        "notifications": "通知",
         "recording": "記録",
         "experimental": "試験的な機能",
-        "summaryCard": "サマリーカード",
         "singleKeys": "1キーのショートカット"
       },
       "options": {
@@ -4136,7 +4135,8 @@
           "name": "ゾーン {{n}}",
           "note": "intervals.icu のスポーツ設定にゾーンがないスポーツは、既定の境界を表示します。"
         }
-      }
+      },
+      "saveLibraryLink": "ライブラリをこのコンピュータに保存"
     },
     "compare": {
       "heading_one": "{{count}}件のアクティビティを比較",
@@ -4169,7 +4169,11 @@
       "needTwoExercises": "比較する種目を2件以上選択してください。",
       "remove": "比較から{{name}}を外す",
       "export": "書き出し",
-      "droppedItems": "比較できるのは最大 {{max}} 件です。除外: {{names}}"
+      "droppedItems": "比較できるのは最大 {{max}} 件です。除外: {{names}}",
+      "add": "アクティビティを追加",
+      "addSection": "セクションを追加",
+      "addExercise": "種目を追加",
+      "openFull": "比較をすべて開く"
     },
     "filter": {
       "activities": "アクティビティを絞り込む",
@@ -4315,11 +4319,6 @@
       "allTime": "全期間",
       "span": "{{from}}から{{to}}"
     },
-    "ranges": {
-      "last90Days": "過去90日",
-      "thisYear": "今年",
-      "lastYear": "昨年"
-    },
     "insights": {
       "waiting": "スマートフォンからインサイトを読み込んでいます。",
       "failed": "スマートフォンから送られたデータからインサイトを作成できませんでした。",
@@ -4359,12 +4358,12 @@
       "failed": "インポートに失敗しました",
       "stored": "保存済み",
       "alreadyStored": "すでにライブラリにあります",
-      "failedCount": "失敗"
+      "failedCount": "失敗",
+      "refusedType": "インポートできるのは .zip、.fit、.fit.gz のファイルのみです。"
     },
     "export": {
       "title": "ライブラリをエクスポート",
       "note": "ライブラリのすべてのアクティビティを1つのZIPファイルとして保存します。書き込みと送信の間は、スマートフォンを開いたまま前面に表示しておいてください。トラックはトリミングされず、ファイルには自宅の位置情報が含まれるため、共有には注意してください。",
-      "since": "この日以降のアクティビティ",
       "originals": "元のファイルを含める",
       "start": "すべてエクスポート",
       "building": "スマートフォンがアーカイブを書き込んでいます: {{done}} / {{rides}} 件のアクティビティ",
@@ -4416,13 +4415,10 @@
         "exercise": "種目",
         "workout": "ワークアウト",
         "recording": "記録"
-      }
+      },
+      "exportLibrary": "ライブラリをエクスポート"
     },
     "sections": {
-      "acceptAll": "すべて承認",
-      "acceptAllTitle": "検出されたすべての区間を承認しますか？",
-      "acceptAllBody_one": "承認する検出区間: {{count}}。それぞれそのまま保持されます。",
-      "acceptAllBody_other": "承認する検出区間: {{count}}。それぞれそのまま保持されます。",
       "acceptAllCount_one": "すべて承認（確認が必要: {{count}}）",
       "acceptAllCount_other": "すべて承認（確認が必要: {{count}}）",
       "acceptedAll_one": "承認した区間: {{count}}",
@@ -4462,7 +4458,6 @@
       "left": "左",
       "counted": "一覧に表示",
       "settings": "設定",
-      "referenceChangeBody": "アクティビティは基準と比較されます。",
       "referenceConfirm": "基準を変更",
       "liftChanged": "リフト地形のフラグを変更しました",
       "liftGround": "リフト地形",
@@ -4484,7 +4479,6 @@
       "overTime": "時系列",
       "overlap": "重なり",
       "power": "パワー",
-      "range": "期間",
       "range_90d": "90日",
       "range_1y": "1年",
       "range_all": "全期間",
@@ -4551,7 +4545,8 @@
       "mergeLaps_other": "保持するラインで計測したラップ: {{count}}。",
       "actions": "区間の操作",
       "hidden": "区間を非表示にしました",
-      "deleted": "区間を完全に削除しました"
+      "retire": "一覧から外す",
+      "retiredToast": "{{name}}を一覧から外しました"
     },
     "workouts": {
       "open": "ワークアウトを作成",
@@ -4595,7 +4590,7 @@
       "equipment": "器具",
       "daysAgo": "{{days}}日前",
       "confirmDelete": "{{name}}を削除しますか？",
-      "confirmDeleteBody": "このワークアウトはスマートフォンから削除されます。実施済みのセッションはセットを保持します。",
+      "confirmDeleteBody": "このワークアウトはスマートフォンから削除されます。実施済みのセッションはセットを保持します。元に戻すは、通知が開いている間だけ使えます。",
       "colLastDone": "前回実施",
       "cancel": "キャンセル"
     },

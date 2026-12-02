@@ -1,15 +1,12 @@
-import React, { useRef, useCallback, useEffect } from 'react';
-import {
-  View,
-  StyleSheet,
-  PanResponder,
-  Animated,
-  type AccessibilityActionEvent,
-} from 'react-native';
+import React, { useRef, useCallback, useEffect, useMemo } from 'react';
+import { View, StyleSheet, Animated, type AccessibilityActionEvent } from 'react-native';
 import { Text } from 'react-native-paper';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
+import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { colors, darkColors, spacing, typography, layout, zoneColour } from '@/theme';
 import { RPE_MAX, RPE_MIN, rpeZone } from '../lib/rpeZone';
 
@@ -24,6 +21,9 @@ function getRpeLabelKey(value: number): RpeLabelKey {
 }
 
 const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
+
+// Past this much movement a drag activates, and a vertical move this far first fails it.
+const DRAG_SLOP = 10;
 
 function clampRpe(value: number): number {
   return Math.max(RPE_MIN, Math.min(RPE_MAX, value));
@@ -48,9 +48,8 @@ function RpeSliderInner({ value, onValueChange, textSecondary }: RpeSliderProps)
   const animValue = useRef(new Animated.Value(value)).current;
   const currentRef = useRef(value);
 
-  // The thumb and fill take no touches, so the grant's locationX is always
-  // measured on the track. Later positions come from the gesture's travel,
-  // since a move's locationX is relative to whichever view is under the finger.
+  // The thumb and fill take no touches, so a touch's position is always measured on the track.
+  // A drag is measured from where the touch went down, not from where it activated.
   const startX = useRef(0);
 
   useEffect(() => {
@@ -58,28 +57,68 @@ function RpeSliderInner({ value, onValueChange, textSecondary }: RpeSliderProps)
     currentRef.current = value;
   }, [animValue, value]);
 
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => {
-        if (trackWidth.current <= 0) return;
-        startX.current = e.nativeEvent.locationX;
-        const val = rpeAt(startX.current, trackWidth.current);
-        animValue.setValue(val);
-        currentRef.current = val;
-      },
-      onPanResponderMove: (_e, gesture) => {
-        if (trackWidth.current <= 0) return;
-        const val = rpeAt(startX.current + gesture.dx, trackWidth.current);
-        animValue.setValue(val);
-        currentRef.current = val;
-      },
-      onPanResponderRelease: () => {
-        onValueChange(currentRef.current);
-      },
-    })
-  ).current;
+  const grab = useCallback((x: number) => {
+    startX.current = x;
+  }, []);
+
+  const drag = useCallback(
+    (translationX: number) => {
+      if (trackWidth.current <= 0) return;
+      const val = rpeAt(startX.current + translationX, trackWidth.current);
+      animValue.setValue(val);
+      currentRef.current = val;
+    },
+    [animValue]
+  );
+
+  const tap = useCallback(
+    (x: number) => {
+      if (trackWidth.current <= 0) return;
+      const val = rpeAt(x, trackWidth.current);
+      animValue.setValue(val);
+      currentRef.current = val;
+      onValueChange(val);
+    },
+    [animValue, onValueChange]
+  );
+
+  const release = useCallback(() => {
+    onValueChange(currentRef.current);
+  }, [onValueChange]);
+
+  // A drag the scroll view takes back commits nothing, so the fill returns to the saved value.
+  const cancel = useCallback(() => {
+    animValue.setValue(value);
+    currentRef.current = value;
+  }, [animValue, value]);
+
+  const grabOnJS = useGestureCallback(grab);
+  const dragOnJS = useGestureCallback(drag);
+  const tapOnJS = useGestureCallback(tap);
+  const releaseOnJS = useGestureCallback(release);
+  const cancelOnJS = useGestureCallback(cancel);
+
+  // A vertical move past the slop fails the drag, which leaves the touch to the scroll view around
+  // the slider. A touch that never moves is a tap on the track.
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .activeOffsetX([-DRAG_SLOP, DRAG_SLOP])
+      .failOffsetY([-DRAG_SLOP, DRAG_SLOP])
+      .onBegin((e) => {
+        runOnJS(grabOnJS)(e.x);
+      })
+      .onUpdate((e) => {
+        runOnJS(dragOnJS)(e.translationX);
+      })
+      .onEnd((_e, success) => {
+        if (success) runOnJS(releaseOnJS)();
+        else runOnJS(cancelOnJS)();
+      });
+    const tapGesture = Gesture.Tap().onEnd((e, success) => {
+      if (success) runOnJS(tapOnJS)(e.x);
+    });
+    return Gesture.Exclusive(pan, tapGesture);
+  }, [grabOnJS, dragOnJS, tapOnJS, releaseOnJS, cancelOnJS]);
 
   const onAccessibilityAction = useCallback(
     (e: AccessibilityActionEvent) => {
@@ -113,49 +152,50 @@ function RpeSliderInner({ value, onValueChange, textSecondary }: RpeSliderProps)
       <Text style={[styles.rpeDescription, { color: textSecondary }]}>
         {t('recording.rpeDescription', '1 = effortless, 10 = maximum effort')}
       </Text>
-      <View
-        style={[
-          styles.rpeTrack,
-          { backgroundColor: isDark ? darkColors.surfaceRaised : colors.surfaceInput },
-        ]}
-        onLayout={handleLayout}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={t('recording.rpe', 'RPE')}
-        accessibilityValue={{ min: RPE_MIN, max: RPE_MAX, now: value, text: `${value}, ${band}` }}
-        accessibilityActions={STEP_ACTIONS}
-        onAccessibilityAction={onAccessibilityAction}
-        {...pan.panHandlers}
-      >
-        {/* Filled portion -- driven by Animated.Value for smooth drag */}
-        <Animated.View
-          pointerEvents="none"
+      <GestureDetector gesture={gesture}>
+        <View
           style={[
-            styles.rpeFill,
-            {
-              width: animValue.interpolate({
-                inputRange: [1, 10],
-                outputRange: ['0%', '100%'],
-              }),
-              backgroundColor: effortColour,
-            },
+            styles.rpeTrack,
+            { backgroundColor: isDark ? darkColors.surfaceRaised : colors.surfaceInput },
           ]}
-        />
-        {/* Thumb -- driven by Animated.Value for smooth drag */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.rpeThumb,
-            {
-              left: animValue.interpolate({
-                inputRange: [1, 10],
-                outputRange: ['0%', '100%'],
-              }),
-              backgroundColor: effortColour,
-            },
-          ]}
-        />
-      </View>
+          onLayout={handleLayout}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={t('recording.rpe', 'RPE')}
+          accessibilityValue={{ min: RPE_MIN, max: RPE_MAX, now: value, text: `${value}, ${band}` }}
+          accessibilityActions={STEP_ACTIONS}
+          onAccessibilityAction={onAccessibilityAction}
+        >
+          {/* Filled portion -- driven by Animated.Value for smooth drag */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.rpeFill,
+              {
+                width: animValue.interpolate({
+                  inputRange: [1, 10],
+                  outputRange: ['0%', '100%'],
+                }),
+                backgroundColor: effortColour,
+              },
+            ]}
+          />
+          {/* Thumb -- driven by Animated.Value for smooth drag */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.rpeThumb,
+              {
+                left: animValue.interpolate({
+                  inputRange: [1, 10],
+                  outputRange: ['0%', '100%'],
+                }),
+                backgroundColor: effortColour,
+              },
+            ]}
+          />
+        </View>
+      </GestureDetector>
       {/* Scale labels */}
       <View style={styles.rpeScaleRow}>
         <Text style={[styles.rpeScaleLabel, { color: textSecondary }]}>1</Text>

@@ -3616,7 +3616,8 @@
       "sectionsShown": "Troços exibidos",
       "excluded": "Atividade excluída",
       "included": "Atividade incluída de novo",
-      "renamed": "Nome alterado"
+      "renamed": "Nome alterado",
+      "reference": "Referência alterada"
     },
     "title": "Veloq Connect",
     "language": "Idioma",
@@ -3724,13 +3725,15 @@
       "moreFilters": "Mais filtros",
       "summary": "Resumo",
       "fitnessTrend": "Condição física nos últimos 30 dias",
-      "range": "Intervalo",
       "sortNote_one": "Ordenado entre a {{count}} atividade carregada até agora; mais são carregadas ao deslocar.",
       "sortNote_other": "Ordenado entre as {{count}} atividades carregadas até agora; mais são carregadas ao deslocar.",
       "all": "Todas",
       "open": "Abrir atividade",
       "detailLabel": "Detalhe da atividade",
-      "clearSearch": "Limpar pesquisa"
+      "clearSearch": "Limpar pesquisa",
+      "transferMenu": "Importar e exportar",
+      "importFiles": "Importar ficheiros",
+      "exportWhole": "Exportar toda a biblioteca"
     },
     "families": {
       "ride": "Ciclismo",
@@ -3893,13 +3896,14 @@
       "axis": "Eixo horizontal",
       "legend": "Linhas e zonas do gráfico",
       "reset": "Repor zoom",
+      "zoomIn": "Aumentar zoom",
+      "zoomOut": "Diminuir zoom",
+      "hint": "Arraste para ampliar, clique duas vezes para repor",
       "pace": "Ritmo"
     },
     "fitness": {
-      "range": "Intervalo",
       "days_one": "{{count}} dia",
       "days_other": "{{count}} dias",
-      "allTime": "Todo o período",
       "period": "Período",
       "bestEfforts": "Melhores esforços",
       "thresholds": "Limiares",
@@ -3975,12 +3979,6 @@
     },
     "strength": {
       "heading": "Força",
-      "period": "Período",
-      "period7d": "7 dias",
-      "period1m": "30 dias",
-      "period3m": "3 meses",
-      "period6m": "6 meses",
-      "period1y": "1 ano",
       "owed_one": "{{count}} atividade de força ainda não tem séries no seu telemóvel.",
       "owed_other": "{{count}} atividades de força ainda não têm séries no seu telemóvel.",
       "muscles": "Músculos",
@@ -4083,7 +4081,8 @@
         "storage": "Armazenamento",
         "profile": "Perfil",
         "thresholds": "Limiares e zonas",
-        "garmin": "Conector Garmin"
+        "garmin": "Conector Garmin",
+        "importExport": "Importar e exportar"
       },
       "garmin": {
         "intro": "Obtenha a sua chave pessoal no Garmin Connect, cole-a aqui, e o telemóvel verifica-a com a Garmin e guarda-a no chaveiro. A chave não fica nesta página.",
@@ -4105,7 +4104,10 @@
           "noActivityAccess": "A Garmin aceitou a chave, mas não lhe permite ler atividades, por isso não foi guardada.",
           "notKept": "O telemóvel não conseguiu guardar a chave no chaveiro.",
           "refused": "Não foi permitido no telemóvel, por isso nada foi guardado."
-        }
+        },
+        "disconnectTitle": "Desligar o Garmin?",
+        "disconnectBody": "A chave do Garmin é removida do telemóvel. Para ligar de novo, cole uma chave nova.",
+        "disconnectConfirm": "Desligar"
       },
       "phoneOnly": {
         "sensors": {
@@ -4136,12 +4138,9 @@
         "units": "Unidades",
         "primarySport": "Desporto principal",
         "wellnessSmoothing": "Suavização de bem-estar",
-        "map": "Mapa",
         "routes": "Rotas",
-        "notifications": "Notificações",
         "recording": "Gravação",
         "experimental": "Funcionalidades experimentais",
-        "summaryCard": "Cartão de resumo",
         "singleKeys": "Atalhos de uma só tecla"
       },
       "options": {
@@ -4212,7 +4211,8 @@
           "name": "Zona {{n}}",
           "note": "Um desporto cujas definições do intervals.icu não listam zonas mostra os limites predefinidos."
         }
-      }
+      },
+      "saveLibraryLink": "Guardar a biblioteca neste computador"
     },
     "compare": {
       "heading_one": "A comparar {{count}} atividade",
@@ -4245,7 +4245,11 @@
       "needTwoExercises": "Escolha dois ou mais exercícios para comparar.",
       "remove": "Remover {{name}} da comparação",
       "export": "Exportar",
-      "droppedItems": "No máximo {{max}}. Excluídos: {{names}}."
+      "droppedItems": "No máximo {{max}}. Excluídos: {{names}}.",
+      "add": "Adicionar uma atividade",
+      "addSection": "Adicionar uma secção",
+      "addExercise": "Adicionar um exercício",
+      "openFull": "Abrir a comparação completa"
     },
     "filter": {
       "activities": "Filtrar atividades",
@@ -4393,11 +4397,6 @@
       "allTime": "Todo o período",
       "span": "{{from}} a {{to}}"
     },
-    "ranges": {
-      "last90Days": "Últimos 90 dias",
-      "thisYear": "Este ano",
-      "lastYear": "Ano passado"
-    },
     "insights": {
       "waiting": "A ler as suas análises do telemóvel.",
       "failed": "Não foi possível criar as análises com o que o telemóvel enviou.",
@@ -4437,12 +4436,12 @@
       "failed": "A importação falhou",
       "stored": "Guardadas",
       "alreadyStored": "Já na biblioteca",
-      "failedCount": "Falhadas"
+      "failedCount": "Falhadas",
+      "refusedType": "Só é possível importar ficheiros .zip, .fit e .fit.gz."
     },
     "export": {
       "title": "Exportar a biblioteca",
       "note": "Guarde todas as atividades da biblioteca num único ficheiro ZIP. Mantenha o telemóvel aberto e em primeiro plano enquanto o ficheiro é gravado e enviado. Os trajetos não são cortados e o ficheiro contém a localização da sua casa, por isso partilhe-o com cuidado.",
-      "since": "Atividades desde",
       "originals": "Incluir os ficheiros originais",
       "start": "Exportar tudo",
       "building": "O telemóvel está a gravar o arquivo: {{done}} de {{rides}} atividades",
@@ -4494,14 +4493,11 @@
         "exercise": "Exercícios",
         "workout": "Treinos",
         "recording": "Gravações"
-      }
+      },
+      "exportLibrary": "Exportar a biblioteca"
     },
     "sections": {
-      "acceptAll": "Aceitar todas",
-      "acceptAllTitle": "Aceitar todas as secções detetadas?",
-      "acceptAllBody_one": "Secções detetadas a aceitar: {{count}}. Cada uma é mantida como está.",
       "acceptAllBody_many": "Secções detetadas a aceitar: {{count}}. Cada uma é mantida como está.",
-      "acceptAllBody_other": "Secções detetadas a aceitar: {{count}}. Cada uma é mantida como está.",
       "acceptAllCount_one": "Aceitar todas ({{count}} a rever)",
       "acceptAllCount_many": "Aceitar todas ({{count}} a rever)",
       "acceptAllCount_other": "Aceitar todas ({{count}} a rever)",
@@ -4547,7 +4543,6 @@
       "left": "Esquerda",
       "counted": "Mostrada na lista",
       "settings": "Definições",
-      "referenceChangeBody": "As atividades são comparadas com a referência.",
       "referenceConfirm": "Alterar referência",
       "liftChanged": "Alterada a marca de terreno de lift",
       "liftGround": "Terreno de lift",
@@ -4571,7 +4566,6 @@
       "overTime": "Ao longo do tempo",
       "overlap": "Sobreposição",
       "power": "Potência",
-      "range": "Intervalo",
       "range_90d": "90 dias",
       "range_1y": "1 ano",
       "range_all": "Todo o período",
@@ -4641,7 +4635,8 @@
       "mergeLaps_other": "Voltas medidas na linha mantida: {{count}}.",
       "actions": "Ações do trecho",
       "hidden": "Trecho oculto",
-      "deleted": "Trecho eliminado para sempre"
+      "retire": "Retirar",
+      "retiredToast": "{{name}} retirada"
     },
     "workouts": {
       "open": "Criar um treino",
@@ -4686,7 +4681,7 @@
       "equipment": "Equipamento",
       "daysAgo": "há {{days}} d",
       "confirmDelete": "Eliminar {{name}}?",
-      "confirmDeleteBody": "O treino é removido do telemóvel. As sessões já feitas mantêm as suas séries.",
+      "confirmDeleteBody": "O treino é removido do telemóvel. As sessões já feitas mantêm as suas séries.Anular só fica disponível enquanto o aviso está aberto.",
       "colLastDone": "Última vez",
       "cancel": "Cancelar"
     },

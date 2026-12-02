@@ -4,13 +4,13 @@
 // SVG in the page's colour variables, so both colour schemes are covered. The
 // drawing is as wide as its card, so text is 12 px at any width.
 
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useRef, useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { curveAreaSvg, curveLineSvg } from '@/shared/charts/curvePath';
 import { bandSvgPath, polylineSvgPath } from '@/shared/charts/svgPath';
 
-import { Button, Chip, ChipGroup } from '../ui';
+import { Chip, ChipGroup } from '../ui';
 import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
@@ -19,6 +19,8 @@ import {
   chartMargins,
   indexAtPointer,
   indexRange,
+  zoomIn,
+  zoomOut,
   linearX,
   nearestIndex,
   drawingHeight,
@@ -34,7 +36,9 @@ import {
 } from './scale';
 import { legendEntries, showsLegend } from './legend';
 import { Readout, Tooltip } from './Tooltip';
+import { ChartToolbar, useBrushHint } from './ChartToolbar';
 import { useBrush } from './useBrush';
+import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
 
 export type Kind = 'line' | 'area' | 'bar' | 'stacked' | 'scatter';
@@ -214,9 +218,36 @@ export function Chart(props: ChartProps) {
   const xScale = linearX(domain, box.left, box.right);
   const x = (i: number) => (band ? xOfIndex(i, count, true, box) : xScale.position(xs[i] ?? NaN));
 
+  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(xScale, !band && count > 1, (next) => {
+    dismissHint();
     setZoom(next);
     props.onRange?.(indexRange(xs, next[0], next[1]));
+  });
+
+  const reset = () => {
+    setZoom(null);
+    props.onRange?.(null);
+  };
+  const zoomTo = (next: [number, number] | null) => {
+    if (next === null) {
+      reset();
+      return;
+    }
+    setZoom(next);
+    props.onRange?.(indexRange(xs, next[0], next[1]));
+  };
+  const keys = useChartKeys({
+    at,
+    setAt,
+    count,
+    onReset: reset,
+    ...(band
+      ? {}
+      : {
+          onZoom: (r: IndexRange) => zoomTo([xs[r.from] ?? NaN, xs[r.to] ?? NaN]),
+        }),
+    ...(props.onPick ? { onPick: props.onPick } : {}),
   });
 
   if (count === 0 || values.length === 0)
@@ -226,25 +257,6 @@ export function Chart(props: ChartProps) {
     band ? indexAtPointer(px, count, true, box) : nearestIndex(xs, xScale.value(px));
   const pixelOf = (event: PointerEvent<SVGSVGElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left;
-  const key = (event: KeyboardEvent<SVGSVGElement>) => {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (event.key === 'Escape' && at !== null) {
-      event.preventDefault();
-      setAt(null);
-    }
-    if (event.key === 'Enter' && at !== null) {
-      event.preventDefault();
-      props.onPick?.(at);
-      return;
-    }
-    if (step === 0) return;
-    event.preventDefault();
-    setAt(Math.min(count - 1, Math.max(0, (at ?? (step > 0 ? -1 : count)) + step)));
-  };
-  const reset = () => {
-    setZoom(null);
-    props.onRange?.(null);
-  };
 
   const labelled = props.tickLabels
     ? visible.filter((i) => props.tickLabels?.[i] != null)
@@ -305,6 +317,16 @@ export function Chart(props: ChartProps) {
 
   return (
     <figure className="chart" ref={ref}>
+      {band || count < 2 ? null : (
+        <ChartToolbar
+          zoomed={zoom !== null}
+          hint={hint}
+          resetLabel={props.resetLabel}
+          onZoomIn={() => zoomTo(zoomIn(domain))}
+          onZoomOut={() => zoomTo(zoomOut(domain, full))}
+          onReset={reset}
+        />
+      )}
       {showsLegend(entries, kind === 'stacked') ? (
         <ChipGroup label={t('connectPage.chart.legend')}>
           {entries.map((entry) => (
@@ -349,7 +371,7 @@ export function Chart(props: ChartProps) {
           if (!brush.drag) setAt(null);
         }}
         onDoubleClick={reset}
-        onKeyDown={key}
+        onKeyDown={keys.onKeyDown}
         onBlur={() => setAt(null)}
       >
         <defs>
@@ -543,6 +565,15 @@ export function Chart(props: ChartProps) {
                 />
               );
             })}
+        {keys.range && !band ? (
+          <rect
+            className="brush"
+            x={x(keys.range.from)}
+            y={box.top}
+            width={x(keys.range.to) - x(keys.range.from)}
+            height={box.bottom - box.top}
+          />
+        ) : null}
         {brush.drag ? (
           <rect
             className="brush"
@@ -562,11 +593,6 @@ export function Chart(props: ChartProps) {
         measure={measure}
       />
       <Readout text={readout} />
-      {zoom ? (
-        <Button size="sm" variant="ghost" onClick={reset}>
-          {props.resetLabel ?? t('connectPage.chart.reset')}
-        </Button>
-      ) : null}
     </figure>
   );
 }

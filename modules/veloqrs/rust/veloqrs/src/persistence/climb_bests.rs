@@ -175,17 +175,23 @@ pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {
     .map(|count| count.max(0) as u64)
 }
 
-/// How many activities of `sports` starting at or after `since` are owed
-/// rows, or of every date when `since` is empty.
-pub(crate) fn owed_among(conn: &Connection, sports: &[&str], since: Option<i64>) -> SqlResult<u64> {
+/// How many activities of `sports` starting at or after `since` and at or
+/// before `until` are owed rows, either edge left open when it is empty.
+pub(crate) fn owed_among(
+    conn: &Connection,
+    sports: &[&str],
+    since: Option<i64>,
+    until: Option<i64>,
+) -> SqlResult<u64> {
     let sql = format!(
-        "SELECT COUNT(*) {} AND {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)",
+        "SELECT COUNT(*) {} AND {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)
+            AND (?2 IS NULL OR a.start_date <= ?2)",
         owed_from_sql(),
         activity_sport_sql(),
         sql_list(sports)
     );
     conn.prepare_cached(&sql)?
-        .query_row(params![since], |row| row.get::<_, i64>(0))
+        .query_row(params![since, until], |row| row.get::<_, i64>(0))
         .map(|count| count.max(0) as u64)
 }
 

@@ -351,6 +351,18 @@ function makeGrip(
   return marker;
 }
 
+/**
+ * A read the phone does not list. MapLibre carries an error from its worker as a plain Error, so
+ * the class is gone and the name and the kind are what is left to read.
+ */
+function isUnsupportedRead(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === "ReadError" &&
+    (error as Error & { kind?: unknown }).kind === "unsupported"
+  );
+}
+
 export function MapPane(props: MapPaneProps) {
   const container = useRef<HTMLDivElement>(null);
   const live = useRef<{
@@ -434,11 +446,19 @@ export function MapPane(props: MapPaneProps) {
     };
     if (minZoom !== undefined) options.minZoom = minZoom;
     const map = new maplibregl.Map(options);
+    // MapLibre gives its canvas the role region and the name Map, a second landmark beside the
+    // pane's own. The pane is the landmark, so the canvas is left unnamed.
+    const canvas = map.getCanvas();
+    canvas.removeAttribute("role");
+    canvas.removeAttribute("aria-label");
     // A request in flight when the link drops fails as not connected. The map keeps what it has
-    // and asks again once the view moves, so that failure is not logged as an error.
+    // and asks again once the view moves, so that failure is not logged as an error. A layer the
+    // phone does not list is an unsupported read, which is shown as a notice where that read is
+    // drawn, so it is not logged here either.
     map.on("error", (event) => {
       if (event.error instanceof Error && event.error.message === NOT_CONNECTED)
         return;
+      if (isUnsupportedRead(event.error)) return;
       console.error(event.error);
     });
     const state = {

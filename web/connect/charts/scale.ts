@@ -717,3 +717,102 @@ export function tooltipLeft(x: number, width: number, min: number, max: number):
   const wanted = right + width <= max ? right : x - TOOLTIP_GAP - width;
   return Math.max(min, Math.min(wanted, max - width));
 }
+
+/** The cursor of a chart and the sample a range is being grown from, null when none is. */
+export type KeyState = { at: number | null; anchor: number | null };
+
+/** What a key asks of the chart beyond moving the cursor. */
+export type KeyEffect = { zoom: IndexRange } | { pick: number } | 'reset' | null;
+
+export type KeyResult = {
+  state: KeyState;
+  /** The range being grown, null when none is. */
+  range: IndexRange | null;
+  effect: KeyEffect;
+  /** True when the key means something here, so the caller stops the browser acting on it. */
+  handled: boolean;
+};
+
+const rangeOf = (state: KeyState): IndexRange | null =>
+  state.at === null || state.anchor === null
+    ? null
+    : { from: Math.min(state.anchor, state.at), to: Math.max(state.anchor, state.at) };
+
+/**
+ * The keyboard map every chart shares. Arrows move the cursor, with Shift they
+ * grow a range from where it was; Home, End, PageUp and PageDown jump it; Enter
+ * zooms to the range or picks the sample under the cursor when `canPick`; 0 and
+ * Backspace reset the zoom; Escape clears the range, then the cursor.
+ */
+export function chartKey(
+  state: KeyState,
+  key: string,
+  shift: boolean,
+  count: number,
+  canPick: boolean
+): KeyResult {
+  const idle = (handled: boolean, effect: KeyEffect = null): KeyResult => ({
+    state,
+    range: rangeOf(state),
+    effect,
+    handled,
+  });
+  if (count <= 0) return idle(false);
+  const last = count - 1;
+  const clamp = (n: number) => Math.min(last, Math.max(0, n));
+  const move = (to: number, grow: boolean): KeyResult => {
+    const next: KeyState = {
+      at: clamp(to),
+      anchor: grow ? (state.anchor ?? state.at ?? clamp(to)) : null,
+    };
+    return { state: next, range: rangeOf(next), effect: null, handled: true };
+  };
+  const page = Math.max(1, Math.round(count / 10));
+  switch (key) {
+    case 'ArrowRight':
+      return move((state.at ?? -1) + 1, shift);
+    case 'ArrowLeft':
+      return move((state.at ?? count) - 1, shift);
+    case 'Home':
+      return move(0, shift);
+    case 'End':
+      return move(last, shift);
+    case 'PageDown':
+      return move((state.at ?? -1) + page, shift);
+    case 'PageUp':
+      return move((state.at ?? count) - page, shift);
+    case '0':
+    case 'Backspace':
+      return idle(true, 'reset');
+    case 'Escape': {
+      if (state.at === null) return idle(false);
+      const next: KeyState =
+        state.anchor === null ? { at: null, anchor: null } : { at: state.at, anchor: null };
+      return { state: next, range: null, effect: null, handled: true };
+    }
+    case 'Enter': {
+      const range = rangeOf(state);
+      if (range && range.from < range.to) return idle(true, { zoom: range });
+      if (canPick && state.at !== null) return idle(true, { pick: state.at });
+      return idle(false);
+    }
+    default:
+      return idle(false);
+  }
+}
+
+/** The domain a zoom-in button shows: the middle half of `domain`. */
+export function zoomIn(domain: [number, number]): [number, number] {
+  const quarter = (domain[1] - domain[0]) / 4;
+  return [domain[0] + quarter, domain[1] - quarter];
+}
+
+/** The domain a zoom-out button shows: twice `domain` kept inside `full`; null once it covers `full`. */
+export function zoomOut(domain: [number, number], full: [number, number]): [number, number] | null {
+  const width = (domain[1] - domain[0]) * 2;
+  const span = full[1] - full[0];
+  if (width >= span) return null;
+  const middle = (domain[0] + domain[1]) / 2;
+  const low = Math.min(full[1] - width, Math.max(full[0], middle - width / 2));
+  return [low, low + width];
+}

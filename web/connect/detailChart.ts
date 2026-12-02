@@ -3,13 +3,9 @@
 // attempts against a named reference. Pure, so a test drives it without a browser. The engine
 // computes every figure; this only selects and places what it answered.
 
-import { compareColour, MAX_COMPARED } from "./compare";
-import { floatsOf } from "./link";
-import {
-  directionsOf,
-  type Direction,
-  type Performance,
-} from "./sectionDetail";
+import { compareColour, MAX_COMPARED } from './compare';
+import { floatsOf } from './link';
+import { directionsOf, type Direction, type Performance } from './sectionDetail';
 
 export type DeltaLine = {
   /** The attempt's activity. */
@@ -48,28 +44,19 @@ const valuesOf = (text: string) => Array.from(floatsOf(text), finiteOrNull);
 export function deltaLinesOf(
   direction: DeltaDirection | null,
   selectedIds: readonly string[],
-  gridStepM: number,
+  gridStepM: number
 ): DeltaLines {
-  if (!direction)
-    return { metres: [], lines: [], typical: null, referenceId: null };
+  if (!direction) return { metres: [], lines: [], typical: null, referenceId: null };
   const latest = direction.laps[direction.laps.length - 1];
-  const wanted =
-    selectedIds.length > 0
-      ? selectedIds.slice(0, MAX_COMPARED)
-      : [latest?.activityId];
+  const wanted = selectedIds.length > 0 ? selectedIds.slice(0, MAX_COMPARED) : [latest?.activityId];
   const lines = wanted.flatMap((id, place) => {
     const lap = direction.laps.find((candidate) => candidate.activityId === id);
     return lap && id !== undefined
       ? [{ id, colour: compareColour(place), values: valuesOf(lap.deltaSecs) }]
       : [];
   });
-  const typical = direction.typicalDeltaSecs
-    ? valuesOf(direction.typicalDeltaSecs)
-    : null;
-  const points = Math.max(
-    typical?.length ?? 0,
-    ...lines.map((line) => line.values.length),
-  );
+  const typical = direction.typicalDeltaSecs ? valuesOf(direction.typicalDeltaSecs) : null;
+  const points = Math.max(typical?.length ?? 0, ...lines.map((line) => line.values.length));
   return {
     metres: Array.from({ length: points }, (_, at) => at * gridStepM),
     lines,
@@ -93,55 +80,41 @@ export type OverTimePoint = {
  */
 export function overTimeOf<P extends OverTimePoint>(
   points: readonly P[],
-  steps: readonly { activityDate: number; sectionTime: number }[],
+  steps: readonly { activityDate: number; sectionTime: number }[]
 ): { points: P[]; steps: [date: number, seconds: number][] } {
   return {
     points: points.filter(
-      (point) =>
-        Number.isFinite(point.sectionTime) &&
-        Number.isFinite(point.activityDate),
+      (point) => Number.isFinite(point.sectionTime) && Number.isFinite(point.activityDate)
     ),
     steps: steps
-      .filter(
-        (step) =>
-          Number.isFinite(step.sectionTime) &&
-          Number.isFinite(step.activityDate),
-      )
+      .filter((step) => Number.isFinite(step.sectionTime) && Number.isFinite(step.activityDate))
       .map((step) => [step.activityDate * 1000, step.sectionTime]),
   };
 }
 
-type ChartPoint = Performance["chartData"]["points"][number];
+type ChartPoint = Performance['chartData']['points'][number];
 
 /** The direction a view shows: the one asked for when the read has it, else forward; and those it has. */
 export function directionOf(
   performance: Performance,
-  asked: string | null,
+  asked: string | null
 ): [Direction, Direction[]] {
   const directions = directionsOf(performance);
-  return [
-    directions.find((candidate) => candidate === asked) ?? "forward",
-    directions,
-  ];
+  return [directions.find((candidate) => candidate === asked) ?? 'forward', directions];
 }
 
 /** The points ridden in one direction; a point with any direction but reverse is forward. */
-export function pointsInDirection(
-  performance: Performance,
-  direction: Direction,
-): ChartPoint[] {
+export function pointsInDirection(performance: Performance, direction: Direction): ChartPoint[] {
   return performance.chartData.points.filter(
-    (point) => (point.direction !== "reverse") === (direction === "forward"),
+    (point) => (point.direction !== 'reverse') === (direction === 'forward')
   );
 }
 
 /** The activity the engine measures one direction's attempts against, when it has named one. */
 export function referenceIn(
   performance: Performance | null,
-  direction: Direction,
+  direction: Direction
 ): { id: string; source: string } | null {
   const set = performance?.curves?.[direction];
-  return set
-    ? { id: set.referenceActivityId, source: set.referenceSource }
-    : null;
+  return set ? { id: set.referenceActivityId, source: set.referenceSource } : null;
 }

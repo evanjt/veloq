@@ -731,6 +731,22 @@ export const SETTINGS: Result<'settings.get'> = {
   refused: [],
 };
 
+const PREFERENCES: Result<'settings.preferences'> = {
+  maps: {
+    defaultStyle: 'light',
+    exploreStyle: 'satellite',
+    terrainMode: 'smart',
+    sports: [{ activityType: 'Run', style: 'dark', terrainMode: 'off' }],
+  },
+  summaryCard: {
+    enabled: true,
+    heroMetric: 'fitness',
+    showSparkline: true,
+    supportingMetrics: ['fitness', 'ftp', 'weekHours', 'weight'],
+  },
+  notifications: { enabled: true, sectionPr: true, fitnessMilestone: false },
+};
+
 const PROFILE: Result<'settings.profile'> = {
   id: 'i100001',
   name: 'Sam Rivers',
@@ -1093,6 +1109,7 @@ export function baseResults() {
     'routes.screen': ROUTES,
     'settings.get': SETTINGS,
     'settings.profile': PROFILE,
+    'settings.preferences': PREFERENCES,
     'status.sync': {
       state: 'idle',
       inFlight: 0,

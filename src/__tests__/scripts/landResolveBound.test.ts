@@ -57,6 +57,12 @@ function fixture(provisionBody: string, claudeBody: string): { root: string; pid
   );
   write(
     root,
+    'scripts/bounded-step.sh',
+    readFileSync(join(ROOT, 'scripts/bounded-step.sh'), 'utf8'),
+    0o755
+  );
+  write(
+    root,
     'scripts/provision-job-tree.sh',
     `#!/bin/sh\n${provisionBody.replace(/PIDFILE/g, pidFile)}\n`,
     0o755

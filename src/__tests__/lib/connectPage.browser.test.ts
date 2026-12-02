@@ -433,7 +433,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(await connect.evaluate(text('#activity-when'))).toBe(
         `${new Date(older.start).toISOString().slice(0, 16).replace('T', ' ')} · ${older.sport.type}`
       );
-      expect(await connect.evaluate(text('#activity-summary'))).toContain(
+      expect(await connect.evaluate(text('#activity-tiles'))).toContain(
         `${(older.distance / 1000).toFixed(1)} km`
       );
     },
@@ -610,9 +610,11 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       );
       await connect.until(CONNECTED);
       await connect.evaluate(`location.hash = '#/activity/${swim.id}'`);
-      await connect.until(`document.querySelector('#map-empty') !== null`);
+      await connect.until(`document.querySelector('#activity-no-track') !== null`);
       expect(await connect.evaluate(`document.querySelector('#activity-map')`)).toBeNull();
-      expect(await connect.evaluate(text('#map-empty'))).toBe('This activity has no GPS track.');
+      expect(await connect.evaluate(text('#activity-no-track'))).toBe(
+        'This activity has no GPS track.'
+      );
       expect(
         await connect.evaluate(`document.querySelector('#activity-columns').dataset.map`)
       ).toBe('none');
@@ -1041,7 +1043,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(await connect.evaluate('location.hash')).toContain(
         `selected=${encodeURIComponent(`activity:${row.key}`)}`
       );
-      expect(await connect.evaluate(text('#map-selection h2'))).toBe(row.name);
+      expect(await connect.evaluate(text('#map-selection .panel-title'))).toBe(row.name);
       // The selection frames the map, and the camera it lands on is written to the address.
       const view = await connect.until<string>(
         `(() => { const v = /view=([^&]+)/.exec(location.hash)?.[1]; return v !== undefined && v !== ${JSON.stringify(framed)} ? v : ''; })()`
@@ -1054,7 +1056,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         `(() => { try { return window.__beforeReload === undefined && document.getElementById('map-selection') !== null; } catch { return false; } })()`,
         20_000
       );
-      expect(await connect.evaluate(text('#map-selection h2'))).toBe(row.name);
+      expect(await connect.evaluate(text('#map-selection .panel-title'))).toBe(row.name);
       await connect.until(`location.hash.includes('selected=')`);
       await connect.until(`document.querySelector('#map-screen .maplibregl-canvas') !== null`);
       // The camera the address held is where the map opens, and it does not rewrite the address on arrival.
@@ -1062,7 +1064,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         `(() => { const v = /view=([^&]+)/.exec(location.hash)?.[1]; return v === ${JSON.stringify(view)}; })()`
       );
 
-      await connect.evaluate(`document.querySelector('#map-selection-back').click()`);
+      await connect.evaluate(
+        `document.querySelector('#map-selection .selection-card-close').click()`
+      );
       await connect.until(`document.getElementById('map-selection') === null`);
       expect(await connect.evaluate('location.hash')).not.toContain('selected=');
       expect(await connect.evaluate('location.hash')).toContain('view=');
@@ -1162,7 +1166,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.until(`document.getElementById('map-selection') !== null`);
       // The selection opens beside the list, which stays in its pane.
       expect(await connect.evaluate(`document.getElementById('map-list') !== null`)).toBe(true);
-      await connect.evaluate(`document.getElementById('map-selection-back').click()`);
+      await connect.evaluate(
+        `document.querySelector('#map-selection .selection-card-close').click()`
+      );
       await connect.until(`document.getElementById('map-list') !== null`);
       await connect.evaluate(`document.querySelector('#map-list tbody tr').click()`);
       await connect.until(`document.getElementById('map-selection') !== null`);
@@ -1180,7 +1186,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(await connect.evaluate('location.hash')).toContain('since=');
       await connect.evaluate(`document.getElementById('map-chip').click()`);
       await connect.until(`document.getElementById('map-selection') !== null`);
-      await connect.evaluate(`document.getElementById('map-selection-back').click()`);
+      await connect.evaluate(
+        `document.querySelector('#map-selection .selection-card-close').click()`
+      );
       await connect.until(`document.querySelectorAll('#map-list tbody tr').length === ${after}`);
 
       // The thumbs share one track and are the kit's. Each is the pointer's target at its
@@ -1271,11 +1279,21 @@ describeWithChromium('the connect page in a headless Chromium', () => {
 
       await connect.until(CONNECTED, 15_000);
       await connect.until(`document.querySelectorAll('#feed-scroll tbody tr').length === 2`);
+      // The page invites afresh at once and the stand-in phone takes the new code straight
+      // away, so the notice is on screen for less than a poll. A record of every notice the
+      // page drew is read instead.
+      await connect.evaluate(`(() => {
+        window.__notices = [];
+        const note = () => {
+          const shown = document.querySelector('#pair-notice')?.textContent;
+          if (shown && !window.__notices.includes(shown)) window.__notices.push(shown);
+        };
+        new MutationObserver(note).observe(document.body, { childList: true, subtree: true, characterData: true });
+        note();
+      })()`);
       await farewell('removed');
-      // The page invites afresh at once, and the stand-in phone takes the new
-      // code straight away, so the notice is read while it is on screen.
       await connect.until(
-        `${text('#pair-notice')} === 'This browser was removed on the phone. Scan a new code to link it again.'`
+        `window.__notices.includes('This browser was removed on the phone. Scan a new code to link it again.')`
       );
     },
     TIMEOUT_MS

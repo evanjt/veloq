@@ -8,8 +8,12 @@
 import {
   boundsOf,
   daysOf,
+  periodChanges,
   periodQuery,
+  preset,
+  rangeDays,
   readPeriod,
+  trailingDays,
   windowOf,
   PRESETS,
 } from '../../../web/connect/period';
@@ -133,5 +137,31 @@ describe('period', () => {
       nowWallSeconds: now,
       periodDays: 30,
     });
+  });
+
+  it('counts the trailing days back to a period first day, and none for all time', () => {
+    expect(trailingDays(preset('last30Days'), today)).toBe(30);
+    expect(trailingDays({ kind: 'custom', from: '2026-11-01', to: '2026-11-05' }, today)).toBe(12);
+    expect(trailingDays(preset('allTime'), today)).toBe(0);
+    expect(trailingDays(null, today)).toBe(0);
+    expect(rangeDays(preset('allTime'), today)).toBeGreaterThan(20 * 365);
+    expect(rangeDays(preset('last7Days'), today)).toBe(7);
+  });
+
+  it('clears every period key before writing the new one, and none for the default', () => {
+    const fallback = preset('last90Days');
+    expect(
+      periodChanges({ kind: 'custom', from: '2026-03-01', to: '2026-03-31' }, fallback)
+    ).toEqual({
+      range: null,
+      from: '2026-03-01',
+      to: '2026-03-31',
+    });
+    expect(periodChanges(preset('thisYear'), fallback)).toEqual({
+      range: 'thisYear',
+      from: null,
+      to: null,
+    });
+    expect(periodChanges(fallback, fallback)).toEqual({ range: null, from: null, to: null });
   });
 });

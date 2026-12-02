@@ -19161,13 +19161,20 @@ const FfiConverterTypeFfiLinkActivitySections = (() => {
 })();
 
 /**
- * What `fitness.bestEfforts` is asked: a window in days, where 0 is all time.
+ * What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,
+ * ending at `end_ts` or today.
  */
 export type FfiLinkBestEffortsAsk = {
   /**
    * Unit: day.
    */
   days: number;
+  /**
+   * The last second of the window, in the wall-clock epoch seconds
+   * activities are dated in; absent is today.
+   * Unit: epoch_second.
+   */
+  endTs?: number;
 };
 
 /**
@@ -19194,13 +19201,18 @@ const FfiConverterTypeFfiLinkBestEffortsAsk = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         days: FfiConverterFloat64.readFromCursor(c),
+        endTs: FfiConverterOptionalFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterFloat64.writeIntoCursor(value.days, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.endTs, c);
     }
     allocationSize(value: TypeName): number {
-      return FfiConverterFloat64.allocationSize(value.days);
+      return (
+        FfiConverterFloat64.allocationSize(value.days) +
+        FfiConverterOptionalFloat64.allocationSize(value.endTs)
+      );
     }
   }
   return new FFIConverter();
@@ -23800,6 +23812,136 @@ const FfiConverterTypeFfiLinkMapAsk = (() => {
   return new FFIConverter();
 })();
 
+/**
+ * One sport's own map style and 3D terrain mode, each none where the sport
+ * follows the default.
+ */
+export type FfiLinkSportMapPreference = {
+  activityType: string;
+  style?: string;
+  terrainMode?: string;
+};
+
+/**
+ * Generated factory for {@link FfiLinkSportMapPreference} record objects.
+ */
+export const FfiLinkSportMapPreference = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkSportMapPreference,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkSportMapPreference>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkSportMapPreference = (() => {
+  type TypeName = FfiLinkSportMapPreference;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        activityType: FfiConverterString.readFromCursor(c),
+        style: FfiConverterOptionalString.readFromCursor(c),
+        terrainMode: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.activityType, c);
+      FfiConverterOptionalString.writeIntoCursor(value.style, c);
+      FfiConverterOptionalString.writeIntoCursor(value.terrainMode, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.activityType) +
+        FfiConverterOptionalString.allocationSize(value.style) +
+        FfiConverterOptionalString.allocationSize(value.terrainMode)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The choices in the map preferences.
+ */
+export type FfiLinkMapPreferences = {
+  /**
+   * `light`, `dark` or `satellite`.
+   */
+  defaultStyle: string;
+  /**
+   * The Explore map's own style, none while it follows the default.
+   */
+  exploreStyle?: string;
+  /**
+   * `off`, `smart` or `always`.
+   */
+  terrainMode: string;
+  /**
+   * The sports that differ from the default, by activity type.
+   */
+  sports: Array<FfiLinkSportMapPreference>;
+};
+
+/**
+ * Generated factory for {@link FfiLinkMapPreferences} record objects.
+ */
+export const FfiLinkMapPreferences = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkMapPreferences,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkMapPreferences>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkMapPreferences = (() => {
+  type TypeName = FfiLinkMapPreferences;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        defaultStyle: FfiConverterString.readFromCursor(c),
+        exploreStyle: FfiConverterOptionalString.readFromCursor(c),
+        terrainMode: FfiConverterString.readFromCursor(c),
+        sports:
+          FfiConverterSequenceTypeFfiLinkSportMapPreference.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.defaultStyle, c);
+      FfiConverterOptionalString.writeIntoCursor(value.exploreStyle, c);
+      FfiConverterString.writeIntoCursor(value.terrainMode, c);
+      FfiConverterSequenceTypeFfiLinkSportMapPreference.writeIntoCursor(
+        value.sports,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.defaultStyle) +
+        FfiConverterOptionalString.allocationSize(value.exploreStyle) +
+        FfiConverterString.allocationSize(value.terrainMode) +
+        FfiConverterSequenceTypeFfiLinkSportMapPreference.allocationSize(
+          value.sports,
+        )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
 export type FfiMapCategoryCount = {
   family: FfiSportFamily;
   /**
@@ -24159,6 +24301,11 @@ export type FfiMapSection = {
    */
   maxGradePercent?: number;
   /**
+   * Start of the newest included, complete traversal; None when it has none.
+   * Unit: epoch_second.
+   */
+  lastDate?: number;
+  /**
    * Delta+varint encoded coordinates, as every other track leaves the engine.
    */
   encodedPolyline: ArrayBuffer;
@@ -24193,6 +24340,7 @@ const FfiConverterTypeFfiMapSection = (() => {
         distanceMeters: FfiConverterFloat64.readFromCursor(c),
         klass: FfiConverterOptionalString.readFromCursor(c),
         maxGradePercent: FfiConverterOptionalFloat64.readFromCursor(c),
+        lastDate: FfiConverterOptionalFloat64.readFromCursor(c),
         encodedPolyline: FfiConverterArrayBuffer.readFromCursor(c),
       };
     }
@@ -24204,6 +24352,7 @@ const FfiConverterTypeFfiMapSection = (() => {
       FfiConverterFloat64.writeIntoCursor(value.distanceMeters, c);
       FfiConverterOptionalString.writeIntoCursor(value.klass, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.maxGradePercent, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lastDate, c);
       FfiConverterArrayBuffer.writeIntoCursor(value.encodedPolyline, c);
     }
     allocationSize(value: TypeName): number {
@@ -24215,6 +24364,7 @@ const FfiConverterTypeFfiMapSection = (() => {
         FfiConverterFloat64.allocationSize(value.distanceMeters) +
         FfiConverterOptionalString.allocationSize(value.klass) +
         FfiConverterOptionalFloat64.allocationSize(value.maxGradePercent) +
+        FfiConverterOptionalFloat64.allocationSize(value.lastDate) +
         FfiConverterArrayBuffer.allocationSize(value.encodedPolyline)
       );
     }
@@ -25483,6 +25633,60 @@ const FfiConverterTypeFfiLinkNoAsk = (() => {
 })();
 
 /**
+ * The notification choices: the switch and the categories.
+ */
+export type FfiLinkNotificationPreferences = {
+  enabled: boolean;
+  sectionPr: boolean;
+  fitnessMilestone: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiLinkNotificationPreferences} record objects.
+ */
+export const FfiLinkNotificationPreferences = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkNotificationPreferences,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkNotificationPreferences>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkNotificationPreferences = (() => {
+  type TypeName = FfiLinkNotificationPreferences;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        enabled: FfiConverterBool.readFromCursor(c),
+        sectionPr: FfiConverterBool.readFromCursor(c),
+        fitnessMilestone: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterBool.writeIntoCursor(value.enabled, c);
+      FfiConverterBool.writeIntoCursor(value.sectionPr, c);
+      FfiConverterBool.writeIntoCursor(value.fitnessMilestone, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterBool.allocationSize(value.enabled) +
+        FfiConverterBool.allocationSize(value.sectionPr) +
+        FfiConverterBool.allocationSize(value.fitnessMilestone)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * A pace curve for one sport and window, and when its body was fetched.
  */
 export type FfiPaceCurve = {
@@ -25685,8 +25889,9 @@ const FfiConverterTypeFfiLinkPaceCurve = (() => {
 })();
 
 /**
- * What `fitness.paceCurve` is asked: a sport, a window in days and whether the
- * pace is grade adjusted.
+ * What `fitness.paceCurve` is asked: a sport, a window in days ending at
+ * `end_ts` or today, and whether the pace is grade adjusted. A window that
+ * ended before today has no grade adjusted curve.
  */
 export type FfiLinkPaceCurveAsk = {
   sport: string;
@@ -25695,6 +25900,12 @@ export type FfiLinkPaceCurveAsk = {
    */
   days: number;
   gap: boolean;
+  /**
+   * The last second of the window, in the wall-clock epoch seconds
+   * activities are dated in; absent is today.
+   * Unit: epoch_second.
+   */
+  endTs?: number;
 };
 
 /**
@@ -25722,18 +25933,21 @@ const FfiConverterTypeFfiLinkPaceCurveAsk = (() => {
         sport: FfiConverterString.readFromCursor(c),
         days: FfiConverterFloat64.readFromCursor(c),
         gap: FfiConverterBool.readFromCursor(c),
+        endTs: FfiConverterOptionalFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.sport, c);
       FfiConverterFloat64.writeIntoCursor(value.days, c);
       FfiConverterBool.writeIntoCursor(value.gap, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.endTs, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.sport) +
         FfiConverterFloat64.allocationSize(value.days) +
-        FfiConverterBool.allocationSize(value.gap)
+        FfiConverterBool.allocationSize(value.gap) +
+        FfiConverterOptionalFloat64.allocationSize(value.endTs)
       );
     }
   }
@@ -26732,7 +26946,8 @@ const FfiConverterTypeFfiLinkPowerCurve = (() => {
 
 /**
  * What `fitness.powerCurve` is asked: a sport and a window in days, where 0
- * is all time.
+ * is all time, ending at `end_ts` or today. A window that ended before today
+ * is worked out from the rides in it, since a stored curve ends today.
  */
 export type FfiLinkPowerCurveAsk = {
   sport: string;
@@ -26740,6 +26955,12 @@ export type FfiLinkPowerCurveAsk = {
    * Unit: day.
    */
   days: number;
+  /**
+   * The last second of the window, in the wall-clock epoch seconds
+   * activities are dated in; absent is today.
+   * Unit: epoch_second.
+   */
+  endTs?: number;
 };
 
 /**
@@ -26767,16 +26988,144 @@ const FfiConverterTypeFfiLinkPowerCurveAsk = (() => {
       return {
         sport: FfiConverterString.readFromCursor(c),
         days: FfiConverterFloat64.readFromCursor(c),
+        endTs: FfiConverterOptionalFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.sport, c);
       FfiConverterFloat64.writeIntoCursor(value.days, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.endTs, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.sport) +
-        FfiConverterFloat64.allocationSize(value.days)
+        FfiConverterFloat64.allocationSize(value.days) +
+        FfiConverterOptionalFloat64.allocationSize(value.endTs)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The choices in the home summary card.
+ */
+export type FfiLinkSummaryCardPreferences = {
+  enabled: boolean;
+  /**
+   * `fitness`, `form` or `hrv`.
+   */
+  heroMetric: string;
+  showSparkline: boolean;
+  supportingMetrics: Array<string>;
+};
+
+/**
+ * Generated factory for {@link FfiLinkSummaryCardPreferences} record objects.
+ */
+export const FfiLinkSummaryCardPreferences = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkSummaryCardPreferences,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiLinkSummaryCardPreferences>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkSummaryCardPreferences = (() => {
+  type TypeName = FfiLinkSummaryCardPreferences;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        enabled: FfiConverterBool.readFromCursor(c),
+        heroMetric: FfiConverterString.readFromCursor(c),
+        showSparkline: FfiConverterBool.readFromCursor(c),
+        supportingMetrics: FfiConverterSequenceString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterBool.writeIntoCursor(value.enabled, c);
+      FfiConverterString.writeIntoCursor(value.heroMetric, c);
+      FfiConverterBool.writeIntoCursor(value.showSparkline, c);
+      FfiConverterSequenceString.writeIntoCursor(value.supportingMetrics, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterBool.allocationSize(value.enabled) +
+        FfiConverterString.allocationSize(value.heroMetric) +
+        FfiConverterBool.allocationSize(value.showSparkline) +
+        FfiConverterSequenceString.allocationSize(value.supportingMetrics)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `settings.preferences` answers.
+ */
+export type FfiLinkPreferences = {
+  maps: FfiLinkMapPreferences;
+  summaryCard: FfiLinkSummaryCardPreferences;
+  notifications: FfiLinkNotificationPreferences;
+};
+
+/**
+ * Generated factory for {@link FfiLinkPreferences} record objects.
+ */
+export const FfiLinkPreferences = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLinkPreferences, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkPreferences>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkPreferences = (() => {
+  type TypeName = FfiLinkPreferences;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        maps: FfiConverterTypeFfiLinkMapPreferences.readFromCursor(c),
+        summaryCard:
+          FfiConverterTypeFfiLinkSummaryCardPreferences.readFromCursor(c),
+        notifications:
+          FfiConverterTypeFfiLinkNotificationPreferences.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiLinkMapPreferences.writeIntoCursor(value.maps, c);
+      FfiConverterTypeFfiLinkSummaryCardPreferences.writeIntoCursor(
+        value.summaryCard,
+        c,
+      );
+      FfiConverterTypeFfiLinkNotificationPreferences.writeIntoCursor(
+        value.notifications,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiLinkMapPreferences.allocationSize(value.maps) +
+        FfiConverterTypeFfiLinkSummaryCardPreferences.allocationSize(
+          value.summaryCard,
+        ) +
+        FfiConverterTypeFfiLinkNotificationPreferences.allocationSize(
+          value.notifications,
+        )
       );
     }
   }
@@ -59121,6 +59470,11 @@ const FfiConverterOptionalTypeFfiFocusState = new FfiConverterOptional(
   FfiConverterTypeFfiFocusState,
 );
 
+// FfiConverter for Array<FfiLinkSportMapPreference>
+const FfiConverterSequenceTypeFfiLinkSportMapPreference = new FfiConverterArray(
+  FfiConverterTypeFfiLinkSportMapPreference,
+);
+
 // FfiConverter for Array<FfiMapCategoryCount>
 const FfiConverterSequenceTypeFfiMapCategoryCount = new FfiConverterArray(
   FfiConverterTypeFfiMapCategoryCount,
@@ -62954,6 +63308,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkLiveEditAsk,
     FfiConverterTypeFfiLinkLoadsAsk,
     FfiConverterTypeFfiLinkMapAsk,
+    FfiConverterTypeFfiLinkMapPreferences,
     FfiConverterTypeFfiLinkMapScreen,
     FfiConverterTypeFfiLinkMergeAsk,
     FfiConverterTypeFfiLinkMergePreview,
@@ -62963,6 +63318,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkNearbyAsk,
     FfiConverterTypeFfiLinkNearbyPlaces,
     FfiConverterTypeFfiLinkNoAsk,
+    FfiConverterTypeFfiLinkNotificationPreferences,
     FfiConverterTypeFfiLinkPaceCurve,
     FfiConverterTypeFfiLinkPaceCurveAsk,
     FfiConverterTypeFfiLinkPerformanceAsk,
@@ -62971,6 +63327,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkPlannedEventsAsk,
     FfiConverterTypeFfiLinkPowerCurve,
     FfiConverterTypeFfiLinkPowerCurveAsk,
+    FfiConverterTypeFfiLinkPreferences,
     FfiConverterTypeFfiLinkPreviewRoute,
     FfiConverterTypeFfiLinkPreviewSection,
     FfiConverterTypeFfiLinkRecordingAnswer,
@@ -63008,6 +63365,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkSettingsAnswer,
     FfiConverterTypeFfiLinkSettingsAsk,
     FfiConverterTypeFfiLinkSparklinesAsk,
+    FfiConverterTypeFfiLinkSportMapPreference,
     FfiConverterTypeFfiLinkStreamsAsk,
     FfiConverterTypeFfiLinkStrengthAsk,
     FfiConverterTypeFfiLinkStrengthGroup,
@@ -63016,6 +63374,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkStrengthSummary,
     FfiConverterTypeFfiLinkStrictness,
     FfiConverterTypeFfiLinkSummaryAsk,
+    FfiConverterTypeFfiLinkSummaryCardPreferences,
     FfiConverterTypeFfiLinkThresholdAsk,
     FfiConverterTypeFfiLinkWellnessAsk,
     FfiConverterTypeFfiLinkWorkout,

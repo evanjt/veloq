@@ -14,7 +14,7 @@ import { Sparkline } from '../charts/Sparkline';
 import { compareAction } from '../compareAction';
 import { exerciseCompareHref, MAX_EXERCISES } from '../exerciseCompare';
 import { settledNow, wallSeconds } from '../fitness';
-import { strengthPeriodDays } from '../link';
+import { periodChanges, periodSlug, preset, rangeDays, readPeriod, type Period } from '../period';
 import { go, queryValue, replaceRoute, withQuery, write, type Route } from '../router';
 import type { Methods } from '../schema';
 import { Reading } from '../shell/StatePanes';
@@ -29,15 +29,7 @@ import {
   splitText,
   type ExerciseRow,
 } from '../strengthView';
-import {
-  Button,
-  Card,
-  CardHeader,
-  DataTable,
-  LinkButton,
-  SegmentedControl,
-  type Column,
-} from '../ui';
+import { Button, Card, CardHeader, DataTable, LinkButton, PeriodPicker, type Column } from '../ui';
 import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
@@ -57,13 +49,12 @@ export const dayOf = (wallSecondsValue: number) =>
 /** Sets, which may be a half where a secondary muscle counts half. */
 export const setCount = (sets: number) => String(Math.round(sets * 10) / 10);
 
-const STRENGTH_PERIODS = [
-  ['7d', 'connectPage.strength.period7d'],
-  ['1m', 'connectPage.strength.period1m'],
-  ['3m', 'connectPage.strength.period3m'],
-  ['6m', 'connectPage.strength.period6m'],
-  ['1y', 'connectPage.strength.period1y'],
-] as const;
+/** The period the strength page opens on when its address names none. */
+const STRENGTH_PERIOD: Period = preset('last7Days');
+
+/** The window the page's address holds. */
+const periodOf = (route: Route): Period =>
+  readPeriod((key) => queryValue(route, key)) ?? STRENGTH_PERIOD;
 
 /** The strength page's own address, keeping the period and the muscle but not the phone's old `type`. */
 const pageRoute = (route: Route): Route => ({
@@ -167,10 +158,7 @@ function StrengthPane({
   const labels = useTableLabels();
   const live = useLiveNow();
   const base = pageRoute(route);
-  const days = strengthPeriodDays(queryValue(route, 'period'));
-  const period =
-    STRENGTH_PERIODS.find(([key]) => strengthPeriodDays(key) === days)?.[0] ??
-    STRENGTH_PERIODS[0][0];
+  const period = periodOf(route);
   const names = (slug: string) => muscleName(slug, t);
   const symbol = screen?.weightSymbol ?? '';
   const volumes = screen?.summary.muscleVolumes ?? [];
@@ -363,13 +351,9 @@ function StrengthPane({
   return (
     <section id="strength">
       <div className="strength-toolbar">
-        <SegmentedControl
-          hideLabel
-          id="strength-periods"
-          label={t('connectPage.strength.period')}
+        <PeriodPicker
           value={period}
-          options={STRENGTH_PERIODS.map(([key, label]) => ({ value: key, label: t(label) }))}
-          onChange={(next) => go(withQuery(base, { period: next }))}
+          onChange={(next) => go(withQuery(base, periodChanges(next, STRENGTH_PERIOD)))}
         />
         <div className="strength-actions">
           <LinkButton
@@ -466,7 +450,7 @@ function StrengthPane({
           <DataTable
             label={t('connectPage.strength.exercises')}
             tableId="strength-exercises"
-            exportName={tableFileName('strength-exercises', period)}
+            exportName={tableFileName('strength-exercises', periodSlug(period))}
             labels={labels}
             filter={{
               id: 'strength-exercises-search',
@@ -500,7 +484,7 @@ function StrengthPane({
           <DataTable
             label={t('connectPage.strength.muscles')}
             tableId="strength-muscles"
-            exportName={tableFileName('strength-muscles', period)}
+            exportName={tableFileName('strength-muscles', periodSlug(period))}
             labels={labels}
             columns={muscleColumns}
             rows={muscleRows}
@@ -513,7 +497,7 @@ function StrengthPane({
           <DataTable
             label={t('connectPage.strength.weeks')}
             tableId="strength-weeks"
-            exportName={tableFileName('strength-weeks', period)}
+            exportName={tableFileName('strength-weeks', periodSlug(period))}
             labels={labels}
             columns={weekColumns}
             rows={weekRows}
@@ -542,9 +526,9 @@ function StrengthPane({
 }
 
 export function StrengthPage({ route }: PageProps) {
-  const days = strengthPeriodDays(queryValue(route, 'period'));
   const nowWallSeconds = useMemo(() => wallSeconds(settledNow()), []);
-  const read = useRead('strength.screen', { nowWallSeconds, periodDays: days });
+  const periodDays = rangeDays(periodOf(route), new Date());
+  const read = useRead('strength.screen', { nowWallSeconds, periodDays });
   const sex = useRead('settings.profile', { unused: null }).data?.sex;
   return (
     <>

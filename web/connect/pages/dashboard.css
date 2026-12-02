@@ -5,6 +5,8 @@
   gap: var(--space-md);
   flex-wrap: wrap;
   margin-top: var(--space-lg);
+  /* Every tab holds a toolbar of one height, so the panel below starts at the same place. */
+  min-height: var(--web-size-control);
 }
 
 #fitness-page .grid {

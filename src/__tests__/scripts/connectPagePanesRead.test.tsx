@@ -17,7 +17,11 @@ import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import type { Route } from '../../../web/connect/router';
 import { useRead } from '../../../web/connect/useRead';
 import { withKit } from '../__shared__/connectKit';
+import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
 import { fakePhone } from '../__shared__/connectPhone';
+
+beforeEach(installWindowStandIn);
+afterEach(removeWindowStandIn);
 
 // The dialog reads `document`, which this environment has none of; its props carry the confirm.
 jest.mock('../../../web/connect/ui/Dialog', () => ({

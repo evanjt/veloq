@@ -63,7 +63,7 @@ const track = (offset: number) => ({
 });
 
 const phone = fakePhone((method, params) => {
-  const id = (params as { id: string }).id;
+  const id = (params as { id?: string }).id ?? '';
   const at = Number(id.slice(1));
   switch (method) {
     case 'geo.track':
@@ -83,6 +83,18 @@ const phone = fakePhone((method, params) => {
           avgPower: null,
           trainingLoad: null,
         },
+      };
+    case 'feed.page':
+      return {
+        cards: ['a1', 'a2', 'a3', 'a7', 'a8'].map((id) => ({
+          id,
+          name: `Ride ${id}`,
+          sportType: 'Ride',
+        })),
+        previews: [],
+        matched: 5,
+        total: 5,
+        hasMore: false,
       };
     case 'activity.summary':
       return { movingTime: 1800 + at * 60, elapsedTime: 1900, averageSpeed: 5 + at, maxSpeed: 9 };
@@ -237,8 +249,38 @@ describe('the compare page', () => {
     expect(menu.length).toBeGreaterThan(0);
   });
 
+  it('adds a searched activity to the set, leaving out those already compared', async () => {
+    const replace = jest.spyOn(router, 'replaceRoute').mockImplementation(() => undefined);
+    const root = await mount('#/compare?ids=a1,a2,a3');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const adders = all(
+      root,
+      (node) =>
+        node.type === 'button' &&
+        typeof node.props.onClick === 'function' &&
+        node.props['data-add'] !== undefined
+    );
+    expect(adders.map((node) => node.props['data-add'])).toEqual(['a7', 'a8']);
+    await act(async () => adders[0]!.props.onClick());
+    const written = replace.mock.calls[0]?.[0];
+    expect(written && router.queryValue(written, 'ids')).toBe('a1,a2,a3,a7');
+    replace.mockRestore();
+  });
+
+  it('offers no search at the cap', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `a${i + 10}`).join(',');
+    const root = await mount(`#/compare?ids=${ids}`);
+    expect(
+      all(root, (node) => node.type === 'button' && node.props['data-add'] !== undefined)
+    ).toHaveLength(0);
+    expect(all(root, (node) => node.props.id === 'compare-add')).toHaveLength(0);
+  });
+
   it('asks nothing with fewer than two ids', async () => {
     await mount('#/compare?ids=a1');
-    expect(phone.calls).toHaveLength(0);
+    expect(phone.callsOf('geo.track')).toHaveLength(0);
+    expect(phone.callsOf('activity.streams')).toHaveLength(0);
   });
 });

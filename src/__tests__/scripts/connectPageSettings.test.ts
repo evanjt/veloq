@@ -126,9 +126,15 @@ describe('settings pane controls', () => {
   });
 
   vaultIt('shows a setting the phone has not set as unset, not as a made-up value', () => {
-    const [control] = paneControls('map-settings', read({ 'veloq-map-preferences': null }));
+    const [control] = paneControls('display-settings', read({ 'veloq-primary-sport': null }));
 
     expect(control.value).toBeNull();
+  });
+
+  vaultIt('draws no stored object as a text control', () => {
+    for (const screen of ['map-settings', 'summary-card-settings', 'notification-settings']) {
+      expect(paneControls(screen, read({}))).toEqual([]);
+    }
   });
 
   vaultIt('has no controls for a screen the page does not draw from settings', () => {

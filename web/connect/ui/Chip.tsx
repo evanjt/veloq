@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 export function Chip(props: {
   selected: boolean;
   onToggle: () => void;
-  /** A chip given a `count` takes a text label, which the count is read out after. */
+  /** A chip given a `count` reads its label then the count, as drawn: the name is the visible text. */
   children: ReactNode;
   disabled?: boolean;
   /** A class the page names for its own layout rules. */
@@ -28,9 +28,6 @@ export function Chip(props: {
       data-selected={props.selected || undefined}
       data-compact={props.compact || undefined}
       aria-pressed={props.selected}
-      {...(props.count === undefined || typeof props.children !== 'string'
-        ? {}
-        : { 'aria-label': `${props.children}, ${props.count}` })}
       disabled={props.disabled}
       onClick={props.onToggle}
     >
@@ -41,9 +38,10 @@ export function Chip(props: {
       ) : null}
       {props.children}
       {props.count === undefined ? null : (
-        <span data-kit="chip-count" aria-hidden="true">
-          {props.count}
-        </span>
+        <>
+          {' '}
+          <span data-kit="chip-count">{props.count}</span>
+        </>
       )}
     </button>
   );

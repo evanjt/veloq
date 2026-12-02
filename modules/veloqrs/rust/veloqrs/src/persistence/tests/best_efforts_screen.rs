@@ -8,7 +8,7 @@
 //! activities in the period are still owed rows. Nothing it returns is
 //! non-finite.
 
-use super::pooled::best_efforts_data;
+use super::pooled::{best_efforts_data, best_efforts_data_ending};
 use crate::FfiBestEffortKind::{Distance, Duration, HalfMarathon, Marathon, Mile};
 use crate::GpsPoint;
 use crate::metrics::vertical_power::CLIMB_WINDOWS_S;
@@ -1049,4 +1049,125 @@ fn an_unmeasured_ride_retyped_to_a_run_is_owed_to_the_run_family() {
     let data = read(&engine, SEASON);
     assert_eq!(climbing(&data, "Run").owed, 1);
     assert_eq!(climbing(&data, "Ride").owed, 0);
+}
+
+/// An intervals.icu ride whose streams hold a steady `watts` for `secs`
+/// seconds, starting at `start`.
+fn powered(engine: &PersistentEngine, id: &str, start: i64, watts: f64, secs: usize) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                     start_date, name, distance_meters, duration_secs)
+             VALUES (?1, 'Ride', 0, 0, 0, 0, ?2, ?1, 0, 0)",
+            rusqlite::params![id, start],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type)
+             VALUES (?1, ?1, ?2, 0, 0, 0, 0, 'Ride')",
+            rusqlite::params![id, start],
+        )
+        .unwrap();
+    let stream = |kind: &str, data: Vec<f64>| crate::net::types::StreamDto {
+        kind: kind.into(),
+        data: data.into_iter().map(Some).collect(),
+        data2: None,
+    };
+    engine
+        .store_trackless_streams(
+            id,
+            &[
+                stream("time", (0..secs).map(|t| t as f64).collect()),
+                stream("watts", vec![watts; secs]),
+            ],
+        )
+        .unwrap();
+}
+
+fn twenty_minutes(data: &FfiBestEffortsData) -> (Option<f64>, Option<String>) {
+    let effort = sport(data, "Ride")
+        .efforts
+        .iter()
+        .find(|e| e.checkpoint == 1200.0)
+        .unwrap();
+    (effort.value, effort.activity_id.clone())
+}
+
+#[test]
+fn a_period_that_closed_earlier_reads_the_rides_inside_it_and_not_the_stored_curve() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", 30, false, RIDE_POWER)
+        .unwrap();
+    let end = NOW - 100 * DAY;
+    powered(&engine, "i-inside", end - 10 * DAY, 280.0, 1300);
+    powered(&engine, "i-after", end + DAY, 700.0, 1300);
+
+    let past = best_efforts_data_ending(&engine.db, 30, Some(end), clock_at(NOW)).unwrap();
+
+    assert!(sport(&past, "Ride").fetched);
+    assert_eq!(
+        twenty_minutes(&past),
+        (Some(280.0), Some("i-inside".to_string()))
+    );
+    let today = best_efforts_data_ending(&engine.db, 30, None, clock_at(NOW)).unwrap();
+    assert_eq!(
+        twenty_minutes(&today),
+        (Some(260.0), Some("p5".to_string()))
+    );
+}
+
+#[test]
+fn a_period_ending_today_is_the_stored_curve() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", 30, false, RIDE_POWER)
+        .unwrap();
+    powered(&engine, "i-recent", NOW - 2 * DAY, 700.0, 1300);
+
+    let data = best_efforts_data_ending(&engine.db, 30, Some(NOW + 3600), clock_at(NOW)).unwrap();
+
+    assert_eq!(twenty_minutes(&data), (Some(260.0), Some("p5".to_string())));
+}
+
+#[test]
+fn a_past_period_with_no_ride_in_it_has_nothing_to_fetch() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", 30, false, RIDE_POWER)
+        .unwrap();
+
+    let data =
+        best_efforts_data_ending(&engine.db, 30, Some(NOW - 100 * DAY), clock_at(NOW)).unwrap();
+
+    for name in ["Ride", "Run", "Swim"] {
+        let one = sport(&data, name);
+        assert!(one.fetched, "{name}: a fetch cannot fill a past window");
+        assert!(one.efforts.iter().all(|e| e.value.is_none()), "{name}");
+    }
+}
+
+#[test]
+fn climbing_in_a_past_period_is_the_climbs_inside_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let end = NOW - 100 * DAY;
+    climbed_at(&mut engine, "inside", "Run", 10.0, end - 5 * DAY);
+    climbed_at(&mut engine, "after", "Run", 60.0, end + 5 * DAY);
+    climbed_at(&mut engine, "before", "Run", 80.0, end - 90 * DAY);
+
+    let past = best_efforts_data_ending(&engine.db, 30, Some(end), clock_at(NOW)).unwrap();
+
+    assert_eq!(
+        fifteen_seconds(climbing(&past, "Run")).1.as_deref(),
+        Some("inside")
+    );
+    assert_eq!(climbing(&past, "Run").owed, 0);
 }

@@ -91,7 +91,7 @@ describe('the exercise compare page', () => {
       .callsOf('strength.exercise')
       .map((call) => (call.params as { exerciseCategory: number }).exerciseCategory);
     expect(asked.sort()).toEqual([3, 7]);
-    expect(phone.calls).toHaveLength(2);
+    expect(phone.callsOf('strength.exercise')).toHaveLength(2);
   });
 
   it('asks nothing with fewer than two exercises', async () => {

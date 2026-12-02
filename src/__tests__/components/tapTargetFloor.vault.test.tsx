@@ -11,7 +11,6 @@ import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 
 import { i18n, initialiseI18n } from '@/i18n';
-import { HeroNameRow } from '@/shared/ui/DetailHero';
 import { FeedFilterChips } from '@/features/activity/components/FeedFilterChips';
 import { SectionsListFiltersBar } from '@/features/routes/components/SectionsListFiltersBar';
 import { SheetHeader } from '@/shared/ui/SheetHeader';
@@ -39,14 +38,21 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: jest.fn(() => null),
 }));
-jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: undefined }) }));
+jest.mock('@/shared/app/useAthlete', () => ({
+  useAthlete: () => ({ data: undefined }),
+}));
 jest.mock('@/shared/app/useCacheDays', () => ({ useCacheDays: () => 30 }));
 jest.mock('@/features/routes/components/DataRangeFooter', () => ({
   DataRangeFooter: () => null,
 }));
-jest.mock('@/features/routes/components/RouteRow', () => ({ RouteRow: () => null }));
+jest.mock('@/features/routes/components/RouteRow', () => ({
+  RouteRow: () => null,
+}));
 jest.mock('@/features/routes/lib/batchGroupToRouteGroup', () => ({
-  batchGroupToRouteGroup: (group: { groupId: string }) => ({ id: group.groupId, name: '' }),
+  batchGroupToRouteGroup: (group: { groupId: string }) => ({
+    id: group.groupId,
+    name: '',
+  }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -63,7 +69,9 @@ function slopOn(slop: Slop, side: 'top' | 'bottom' | 'left' | 'right'): number {
 function reach(node: { props: { style?: unknown; hitSlop?: Slop } }) {
   const resolved =
     typeof node.props.style === 'function'
-      ? (node.props.style as (state: { pressed: boolean }) => unknown)({ pressed: false })
+      ? (node.props.style as (state: { pressed: boolean }) => unknown)({
+          pressed: false,
+        })
       : node.props.style;
   const style = StyleSheet.flatten(resolved as never) as Record<string, number | undefined>;
   const { hitSlop } = node.props;
@@ -82,34 +90,6 @@ function reach(node: { props: { style?: unknown; hitSlop?: Slop } }) {
 describe('tap-target floor', () => {
   beforeAll(async () => {
     await initialiseI18n('en-AU');
-  });
-
-  it('holds the rename save and cancel controls to the minimum', async () => {
-    await render(
-      <HeroNameRow
-        name="Lake loop"
-        editable={{
-          isEditing: true,
-          editName: 'Lake loop',
-          inputRef: { current: null },
-          label: 'Name',
-          testIDPrefix: 'route',
-          onStartEdit: jest.fn(),
-          onSave: jest.fn(),
-          onCancel: jest.fn(),
-          onChange: jest.fn(),
-        }}
-      />
-    );
-
-    for (const control of [
-      screen.getByTestId('route-rename-save'),
-      screen.getByLabelText('Cancel'),
-    ]) {
-      const { width, height } = reach(control);
-      expect(width).toBeGreaterThanOrEqual(layout.minTapTarget);
-      expect(height).toBeGreaterThanOrEqual(layout.minTapTarget);
-    }
   });
 
   it('holds the sheet title row Cancel and confirm to the minimum', async () => {
@@ -133,7 +113,11 @@ describe('tap-target floor', () => {
   });
 
   it('holds the track notice dismiss to the minimum height', async () => {
-    useTrackFetchNotice.setState({ failedIds: [], failedCount: 2, dismissed: false });
+    useTrackFetchNotice.setState({
+      failedIds: [],
+      failedCount: 2,
+      dismissed: false,
+    });
     await render(<TrackFetchNotice />);
 
     expect(reach(screen.getByTestId('track-fetch-notice-dismiss')).height).toBeGreaterThanOrEqual(
@@ -156,7 +140,12 @@ describe('tap-target floor', () => {
         onSortChange={jest.fn()}
         sortChips={[{ key: 'name', label: 'Name' }]}
         customCount={1}
-        hiddenFilters={{ custom: false, auto: false, disabled: false, unaccepted: false }}
+        hiddenFilters={{
+          custom: false,
+          auto: false,
+          disabled: false,
+          unaccepted: false,
+        }}
         onFilterPress={jest.fn()}
         trueDisabledCount={1}
         unacceptedAutoCount={1}
@@ -279,7 +268,12 @@ describe('tap-target floor', () => {
         heroLabel="Fitness"
         showSparkline={false}
         supportingMetrics={[
-          { id: 'form', label: 'Form', value: '-3', navigationTarget: '/fitness' },
+          {
+            id: 'form',
+            label: 'Form',
+            value: '-3',
+            navigationTarget: '/fitness',
+          },
         ]}
       />
     );

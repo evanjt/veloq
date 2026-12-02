@@ -26,6 +26,8 @@ import {
   selectionRef,
   toggleFamily,
   monthMarks,
+  monthLabel,
+  dayLabel,
   timelineDay,
   timelineIndex,
   within,
@@ -143,7 +145,7 @@ describe('the map in the hash', () => {
 
   it('round-trips layers, band, range, sports, search, selection, viewport, colour, base, terrain and timeline', () => {
     const state = {
-      range: 'thisYear' as const,
+      range: { kind: 'preset' as const, id: 'thisYear' as const } as const,
       sports: ['Ride', 'Trail Run'],
       band: 'medium' as const,
       layers: ['heatmap', 'sections'] as const,
@@ -289,6 +291,41 @@ describe('the timeline', () => {
       { month: '2026-05', position: 0, active: true },
     ]);
     expect(monthMarks(0, 0, [])).toEqual([]);
+  });
+});
+
+describe('the map period in the hash', () => {
+  it('writes a custom range as from and to, and reads it back', () => {
+    const state = {
+      ...DEFAULT_MAP,
+      range: { kind: 'custom' as const, from: '2026-03-01', to: '2026-03-31' },
+    };
+    expect(mapHash(state)).toBe('#/map?from=2026-03-01&to=2026-03-31');
+    expect(readMapQuery(parse(mapHash(state))).range).toEqual(state.range);
+  });
+
+  it('reads any shared preset, not only the three the map once offered', () => {
+    expect(readMapQuery(parse('#/map?range=last30Days')).range).toEqual({
+      kind: 'preset',
+      id: 'last30Days',
+    });
+  });
+});
+
+describe('the timeline labels', () => {
+  it('names each month in the locale, and the year on January', () => {
+    expect(monthLabel('2026-02', 'en-GB', false)).toBe('Feb');
+    expect(monthLabel('2026-01', 'en-GB', false)).toBe('Jan 2026');
+    expect(monthLabel('2026-02', 'fr-FR', false)).not.toBe(monthLabel('2026-02', 'en-GB', false));
+  });
+
+  it('names only January when the months are too many to name', () => {
+    expect(monthLabel('2026-02', 'en-GB', true)).toBe('');
+    expect(monthLabel('2026-01', 'en-GB', true)).toBe('Jan 2026');
+  });
+
+  it('writes a day in the locale', () => {
+    expect(dayLabel('2026-03-01', 'en-GB')).toBe('1 Mar 2026');
   });
 });
 

@@ -8,6 +8,7 @@
  * floats with a gap where the lap does not cover.
  */
 
+import { preset } from '../../../web/connect/period';
 import {
   askOf,
   binsOf,
@@ -62,15 +63,17 @@ const PERFORMANCE = {
 } as never;
 
 describe('the performance ask', () => {
-  it('names the range in days and the sport, and leaves the sport to the engine when none is chosen', () => {
-    expect(askOf('s1', '90d', 'Ride')).toEqual({
+  const today = new Date(2026, 10, 12, 15, 30);
+
+  it('names the period in days back from today and the sport, and leaves the sport to the engine when none is chosen', () => {
+    expect(askOf('s1', preset('last90Days'), 'Ride', today)).toEqual({
       id: 's1',
       timeRangeDays: 90,
       sportFilter: 'Ride',
       highlightActivityId: null,
     });
-    expect(askOf('s1', 'all', null).timeRangeDays).toBeGreaterThan(20 * 365);
-    expect(askOf('s1', '1y', null).sportFilter).toBeNull();
+    expect(askOf('s1', preset('allTime'), null, today).timeRangeDays).toBeGreaterThan(20 * 365);
+    expect(askOf('s1', preset('last12Months'), null, today).sportFilter).toBeNull();
   });
 });
 

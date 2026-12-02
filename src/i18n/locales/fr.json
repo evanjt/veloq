@@ -3639,7 +3639,8 @@
       "sectionsShown": "Sections affichées",
       "excluded": "Activité exclue",
       "included": "Activité de nouveau incluse",
-      "renamed": "Nom modifié"
+      "renamed": "Nom modifié",
+      "reference": "Référence modifiée"
     },
     "title": "Veloq Connect",
     "language": "Langue",
@@ -3747,13 +3748,15 @@
       "moreFilters": "Plus de filtres",
       "summary": "Résumé",
       "fitnessTrend": "Forme sur les 30 derniers jours",
-      "range": "Période",
       "sortNote_one": "Trié sur l'{{count}} activité chargée jusqu'ici ; d'autres se chargent en faisant défiler.",
       "sortNote_other": "Trié sur les {{count}} activités chargées jusqu'ici ; d'autres se chargent en faisant défiler.",
       "all": "Toutes",
       "open": "Ouvrir l'activité",
       "detailLabel": "Détail de l'activité",
-      "clearSearch": "Effacer la recherche"
+      "clearSearch": "Effacer la recherche",
+      "transferMenu": "Import et export",
+      "importFiles": "Importer des fichiers",
+      "exportWhole": "Exporter toute la bibliothèque"
     },
     "families": {
       "ride": "Cyclisme",
@@ -3916,13 +3919,14 @@
       "axis": "Axe horizontal",
       "legend": "Courbes et zones du graphique",
       "reset": "Réinitialiser le zoom",
+      "zoomIn": "Zoom avant",
+      "zoomOut": "Zoom arrière",
+      "hint": "Faites glisser pour zoomer, double-cliquez pour réinitialiser",
       "pace": "Allure"
     },
     "fitness": {
-      "range": "Période",
       "days_one": "{{count}} jour",
       "days_other": "{{count}} jours",
-      "allTime": "Tout le temps",
       "period": "Période",
       "bestEfforts": "Meilleurs efforts",
       "thresholds": "Seuils",
@@ -3998,12 +4002,6 @@
     },
     "strength": {
       "heading": "Force",
-      "period": "Période",
-      "period7d": "7 jours",
-      "period1m": "30 jours",
-      "period3m": "3 mois",
-      "period6m": "6 mois",
-      "period1y": "1 an",
       "owed_one": "{{count}} activité de force n'a pas encore de séries sur ton téléphone.",
       "owed_other": "{{count}} activités de force n'ont pas encore de séries sur ton téléphone.",
       "muscles": "Muscles",
@@ -4106,7 +4104,8 @@
         "storage": "Stockage",
         "profile": "Profil",
         "thresholds": "Seuils et zones",
-        "garmin": "Connecteur Garmin"
+        "garmin": "Connecteur Garmin",
+        "importExport": "Import et export"
       },
       "garmin": {
         "intro": "Récupérez votre clé personnelle dans Garmin Connect, collez-la ici, et votre téléphone la vérifie auprès de Garmin puis la conserve dans son trousseau. La clé ne reste pas sur cette page.",
@@ -4128,7 +4127,10 @@
           "noActivityAccess": "Garmin a accepté la clé mais ne lui permet pas de lire les activités, elle n'a donc pas été conservée.",
           "notKept": "Le téléphone n'a pas pu conserver la clé dans son trousseau.",
           "refused": "Non autorisé sur le téléphone, rien n'a donc été conservé."
-        }
+        },
+        "disconnectTitle": "Déconnecter Garmin ?",
+        "disconnectBody": "La clé Garmin est supprimée du téléphone. Pour vous reconnecter, collez une nouvelle clé.",
+        "disconnectConfirm": "Déconnecter"
       },
       "phoneOnly": {
         "sensors": {
@@ -4159,12 +4161,9 @@
         "units": "Unités",
         "primarySport": "Sport principal",
         "wellnessSmoothing": "Lissage du bien-être",
-        "map": "Carte",
         "routes": "Itinéraires",
-        "notifications": "Notifications",
         "recording": "Enregistrement",
         "experimental": "Fonctionnalités expérimentales",
-        "summaryCard": "Carte récapitulative",
         "singleKeys": "Raccourcis à une touche"
       },
       "options": {
@@ -4235,7 +4234,8 @@
           "name": "Zone {{n}}",
           "note": "Un sport dont les réglages intervals.icu ne listent aucune zone affiche les limites par défaut."
         }
-      }
+      },
+      "saveLibraryLink": "Enregistrer la bibliothèque sur cet ordinateur"
     },
     "compare": {
       "heading_one": "Comparaison de {{count}} activité",
@@ -4268,7 +4268,11 @@
       "needTwoExercises": "Choisissez deux exercices ou plus à comparer.",
       "remove": "Retirer {{name}} de la comparaison",
       "export": "Exporter",
-      "droppedItems": "{{max}} au maximum. Non retenus : {{names}}."
+      "droppedItems": "{{max}} au maximum. Non retenus : {{names}}.",
+      "add": "Ajouter une activité",
+      "addSection": "Ajouter une section",
+      "addExercise": "Ajouter un exercice",
+      "openFull": "Ouvrir la comparaison complète"
     },
     "filter": {
       "activities": "Filtrer les activités",
@@ -4416,11 +4420,6 @@
       "allTime": "Toute la période",
       "span": "{{from}} au {{to}}"
     },
-    "ranges": {
-      "last90Days": "90 derniers jours",
-      "thisYear": "Cette année",
-      "lastYear": "Année dernière"
-    },
     "insights": {
       "waiting": "Lecture de vos analyses depuis le téléphone.",
       "failed": "Les analyses n'ont pas pu être créées à partir des données du téléphone.",
@@ -4460,12 +4459,12 @@
       "failed": "Échec de l'import",
       "stored": "Enregistrées",
       "alreadyStored": "Déjà dans la bibliothèque",
-      "failedCount": "Échecs"
+      "failedCount": "Échecs",
+      "refusedType": "Seuls les fichiers .zip, .fit et .fit.gz peuvent être importés."
     },
     "export": {
       "title": "Exporter la bibliothèque",
       "note": "Enregistrez toutes les activités de la bibliothèque dans un seul fichier ZIP. Gardez le téléphone ouvert et au premier plan pendant l'écriture et l'envoi. Les tracés ne sont pas tronqués et le fichier contient l'emplacement de votre domicile : partagez-le avec précaution.",
-      "since": "Activités depuis",
       "originals": "Inclure les fichiers originaux",
       "start": "Tout exporter",
       "building": "Le téléphone écrit l'archive : {{done}} activités sur {{rides}}",
@@ -4517,14 +4516,11 @@
         "exercise": "Exercices",
         "workout": "Entraînements",
         "recording": "Enregistrements"
-      }
+      },
+      "exportLibrary": "Exporter la bibliothèque"
     },
     "sections": {
-      "acceptAll": "Tout accepter",
-      "acceptAllTitle": "Accepter toutes les sections détectées ?",
-      "acceptAllBody_one": "Sections détectées à accepter : {{count}}. Chacune est conservée telle quelle.",
       "acceptAllBody_many": "Sections détectées à accepter : {{count}}. Chacune est conservée telle quelle.",
-      "acceptAllBody_other": "Sections détectées à accepter : {{count}}. Chacune est conservée telle quelle.",
       "acceptAllCount_one": "Tout accepter ({{count}} à vérifier)",
       "acceptAllCount_many": "Tout accepter ({{count}} à vérifier)",
       "acceptAllCount_other": "Tout accepter ({{count}} à vérifier)",
@@ -4570,7 +4566,6 @@
       "left": "Gauche",
       "counted": "Affichée dans la liste",
       "settings": "Réglages",
-      "referenceChangeBody": "Les activités sont comparées à la référence.",
       "referenceConfirm": "Changer de référence",
       "liftChanged": "Indicateur de terrain de lift modifié",
       "liftGround": "Terrain de lift",
@@ -4594,7 +4589,6 @@
       "overTime": "Dans le temps",
       "overlap": "Chevauchement",
       "power": "Puissance",
-      "range": "Plage",
       "range_90d": "90 jours",
       "range_1y": "1 an",
       "range_all": "Tout",
@@ -4664,7 +4658,8 @@
       "mergeLaps_other": "Tours mesurés sur la ligne conservée : {{count}}.",
       "actions": "Actions de la portion",
       "hidden": "Portion masquée",
-      "deleted": "Portion supprimée définitivement"
+      "retire": "Retirer",
+      "retiredToast": "{{name}} retirée"
     },
     "workouts": {
       "open": "Créer un entraînement",
@@ -4709,7 +4704,7 @@
       "equipment": "Matériel",
       "daysAgo": "il y a {{days}} j",
       "confirmDelete": "Supprimer {{name}} ?",
-      "confirmDeleteBody": "L'entraînement est retiré de votre téléphone. Les séances déjà faites conservent leurs séries.",
+      "confirmDeleteBody": "L'entraînement est retiré de votre téléphone. Les séances déjà faites conservent leurs séries.Annuler n'est proposé que tant que la notification est ouverte.",
       "colLastDone": "Dernière fois",
       "cancel": "Annuler"
     },

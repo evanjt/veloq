@@ -20,6 +20,7 @@ import {
   sectionStreamsState,
 } from '../components/section';
 import { attemptBasis } from '../lib/attemptBasis';
+import { openRenameSheet } from '../lib/renameSheet';
 import { useRouteDetailData } from '../hooks/useRouteDetailData';
 import { useRouteDetailPerformance } from '../hooks/useSectionDetailData';
 import {
@@ -176,17 +177,16 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
     t
   );
 
-  const {
-    isEditing,
-    editName,
-    handleChangeName,
-    nameError,
-    customName,
-    nameInputRef,
-    handleStartEditing,
-    handleSaveName,
-    handleCancelEdit,
-  } = useRouteRenaming(id, engineGroup?.customName, t);
+  const { customName, saveName } = useRouteRenaming(id, engineGroup?.customName, t);
+  const startRename = useCallback(
+    () =>
+      void openRenameSheet({
+        label: t('routes.routeNamePlaceholder'),
+        initial: customName || engineGroup?.customName || '',
+        save: saveName,
+      }),
+    [customName, engineGroup?.customName, saveName, t]
+  );
 
   // The representative's length and climbing describe the line on the map,
   // so the sport chip and the range do not move them.
@@ -291,18 +291,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
               name: getActivityIcon(displayType),
               color: activityColor,
             }}
-            editable={{
-              isEditing,
-              editName,
-              error: nameError,
-              inputRef: nameInputRef,
-              label: t('routes.routeNamePlaceholder'),
-              testIDPrefix: 'route',
-              onStartEdit: handleStartEditing,
-              onSave: handleSaveName,
-              onCancel: handleCancelEdit,
-              onChange: handleChangeName,
-            }}
+            editable={{ testIDPrefix: 'route', onStartEdit: startRename }}
           />
           {dateLine ? (
             <FitText

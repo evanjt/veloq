@@ -60,7 +60,7 @@ const strengthProps = (hash: string) =>
 describe('the address', () => {
   it('names the strength page under the insights tab, with its period in the query', () => {
     expect(parse('#/strength').screen).toBe('strength');
-    expect(parse('#/strength?period=3m').query).toEqual([['period', '3m']]);
+    expect(parse('#/strength?range=last90Days').query).toEqual([['range', 'last90Days']]);
     expect(tabOf(parse('#/strength'))).toBe('insights');
     expect(pageFor(parse('#/strength')).key).toBe('strength');
     expect(parse('#/strength/7').screen).toBe('activities');
@@ -125,7 +125,7 @@ describe('the strength page', () => {
     const phone = demoPhone();
     let root!: ReactTestRenderer;
     await act(async () => {
-      root = create(phone.wrap(<StrengthPage {...strengthProps('#/strength?period=3m')} />));
+      root = create(phone.wrap(<StrengthPage {...strengthProps('#/strength?range=last90Days')} />));
     });
     await settle();
     const rows = root.root.findAll(
@@ -210,7 +210,9 @@ describe('a muscle over the period', () => {
     await act(async () => {
       root = create(
         phone.wrap(
-          <StrengthPage {...strengthProps(`#/strength?period=3m&muscle=${group.muscleSlug}`)} />
+          <StrengthPage
+            {...strengthProps(`#/strength?range=last90Days&muscle=${group.muscleSlug}`)}
+          />
         )
       );
     });
@@ -237,7 +239,9 @@ describe('a muscle over the period', () => {
     await act(async () => {
       root = create(
         phone.wrap(
-          <StrengthPage {...strengthProps(`#/strength?period=3m&q=${encodeURIComponent(name)}`)} />
+          <StrengthPage
+            {...strengthProps(`#/strength?range=last90Days&q=${encodeURIComponent(name)}`)}
+          />
         )
       );
     });
@@ -336,7 +340,7 @@ describe('saving the exercise table', () => {
     const phone = demoPhone();
     let root!: ReactTestRenderer;
     await act(async () => {
-      root = create(phone.wrap(<StrengthPage {...strengthProps('#/strength?period=3m')} />));
+      root = create(phone.wrap(<StrengthPage {...strengthProps('#/strength?range=last90Days')} />));
     });
     await settle();
     const shown = root.root
@@ -359,7 +363,7 @@ describe('saving the exercise table', () => {
 
     expect(saveText).toHaveBeenCalledTimes(1);
     const [name, mime, text] = jest.mocked(saveText).mock.calls[0]!;
-    expect(name).toBe('strength-exercises-3m.csv');
+    expect(name).toBe('strength-exercises-last90days.csv');
     expect(mime).toBe('text/csv');
     expect(parseCsv(text)).toEqual([
       [

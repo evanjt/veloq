@@ -40,6 +40,7 @@ function fixture(provisionBody: string): string {
   roots.push(root);
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
+  cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
   write(root, 'scripts/provision-job-tree.sh', `#!/bin/sh\n${provisionBody}\n`);
   chmodSync(join(root, 'scripts/provision-job-tree.sh'), 0o755);
   write(root, 'src/feature.ts', 'export const feature = 1;\n');

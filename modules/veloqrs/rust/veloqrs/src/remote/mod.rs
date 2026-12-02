@@ -10,6 +10,7 @@ pub mod import;
 pub mod pairing;
 pub mod peer;
 pub mod phone_ask;
+pub mod preferences;
 pub mod protocol;
 pub mod service;
 pub mod stun;

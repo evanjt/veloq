@@ -4,6 +4,8 @@
 
 import { useTranslation } from 'react-i18next';
 
+import { CompareAdd } from '../CompareAdd';
+import { feedPageAsk } from '../link';
 import { CompareFigures, useCompareReads } from '../CompareFigures';
 import { CompareExport, CompareLegend } from '../CompareLegend';
 import {
@@ -14,7 +16,9 @@ import {
   readCompareView,
   type CompareView,
   readElapsed,
+  MAX_COMPARED,
   readIds,
+  withAdded,
   withoutCompared,
   writeIds,
   type Pass,
@@ -22,7 +26,7 @@ import {
 import { clock } from '../format';
 import { CompareMap } from '../map/CompareMap';
 import { queryValue, replaceRoute, withQuery, write } from '../router';
-import { useQueries } from '../useRead';
+import { useQueries, useRead } from '../useRead';
 import { useState } from 'react';
 import { ReadNotice } from '../shell/StatePanes';
 import { Card, CardHeader, EmptyState } from '../ui';
@@ -69,12 +73,25 @@ function ActivityComparePage({ route }: PageProps) {
       : null;
     replaceRoute(withQuery(route, { ids: writeIds(next.ids), elapsed: times }));
   };
+  const [needle, setNeedle] = useState('');
+  const matches = useRead('feed.page', feedPageAsk({ families: [], needle: needle.trim() }, 0));
+  const add = (id: string) =>
+    replaceRoute(withQuery(route, { ids: writeIds(withAdded(wanted, id, MAX_COMPARED)) }));
   const nameOf = (id: string) => reads.cards.find((card) => card.id === id)?.name ?? id;
 
   if (set.length < 2) {
     return (
       <section id="compare-page">
         <EmptyState title={t('connectPage.compare.needTwo')} />
+        <CompareAdd
+          label={t('connectPage.compare.add')}
+          needle={needle}
+          onNeedle={setNeedle}
+          candidates={(matches.data?.cards ?? []).map((card) => ({ id: card.id, name: card.name }))}
+          taken={wanted}
+          max={MAX_COMPARED}
+          onAdd={add}
+        />
       </section>
     );
   }
@@ -102,13 +119,24 @@ function ActivityComparePage({ route }: PageProps) {
         kind="activity"
         rows={set.map((entry) => ({ id: entry.id, label: nameOf(entry.id) }))}
       />
-      {reads.error ? <ReadNotice
+      <CompareAdd
+        label={t('connectPage.compare.add')}
+        needle={needle}
+        onNeedle={setNeedle}
+        candidates={(matches.data?.cards ?? []).map((card) => ({ id: card.id, name: card.name }))}
+        taken={wanted}
+        max={MAX_COMPARED}
+        onAdd={add}
+      />
+      {reads.error ? (
+        <ReadNotice
           error={reads.error}
           subject={t('connectPage.compare.title')}
           onRetry={reads.retry}
-        /> : null}
+        />
+      ) : null}
       <div id="compare-grid">
-        <Card label={t('connectPage.compare.map')}>
+        <Card>
           <CardHeader title={t('connectPage.compare.map')} />
           <div id="compare-map">
             <CompareMap

@@ -55,8 +55,10 @@ pub const BUSY: &str = "busy";
 pub const BAD_ID: &str = "bad id";
 
 /// The settings a linked browser may read, by key: the preferences the
-/// settings screens show. A key not listed here is refused by name and its
-/// value is never read, so the credential, the account and the engine's own
+/// settings screens show. The map, summary card and notification objects are
+/// not here: `settings.preferences` answers them as named fields, so the
+/// stored JSON and the phone's own flags never cross the link. A key not
+/// listed here is refused by name and its value is never read, so the credential, the account and the engine's own
 /// bookkeeping keys can never cross the link.
 pub const SETTING_KEYS: &[&str] = &[
     "veloq-theme-preference",
@@ -65,16 +67,13 @@ pub const SETTING_KEYS: &[&str] = &[
     "veloq-resolved-unit-system",
     "veloq-primary-sport",
     "veloq-wellness-smoothing",
-    "veloq-map-preferences",
     "veloq-route-settings",
     "veloq-map-routes-visible",
     "veloq-map-heatmap-visible",
     "veloq-map-activities-visible",
     "veloq-heatmap-enabled",
-    "veloq-notification-preferences",
     "veloq-recording-preferences",
     "veloq-experimental",
-    "dashboard_summary_card",
 ];
 
 /// A setting a linked browser may write: the one key, and every value the
@@ -1955,17 +1954,24 @@ pub struct FfiLinkZonesAsk {
 }
 
 /// What `fitness.powerCurve` is asked: a sport and a window in days, where 0
-/// is all time.
+/// is all time, ending at `end_ts` or today. A window that ended before today
+/// is worked out from the rides in it, since a stored curve ends today.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkPowerCurveAsk {
     pub sport: String,
     /// Unit: day.
     pub days: f64,
+    /// The last second of the window, in the wall-clock epoch seconds
+    /// activities are dated in; absent is today.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub end_ts: Option<f64>,
 }
 
-/// What `fitness.paceCurve` is asked: a sport, a window in days and whether the
-/// pace is grade adjusted.
+/// What `fitness.paceCurve` is asked: a sport, a window in days ending at
+/// `end_ts` or today, and whether the pace is grade adjusted. A window that
+/// ended before today has no grade adjusted curve.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkPaceCurveAsk {
@@ -1974,6 +1980,11 @@ pub struct FfiLinkPaceCurveAsk {
     pub days: f64,
     #[serde(default)]
     pub gap: bool,
+    /// The last second of the window, in the wall-clock epoch seconds
+    /// activities are dated in; absent is today.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub end_ts: Option<f64>,
 }
 
 /// What `fitness.powerCurve` answers: the stored curve, or none when it was
@@ -1992,12 +2003,18 @@ pub struct FfiLinkPaceCurve {
     pub curve: Option<crate::persistence::curves::FfiPaceCurve>,
 }
 
-/// What `fitness.bestEfforts` is asked: a window in days, where 0 is all time.
+/// What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,
+/// ending at `end_ts` or today.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkBestEffortsAsk {
     /// Unit: day.
     pub days: f64,
+    /// The last second of the window, in the wall-clock epoch seconds
+    /// activities are dated in; absent is today.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub end_ts: Option<f64>,
 }
 
 /// How a method is answered: a read from a pooled connection, or a write
@@ -2591,6 +2608,13 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkNoAsk",
         result: "AthleteProfile",
         run: Run::Read(settings_profile),
+    },
+    Method {
+        name: "settings.preferences",
+        doc: "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkPreferences",
+        run: Run::Read(settings_preferences),
     },
     Method {
         name: "settings.thresholds",
@@ -4231,29 +4255,54 @@ fn fitness_zones(conn: &Connection, ask: Value) -> Result<Value, String> {
     to_result(&zones)
 }
 
+/// The wall-clock second a curve window ends at, when the ask names one.
+fn window_end(end_ts: Option<f64>) -> Result<Option<i64>, String> {
+    match end_ts {
+        None => Ok(None),
+        Some(end) if end.is_finite() => Ok(Some(crate::ffi_types::int_from_wire(end))),
+        Some(_) => Err(bad("endTs is not a number")),
+    }
+}
+
 fn fitness_power_curve(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkPowerCurveAsk = params(ask)?;
     let days = day_window(ask.days)?;
-    let (_, curve) = crate::persistence::curves::pooled::power_curve(conn, &ask.sport, days)
-        .map_err(|error| error.to_string())?;
+    let end = window_end(ask.end_ts)?;
+    let (_, curve) = crate::persistence::curves::pooled::power_curve_ending(
+        conn,
+        &ask.sport,
+        days,
+        end,
+        crate::widget_snapshot::Clock::now(),
+    )
+    .map_err(|error| error.to_string())?;
     to_result(&FfiLinkPowerCurve { curve })
 }
 
 fn fitness_pace_curve(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkPaceCurveAsk = params(ask)?;
     let days = day_window(ask.days)?;
-    let (_, curve) =
-        crate::persistence::curves::pooled::pace_curve(conn, &ask.sport, days, ask.gap)
-            .map_err(|error| error.to_string())?;
+    let end = window_end(ask.end_ts)?;
+    let (_, curve) = crate::persistence::curves::pooled::pace_curve_ending(
+        conn,
+        &ask.sport,
+        days,
+        ask.gap,
+        end,
+        crate::widget_snapshot::Clock::now(),
+    )
+    .map_err(|error| error.to_string())?;
     to_result(&FfiLinkPaceCurve { curve })
 }
 
 fn fitness_best_efforts(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkBestEffortsAsk = params(ask)?;
     let days = day_window(ask.days)?;
-    let data = crate::persistence::screens::pooled::best_efforts_data(
+    let end = window_end(ask.end_ts)?;
+    let data = crate::persistence::screens::pooled::best_efforts_data_ending(
         conn,
         days,
+        end,
         crate::widget_snapshot::Clock::now(),
     )
     .map_err(|error| error.to_string())?;
@@ -4777,6 +4826,21 @@ fn settings_get(conn: &Connection, ask: Value) -> Result<Value, String> {
         answer.values.push(FfiLinkSettingValue { key, value });
     }
     to_result(&answer)
+}
+
+fn settings_preferences(conn: &Connection, _ask: Value) -> Result<Value, String> {
+    use super::preferences::{
+        FfiLinkPreferences, MAP_PREFERENCES_KEY, NOTIFICATION_PREFERENCES_KEY, SUMMARY_CARD_KEY,
+        decode_maps, decode_notifications, decode_summary_card,
+    };
+    let stored = |key: &str| {
+        crate::persistence::settings::setting_from(conn, key).map_err(|error| error.to_string())
+    };
+    to_result(&FfiLinkPreferences {
+        maps: decode_maps(stored(MAP_PREFERENCES_KEY)?.as_deref()),
+        summary_card: decode_summary_card(stored(SUMMARY_CARD_KEY)?.as_deref()),
+        notifications: decode_notifications(stored(NOTIFICATION_PREFERENCES_KEY)?.as_deref()),
+    })
 }
 
 fn settings_profile(conn: &Connection, _ask: Value) -> Result<Value, String> {

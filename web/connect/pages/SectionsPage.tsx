@@ -44,7 +44,6 @@ import {
   Card,
   Chip as ChipToggle,
   ChipGroup,
-  ConfirmDialog,
   DataTable,
   EmptyState,
   Menu,
@@ -99,7 +98,6 @@ function Sections({ view }: { view: SectionsView }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const style = useMapStyle();
   const [withRoutes, setWithRoutes] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const batch = useBatch(phone, t('connectPage.routes.editFailed'));
   const toReview = list.data?.unacceptedAutoCount ?? 0;
 
@@ -110,7 +108,17 @@ function Sections({ view }: { view: SectionsView }) {
           view={view}
           onChange={change}
           toReview={toReview}
-          onAcceptAll={() => setConfirming(true)}
+          onAcceptAll={() =>
+            void batch.run(
+              [{ method: 'section.acceptAll', params: {} }],
+              t('connectPage.sections.acceptedAll', { count: toReview }),
+              ([accepted]) => {
+                const { ids } = accepted as { ids: string[] };
+                return ids.length === 0 ? [] : [{ method: 'section.unaccept', params: { ids } }];
+              },
+              t('connectPage.sections.undo')
+            )
+          }
         />
         {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
         {view.retired ? (
@@ -207,26 +215,6 @@ function Sections({ view }: { view: SectionsView }) {
           second={mapPane}
         />
       )}
-      <ConfirmDialog
-        open={confirming}
-        title={t('connectPage.sections.acceptAllTitle')}
-        description={t('connectPage.sections.acceptAllBody', { count: toReview })}
-        confirmLabel={t('connectPage.sections.acceptAll')}
-        cancelLabel={t('connectPage.sections.cancel')}
-        variant="primary"
-        onConfirm={() =>
-          void batch.run(
-            [{ method: 'section.acceptAll', params: {} }],
-            t('connectPage.sections.acceptedAll', { count: toReview }),
-            ([accepted]) => {
-              const { ids } = accepted as { ids: string[] };
-              return ids.length === 0 ? [] : [{ method: 'section.unaccept', params: { ids } }];
-            },
-            t('connectPage.sections.undo')
-          )
-        }
-        onClose={() => setConfirming(false)}
-      />
     </section>
   );
 }

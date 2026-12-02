@@ -14,6 +14,8 @@ import { SettingsPage } from '../../../web/connect/pages/Settings';
 import { GARMIN_KEY_PAGE } from '../../shared/net/garminKeyPage';
 import { fakePhone } from '../__shared__/connectPhone';
 
+jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
+
 const KEY = 'tkn-0123456789-abcdef';
 
 const session = { importArchive: async () => undefined } as never;
@@ -139,6 +141,18 @@ describe('the Garmin pane', () => {
     await connect(root);
     await act(async () => {
       root.root.findByProps({ id: 'garmin-disconnect' }).props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('garmin.disconnect')).toHaveLength(0);
+    await act(async () => {
+      root.root
+        .findAll(
+          (n) =>
+            n.type === 'button' &&
+            n.findAll((c) => c.children.includes('connectPage.settings.garmin.disconnectConfirm'))
+              .length > 0
+        )[0]!
+        .props.onClick({});
     });
     await settle();
     expect(phone.callsOf('garmin.disconnect')).toHaveLength(1);

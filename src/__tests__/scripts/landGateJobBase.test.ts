@@ -37,6 +37,7 @@ function fixture(): string {
   write(root, 'src/elsewhere.ts', 'export const elsewhere = 1;\n');
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
+  cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
   runGit(['add', '-A'], root);
   runGit(['commit', '-q', '-m', 'Work landed since main'], root);
   runGit(['checkout', '-q', '-b', 'job'], root);

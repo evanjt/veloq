@@ -4,16 +4,16 @@
 // across the stack zooms every lane to that range, a button resets it, and the
 // range is reported as sample indexes.
 
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useId, useRef, useState, type PointerEvent } from 'react';
 
-import { Button } from '../ui';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
   laneHeight,
   TEXT_PX,
   chartMargins,
   indexRange,
+  zoomIn,
+  zoomOut,
   linearX,
   nearestIndex,
   LANE_GAP,
@@ -29,7 +29,9 @@ import {
   type ValueAxis,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
+import { ChartToolbar, useBrushHint } from './ChartToolbar';
 import { useBrush } from './useBrush';
+import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
 
 export type LaneSeries = {
@@ -57,6 +59,8 @@ export type LanesProps = {
   xKind: 'number' | 'time' | 'duration';
   /** Writes an x value for a tick and the readout's heading. */
   xFormat: (value: number) => string;
+  /** Writes the x value in the tooltip heading, with its unit when the axis title carries it; defaults to `xFormat`. */
+  xHeading?: (value: number) => string;
   xTitle: string;
   lanes: readonly LaneSeries[];
   /** The crosshair's sample, shared with whatever else shows the position; left out, the lanes keep their own. */
@@ -124,7 +128,6 @@ function areaPath(group: { x: number; y: number }[], baseline: number): string {
 
 export function Lanes(props: LanesProps) {
   const { xs, lanes } = props;
-  const { t } = useTranslation();
   const ref = useRef<HTMLElement>(null);
   const width = useWidth(ref, props.width);
   const measure = useMeasure(ref);
@@ -169,9 +172,31 @@ export function Lanes(props: LanesProps) {
   });
   const edge: Box | undefined = stack.lanes[0]?.box;
   const xScale = linearX(domain, edge?.left ?? 0, edge?.right ?? width);
+  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(xScale, xs.length > 1, (next) => {
+    dismissHint();
     setZoom(next);
     props.onRange?.(indexRange(xs, next[0], next[1]));
+  });
+
+  const reset = () => {
+    setZoom(null);
+    props.onRange?.(null);
+  };
+  const zoomTo = (next: [number, number] | null) => {
+    if (next === null) {
+      reset();
+      return;
+    }
+    setZoom(next);
+    props.onRange?.(indexRange(xs, next[0], next[1]));
+  };
+  const keys = useChartKeys({
+    at,
+    setAt,
+    count: xs.length,
+    onReset: reset,
+    onZoom: (r) => zoomTo([xs[r.from] ?? NaN, xs[r.to] ?? NaN]),
   });
 
   const lastBox = stack.lanes[stack.lanes.length - 1]?.box;
@@ -181,21 +206,6 @@ export function Lanes(props: LanesProps) {
 
   const pixelOf = (event: PointerEvent<SVGSVGElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left;
-  const key = (event: KeyboardEvent<SVGSVGElement>) => {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (event.key === 'Escape' && at !== null) {
-      event.preventDefault();
-      setAt(null);
-    }
-    if (step === 0) return;
-    event.preventDefault();
-    const from = at ?? (step > 0 ? -1 : xs.length);
-    setAt(Math.min(xs.length - 1, Math.max(0, from + step)));
-  };
-  const reset = () => {
-    setZoom(null);
-    props.onRange?.(null);
-  };
 
   const ticks = xAxisTicks({
     kind: props.xKind,
@@ -210,7 +220,7 @@ export function Lanes(props: LanesProps) {
     at === null
       ? []
       : [
-          props.xFormat(xs[at] ?? NaN),
+          (props.xHeading ?? props.xFormat)(xs[at] ?? NaN),
           ...lanes.map((lane, n) => {
             const v = lane.values[at ?? 0];
             const shown =
@@ -225,6 +235,16 @@ export function Lanes(props: LanesProps) {
 
   return (
     <figure className="chart lanes" ref={ref}>
+      {xs.length < 2 ? null : (
+        <ChartToolbar
+          zoomed={zoom !== null || focused !== null}
+          hint={hint}
+          resetLabel={props.resetLabel}
+          onZoomIn={() => zoomTo(zoomIn(domain))}
+          onZoomOut={() => zoomTo(zoomOut(domain, full))}
+          onReset={reset}
+        />
+      )}
       <svg
         width={width}
         height={stack.height}
@@ -254,7 +274,7 @@ export function Lanes(props: LanesProps) {
           if (!brush.drag) setAt(null);
         }}
         onDoubleClick={reset}
-        onKeyDown={key}
+        onKeyDown={keys.onKeyDown}
         onBlur={() => setAt(null)}
       >
         <defs>
@@ -324,6 +344,15 @@ export function Lanes(props: LanesProps) {
         {atX === null ? null : (
           <line className="crosshair" x1={atX} x2={atX} y1={top} y2={bottom} />
         )}
+        {keys.range ? (
+          <rect
+            className="brush"
+            x={xScale.position(xs[keys.range.from] ?? NaN)}
+            y={top}
+            width={xScale.position(xs[keys.range.to] ?? NaN) - xScale.position(xs[keys.range.from] ?? NaN)}
+            height={bottom - top}
+          />
+        ) : null}
         {brush.drag ? (
           <rect
             className="brush"
@@ -343,11 +372,6 @@ export function Lanes(props: LanesProps) {
         measure={measure}
       />
       <Readout text={readout} />
-      {zoom || focused ? (
-        <Button size="sm" variant="ghost" onClick={reset}>
-          {props.resetLabel ?? t('connectPage.chart.reset')}
-        </Button>
-      ) : null}
     </figure>
   );
 }

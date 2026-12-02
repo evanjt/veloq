@@ -11,15 +11,13 @@ import type { PageProps } from './types';
 
 export function FitnessPage({ route }: PageProps) {
   const choices = fitnessChoices(route);
-  const panels = useFitness(choices.range, choices.sport, choices.best);
+  const panels = useFitness(choices.period, choices.sport);
   return (
     <FitnessPane
       panels={panels}
-      bestEffortDays={choices.best}
       route={route}
       choices={choices}
       onChoose={(next) => go(fitnessQuery(route, next))}
-      onBestPeriod={(best) => go(fitnessQuery(route, { ...choices, best }))}
     />
   );
 }

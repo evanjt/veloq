@@ -10,6 +10,7 @@
 import React from 'react';
 import { PanResponder, type PanResponderCallbacks } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { Animated } from 'react-native';
 
 import * as haptics from '@/shared/ui/haptics';
 import { UnlockTrack } from '@/features/recording/components/UnlockTrack';
@@ -43,7 +44,16 @@ async function renderTrack() {
       callbacks.onPanResponderGrant?.({} as never, {} as never);
       callbacks.onPanResponderRelease?.({} as never, { dx } as never);
     });
-  return { slide, onUnlock };
+  const drag = (dx: number) =>
+    act(() => {
+      callbacks.onPanResponderGrant?.({} as never, {} as never);
+      callbacks.onPanResponderMove?.({} as never, { dx } as never);
+    });
+  const takeBack = () =>
+    act(() => {
+      callbacks.onPanResponderTerminate?.({} as never, {} as never);
+    });
+  return { slide, drag, takeBack, onUnlock };
 }
 
 function fired() {
@@ -81,4 +91,19 @@ it('fires only the grab when the slide falls short', async () => {
 
   expect(onUnlock).not.toHaveBeenCalled();
   expect(fired()).toEqual({ selection: 0, light: 1, medium: 0, success: 0 });
+});
+
+it('springs the handle back to rest when the scroll view takes the drag', async () => {
+  const spring = jest.spyOn(Animated, 'spring');
+  const { drag, takeBack, onUnlock } = await renderTrack();
+  spring.mockClear();
+
+  await drag(TRACK_WIDTH - 40);
+  await takeBack();
+
+  expect(onUnlock).not.toHaveBeenCalled();
+  expect(spring).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ toValue: 0 })
+  );
 });

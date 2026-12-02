@@ -10,7 +10,7 @@
 
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ImportPane } from '../../../web/connect/ImportPane';
+import { ImportPane, isAcceptedFile } from '../../../web/connect/ImportPane';
 import type { Upload } from '../../../web/connect/session';
 import { createWithKit as create } from '../__shared__/connectKit';
 
@@ -124,5 +124,44 @@ describe('the import pane', () => {
     expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(
       'connectPage.import.failed'
     );
+  });
+
+  const dropOn = async (root: ReactTestRenderer, name: string) => {
+    const file = { name, size: 10 } as File;
+    const target = root.root.findByProps({ id: 'import' });
+    const preventDefault = jest.fn();
+    await act(async () => {
+      target.props.onDrop({ preventDefault, dataTransfer: { files: [file] } });
+    });
+    return { file, preventDefault };
+  };
+
+  it('starts the same upload for a dropped .fit file as for a chosen one', async () => {
+    const importArchive = jest.fn(async () => undefined);
+    const root = await mount(
+      <ImportPane upload={null} notice={null} importArchive={importArchive} />
+    );
+    const { file } = await dropOn(root, 'ride.fit');
+    expect(importArchive).toHaveBeenCalledTimes(1);
+    expect(importArchive).toHaveBeenCalledWith(file);
+  });
+
+  it('refuses a dropped file of another type with the pane notice', async () => {
+    const importArchive = jest.fn(async () => undefined);
+    const root = await mount(
+      <ImportPane upload={null} notice={null} importArchive={importArchive} />
+    );
+    const { preventDefault } = await dropOn(root, 'notes.txt');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(importArchive).not.toHaveBeenCalled();
+    expect(root.root.findAllByProps({ id: 'import-notice' }).length).toBeGreaterThan(0);
+  });
+
+  it.each(['a.zip', 'a.FIT', 'a.fit.gz'])('accepts %s', (name) => {
+    expect(isAcceptedFile(name)).toBe(true);
+  });
+
+  it.each(['a.txt', 'a.gz', 'fit', ''])('refuses %s', (name) => {
+    expect(isAcceptedFile(name)).toBe(false);
   });
 });

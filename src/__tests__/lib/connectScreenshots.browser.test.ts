@@ -132,12 +132,18 @@ describeWithChromium('the connect screenshot tool', () => {
     const pages = [
       'route',
       'section',
+      'section-edit-bounds',
       'strength',
+      'strength-muscle',
       'recordings',
       'recording',
       'workouts',
+      'workouts-edit',
       'live',
       'settings',
+      'compare-activities',
+      'behind-routes',
+      'compare-sections',
     ];
     const report = await captureScreenshots({
       out,
@@ -163,7 +169,24 @@ describeWithChromium('the connect screenshot tool', () => {
       }
       expect(light.raw.equals(dark.raw)).toBe(false);
     }
-  }, 300_000);
+  }, 900_000);
+
+  it('fails the run, naming the capture it repeats, when two captures draw the same PNG', async () => {
+    const backup = ROUTES['settings-backup'] as Capture;
+    const report = await captureScreenshots({
+      out,
+      routes: ['settings-backup', 'settings-backup-again'],
+      captures: { 'settings-backup': backup, 'settings-backup-again': { ...backup } },
+      sizes: [{ width: 1280, height: 800 }],
+      chromium: chromium as string,
+    });
+    expect(report.failed.map((failure) => `${failure.name} ${failure.scheme}`)).toEqual([
+      'settings-backup-again light',
+      'settings-backup-again dark',
+    ]);
+    expect(report.failed[0]?.message).toContain('settings-backup');
+    expect(exitStatus(report)).toBe(1);
+  }, 120_000);
 
   it('refuses a route it does not know', async () => {
     await expect(
@@ -228,6 +251,25 @@ describeWithChromium('the connect screenshot tool', () => {
     expect(report.failed[0]?.message).toContain('Clipped status label');
     expect(exitStatus(report)).toBe(1);
   }, 120_000);
+
+  it('passes the workout editor at a large screen in both schemes, with no contrast failure', async () => {
+    const report = await captureScreenshots({
+      out,
+      routes: ['workouts-edit'],
+      sizes: [{ width: 1440, height: 900 }],
+      chromium: chromium as string,
+    });
+    expect(report.failed).toEqual([]);
+    expect(exitStatus(report)).toBe(0);
+    for (const scheme of ['light', 'dark']) {
+      const violations = JSON.parse(
+        readFileSync(join(out, `workouts-edit-1440-${scheme}.axe.json`), 'utf8')
+      );
+      expect(violations.map((violation: { id: string }) => violation.id)).not.toContain(
+        'color-contrast'
+      );
+    }
+  }, 180_000);
 
   it('keeps every badge whole on the recordings and activities tables at a large screen', async () => {
     const report = await captureScreenshots({

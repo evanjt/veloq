@@ -3540,7 +3540,8 @@
       "sectionsShown": "已显示路段",
       "excluded": "已排除该活动",
       "included": "已重新纳入该活动",
-      "renamed": "名称已更改"
+      "renamed": "名称已更改",
+      "reference": "已更改参考"
     },
     "title": "Veloq Connect",
     "language": "语言",
@@ -3648,13 +3649,15 @@
       "moreFilters": "更多筛选",
       "summary": "摘要",
       "fitnessTrend": "过去 30 天的体能",
-      "range": "范围",
       "sortNote_other": "已在目前载入的 {{count}} 项活动中排序；滚动时会载入更多。",
       "sortNote_one": "已在目前载入的 {{count}} 项活动中排序；滚动时会载入更多。",
       "all": "全部",
       "open": "打开活动",
       "detailLabel": "活动详情",
-      "clearSearch": "清除搜索"
+      "clearSearch": "清除搜索",
+      "transferMenu": "导入和导出",
+      "importFiles": "导入文件",
+      "exportWhole": "导出整个资料库"
     },
     "families": {
       "ride": "骑行",
@@ -3817,12 +3820,13 @@
       "axis": "横轴",
       "legend": "图表中的线条和区域",
       "reset": "重置缩放",
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "hint": "拖动以缩放，双击以重置",
       "pace": "配速"
     },
     "fitness": {
-      "range": "范围",
       "days_other": "{{count}} 天",
-      "allTime": "全部时间",
       "period": "周期",
       "bestEfforts": "最佳成绩",
       "thresholds": "阈值",
@@ -3899,12 +3903,6 @@
     },
     "strength": {
       "heading": "力量",
-      "period": "周期",
-      "period7d": "7 天",
-      "period1m": "30 天",
-      "period3m": "3 个月",
-      "period6m": "6 个月",
-      "period1y": "1 年",
       "owed_other": "{{count}} 项力量活动在你的手机上还没有组数。",
       "muscles": "肌肉",
       "weeks": "周",
@@ -4007,7 +4005,8 @@
         "storage": "存储",
         "profile": "个人资料",
         "thresholds": "阈值与区间",
-        "garmin": "Garmin 连接器"
+        "garmin": "Garmin 连接器",
+        "importExport": "导入和导出"
       },
       "garmin": {
         "intro": "在 Garmin Connect 获取你的个人密钥并粘贴到这里,手机会向 Garmin 验证并将其保存在钥匙串中。密钥不会留在这个页面上。",
@@ -4029,7 +4028,10 @@
           "noActivityAccess": "Garmin 接受了该密钥,但不允许它读取活动,因此未保存。",
           "notKept": "手机无法将密钥保存到钥匙串。",
           "refused": "手机上未允许,因此未保存任何内容。"
-        }
+        },
+        "disconnectTitle": "断开 Garmin？",
+        "disconnectBody": "手机上的 Garmin 密钥将被移除。要重新连接，请粘贴新的密钥。",
+        "disconnectConfirm": "断开"
       },
       "phoneOnly": {
         "sensors": {
@@ -4060,12 +4062,9 @@
         "units": "单位",
         "primarySport": "主要运动",
         "wellnessSmoothing": "健康数据平滑",
-        "map": "地图",
         "routes": "路线",
-        "notifications": "通知",
         "recording": "记录",
         "experimental": "实验性功能",
-        "summaryCard": "摘要卡片",
         "singleKeys": "单键快捷键"
       },
       "options": {
@@ -4136,7 +4135,8 @@
           "name": "区间 {{n}}",
           "note": "intervals.icu 运动设置中未列出区间的运动，将显示默认边界。"
         }
-      }
+      },
+      "saveLibraryLink": "将资料库保存到此电脑"
     },
     "compare": {
       "heading_other": "正在比较 {{count}} 项活动",
@@ -4169,7 +4169,11 @@
       "needTwoExercises": "请选择两项或更多训练动作进行比较。",
       "remove": "从比较中移除{{name}}",
       "export": "导出",
-      "droppedItems": "最多比较 {{max}} 项。未纳入：{{names}}。"
+      "droppedItems": "最多比较 {{max}} 项。未纳入：{{names}}。",
+      "add": "添加活动",
+      "addSection": "添加路段",
+      "addExercise": "添加练习",
+      "openFull": "打开完整对比"
     },
     "filter": {
       "activities": "筛选活动",
@@ -4315,11 +4319,6 @@
       "allTime": "全部时间",
       "span": "{{from}} 至 {{to}}"
     },
-    "ranges": {
-      "last90Days": "最近 90 天",
-      "thisYear": "今年",
-      "lastYear": "去年"
-    },
     "insights": {
       "waiting": "正在从手机读取你的洞察。",
       "failed": "无法根据手机发送的数据生成洞察。",
@@ -4359,12 +4358,12 @@
       "failed": "导入失败",
       "stored": "已保存",
       "alreadyStored": "已在资料库中",
-      "failedCount": "失败"
+      "failedCount": "失败",
+      "refusedType": "只能导入 .zip、.fit 和 .fit.gz 文件。"
     },
     "export": {
       "title": "导出资料库",
       "note": "将资料库中的所有活动保存为一个 ZIP 文件。写入和发送期间，请保持手机打开并停留在前台。轨迹未经裁剪，且文件包含你的家庭位置，请谨慎分享。",
-      "since": "起始日期",
       "originals": "包含原始文件",
       "start": "全部导出",
       "building": "手机正在写入归档：{{done}} / {{rides}} 项活动",
@@ -4416,13 +4415,10 @@
         "exercise": "动作",
         "workout": "训练",
         "recording": "录制"
-      }
+      },
+      "exportLibrary": "导出资料库"
     },
     "sections": {
-      "acceptAll": "全部接受",
-      "acceptAllTitle": "接受所有检测到的路段？",
-      "acceptAllBody_one": "待接受的检测路段：{{count}}。每个路段都将保持原样。",
-      "acceptAllBody_other": "待接受的检测路段：{{count}}。每个路段都将保持原样。",
       "acceptAllCount_one": "全部接受（{{count}} 个待审阅）",
       "acceptAllCount_other": "全部接受（{{count}} 个待审阅）",
       "acceptedAll_one": "已接受的路段：{{count}}",
@@ -4462,7 +4458,6 @@
       "left": "左",
       "counted": "显示在列表中",
       "settings": "设置",
-      "referenceChangeBody": "各项活动与基准进行比较。",
       "referenceConfirm": "更改基准",
       "liftChanged": "已更改缆车路段标记",
       "liftGround": "缆车路段",
@@ -4484,7 +4479,6 @@
       "overTime": "随时间",
       "overlap": "重叠",
       "power": "功率",
-      "range": "范围",
       "range_90d": "90 天",
       "range_1y": "1 年",
       "range_all": "全部时间",
@@ -4551,7 +4545,8 @@
       "mergeLaps_other": "按保留的线测量的圈：{{count}}。",
       "actions": "路段操作",
       "hidden": "已隐藏该路段",
-      "deleted": "已永久删除该路段"
+      "retire": "移出列表",
+      "retiredToast": "已将{{name}}移出列表"
     },
     "workouts": {
       "open": "创建训练",
@@ -4595,7 +4590,7 @@
       "equipment": "器材",
       "daysAgo": "{{days}} 天前",
       "confirmDelete": "删除{{name}}？",
-      "confirmDeleteBody": "该训练将从手机中移除。已完成的训练会保留其组。",
+      "confirmDeleteBody": "该训练将从手机中移除。已完成的训练会保留其组。 撤销仅在通知打开时可用。",
       "colLastDone": "上次完成",
       "cancel": "取消"
     },

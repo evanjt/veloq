@@ -3003,6 +3003,7 @@ pub(crate) mod pooled {
 
         let ids: Vec<&str> = summaries.iter().map(|s| s.id.as_str()).collect();
         let mut polylines = section_polylines(conn, &ids);
+        let mut last_dates = section_last_dates(conn);
 
         summaries
             .into_iter()
@@ -3017,6 +3018,7 @@ pub(crate) mod pooled {
                     .name
                     .clone()
                     .or_else(|| names.get(&summary.id).cloned());
+                let last_date = last_dates.remove(&summary.id);
                 Some(crate::FfiMapSection {
                     id: summary.id,
                     name,
@@ -3025,10 +3027,35 @@ pub(crate) mod pooled {
                     distance_meters: summary.distance_meters,
                     klass: summary.klass,
                     max_grade_percent: summary.max_grade_percent,
+                    last_date,
                     encoded_polyline,
                 })
             })
             .collect()
+    }
+
+    /// The start of each section's newest traversal, in one statement: the
+    /// included, complete passes `visit_count` counts, dated by their
+    /// activity. A section with none has no entry.
+    pub(crate) fn section_last_dates(conn: &Connection) -> std::collections::HashMap<String, f64> {
+        let query = format!(
+            "SELECT sa.section_id, MAX(am.date)
+             FROM section_activities sa
+             JOIN sections s ON s.id = sa.section_id
+             JOIN activity_metrics am ON am.activity_id = sa.activity_id
+             WHERE sa.excluded = 0{}
+             GROUP BY sa.section_id",
+            crate::persistence::records::complete_traversal_clause("sa", "s")
+        );
+        let read = || -> rusqlite::Result<std::collections::HashMap<String, f64>> {
+            conn.prepare(&query)?
+                .query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as f64)))?
+                .collect()
+        };
+        read().unwrap_or_else(|error| {
+            log::warn!("veloqrs: [sections] last dates unreadable: {error}");
+            std::collections::HashMap::new()
+        })
     }
 
     /// Every named section's line in one query, encoded as it leaves the

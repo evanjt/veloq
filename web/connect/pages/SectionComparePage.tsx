@@ -6,11 +6,13 @@ import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
 import { compareLineColour } from '../charts/colours';
+import { CompareAdd } from '../CompareAdd';
 import { CompareExport, CompareLegend } from '../CompareLegend';
-import { compareColour, droppedPast, withoutCompared, writeIds } from '../compare';
+import { compareColour, droppedPast, withAdded, withoutCompared, writeIds } from '../compare';
 import { SectionMap } from '../map/SectionMap';
 import { queryValue, replaceRoute, withQuery, write } from '../router';
 import { ReadNotice } from '../shell/StatePanes';
+import { preset } from '../period';
 import { askOf, pointsOf, type Performance } from '../sectionDetail';
 import {
   MAX_SECTIONS,
@@ -20,8 +22,10 @@ import {
   sectionFigureRows,
 } from '../sectionCompare';
 import { Card, CardHeader, EmptyState } from '../ui';
-import { useQueries, useReads, useRetryFailed } from '../useRead';
+import { useQueries, useRead, useReads, useRetryFailed } from '../useRead';
 import type { Methods } from '../schema';
+import { listRows, OPENING, queryOf } from '../sectionsList';
+import { useState } from 'react';
 import { dayOf } from './Strength';
 import type { PageProps } from './types';
 
@@ -35,17 +39,37 @@ export function SectionComparePage({ route }: PageProps) {
   const detailAsks = ids.map((id) => ({ method: 'section.detail', args: { id } }));
   const performanceAsks = ids.map((id) => ({
     method: 'section.performance',
-    args: askOf(id, 'all', null),
+    args: askOf(id, preset('allTime'), null, new Date()),
   }));
   const details = useReads(detailAsks);
   const performances = useReads(performanceAsks);
   const retryDetails = useRetryFailed(detailAsks, details);
   const retryPerformances = useRetryFailed(performanceAsks, performances);
 
+  const [needle, setNeedle] = useState('');
+  const matches = useRead('routes.screen', queryOf({ ...OPENING, search: needle.trim() }) as never);
+  const adder = (
+    <CompareAdd
+      label={t('connectPage.compare.addSection')}
+      needle={needle}
+      onNeedle={setNeedle}
+      candidates={listRows(matches.data ?? null).map((row) => ({
+        id: row.id,
+        name: row.name ?? t(NO_NAME),
+      }))}
+      taken={ids}
+      max={MAX_SECTIONS}
+      onAdd={(id) =>
+        replaceRoute(withQuery(route, { ids: writeIds(withAdded(ids, id, MAX_SECTIONS)) }))
+      }
+    />
+  );
+
   if (ids.length < 2) {
     return (
       <section id="compare-page">
         <EmptyState title={t('connectPage.compare.needTwoSections')} />
+        {adder}
       </section>
     );
   }
@@ -80,6 +104,7 @@ export function SectionComparePage({ route }: PageProps) {
           replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
         }
       />
+      {adder}
       <CompareExport
         kind="section"
         rows={facts.map((section) => ({ id: section.id, label: section.name ?? section.id }))}
@@ -102,6 +127,7 @@ export function SectionComparePage({ route }: PageProps) {
               <CardHeader title={section.name ?? t(NO_NAME)} />
               <div className="section-compare-map" data-section={section.id}>
                 <SectionMap
+                  label={`${section.name ?? t(NO_NAME)} · ${t('connectPage.screens.map')}`}
                   queries={queries}
                   id={section.id}
                   hoveredActivity={null}

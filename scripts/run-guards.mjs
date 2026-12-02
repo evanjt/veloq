@@ -226,6 +226,12 @@ const GUARDS = [
       'a third-party script or style added to the connect page, which could read the link to the phone and every activity it shows',
   },
   {
+    name: 'check:connect-write-policy',
+    kind: 'correctness',
+    cmd: node('check-connect-write-policy.mjs'),
+    catches: 'a new Connect write that ships with neither undo nor a confirm',
+  },
+  {
     name: 'check:link-relay-unlogged',
     kind: 'correctness',
     cmd: node('check-link-relay-unlogged.mjs'),

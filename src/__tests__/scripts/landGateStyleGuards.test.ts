@@ -44,6 +44,7 @@ function fixture(): { root: string; base: string } {
   roots.push(root);
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
+  cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
   cpSync(join(ROOT, 'scripts/run-guards.mjs'), join(root, 'scripts/run-guards.mjs'));
   cpSync(join(ROOT, 'scripts/lib'), join(root, 'scripts/lib'), { recursive: true });
   write(root, 'web/connect/pages/Page.tsx', 'export const Page = () => null;\n');

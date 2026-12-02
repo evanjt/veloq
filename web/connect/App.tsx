@@ -20,6 +20,7 @@ import { unitSystem } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
 import { PAIRING, isLinking, pairView } from './connection';
+import { exportLibraryAction, openAddress } from './paletteActions';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
 import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
 import { CommandPalette } from './shell/CommandPalette';
@@ -203,6 +204,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         run: () => chooseTheme(flipTheme(theme, systemPrefersDark())),
       },
       { id: 'keys', label: t('connectPage.palette.showKeys'), run: () => setKeysOpen(true) },
+      exportLibraryAction(t('connectPage.palette.exportLibrary'), openAddress),
     ],
     [t, theme, chooseTheme, liveRunning]
   );

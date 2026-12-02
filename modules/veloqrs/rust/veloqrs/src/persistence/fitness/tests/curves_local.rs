@@ -397,12 +397,17 @@ fn a_library_holding_an_intervals_activity_never_writes_a_curve() {
 
     refresh(&engine.db, NOW).unwrap();
 
-    let curves: i64 = engine
-        .db
-        .query_row("SELECT COUNT(*) FROM activity_curves", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(curves, 0);
     assert!(body_of(&engine, "power", "Ride", 0).is_none());
+    let bodies: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM curve_bodies", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(bodies, 0);
+    let efforts: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM wellness", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(efforts, 0, "no eFTP day is written");
 }
 
 #[test]
@@ -556,4 +561,211 @@ fn signing_out_takes_the_ride_curves_with_it() {
         .query_row("SELECT COUNT(*) FROM activity_curves", [], |r| r.get(0))
         .unwrap();
     assert_eq!(held, 0);
+}
+
+// ----------------------------------------------------------------------------
+// A window that closed before today
+// ----------------------------------------------------------------------------
+
+fn figures_of(engine: &PersistentEngine, id: &str) -> Option<Vec<f32>> {
+    engine
+        .db
+        .query_row(
+            "SELECT points FROM activity_curves WHERE activity_id = ?1",
+            params![id],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .optional()
+        .unwrap()
+        .map(|blob| codec::deserialize(&blob).unwrap())
+}
+
+const WINDOW_END: i64 = RIDE_AT - 100 * DAY_S;
+
+/// Three Garmin rides around a window of 30 days ending at `WINDOW_END`: one
+/// inside it, one before it and one after it.
+fn rides_around_a_window() -> (TempDir, PersistentEngine) {
+    let (dir, engine) = engine();
+    for (id, at, watts) in [
+        ("src-before", WINDOW_END - 40 * DAY_S, 500.0),
+        ("src-inside", WINDOW_END - 10 * DAY_S, 300.0),
+        ("src-after", WINDOW_END + DAY_S, 600.0),
+    ] {
+        add_activity(&engine, id, "Ride", at, &power_streams(vec![watts; 1300]));
+    }
+    refresh(&engine.db, NOW).unwrap();
+    (dir, engine)
+}
+
+fn watts_at(curve: &crate::persistence::curves::FfiPowerCurve, secs: f64) -> f64 {
+    curve.watts[curve.secs.iter().position(|s| *s == secs).unwrap()]
+}
+
+#[test]
+fn a_window_that_closed_earlier_holds_only_the_rides_inside_it() {
+    let (_dir, engine) = rides_around_a_window();
+
+    let curve = power_curve_ending(&engine.db, "Ride", 30, WINDOW_END, NOW)
+        .unwrap()
+        .expect("a ride is inside");
+
+    assert_eq!(watts_at(&curve, 1200.0), 300.0);
+    assert_eq!(
+        curve.activities.keys().collect::<Vec<_>>(),
+        vec!["src-inside"]
+    );
+    assert_eq!(curve.source, SOURCE_LOCAL);
+    assert_eq!(curve.days, Some(30.0));
+    assert_eq!(
+        curve.end_date.as_deref(),
+        Some(local_stamp(WINDOW_END).as_str())
+    );
+    assert_eq!(curve.fetched_at, NOW as f64);
+}
+
+#[test]
+fn an_all_time_window_that_closed_earlier_holds_every_ride_up_to_its_end() {
+    let (_dir, engine) = rides_around_a_window();
+
+    let curve = power_curve_ending(&engine.db, "Ride", 0, WINDOW_END, NOW)
+        .unwrap()
+        .expect("a ride precedes it");
+
+    assert_eq!(watts_at(&curve, 1200.0), 500.0);
+    let mut held: Vec<_> = curve.activities.keys().cloned().collect();
+    held.sort();
+    assert_eq!(held, vec!["src-before"]);
+}
+
+#[test]
+fn a_window_that_closed_earlier_with_no_ride_in_it_has_no_curve() {
+    let (_dir, engine) = rides_around_a_window();
+
+    let before_everything = WINDOW_END - 400 * DAY_S;
+    assert!(
+        power_curve_ending(&engine.db, "Ride", 30, before_everything, NOW)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        power_curve_ending(&engine.db, "Run", 30, WINDOW_END, NOW)
+            .unwrap()
+            .is_none(),
+        "a sport with no ride reads as no curve, not as the cyclist's"
+    );
+}
+
+#[test]
+fn a_past_pace_window_holds_only_the_runs_inside_it() {
+    let (_dir, engine) = engine();
+    let time: Vec<f64> = (0..=1300).map(f64::from).collect();
+    let run = |pace: f64| {
+        vec![
+            stream("time", time.clone()),
+            stream("distance", time.iter().map(|t| t * pace).collect()),
+        ]
+    };
+    add_activity(
+        &engine,
+        "src-fast-later",
+        "Run",
+        WINDOW_END + DAY_S,
+        &run(5.0),
+    );
+    add_activity(
+        &engine,
+        "src-inside",
+        "Run",
+        WINDOW_END - 5 * DAY_S,
+        &run(4.0),
+    );
+    refresh(&engine.db, NOW).unwrap();
+
+    let curve = pace_curve_ending(&engine.db, "Run", 30, WINDOW_END, NOW)
+        .unwrap()
+        .expect("a run is inside");
+
+    let at = |metres: f64| curve.distances.iter().position(|d| *d == metres).unwrap();
+    assert_eq!(curve.times[at(400.0)], 100.0);
+    assert_eq!(curve.source, SOURCE_LOCAL);
+}
+
+#[test]
+fn a_window_closes_before_today_when_its_last_second_is_on_an_earlier_day() {
+    let today = 20_000 * DAY_S;
+    assert!(!ends_before_today(today + DAY_S - 1, today + 3600));
+    assert!(!ends_before_today(today, today + 3600));
+    assert!(ends_before_today(today - 1, today + 3600));
+    assert!(ends_before_today(today - 400 * DAY_S, today + 3600));
+}
+
+#[test]
+fn storing_an_intervals_activitys_streams_keeps_its_figures() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i-ride",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 1300]),
+    );
+
+    let points = figures_of(&engine, "i-ride").expect("a row after the streams were stored");
+
+    assert_eq!(at_duration(&points, 1200), 250.0);
+}
+
+#[test]
+fn streams_with_nothing_to_summarise_leave_the_activity_unsummarised() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i-ride",
+        "Ride",
+        RIDE_AT,
+        &[stream("time", (0..600).map(f64::from).collect())],
+    );
+
+    assert!(
+        figures_of(&engine, "i-ride").is_none(),
+        "no row, so a later write of power is the one that makes it"
+    );
+}
+
+#[test]
+fn a_later_write_of_power_replaces_the_figures_of_an_earlier_one() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i-ride",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![200.0; 1300]),
+    );
+
+    engine
+        .store_trackless_streams("i-ride", &power_streams(vec![260.0; 1300]))
+        .unwrap();
+
+    let points = figures_of(&engine, "i-ride").unwrap();
+    assert_eq!(at_duration(&points, 1200), 260.0);
+}
+
+#[test]
+fn a_garmin_only_librarys_ride_is_left_for_refresh_to_summarise() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        RIDE_AT,
+        &power_streams(vec![250.0; 1300]),
+    );
+
+    assert!(
+        figures_of(&engine, "src-garmin-1").is_none(),
+        "a row written here would hide the ride from refresh and so from the library curves"
+    );
+    refresh(&engine.db, NOW).unwrap();
+    assert!(body_of(&engine, "power", "Ride", 0).is_some());
 }

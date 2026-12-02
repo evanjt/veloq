@@ -8,12 +8,12 @@
  * selection within the loaded rows and stop at the ends.
  */
 
+import { boundsOf, preset } from '../../../web/connect/period';
 import {
   COLUMNS,
   columnsForWidth,
   feedQuery,
   readFeedQuery,
-  rangeBounds,
   selectionAfter,
   sortRows,
   type Row,
@@ -160,31 +160,31 @@ describe('the hash query', () => {
   });
 });
 
-describe('rangeBounds', () => {
+describe('boundsOf', () => {
   const today = new Date(2026, 10, 12, 15, 30);
   const secs = (y: number, m: number, d: number, h = 0, min = 0, s = 0) =>
     Date.UTC(y, m, d, h, min, s) / 1000;
 
   it('reaches back 90 days including today, to the end of today', () => {
-    expect(rangeBounds('last90Days', today)).toEqual({
+    expect(boundsOf(preset('last90Days'), today)).toEqual({
       oldestTs: secs(2026, 10, 12 - 89),
       newestTs: secs(2026, 10, 12, 23, 59, 59),
     });
   });
 
   it('names this year from 1 January and last year as the whole of it', () => {
-    expect(rangeBounds('thisYear', today)).toEqual({
+    expect(boundsOf(preset('thisYear'), today)).toEqual({
       oldestTs: secs(2026, 0, 1),
       newestTs: secs(2026, 10, 12, 23, 59, 59),
     });
-    expect(rangeBounds('lastYear', today)).toEqual({
+    expect(boundsOf(preset('lastYear'), today)).toEqual({
       oldestTs: secs(2025, 0, 1),
       newestTs: secs(2025, 11, 31, 23, 59, 59),
     });
   });
 
   vaultIt('is unbounded with no preset', () => {
-    expect(rangeBounds(null, today)).toEqual({ oldestTs: null, newestTs: null });
+    expect(boundsOf(null, today)).toEqual({ oldestTs: null, newestTs: null });
   });
 });
 
@@ -229,7 +229,7 @@ describe('columnsForWidth', () => {
   });
 });
 
-describe('rangeBounds off the UTC clock', () => {
+describe('boundsOf off the UTC clock', () => {
   const utc = (y: number, m: number, d: number, h = 0, min = 0, s = 0) =>
     Date.UTC(y, m, d, h, min, s) / 1000;
 
@@ -239,9 +239,9 @@ describe('rangeBounds off the UTC clock', () => {
       const bounds = atUtcOffset(offsetHours, () => {
         const today = new Date(2026, 10, 12, 21, 30);
         return {
-          last90Days: rangeBounds('last90Days', today),
-          thisYear: rangeBounds('thisYear', today),
-          lastYear: rangeBounds('lastYear', today),
+          last90Days: boundsOf(preset('last90Days'), today),
+          thisYear: boundsOf(preset('thisYear'), today),
+          lastYear: boundsOf(preset('lastYear'), today),
         };
       });
       expect(bounds.last90Days).toEqual({

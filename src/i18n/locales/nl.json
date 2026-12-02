@@ -3540,7 +3540,8 @@
       "sectionsShown": "Secties getoond",
       "excluded": "Activiteit uitgesloten",
       "included": "Activiteit weer opgenomen",
-      "renamed": "Naam gewijzigd"
+      "renamed": "Naam gewijzigd",
+      "reference": "Referentie gewijzigd"
     },
     "title": "Veloq Connect",
     "language": "Taal",
@@ -3648,13 +3649,15 @@
       "moreFilters": "Meer filters",
       "summary": "Samenvatting",
       "fitnessTrend": "Fitness over de afgelopen 30 dagen",
-      "range": "Periode",
       "sortNote_one": "Gesorteerd over de {{count}} tot nu toe geladen activiteit; bij het scrollen worden er meer geladen.",
       "sortNote_other": "Gesorteerd over de {{count}} tot nu toe geladen activiteiten; bij het scrollen worden er meer geladen.",
       "all": "Alle",
       "open": "Activiteit openen",
       "detailLabel": "Activiteitdetail",
-      "clearSearch": "Zoekopdracht wissen"
+      "clearSearch": "Zoekopdracht wissen",
+      "transferMenu": "Importeren en exporteren",
+      "importFiles": "Bestanden importeren",
+      "exportWhole": "Hele bibliotheek exporteren"
     },
     "families": {
       "ride": "Fietsen",
@@ -3817,13 +3820,14 @@
       "axis": "Horizontale as",
       "legend": "Lijnen en zones in de grafiek",
       "reset": "Zoom resetten",
+      "zoomIn": "Inzoomen",
+      "zoomOut": "Uitzoomen",
+      "hint": "Sleep om te zoomen, dubbelklik om te resetten",
       "pace": "Tempo"
     },
     "fitness": {
-      "range": "Periode",
       "days_one": "{{count}} dag",
       "days_other": "{{count}} dagen",
-      "allTime": "Altijd",
       "period": "Periode",
       "bestEfforts": "Beste prestaties",
       "thresholds": "Drempels",
@@ -3899,12 +3903,6 @@
     },
     "strength": {
       "heading": "Kracht",
-      "period": "Periode",
-      "period7d": "7 dagen",
-      "period1m": "30 dagen",
-      "period3m": "3 maanden",
-      "period6m": "6 maanden",
-      "period1y": "1 jaar",
       "owed_one": "{{count}} krachtactiviteit heeft nog geen sets op je telefoon.",
       "owed_other": "{{count}} krachtactiviteiten hebben nog geen sets op je telefoon.",
       "muscles": "Spieren",
@@ -4007,7 +4005,8 @@
         "storage": "Opslag",
         "profile": "Profiel",
         "thresholds": "Drempels en zones",
-        "garmin": "Garmin-koppeling"
+        "garmin": "Garmin-koppeling",
+        "importExport": "Importeren en exporteren"
       },
       "garmin": {
         "intro": "Haal je persoonlijke sleutel op bij Garmin Connect, plak hem hier, en je telefoon controleert hem bij Garmin en bewaart hem in zijn sleutelhanger. De sleutel blijft niet op deze pagina.",
@@ -4029,7 +4028,10 @@
           "noActivityAccess": "Garmin accepteerde de sleutel maar laat hem geen activiteiten lezen, dus hij is niet bewaard.",
           "notKept": "De telefoon kon de sleutel niet bewaren in zijn sleutelhanger.",
           "refused": "Niet toegestaan op de telefoon, dus er is niets bewaard."
-        }
+        },
+        "disconnectTitle": "Garmin ontkoppelen?",
+        "disconnectBody": "De Garmin-sleutel wordt van de telefoon verwijderd. Plak een nieuwe sleutel om opnieuw te koppelen.",
+        "disconnectConfirm": "Ontkoppelen"
       },
       "phoneOnly": {
         "sensors": {
@@ -4060,12 +4062,9 @@
         "units": "Eenheden",
         "primarySport": "Hoofdsport",
         "wellnessSmoothing": "Gladstrijken van welzijn",
-        "map": "Kaart",
         "routes": "Routes",
-        "notifications": "Meldingen",
         "recording": "Opname",
         "experimental": "Experimentele functies",
-        "summaryCard": "Samenvattingskaart",
         "singleKeys": "Sneltoetsen met één toets"
       },
       "options": {
@@ -4136,7 +4135,8 @@
           "name": "Zone {{n}}",
           "note": "Een sport waarvan de intervals.icu-sportinstellingen geen zones bevatten, toont de standaardgrenzen."
         }
-      }
+      },
+      "saveLibraryLink": "Bibliotheek op deze computer opslaan"
     },
     "compare": {
       "heading_one": "Vergelijking van {{count}} activiteit",
@@ -4169,7 +4169,11 @@
       "needTwoExercises": "Kies twee of meer oefeningen om te vergelijken.",
       "remove": "{{name}} uit de vergelijking halen",
       "export": "Exporteren",
-      "droppedItems": "Maximaal {{max}}. Niet meegenomen: {{names}}."
+      "droppedItems": "Maximaal {{max}}. Niet meegenomen: {{names}}.",
+      "add": "Activiteit toevoegen",
+      "addSection": "Sectie toevoegen",
+      "addExercise": "Oefening toevoegen",
+      "openFull": "Volledige vergelijking openen"
     },
     "filter": {
       "activities": "Activiteiten filteren",
@@ -4315,11 +4319,6 @@
       "allTime": "Alle tijd",
       "span": "{{from}} tot {{to}}"
     },
-    "ranges": {
-      "last90Days": "Laatste 90 dagen",
-      "thisYear": "Dit jaar",
-      "lastYear": "Vorig jaar"
-    },
     "insights": {
       "waiting": "Je inzichten worden van je telefoon gelezen.",
       "failed": "De inzichten konden niet worden gemaakt uit wat je telefoon stuurde.",
@@ -4359,12 +4358,12 @@
       "failed": "Import mislukt",
       "stored": "Opgeslagen",
       "alreadyStored": "Al in de bibliotheek",
-      "failedCount": "Mislukt"
+      "failedCount": "Mislukt",
+      "refusedType": "Alleen .zip-, .fit- en .fit.gz-bestanden kunnen worden geïmporteerd."
     },
     "export": {
       "title": "Bibliotheek exporteren",
       "note": "Sla alle activiteiten in de bibliotheek op als één ZIP-bestand. Houd de telefoon geopend en op de voorgrond terwijl het bestand wordt geschreven en verzonden. Tracks zijn niet ingekort en het bestand bevat je thuislocatie, dus deel het met zorg.",
-      "since": "Activiteiten sinds",
       "originals": "Originele bestanden meenemen",
       "start": "Alles exporteren",
       "building": "De telefoon schrijft het archief: {{done}} van {{rides}} activiteiten",
@@ -4416,13 +4415,10 @@
         "exercise": "Oefeningen",
         "workout": "Trainingen",
         "recording": "Opnames"
-      }
+      },
+      "exportLibrary": "Bibliotheek exporteren"
     },
     "sections": {
-      "acceptAll": "Alles accepteren",
-      "acceptAllTitle": "Alle gedetecteerde secties accepteren?",
-      "acceptAllBody_one": "Gedetecteerde secties om te accepteren: {{count}}. Elk blijft zoals het is.",
-      "acceptAllBody_other": "Gedetecteerde secties om te accepteren: {{count}}. Elk blijft zoals het is.",
       "acceptAllCount_one": "Alles accepteren ({{count}} te controleren)",
       "acceptAllCount_other": "Alles accepteren ({{count}} te controleren)",
       "acceptedAll_one": "Secties geaccepteerd: {{count}}",
@@ -4462,7 +4458,6 @@
       "left": "Links",
       "counted": "Getoond in de lijst",
       "settings": "Instellingen",
-      "referenceChangeBody": "Activiteiten worden vergeleken met de referentie.",
       "referenceConfirm": "Referentie wijzigen",
       "liftChanged": "Vlag voor liftterrein gewijzigd",
       "liftGround": "Liftterrein",
@@ -4484,7 +4479,6 @@
       "overTime": "In de tijd",
       "overlap": "Overlap",
       "power": "Vermogen",
-      "range": "Bereik",
       "range_90d": "90 dagen",
       "range_1y": "1 jaar",
       "range_all": "Alle tijd",
@@ -4551,7 +4545,8 @@
       "mergeLaps_other": "Rondes gemeten op de behouden lijn: {{count}}.",
       "actions": "Sectieacties",
       "hidden": "Sectie verborgen",
-      "deleted": "Sectie definitief verwijderd"
+      "retire": "Uit de lijst halen",
+      "retiredToast": "{{name}} uit de lijst gehaald"
     },
     "workouts": {
       "open": "Een training maken",
@@ -4595,7 +4590,7 @@
       "equipment": "Materiaal",
       "daysAgo": "{{days}} d geleden",
       "confirmDelete": "{{name}} verwijderen?",
-      "confirmDeleteBody": "De training wordt van je telefoon verwijderd. Sessies die je al hebt gedaan, behouden hun sets.",
+      "confirmDeleteBody": "De training wordt van je telefoon verwijderd. Sessies die je al hebt gedaan, behouden hun sets.Ongedaan maken kan alleen zolang de melding open staat.",
       "colLastDone": "Laatst gedaan",
       "cancel": "Annuleren"
     },

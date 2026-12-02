@@ -79,20 +79,7 @@ describe('a title that is also a control', () => {
   it('the rename title is a button with a separate heading on Android', async () => {
     Platform.OS = 'android';
     const { UNSAFE_root } = await render(
-      <HeroNameRow
-        name="Route 1"
-        editable={{
-          isEditing: false,
-          editName: '',
-          inputRef: { current: null },
-          label: 'Route name',
-          testIDPrefix: 'route',
-          onStartEdit: jest.fn(),
-          onSave: jest.fn(),
-          onCancel: jest.fn(),
-          onChange: jest.fn(),
-        }}
-      />
+      <HeroNameRow name="Route 1" editable={{ testIDPrefix: 'route', onStartEdit: jest.fn() }} />
     );
 
     expectSplit(UNSAFE_root, 'Route 1');

@@ -15,6 +15,9 @@ import { deviceLines } from '../link';
 import {
   DETECTION_SCREEN,
   GARMIN_SCREEN,
+  PREFERENCE_SCREENS,
+  IMPORT_EXPORT_HREF,
+  IMPORT_EXPORT_SCREEN,
   PANE_NOTE,
   PROFILE_SCREEN,
   SCREEN_SETTINGS,
@@ -25,9 +28,14 @@ import {
   syncStateKey,
   pane,
   paneControls,
+  isPreferenceScreen,
+  metricNameKey,
+  preferenceNameKey,
   readsScreen,
   type Pane,
+  type PreferenceScreen,
 } from '../settings';
+import { useSportName } from '../names';
 import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
 import { useSettingsReads, type SettingsReads } from '../settingsReads';
@@ -179,6 +187,7 @@ function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
 function ScreenReadout({ screen, reads }: { screen: string; reads: Readonly<SettingsReads> }) {
   const { t } = useTranslation();
   if (screen === PROFILE_SCREEN) return <Profile reads={reads} />;
+  if (isPreferenceScreen(screen)) return <Preferences screen={screen} reads={reads} />;
   if (screen in SCREEN_SETTINGS) return <SettingControls screen={screen} reads={reads} />;
   if (screen === 'linked-devices') {
     const devices = reads['status.linkedDevices'];
@@ -196,18 +205,106 @@ function ScreenReadout({ screen, reads }: { screen: string; reads: Readonly<Sett
   }
   if (screen === 'backup-settings') {
     return (
+      <>
+        <Facts
+          id="settings-backup"
+          facts={[
+            [
+              t('connectPage.settings.backup'),
+              reads['status.backup'] ? t('connectPage.settings.backupSetUp') : null,
+            ],
+          ]}
+        />
+        <p>
+          <a id="settings-backup-export" href={IMPORT_EXPORT_HREF}>
+            {t('connectPage.settings.saveLibraryLink')}
+          </a>
+        </p>
+      </>
+    );
+  }
+  return <LibraryStatus reads={reads} />;
+}
+
+/** The map, summary card and notification choices, each as a named fact. */
+function Preferences({
+  screen,
+  reads,
+}: {
+  screen: PreferenceScreen;
+  reads: Readonly<SettingsReads>;
+}) {
+  const { t } = useTranslation();
+  const sportName = useSportName();
+  const answer = reads['settings.preferences'];
+  const id = PREFERENCE_SCREENS[screen];
+  const choiceName = (value: string) => {
+    const key = preferenceNameKey(value);
+    return key ? t(key) : value;
+  };
+  const metricName = (metric: string) => {
+    const key = metricNameKey(metric);
+    return key ? t(key) : metric;
+  };
+  const onOff = (value: boolean) => t(value ? 'connectPage.settings.preferences.on' : 'connectPage.settings.preferences.off');
+  if (!answer) return <Facts id={id} facts={[]} />;
+  if (screen === 'map-settings') {
+    const { maps } = answer;
+    return (
       <Facts
-        id="settings-backup"
+        id={id}
         facts={[
+          [t('connectPage.settings.preferences.maps.defaultStyle'), choiceName(maps.defaultStyle)],
           [
-            t('connectPage.settings.backup'),
-            reads['status.backup'] ? t('connectPage.settings.backupSetUp') : null,
+            t('connectPage.settings.preferences.maps.exploreStyle'),
+            maps.exploreStyle ? choiceName(maps.exploreStyle) : t('connectPage.settings.preferences.followsDefault'),
+          ],
+          [t('connectPage.settings.preferences.maps.terrain'), choiceName(maps.terrainMode)],
+          ...maps.sports.map((sport): [string, string] => [
+            sportName(sport.activityType),
+            [
+              sport.style ? choiceName(sport.style) : null,
+              sport.terrainMode
+                ? t('connectPage.settings.preferences.maps.terrainFor', { mode: choiceName(sport.terrainMode) })
+                : null,
+            ]
+              .filter(Boolean)
+              .join(', '),
+          ]),
+        ]}
+      />
+    );
+  }
+  if (screen === 'summary-card-settings') {
+    const card = answer.summaryCard;
+    return (
+      <Facts
+        id={id}
+        facts={[
+          [t('connectPage.settings.preferences.card.enabled'), onOff(card.enabled)],
+          [t('connectPage.settings.preferences.card.hero'), metricName(card.heroMetric)],
+          [t('connectPage.settings.preferences.card.sparkline'), onOff(card.showSparkline)],
+          [
+            t('connectPage.settings.preferences.card.supporting'),
+            card.supportingMetrics.length
+              ? card.supportingMetrics.map((metric) => metricName(metric)).join(', ')
+              : t('connectPage.settings.preferences.none'),
           ],
         ]}
       />
     );
   }
-  return <LibraryStatus reads={reads} />;
+  const notifications = answer.notifications;
+  return (
+    <Facts
+      id={id}
+      facts={[
+        [t('connectPage.settings.preferences.notifications.enabled'), onOff(notifications.enabled)],
+        [t('connectPage.settings.preferences.notifications.sectionPr'), onOff(notifications.sectionPr)],
+        [t('connectPage.settings.preferences.notifications.fitnessMilestone'), onOff(notifications.fitnessMilestone)],
+      ]}
+    />
+  );
 }
 
 /** The athlete's profile, each value with where the page got it and where it is changed. */
@@ -258,7 +355,15 @@ function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
 }
 
 /** The phone's settings hub as a list on the left and the chosen screen on the right. */
-function SettingsPane({ id, reads }: { id: string | null; reads: Readonly<SettingsReads> }) {
+function SettingsPane({
+  id,
+  reads,
+  transfer,
+}: {
+  id: string | null;
+  reads: Readonly<SettingsReads>;
+  transfer: PageProps;
+}) {
   const { t } = useTranslation();
   return (
     <section id="settings" className="settings-page">
@@ -292,7 +397,7 @@ function SettingsPane({ id, reads }: { id: string | null; reads: Readonly<Settin
         </p>
       </nav>
       <div id="settings-pane" className="settings-form">
-        <SettingsBody shown={pane(id)} screen={id} reads={reads} />
+        <SettingsBody shown={pane(id)} screen={id} reads={reads} transfer={transfer} />
       </div>
     </section>
   );
@@ -302,10 +407,12 @@ function SettingsBody({
   shown,
   screen,
   reads,
+  transfer,
 }: {
   shown: Pane;
   screen: string | null;
   reads: Readonly<SettingsReads>;
+  transfer: PageProps;
 }) {
   const { t } = useTranslation();
   // The top bar names the pane, so the crumb above it reads Settings and the title reads the pane.
@@ -316,6 +423,29 @@ function SettingsBody({
         ? t('connectPage.settings.notOnBrowser')
         : null
   );
+  if (shown.kind === 'readable' && screen === IMPORT_EXPORT_SCREEN) {
+    return (
+      <>
+        <h3 id="settings-title" className="panel-title">
+          {t(shown.title)}
+        </h3>
+        <ImportPane
+          upload={transfer.snapshot.upload}
+          notice={transfer.snapshot.writeNotice}
+          importArchive={transfer.session.importArchive}
+        />
+        <ExportPane
+          libraryExport={transfer.snapshot.libraryExport}
+          exportLibrary={async (options) => {
+            const day = new Date().toISOString().slice(0, 10);
+            // The save picker needs the click, so the file is chosen before the phone is asked.
+            const sink = await openSink(`veloq-library-${day}.zip`).catch(() => null);
+            if (sink) await transfer.session.exportLibrary(options, sink);
+          }}
+        />
+      </>
+    );
+  }
   if (shown.kind === 'readable' && screen === DETECTION_SCREEN) {
     return (
       <>
@@ -396,7 +526,8 @@ function SettingsBody({
   );
 }
 
-export function SettingsPage({ session, snapshot, route }: PageProps) {
+export function SettingsPage(props: PageProps) {
+  const { route } = props;
   const { reads, errors, loading, retry } = useSettingsReads();
   const { t } = useTranslation();
   const first = Object.values(errors)[0];
@@ -412,25 +543,7 @@ export function SettingsPage({ session, snapshot, route }: PageProps) {
       {loading && Object.keys(reads).length === 0 && !first ? (
         <Skeleton lines={6} label={t('connectPage.read.loading')} />
       ) : null}
-      <SettingsPane id={route.id} reads={reads} />
-      {route.id === null ? (
-        <ImportPane
-          upload={snapshot.upload}
-          notice={snapshot.writeNotice}
-          importArchive={session.importArchive}
-        />
-      ) : null}
-      {route.id === null ? (
-        <ExportPane
-          libraryExport={snapshot.libraryExport}
-          exportLibrary={async (options) => {
-            const day = new Date().toISOString().slice(0, 10);
-            // The save picker needs the click, so the file is chosen before the phone is asked.
-            const sink = await openSink(`veloq-library-${day}.zip`).catch(() => null);
-            if (sink) await session.exportLibrary(options, sink);
-          }}
-        />
-      ) : null}
+      <SettingsPane id={route.id} reads={reads} transfer={props} />
     </>
   );
 }

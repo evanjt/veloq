@@ -4,11 +4,18 @@
 
 import type { Insight, InsightCategory } from '@/features/insights/types';
 
-import { RANGES } from './fitness';
+import { periodQuery, preset, type PresetId } from './period';
 import { write } from './router';
 import type { Methods } from './schema';
 
-const SPAN_DAYS: Record<string, number> = { '7d': 7, '1m': 30, '3m': 90, '6m': 180, '1y': 365 };
+/** The shared preset each of the phone's fitness windows names. */
+const SPAN_PRESETS: Record<string, PresetId> = {
+  '7d': 'last7Days',
+  '1m': 'last30Days',
+  '3m': 'last90Days',
+  '6m': 'last6Months',
+  '1y': 'last12Months',
+};
 
 export type PlannedEvent = Methods['insights.plannedEvents']['result']['events'][number];
 
@@ -74,8 +81,7 @@ const TARGET_PAGES = new Set(['section', 'route']);
 
 /**
  * The Connect address a card's phone target opens, or null for a target with no
- * page here. A fitness window becomes the narrowest Connect range that covers
- * it; the phone's chart and day choices have no address on this page.
+ * page here. A fitness window becomes the preset of the same span; the phone's chart and day choices have no address on this page.
  */
 export function insightHref(target: string | undefined): string | null {
   if (!target) return null;
@@ -91,13 +97,8 @@ export function insightHref(target: string | undefined): string | null {
     return write({ screen: 'strength', id: null, query: [] });
   }
   if (page === 'fitness' && parts.length === 2) {
-    const days = SPAN_DAYS[params.get('range') ?? ''];
-    const range = days === undefined ? undefined : RANGES.find((each) => each >= days);
-    return write({
-      screen: 'fitness',
-      id: null,
-      query: range === undefined ? [] : [['range', String(range)]],
-    });
+    const id = SPAN_PRESETS[params.get('range') ?? ''];
+    return write({ screen: 'fitness', id: null, query: id ? periodQuery(preset(id)) : [] });
   }
   return null;
 }

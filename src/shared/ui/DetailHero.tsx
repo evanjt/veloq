@@ -12,28 +12,21 @@ import { useTranslation } from 'react-i18next';
 import {
   colors,
   colorWithOpacity,
-  controlHeight,
   darkColors,
   iconSize,
   layout,
   mapTextShadow,
   opacity,
-  slopToMinTapTarget,
   spacing,
   typography,
 } from '@/theme';
 import { Icon } from './Icon';
-import { PressTarget } from './PressTarget';
 import { HeadingControl } from './HeadingControl';
-import { useBackDismiss } from '@/shared/app/useBackDismiss';
-import { TextField, type TextFieldHandle } from './TextField';
 import { NameText } from './NameText';
 import { Shimmer, SkeletonLine } from './Shimmer';
 import { useTheme } from '@/shared/app/useTheme';
 
 type MaterialIconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-
-const noop = () => {};
 
 export const heroTextStyles = StyleSheet.create({
   name: {
@@ -97,22 +90,12 @@ export interface HeroNameRowProps {
   nameTestID?: string;
   /** Sport-type icon chip shown before the name. */
   icon?: { name: MaterialIconName; color: string };
-  /** When provided, the name is tap-to-edit with save/cancel controls. */
+  /** When provided, the name is a heading whose pencil opens the rename sheet. */
   editable?: {
-    isEditing: boolean;
-    editName: string;
-    /** Why the typed name was refused, shown under the field while it stays open. */
-    error?: string | null;
-    inputRef: React.RefObject<TextFieldHandle | null>;
-    /** What is being named, shown above the field and read as its name. */
-    label: string;
     testIDPrefix: string;
     onStartEdit: () => void;
-    onSave: () => void;
-    onCancel: () => void;
-    onChange: (text: string) => void;
   };
-  /** A control drawn beside the name while it is not being edited. */
+  /** A control drawn beside the name. */
   accessory?: React.ReactNode;
   /** Drawn on a sheet's surface in the theme's text, rather than over the map in white. */
   onSurface?: boolean;
@@ -148,8 +131,6 @@ export function HeroNameRow({
 }: HeroNameRowProps) {
   const { t } = useTranslation();
   const { text, pencil } = useRowText(onSurface);
-  // Back cancels the rename, as the cross does, rather than leaving the screen with the name half typed.
-  useBackDismiss(!!editable?.isEditing, editable?.onCancel ?? noop);
 
   return (
     <View style={styles.nameRow}>
@@ -158,46 +139,7 @@ export function HeroNameRow({
           <Icon name={icon.name} size={iconSize.sm} color={colors.textOnFill} />
         </View>
       ) : null}
-      {editable?.isEditing ? (
-        <View style={styles.editNameContainer}>
-          <TextField
-            testID={`${editable.testIDPrefix}-rename-input`}
-            ref={editable.inputRef}
-            label={editable.label}
-            onDarkGround={!onSurface}
-            style={styles.editNameField}
-            value={editable.editName}
-            error={editable.error}
-            onChangeText={editable.onChange}
-            onSubmitEditing={editable.onSave}
-            returnKeyType="done"
-            maxLength={255}
-            autoFocus
-            selectTextOnFocus
-          />
-          <PressTarget
-            testID={`${editable.testIDPrefix}-rename-save`}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.save')}
-            onPress={editable.onSave}
-            hitSlop={EDIT_NAME_SLOP}
-            style={styles.editNameButton}
-          >
-            {/* The button sits on a dark scrim over the hero image in both themes, so
-                the mark is the light tone rather than the light theme's. */}
-            <Icon name="check" size={iconSize.md} color={darkColors.successText} />
-          </PressTarget>
-          <PressTarget
-            accessibilityRole="button"
-            accessibilityLabel={t('common.cancel')}
-            onPress={editable.onCancel}
-            hitSlop={EDIT_NAME_SLOP}
-            style={styles.editNameButton}
-          >
-            <Icon name="close" size={iconSize.md} color={colors.errorText} />
-          </PressTarget>
-        </View>
-      ) : editable ? (
+      {editable ? (
         // A heading that renames when activated: one role per element, and the name is what the
         // headings rotor needs to land on, so the rename is its hint rather than its role.
         <HeadingControl
@@ -221,7 +163,7 @@ export function HeroNameRow({
           {name}
         </NameText>
       )}
-      {editable?.isEditing ? null : accessory}
+      {accessory}
     </View>
   );
 }
@@ -351,8 +293,6 @@ export function HeroStatsRowSkeleton({
 /** About the width of one short number on the strip, "12.3 km" or "1:02". */
 const STAT_SKELETON_WIDTH = spacing.xxl + spacing.md;
 
-const EDIT_NAME_SLOP = slopToMinTapTarget(controlHeight.button, controlHeight.button);
-
 const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row',
@@ -377,27 +317,6 @@ const styles = StyleSheet.create({
   },
   editIcon: {
     marginLeft: spacing.xs,
-  },
-  editNameContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: opacity.overlay.scrim,
-    borderRadius: layout.borderRadiusSm,
-    paddingHorizontal: spacing.sm,
-    gap: spacing.xs,
-  },
-  editNameField: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-  },
-  editNameButton: {
-    minWidth: controlHeight.button,
-    minHeight: controlHeight.button,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: layout.borderRadiusSm,
-    backgroundColor: opacity.overlayDark.heavy,
   },
   statsRow: {
     flexDirection: 'row',

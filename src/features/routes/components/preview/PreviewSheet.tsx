@@ -7,15 +7,15 @@
  * place, and are hidden rather than torn down.
  */
 
-import React, { useMemo, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { useState } from 'react';
+import { LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { MapSheetToggleHandle } from '@/shared/ui';
+import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
 import { colors, darkColors, layout, raised, spacing, stroke } from '@/theme';
-
-/** How far the handle must travel before a drag counts as a swipe, in dp. */
-const SWIPE_DISTANCE = 24;
 
 /** The share of the window the expanded sheet takes. */
 export const SHEET_EXPANDED_SHARE = 0.55;
@@ -47,49 +47,66 @@ export function PreviewSheet({
   const { height: windowHeight } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
 
-  const swipe = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > SWIPE_DISTANCE / 2,
-        onPanResponderRelease: (_, g) => {
-          if (g.dy <= -SWIPE_DISTANCE) setExpanded(true);
-          else if (g.dy >= SWIPE_DISTANCE) setExpanded(false);
-        },
-      }),
-    []
+  // The head is the handle and the summary. Lowered the sheet is the head and its padding,
+  // raised it adds the body, a fixed height so the slider card inside fills it.
+  const [headHeight, setHeadHeight] = useState(0);
+  const bodyHeight = windowHeight * SHEET_EXPANDED_SHARE + spacing.sm;
+  const lowered = headHeight + bottomInset;
+  const sheet = useInScreenSheet({
+    measured: headHeight > 0,
+    lowered,
+    raised: lowered + bodyHeight,
+    expanded,
+    onExpandedChange: setExpanded,
+  });
+  const handleDrag = sheet.drag(
+    `${handleTestID ?? (testID ? `${testID}-handle` : 'preview-sheet')}-drag`
   );
 
   const surface = isDark ? darkColors.surface : colors.surface;
   const border = isDark ? darkColors.border : colors.border;
 
   return (
-    <View
+    <Animated.View
       style={[
         styles.sheet,
         raised('elevated', isDark),
-        { backgroundColor: surface, borderColor: border, paddingBottom: bottomInset },
+        {
+          backgroundColor: surface,
+          borderColor: border,
+          paddingBottom: bottomInset,
+        },
+        sheet.style,
       ]}
       testID={testID}
     >
-      <View {...swipe.panHandlers}>
-        <MapSheetToggleHandle
-          expanded={expanded}
-          onChange={setExpanded}
-          label={handleLabel ?? t('settings.previewSections')}
-          testID={handleTestID ?? (testID ? `${testID}-handle` : undefined)}
-        />
-      </View>
-      <View style={styles.summary}>{summary}</View>
-      {/* A fixed height, so the slider card inside fills it and is the only thing that scrolls. */}
       <View
-        style={
-          expanded ? [styles.body, { height: windowHeight * SHEET_EXPANDED_SHARE }] : styles.hidden
-        }
+        testID={testID ? `${testID}-head` : undefined}
+        onLayout={(event: LayoutChangeEvent) => setHeadHeight(event.nativeEvent.layout.height)}
+      >
+        <GestureDetector gesture={handleDrag}>
+          <View>
+            <MapSheetToggleHandle
+              expanded={expanded}
+              onChange={setExpanded}
+              label={handleLabel ?? t('settings.previewSections')}
+              testID={handleTestID ?? (testID ? `${testID}-handle` : undefined)}
+            />
+          </View>
+        </GestureDetector>
+        <View style={styles.summary}>{summary}</View>
+      </View>
+      {/* Until the head is measured the body stays out of the layout. Mounted but clipped by the
+          sheet's height, so a slider keeps its value while collapsed. */}
+      <View
+        style={headHeight > 0 || expanded ? [styles.body, { height: bodyHeight }] : styles.hidden}
+        accessibilityElementsHidden={!expanded}
+        importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
         testID={testID ? `${testID}-body` : undefined}
       >
         {children}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -100,6 +117,7 @@ const styles = StyleSheet.create({
     borderWidth: stroke.hairline,
     borderBottomWidth: 0,
     paddingHorizontal: spacing.md,
+    overflow: 'hidden',
   },
   summary: {
     gap: spacing.sm,

@@ -3704,13 +3704,15 @@
       "sportLabel": "Esporte",
       "summary": "Resumo",
       "fitnessTrend": "Condicionamento nos últimos 30 dias",
-      "range": "Intervalo",
       "sortNote_one": "Ordenado entre a {{count}} atividade carregada até agora; mais são carregadas ao rolar.",
       "sortNote_other": "Ordenado entre as {{count}} atividades carregadas até agora; mais são carregadas ao rolar.",
       "all": "Todas",
       "open": "Abrir atividade",
       "detailLabel": "Detalhe da atividade",
-      "clearSearch": "Limpar pesquisa"
+      "clearSearch": "Limpar pesquisa",
+      "transferMenu": "Importar e exportar",
+      "importFiles": "Importar ficheiros",
+      "exportWhole": "Exportar toda a biblioteca"
     },
     "families": {
       "ride": "Ciclismo",
@@ -3873,13 +3875,14 @@
       "axis": "Eixo horizontal",
       "legend": "Linhas e zonas do gráfico",
       "reset": "Redefinir zoom",
+      "zoomIn": "Aumentar zoom",
+      "zoomOut": "Diminuir zoom",
+      "hint": "Arraste para ampliar, clique duas vezes para redefinir",
       "pace": "Ritmo"
     },
     "fitness": {
-      "range": "Intervalo",
       "days_one": "{{count}} dia",
       "days_other": "{{count}} dias",
-      "allTime": "Todo o período",
       "period": "Período",
       "bestEfforts": "Melhores esforços",
       "thresholds": "Limiares",
@@ -3955,12 +3958,6 @@
     },
     "strength": {
       "heading": "Força",
-      "period": "Período",
-      "period7d": "7 dias",
-      "period1m": "30 dias",
-      "period3m": "3 meses",
-      "period6m": "6 meses",
-      "period1y": "1 ano",
       "owed_one": "{{count}} atividade de força ainda não tem séries no seu telefone.",
       "owed_other": "{{count}} atividades de força ainda não têm séries no seu telefone.",
       "muscles": "Músculos",
@@ -4062,7 +4059,8 @@
         "linkedDevices": "Dispositivos vinculados",
         "storage": "Armazenamento",
         "profile": "Perfil",
-        "thresholds": "Limiares e zonas"
+        "thresholds": "Limiares e zonas",
+        "importExport": "Importar e exportar"
       },
       "phoneOnly": {
         "sensors": {
@@ -4093,12 +4091,9 @@
         "units": "Unidades",
         "primarySport": "Esporte principal",
         "wellnessSmoothing": "Suavização de bem-estar",
-        "map": "Mapa",
         "routes": "Rotas",
-        "notifications": "Notificações",
         "recording": "Gravação",
         "experimental": "Recursos experimentais",
-        "summaryCard": "Cartão de resumo",
         "singleKeys": "Atalhos de uma tecla"
       },
       "options": {
@@ -4169,7 +4164,8 @@
           "name": "Zona {{n}}",
           "note": "Um esporte cujas configurações do intervals.icu não listam zonas mostra os limites predefinidos."
         }
-      }
+      },
+      "saveLibraryLink": "Guardar a biblioteca neste computador"
     },
     "compare": {
       "heading_one": "Comparando {{count}} atividade",
@@ -4202,7 +4198,11 @@
       "needTwoExercises": "Selecione dois ou mais exercícios para comparar.",
       "remove": "Remover {{name}} da comparação",
       "export": "Exportar",
-      "droppedItems": "No máximo {{max}}. Excluídos: {{names}}."
+      "droppedItems": "No máximo {{max}}. Excluídos: {{names}}.",
+      "add": "Adicionar uma atividade",
+      "addSection": "Adicionar uma seção",
+      "addExercise": "Adicionar um exercício",
+      "openFull": "Abrir a comparação completa"
     },
     "filter": {
       "activities": "Filtrar atividades",
@@ -4350,11 +4350,6 @@
       "allTime": "Todo o período",
       "span": "{{from}} a {{to}}"
     },
-    "ranges": {
-      "last90Days": "Últimos 90 dias",
-      "thisYear": "Este ano",
-      "lastYear": "Ano passado"
-    },
     "insights": {
       "waiting": "Lendo seus insights do celular.",
       "failed": "Não foi possível criar os insights com o que o celular enviou.",
@@ -4394,12 +4389,12 @@
       "failed": "A importação falhou",
       "stored": "Salvas",
       "alreadyStored": "Já na biblioteca",
-      "failedCount": "Com falha"
+      "failedCount": "Com falha",
+      "refusedType": "Só é possível importar ficheiros .zip, .fit e .fit.gz."
     },
     "export": {
       "title": "Exportar a biblioteca",
       "note": "Salve todas as atividades da biblioteca em um único arquivo ZIP. Mantenha o telefone aberto e em primeiro plano enquanto o arquivo é gravado e enviado. Os trajetos não são cortados e o arquivo contém a localização da sua casa, então compartilhe com cuidado.",
-      "since": "Atividades desde",
       "originals": "Incluir os arquivos originais",
       "start": "Exportar tudo",
       "building": "O telefone está gravando o arquivo: {{done}} de {{rides}} atividades",
@@ -4451,14 +4446,11 @@
         "exercise": "Exercícios",
         "workout": "Treinos",
         "recording": "Gravações"
-      }
+      },
+      "exportLibrary": "Exportar a biblioteca"
     },
     "sections": {
-      "acceptAll": "Aceitar todas",
-      "acceptAllTitle": "Aceitar todas as seções detectadas?",
-      "acceptAllBody_one": "Seções detectadas a aceitar: {{count}}. Cada uma é mantida como está.",
       "acceptAllBody_many": "Seções detectadas a aceitar: {{count}}. Cada uma é mantida como está.",
-      "acceptAllBody_other": "Seções detectadas a aceitar: {{count}}. Cada uma é mantida como está.",
       "acceptAllCount_one": "Aceitar todas ({{count}} a rever)",
       "acceptAllCount_many": "Aceitar todas ({{count}} a rever)",
       "acceptAllCount_other": "Aceitar todas ({{count}} a rever)",
@@ -4504,7 +4496,6 @@
       "left": "Esquerda",
       "counted": "Exibida na lista",
       "settings": "Configurações",
-      "referenceChangeBody": "As atividades são comparadas com a referência.",
       "referenceConfirm": "Alterar referência",
       "liftChanged": "Alterada a marca de terreno de lift",
       "liftGround": "Terreno de lift",
@@ -4528,7 +4519,6 @@
       "overTime": "Ao longo do tempo",
       "overlap": "Sobreposição",
       "power": "Potência",
-      "range": "Intervalo",
       "range_90d": "90 dias",
       "range_1y": "1 ano",
       "range_all": "Todo o período",
@@ -4597,8 +4587,7 @@
       "mergeLaps_many": "Voltas medidas na linha mantida: {{count}}.",
       "mergeLaps_other": "Voltas medidas na linha mantida: {{count}}.",
       "actions": "Ações do trecho",
-      "hidden": "Trecho oculto",
-      "deleted": "Trecho excluído para sempre"
+      "hidden": "Trecho oculto"
     },
     "workouts": {
       "open": "Criar um treino",

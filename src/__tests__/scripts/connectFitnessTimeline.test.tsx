@@ -153,7 +153,11 @@ describe('picking a day', () => {
   const panels = {
     screen: { data: screen, loading: false, refreshing: false, error: null },
   } as never;
-  const choices = { range: 90, sport: 'Ride', best: 0, open: null } as never;
+  const choices = {
+    period: { kind: 'preset', id: 'last90Days' },
+    sport: 'Ride',
+    open: null,
+  } as never;
 
   it('lists every activity of the day on the calendar tab, each linked to its page', async () => {
     (globalThis as { window?: unknown }).window = {
@@ -168,13 +172,11 @@ describe('picking a day', () => {
     const root = await mount(
       <FitnessPane
         panels={panels}
-        bestEffortDays={0}
         route={route}
         choices={choices}
         onChoose={(next) => {
           chosen = next as never;
         }}
-        onBestPeriod={() => {}}
       />
     );
     const cell = hosts(root, 'rect').find((r) => String(r.props.className).startsWith('day'));
@@ -192,11 +194,9 @@ describe('picking a day', () => {
     const opened = await mount(
       <FitnessPane
         panels={panels}
-        bestEffortDays={0}
         route={route}
         choices={{ ...(choices as object), open: 'a1,a2' } as never}
         onChoose={() => {}}
-        onBestPeriod={() => {}}
       />
     );
     const links = hosts(opened, 'a').map((a) => String(a.props.href));

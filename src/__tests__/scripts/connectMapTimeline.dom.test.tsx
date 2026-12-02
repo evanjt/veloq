@@ -24,6 +24,7 @@ function Held(props: {
       until={pair[1]}
       dayAt={dayAt}
       marks={[{ month: '2026-01', position: 0, active: true }]}
+      locale="en-GB"
       disabled={false}
       onScrub={(a, b) => {
         setPair([a, b]);
@@ -67,6 +68,7 @@ describe('the map timeline', () => {
         until={1}
         dayAt={dayAt}
         marks={[]}
+        locale="en-GB"
         disabled
         onScrub={() => {}}
       />

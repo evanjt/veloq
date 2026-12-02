@@ -301,8 +301,13 @@ export async function launchConnectBrowser(
         async until<T>(expression: string, limitMs = 10_000) {
           const started = Date.now();
           for (;;) {
-            const value = await evaluate<T>(expression);
-            if (value) return value;
+            // A reload the page started itself closes the context a poll is running in.
+            const value = await evaluate<T>(expression).catch((error: Error) => {
+              if (/navigated or closed|Execution context was destroyed/.test(error.message))
+                return undefined;
+              throw error;
+            });
+            if (value) return value as T;
             if (Date.now() - started > limitMs) {
               const seen = await evaluate<string>(
                 'JSON.stringify({statuses: window.__fake.statuses, body: document.body.innerText})'

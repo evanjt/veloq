@@ -1,32 +1,26 @@
 /**
- * The section's name, tap to rename. The text being typed lives here and
- * nowhere above it, so a keystroke renders this row and not the screen that
- * mounts the header.
+ * The section's name, tap to rename. The tap opens the rename sheet, which
+ * owns the text being typed, so a keystroke renders the sheet and not the
+ * screen that mounts the header.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard } from 'react-native';
+import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HeroNameRow, type TextFieldHandle } from '@/shared/ui';
+import { HeroNameRow } from '@/shared/ui';
 import type { MaterialIconName } from '@/shared/activity/activityUtils';
 import type { NameSaveOutcome } from '@/features/routes/lib/sectionRenameFailure';
-
-/** Delay before the input takes focus, so the row has mounted it. */
-const FOCUS_DELAY_MS = 100;
+import { openRenameSheet } from '@/features/routes/lib/renameSheet';
 
 interface SectionNameEditorProps {
-  /** The name shown while not editing. */
+  /** The name shown on the card. */
   name: string;
-  /** The text the input starts from, empty for a section that has no name. */
+  /** The text the sheet starts from, empty for a section that has no name. */
   startText: string;
   iconName: MaterialIconName;
   activityColor: string;
-  /**
-   * Called with the typed name, untrimmed, when the athlete saves. The field
-   * closes once the name is saved and stays open with the reason when not.
-   */
+  /** Called with the typed name, untrimmed, when the athlete saves. */
   onSaveName: (name: string) => Promise<NameSaveOutcome>;
-  /** A control drawn beside the name while it is not being edited. */
+  /** A control drawn beside the name. */
   accessory?: React.ReactNode;
   /** Drawn on a sheet's surface in the theme's text, rather than over the map in white. */
   onSurface?: boolean;
@@ -42,63 +36,18 @@ export function SectionNameEditor({
   onSurface = false,
 }: SectionNameEditorProps) {
   const { t } = useTranslation();
-  const [isEditing, setIsEditing] = useState(false);
-  const [editName, setEditName] = useState('');
-  const [nameError, setNameError] = useState<string | null>(null);
-  const inputRef = useRef<TextFieldHandle>(null);
-
-  useEffect(() => {
-    const timer = isEditing
-      ? setTimeout(() => inputRef.current?.focus(), FOCUS_DELAY_MS)
-      : undefined;
-    return () => clearTimeout(timer);
-  }, [isEditing]);
+  const label = t('sections.sectionNamePlaceholder');
 
   const handleStart = useCallback(() => {
-    setEditName(startText);
-    setNameError(null);
-    setIsEditing(true);
-  }, [startText]);
-
-  const handleSave = useCallback(async () => {
-    const outcome = await onSaveName(editName);
-    if (!outcome.saved) {
-      setNameError(outcome.reason);
-      return;
-    }
-    Keyboard.dismiss();
-    setIsEditing(false);
-  }, [editName, onSaveName]);
-
-  const handleChange = useCallback((text: string) => {
-    setEditName(text);
-    setNameError(null);
-  }, []);
-
-  const handleCancel = useCallback(() => {
-    setIsEditing(false);
-    setEditName('');
-    setNameError(null);
-    Keyboard.dismiss();
-  }, []);
+    void openRenameSheet({ label, initial: startText, save: onSaveName });
+  }, [label, onSaveName, startText]);
 
   return (
     <HeroNameRow
       onSurface={onSurface}
       name={name}
       icon={{ name: iconName, color: activityColor }}
-      editable={{
-        isEditing,
-        editName,
-        error: nameError,
-        inputRef,
-        label: t('sections.sectionNamePlaceholder'),
-        testIDPrefix: 'section',
-        onStartEdit: handleStart,
-        onSave: handleSave,
-        onCancel: handleCancel,
-        onChange: handleChange,
-      }}
+      editable={{ testIDPrefix: 'section', onStartEdit: handleStart }}
       accessory={accessory}
     />
   );

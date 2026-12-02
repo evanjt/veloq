@@ -3,6 +3,7 @@
 // mid-send reads as resumed, because the session carries on from the phone's byte count.
 
 import type { ParseKeys } from 'i18next';
+import { useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Upload } from './session';
@@ -19,7 +20,13 @@ const PHASE_KEY = {
 
 const TRANSFER_PHASES: readonly Upload['phase'][] = ['hashing', 'sending', 'waiting'];
 
-const ACCEPTED_FILES = ['.zip', '.fit', '.fit.gz'].join(',');
+const ACCEPTED_EXTENSIONS = ['.zip', '.fit', '.fit.gz'];
+
+const ACCEPTED_FILES = ACCEPTED_EXTENSIONS.join(',');
+
+/** Whether a file name ends in one of the types the pane takes, however it got there. */
+export const isAcceptedFile = (name: string) =>
+  ACCEPTED_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
@@ -34,17 +41,34 @@ export function ImportPane({
 }) {
   const { t } = useTranslation();
   const job = upload?.job ?? null;
+  const [refused, setRefused] = useState(false);
+  const pick = (file: File) => {
+    setRefused(false);
+    void importArchive(file);
+  };
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    if (isAcceptedFile(file.name)) pick(file);
+    else setRefused(true);
+  };
   return (
-    <section id="import">
+    <section id="import" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
       <h2>{t('connectPage.import.title')}</h2>
       <p className="note">{t('connectPage.import.note')}</p>
       <FilePicker
         id="import-file"
         label={t('connectPage.import.choose')}
         accept={ACCEPTED_FILES}
-        onPick={(file) => void importArchive(file)}
+        onPick={pick}
       />
-      {notice ? (
+      {refused ? (
+        <p id="import-notice" className="notice" role="status">
+          {t('connectPage.import.refusedType')}
+        </p>
+      ) : null}
+      {notice && !refused ? (
         <p id="import-notice" className="notice" role="status">
           {t(notice)}
         </p>

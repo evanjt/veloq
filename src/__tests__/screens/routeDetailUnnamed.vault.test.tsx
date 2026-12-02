@@ -2,7 +2,7 @@
  * Scenario: the route detail screen opens on a route the athlete never named,
  * which the engine hands over under its number in the current language.
  *
- * Expected behaviour: the hero name, the navigation title, the rename field and
+ * Expected behaviour: the hero name, the navigation title, the rename sheet and
  * the GPX export all read that label, and the group id appears nowhere.
  */
 
@@ -152,6 +152,11 @@ jest.mock('@/features/routes/hooks', () => ({
   }),
 }));
 
+const mockOpenRenameSheet = jest.fn();
+jest.mock('@/features/routes/lib/renameSheet', () => ({
+  openRenameSheet: (...args: unknown[]) => mockOpenRenameSheet(...args),
+}));
+
 const RouteDetailScreen = routeCardInHost((options) => {
   mockScreenOptions = { ...mockScreenOptions, ...options };
 });
@@ -180,12 +185,14 @@ it('titles the navigation item with the numbered label and marks the hero name a
   expect(screen.getByRole('header', { name: 'Strecke 4' })).toBeTruthy();
 });
 
-it('opens the rename field on the numbered label', async () => {
+it('opens the rename sheet on the numbered label', async () => {
   const screen = await render(<RouteDetailScreen />);
 
   await fireEvent.press(screen.getByTestId('route-rename-button'));
 
-  expect(screen.getByTestId('route-rename-input').props.value).toBe('Strecke 4');
+  expect(mockOpenRenameSheet).toHaveBeenCalledWith(
+    expect.objectContaining({ initial: 'Strecke 4', save: expect.any(Function) })
+  );
 });
 
 it('opens the export sheet for the route by its id, so the engine names the file', async () => {

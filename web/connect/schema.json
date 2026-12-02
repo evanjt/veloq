@@ -830,6 +830,17 @@
       }
     },
     {
+      "name": "settings.preferences",
+      "write": false,
+      "description": "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkPreferences"
+      }
+    },
+    {
       "name": "settings.thresholds",
       "write": false,
       "description": "The thresholds settings screen's data.",
@@ -7318,13 +7329,26 @@
         "days": {
           "type": "number",
           "unit": "day"
+        },
+        "endTs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last second of the window, in the wall-clock epoch seconds\nactivities are dated in; absent is today.",
+          "unit": "epoch_second"
         }
       },
       "required": [
-        "days"
+        "days",
+        "endTs"
       ],
       "additionalProperties": false,
-      "description": "What `fitness.bestEfforts` is asked: a window in days, where 0 is all time."
+      "description": "What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,\nending at `end_ts` or today."
     },
     "FfiLinkBestSet": {
       "type": "object",
@@ -9230,6 +9254,45 @@
       "additionalProperties": false,
       "description": "What `map.screen` is asked: the phone's map filters. The date window is in\nepoch seconds, as the phone reads it; an empty `sportTypes` keeps every sport."
     },
+    "FfiLinkMapPreferences": {
+      "type": "object",
+      "properties": {
+        "defaultStyle": {
+          "type": "string",
+          "description": "`light`, `dark` or `satellite`."
+        },
+        "exploreStyle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Explore map's own style, none while it follows the default."
+        },
+        "terrainMode": {
+          "type": "string",
+          "description": "`off`, `smart` or `always`."
+        },
+        "sports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkSportMapPreference"
+          },
+          "description": "The sports that differ from the default, by activity type."
+        }
+      },
+      "required": [
+        "defaultStyle",
+        "exploreStyle",
+        "terrainMode",
+        "sports"
+      ],
+      "additionalProperties": false,
+      "description": "The choices in the map preferences."
+    },
     "FfiLinkMapScreen": {
       "type": "object",
       "properties": {
@@ -9476,6 +9539,27 @@
       "additionalProperties": false,
       "description": "What a read that takes nothing is asked."
     },
+    "FfiLinkNotificationPreferences": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "sectionPr": {
+          "type": "boolean"
+        },
+        "fitnessMilestone": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "sectionPr",
+        "fitnessMilestone"
+      ],
+      "additionalProperties": false,
+      "description": "The notification choices: the switch and the categories."
+    },
     "FfiLinkPaceCurve": {
       "type": "object",
       "properties": {
@@ -9508,15 +9592,28 @@
         },
         "gap": {
           "type": "boolean"
+        },
+        "endTs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last second of the window, in the wall-clock epoch seconds\nactivities are dated in; absent is today.",
+          "unit": "epoch_second"
         }
       },
       "required": [
         "sport",
         "days",
-        "gap"
+        "gap",
+        "endTs"
       ],
       "additionalProperties": false,
-      "description": "What `fitness.paceCurve` is asked: a sport, a window in days and whether the\npace is grade adjusted."
+      "description": "What `fitness.paceCurve` is asked: a sport, a window in days ending at\n`end_ts` or today, and whether the pace is grade adjusted. A window that\nended before today has no grade adjusted curve."
     },
     "FfiLinkPerformanceAsk": {
       "type": "object",
@@ -9693,14 +9790,48 @@
         "days": {
           "type": "number",
           "unit": "day"
+        },
+        "endTs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last second of the window, in the wall-clock epoch seconds\nactivities are dated in; absent is today.",
+          "unit": "epoch_second"
         }
       },
       "required": [
         "sport",
-        "days"
+        "days",
+        "endTs"
       ],
       "additionalProperties": false,
-      "description": "What `fitness.powerCurve` is asked: a sport and a window in days, where 0\nis all time."
+      "description": "What `fitness.powerCurve` is asked: a sport and a window in days, where 0\nis all time, ending at `end_ts` or today. A window that ended before today\nis worked out from the rides in it, since a stored curve ends today."
+    },
+    "FfiLinkPreferences": {
+      "type": "object",
+      "properties": {
+        "maps": {
+          "$ref": "#/$defs/FfiLinkMapPreferences"
+        },
+        "summaryCard": {
+          "$ref": "#/$defs/FfiLinkSummaryCardPreferences"
+        },
+        "notifications": {
+          "$ref": "#/$defs/FfiLinkNotificationPreferences"
+        }
+      },
+      "required": [
+        "maps",
+        "summaryCard",
+        "notifications"
+      ],
+      "additionalProperties": false,
+      "description": "What `settings.preferences` answers."
     },
     "FfiLinkPreviewRoute": {
       "type": "object",
@@ -10769,6 +10900,41 @@
       "additionalProperties": false,
       "description": "What `feed.sparklines` is asked: how many days the series reach back."
     },
+    "FfiLinkSportMapPreference": {
+      "type": "object",
+      "properties": {
+        "activityType": {
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "terrainMode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "activityType",
+        "style",
+        "terrainMode"
+      ],
+      "additionalProperties": false,
+      "description": "One sport's own map style and 3D terrain mode, each none where the sport\nfollows the default."
+    },
     "FfiLinkStreamsAsk": {
       "type": "object",
       "properties": {
@@ -11005,6 +11171,35 @@
       ],
       "additionalProperties": false,
       "description": "What `feed.summary` is asked: the phone's wall-clock time in seconds, from\nwhich the engine resolves this week and the one before."
+    },
+    "FfiLinkSummaryCardPreferences": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "heroMetric": {
+          "type": "string",
+          "description": "`fitness`, `form` or `hrv`."
+        },
+        "showSparkline": {
+          "type": "boolean"
+        },
+        "supportingMetrics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "heroMetric",
+        "showSparkline",
+        "supportingMetrics"
+      ],
+      "additionalProperties": false,
+      "description": "The choices in the home summary card."
     },
     "FfiLinkThresholdAsk": {
       "type": "object",
@@ -12118,6 +12313,18 @@
           "description": "Steepest grade (%) held over 300 m of the slice.",
           "unit": "percent"
         },
+        "lastDate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Start of the newest included, complete traversal; None when it has none.",
+          "unit": "epoch_second"
+        },
         "encodedPolyline": {
           "$ref": "#/$defs/Base64",
           "description": "Delta+varint encoded coordinates, as every other track leaves the engine."
@@ -12131,6 +12338,7 @@
         "distanceMeters",
         "klass",
         "maxGradePercent",
+        "lastDate",
         "encodedPolyline"
       ],
       "additionalProperties": false,

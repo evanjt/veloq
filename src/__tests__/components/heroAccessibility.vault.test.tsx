@@ -102,17 +102,7 @@ describe('the section and route hero', () => {
         <HeroNameRow
           name="Ridge climb"
           {...(editable && {
-            editable: {
-              isEditing: false,
-              editName: '',
-              inputRef: React.createRef(),
-              label: 'Name',
-              testIDPrefix: 'sample',
-              onStartEdit: jest.fn(),
-              onSave: jest.fn(),
-              onCancel: jest.fn(),
-              onChange: jest.fn(),
-            },
+            editable: { testIDPrefix: 'sample', onStartEdit: jest.fn() },
           })}
         />
         <HeroStatsRow testID="hero-stats" stats={stats} />

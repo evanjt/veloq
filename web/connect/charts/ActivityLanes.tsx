@@ -290,6 +290,11 @@ export function ActivityLanes(props: {
             xFormat={(value) =>
               shown === 'distance' ? distanceValue(value) : elapsed(value * 1000)
             }
+            xHeading={(value) =>
+              shown === 'distance'
+                ? `${distanceValue(value)} ${distanceUnit()}`
+                : elapsed(value * 1000)
+            }
             xTitle={
               shown === 'distance'
                 ? `${t('connectPage.facts.distance')} (${distanceUnit()})`

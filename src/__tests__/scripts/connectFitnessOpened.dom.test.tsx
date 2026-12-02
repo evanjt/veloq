@@ -64,14 +64,7 @@ function Harness() {
   return (
     <>
       <output data-testid="address">{JSON.stringify(fitnessQuery(route, choices).query)}</output>
-      <FitnessPane
-        panels={panels}
-        bestEffortDays={0}
-        route={route}
-        choices={choices}
-        onChoose={setChoices}
-        onBestPeriod={() => {}}
-      />
+      <FitnessPane panels={panels} route={route} choices={choices} onChoose={setChoices} />
     </>
   );
 }

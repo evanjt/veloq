@@ -66,13 +66,11 @@ import {
   referenceIn,
 } from "../detailChart";
 import {
-  isRange,
-  OPENING_RANGE,
-  RANGES,
+  SECTION_PERIOD,
   trendTimeOf,
   type Direction,
-  type RangeId,
 } from "../sectionDetail";
+import { periodChanges, rangeDays, readPeriod } from "../period";
 import { DirectionControl } from "./SectionDetailPage";
 import type { Write } from "../useBatch";
 import type { Methods } from "../schema";
@@ -82,13 +80,13 @@ import {
   Alert,
   Button,
   ChartControls,
-  ConfirmDialog,
   DataTable,
   DetailHeader,
   DetailPage,
   EmptyState,
   ManagePanel,
   NameField,
+  PeriodPicker,
   SegmentedControl,
   Skeleton,
   type Column,
@@ -420,7 +418,10 @@ function AttemptsTable({
   onSelect,
   onHover,
   onExclude,
+  reference,
 }: {
+  /** The attempt the route is measured against now, which an undo returns to. */
+  reference: string | null;
   rows: Attempt[];
   selected: readonly string[];
   /** The attempts drawn together on the map's overlay, each with its colour. */
@@ -499,12 +500,13 @@ function AttemptsTable({
             kind: "setReference",
             id,
             activityId: row.activityId,
+            was: reference,
           }),
       },
       {
         id: "resetReference",
         label: t("connectPage.routes.resetReference"),
-        onSelect: () => void editor.run({ kind: "resetReference", id }),
+        onSelect: () => void editor.run({ kind: "resetReference", id, was: reference }),
       },
     ];
   };
@@ -607,8 +609,6 @@ function ExcludedTable({
   );
 }
 
-type RouteConfirming = "setReference" | "resetReference";
-
 /** A route's settings: its name and which attempt the others are measured against. */
 function RouteManage({
   id,
@@ -616,6 +616,7 @@ function RouteManage({
   naming,
   editor,
   referenceAttempt,
+  reference,
   onClose,
 }: {
   id: string;
@@ -624,80 +625,65 @@ function RouteManage({
   editor: Editor;
   /** The one attempt selected, which the reference can be set to. */
   referenceAttempt: string | null;
+  /** The attempt the route is measured against now, which an undo returns to. */
+  reference: string | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [confirming, setConfirming] = useState<RouteConfirming | null>(null);
-  const set = confirming === "setReference";
   return (
-    <>
-      <ManagePanel
-        id="route-manage"
-        title={t("connectPage.activity.manage")}
-        closeLabel={t("common.close")}
-        fields={
-          <NameField
-            key={name}
-            label={t("connectPage.routes.name")}
-            saveLabel={t("connectPage.routes.actionRename")}
-            value={name}
-            onSave={(next) =>
-              void naming.run({
-                kind: "renameRoute",
+    <ManagePanel
+      id="route-manage"
+      title={t("connectPage.activity.manage")}
+      closeLabel={t("common.close")}
+      fields={
+        <NameField
+          key={name}
+          label={t("connectPage.routes.name")}
+          saveLabel={t("connectPage.routes.actionRename")}
+          value={name}
+          onSave={(next) =>
+            void naming.run({
+              kind: "renameRoute",
+              id,
+              name: next,
+              was: name,
+            })
+          }
+        />
+      }
+      groups={[]}
+      actions={
+        <>
+          <Button
+            size="sm"
+            disabledReason={
+              referenceAttempt === null
+                ? t("connectPage.routes.setReferenceNeedsAttempt")
+                : undefined
+            }
+            onClick={() =>
+              referenceAttempt &&
+              void editor.run({
+                kind: "setReference",
                 id,
-                name: next,
-                was: name,
+                activityId: referenceAttempt,
+                was: reference,
               })
             }
-          />
-        }
-        groups={[]}
-        actions={
-          <>
-            <Button
-              size="sm"
-              disabledReason={
-                referenceAttempt === null
-                  ? t("connectPage.routes.setReferenceNeedsAttempt")
-                  : undefined
-              }
-              onClick={() => setConfirming("setReference")}
-            >
-              {t("connectPage.routes.setReference")}
-            </Button>
-            <Button size="sm" onClick={() => setConfirming("resetReference")}>
-              {t("connectPage.routes.resetReference")}
-            </Button>
-          </>
-        }
-        refusal={naming.refusal ?? editor.refusal}
-        onClose={onClose}
-      />
-      <ConfirmDialog
-        open={confirming !== null}
-        title={
-          set
-            ? t("connectPage.routes.setReference")
-            : t("connectPage.routes.resetReference")
-        }
-        description={t("connectPage.sections.referenceChangeBody")}
-        confirmLabel={t("connectPage.sections.referenceConfirm")}
-        cancelLabel={t("connectPage.sections.cancel")}
-        variant="primary"
-        onConfirm={() => {
-          if (set && referenceAttempt) {
-            void editor.run({
-              kind: "setReference",
-              id,
-              activityId: referenceAttempt,
-            });
-          } else if (!set) {
-            void editor.run({ kind: "resetReference", id });
-          }
-        }}
-        onClose={() => setConfirming(null)}
-      />
-    </>
+          >
+            {t("connectPage.routes.setReference")}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => void editor.run({ kind: "resetReference", id, was: reference })}
+          >
+            {t("connectPage.routes.resetReference")}
+          </Button>
+        </>
+      }
+      refusal={naming.refusal ?? editor.refusal}
+      onClose={onClose}
+    />
   );
 }
 
@@ -710,12 +696,8 @@ export function RoutePage({ route }: { route: Route }) {
 function RouteBody({ route, id }: { route: Route; id: string }) {
   const { t } = useTranslation();
   const queries = useQueries();
-  const rangeParam = queryValue(route, "range");
-  const range: RangeId = isRange(rangeParam) ? rangeParam : OPENING_RANGE;
-  const model = useRouteModel(
-    id,
-    RANGES.find((entry) => entry.id === range)?.days ?? 365,
-  );
+  const period = readPeriod((key) => queryValue(route, key)) ?? SECTION_PERIOD;
+  const model = useRouteModel(id, rangeDays(period, new Date()));
   const naming = useEdit();
   const editing = useEdit();
   const batch = useBatch(queries, t("connectPage.routes.editFailed"));
@@ -863,9 +845,8 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
               name={detail.group?.customName ?? ""}
               naming={naming}
               editor={editing}
-              referenceAttempt={
-                selected.length === 1 ? (selected[0] ?? null) : null
-              }
+              referenceAttempt={selected.length === 1 ? (selected[0] ?? null) : null}
+              reference={referenceOf(model, direction)?.id ?? null}
               onClose={() => setManaging(false)}
             />
           ) : null}
@@ -909,19 +890,10 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
                 go(withQuery(route, { view: next === "time" ? null : next }))
               }
             />
-            <SegmentedControl
-              label={t("connectPage.sections.range")}
-              value={range}
-              options={RANGES.map((entry) => ({
-                value: entry.id,
-                label: t(`connectPage.sections.range_${entry.id}` as never),
-              }))}
+            <PeriodPicker
+              value={period}
               onChange={(next) =>
-                go(
-                  withQuery(route, {
-                    range: next === OPENING_RANGE ? null : next,
-                  }),
-                )
+                go(withQuery(route, periodChanges(next, SECTION_PERIOD)))
               }
             />
             <DirectionControl
@@ -958,6 +930,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
           <AttemptsTable
             id={id}
             editor={editing}
+            reference={referenceOf(model, direction)?.id ?? null}
             rows={attempts}
             selected={selected}
             set={set}

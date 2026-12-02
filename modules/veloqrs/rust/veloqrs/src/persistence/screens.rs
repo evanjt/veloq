@@ -1802,6 +1802,7 @@ fn climb_bests(
     conn: &rusqlite::Connection,
     sport: &str,
     since: Option<i64>,
+    until: Option<i64>,
 ) -> rusqlite::Result<crate::FfiClimbBests> {
     use crate::metrics::vertical_power::{CLIMB_WINDOWS_S, watts_per_kg_of_vam};
 
@@ -1814,6 +1815,7 @@ fn climb_bests(
          LEFT JOIN activity_metrics am ON am.activity_id = a.id
          JOIN gps_tracks g ON g.activity_id = b.activity_id
          WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)
+           AND (?2 IS NULL OR a.start_date <= ?2)
            AND g.elevation_source = {} AND b.window_s != {}
          GROUP BY b.window_s",
         crate::persistence::records::activity_sport_sql(),
@@ -1830,6 +1832,7 @@ fn climb_bests(
          LEFT JOIN activity_metrics am ON am.activity_id = a.id
          LEFT JOIN gps_tracks g ON g.activity_id = b.activity_id
          WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)
+           AND (?2 IS NULL OR a.start_date <= ?2)
            AND COALESCE(g.elevation_source, {}) != {} AND b.window_s != {}",
         crate::persistence::records::activity_sport_sql(),
         crate::sport::sql_list(&family),
@@ -1839,10 +1842,10 @@ fn climb_bests(
     );
     let source_excluded: i64 = conn
         .prepare_cached(&excluded_sql)?
-        .query_row(rusqlite::params![since], |row| row.get(0))?;
+        .query_row(rusqlite::params![since, until], |row| row.get(0))?;
     let mut best_by_window = std::collections::HashMap::new();
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(rusqlite::params![since], |row| {
+    let rows = stmt.query_map(rusqlite::params![since, until], |row| {
         Ok((
             row.get::<_, u32>(0)?,
             row.get::<_, f64>(1)?,
@@ -1855,7 +1858,7 @@ fn climb_bests(
             best_by_window.insert(window_s, (vam, activity_id));
         }
     }
-    let owed = crate::persistence::climb_bests::owed_among(conn, &family, since)?;
+    let owed = crate::persistence::climb_bests::owed_among(conn, &family, since, until)?;
     Ok(crate::FfiClimbBests {
         sport: sport.to_string(),
         owed: u32::try_from(owed).unwrap_or(u32::MAX),
@@ -3157,15 +3160,30 @@ pub mod pooled {
         days: i64,
         clock: crate::widget_snapshot::Clock,
     ) -> rusqlite::Result<crate::FfiBestEffortsData> {
-        use crate::persistence::curves::pooled::{pace_curve, power_curve};
+        best_efforts_data_ending(conn, days, None, clock)
+    }
+
+    /// [`best_efforts_data`] over the `days` days to `end`, in the wall-clock
+    /// seconds activity dates are kept in. An `end` before today is a period
+    /// no stored curve describes, so it is worked out from the per-ride
+    /// figures; `None`, or an `end` that falls today, is the period to now.
+    pub fn best_efforts_data_ending(
+        conn: &Connection,
+        days: i64,
+        end: Option<i64>,
+        clock: crate::widget_snapshot::Clock,
+    ) -> rusqlite::Result<crate::FfiBestEffortsData> {
+        use crate::persistence::curves::pooled::{
+            closed_window_end, pace_curve_ending, power_curve_ending,
+        };
 
         let mut sports = Vec::with_capacity(super::BEST_EFFORT_SPORTS.len());
         for sport in super::BEST_EFFORT_SPORTS {
             let (fetched, efforts) = if sport == "Ride" {
-                let (fetched, curve) = power_curve(conn, sport, days)?;
+                let (fetched, curve) = power_curve_ending(conn, sport, days, end, clock)?;
                 (fetched, super::power_bests(curve.as_ref()))
             } else {
-                let (fetched, curve) = pace_curve(conn, sport, days, false)?;
+                let (fetched, curve) = pace_curve_ending(conn, sport, days, false, end, clock)?;
                 let checkpoints: &[(f64, crate::FfiBestEffortKind)] = if sport == "Run" {
                     &super::RUN_CHECKPOINTS
                 } else {
@@ -3183,11 +3201,12 @@ pub mod pooled {
             });
         }
 
-        // Activity dates hold the wall clock, so the window edge is taken from it too.
-        let since = (days > 0).then(|| clock.now_wall_seconds - days * 86_400);
+        // Activity dates hold the wall clock, so the window edges are taken from it too.
+        let until = closed_window_end(end, clock);
+        let since = (days > 0).then(|| until.unwrap_or(clock.now_wall_seconds) - days * 86_400);
         let climbing = super::CLIMB_SPORTS
             .iter()
-            .map(|sport| super::climb_bests(conn, sport, since))
+            .map(|sport| super::climb_bests(conn, sport, since, until))
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let mut data = crate::FfiBestEffortsData { sports, climbing };

@@ -498,6 +498,13 @@
       "write": false
     },
     {
+      "doc": "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
+      "name": "settings.preferences",
+      "params": "FfiLinkNoAsk",
+      "result": "FfiLinkPreferences",
+      "write": false
+    },
+    {
       "doc": "The thresholds settings screen's data.",
       "name": "settings.thresholds",
       "params": "FfiLinkNoAsk",

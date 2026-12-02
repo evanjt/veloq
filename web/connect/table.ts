@@ -92,43 +92,6 @@ export function sortRows<R extends Row>(rows: readonly R[], sort: Sort | null): 
     .map((entry) => entry.row);
 }
 
-export const RANGES = ['last90Days', 'thisYear', 'lastYear'] as const;
-export type RangePreset = (typeof RANGES)[number];
-
-/** The key of each preset's chip. */
-export const RANGE_LABELS: Record<RangePreset, ParseKeys> = {
-  last90Days: 'connectPage.ranges.last90Days',
-  thisYear: 'connectPage.ranges.thisYear',
-  lastYear: 'connectPage.ranges.lastYear',
-};
-
-/**
- * The span a preset names as of `today`, in the epoch seconds the phone's feed
- * read takes: whole local calendar days stamped as UTC, the space activity
- * dates are stored in, both ends inclusive. No preset is no bound.
- */
-export function rangeBounds(
-  preset: RangePreset | null,
-  today: Date
-): { oldestTs: number | null; newestTs: number | null } {
-  if (!preset) return { oldestTs: null, newestTs: null };
-  const year = today.getFullYear();
-  const start = (y: number, m: number, d: number) => Date.UTC(y, m, d) / 1000;
-  const end = (y: number, m: number, d: number) => Date.UTC(y, m, d, 23, 59, 59) / 1000;
-  const todayEnd = end(year, today.getMonth(), today.getDate());
-  switch (preset) {
-    case 'last90Days':
-      return {
-        oldestTs: start(year, today.getMonth(), today.getDate() - 89),
-        newestTs: todayEnd,
-      };
-    case 'thisYear':
-      return { oldestTs: start(year, 0, 1), newestTs: todayEnd };
-    default:
-      return { oldestTs: start(year - 1, 0, 1), newestTs: end(year - 1, 11, 31) };
-  }
-}
-
 export type FeedQuery = {
   range: Period | null;
   families: SportFamily[];

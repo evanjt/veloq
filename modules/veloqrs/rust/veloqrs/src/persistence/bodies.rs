@@ -45,6 +45,26 @@ pub(crate) mod pooled {
         activity_id: &str,
         types: &str,
     ) -> Option<String> {
+        reconstruct_stream_body_reporting(conn, activity_id, types, true)
+    }
+
+    /// [`reconstruct_stream_body`] for a caller that is not the one the series
+    /// is dropped for, so that a series misaligned with the track is said so
+    /// once, by the read that serves it, and not again by each write.
+    pub(crate) fn reconstruct_stream_body_quietly(
+        conn: &Connection,
+        activity_id: &str,
+        types: &str,
+    ) -> Option<String> {
+        reconstruct_stream_body_reporting(conn, activity_id, types, false)
+    }
+
+    fn reconstruct_stream_body_reporting(
+        conn: &Connection,
+        activity_id: &str,
+        types: &str,
+        report: bool,
+    ) -> Option<String> {
         let wanted: Vec<&str> = types.split(',').filter(|kind| !kind.is_empty()).collect();
         if wanted.is_empty() {
             return None;
@@ -84,8 +104,15 @@ pub(crate) mod pooled {
                 return None;
             }
             let mut items = track_series(&points, &wanted);
-            append_time_series(conn, activity_id, points.len(), &wanted, &mut items);
-            append_stored_series(activity_id, points.len(), &wanted, &stored, &mut items)?;
+            append_time_series(conn, activity_id, points.len(), &wanted, report, &mut items);
+            append_stored_series(
+                activity_id,
+                points.len(),
+                &wanted,
+                &stored,
+                report,
+                &mut items,
+            )?;
             items
         } else {
             wanted
@@ -164,6 +191,7 @@ pub(crate) mod pooled {
         activity_id: &str,
         point_count: usize,
         wanted: &[&str],
+        report: bool,
         items: &mut Vec<crate::net::types::StreamDto>,
     ) {
         if !wanted.contains(&"time") {
@@ -174,12 +202,14 @@ pub(crate) mod pooled {
             return;
         };
         if times.len() != point_count {
-            log::warn!(
-                "[Streams] {} series time carries {} samples against {} track points, no scrubber",
-                activity_id,
-                times.len(),
-                point_count
-            );
+            if report {
+                log::warn!(
+                    "[Streams] {} series time carries {} samples against {} track points, no scrubber",
+                    activity_id,
+                    times.len(),
+                    point_count
+                );
+            }
             return;
         }
         items.push(crate::net::types::StreamDto {
@@ -194,6 +224,7 @@ pub(crate) mod pooled {
         point_count: usize,
         wanted: &[&str],
         stored: &[crate::net::types::StreamDto],
+        report: bool,
         items: &mut Vec<crate::net::types::StreamDto>,
     ) -> Option<()> {
         for kind in wanted {
@@ -205,13 +236,15 @@ pub(crate) mod pooled {
                 continue;
             };
             if item.data.len() != point_count {
-                log::warn!(
-                    "[Streams] {} series {} carries {} samples against {} track points, selection not served",
-                    activity_id,
-                    kind,
-                    item.data.len(),
-                    point_count
-                );
+                if report {
+                    log::warn!(
+                        "[Streams] {} series {} carries {} samples against {} track points, selection not served",
+                        activity_id,
+                        kind,
+                        item.data.len(),
+                        point_count
+                    );
+                }
                 return None;
             }
             items.push(item.clone());

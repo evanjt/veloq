@@ -89,9 +89,9 @@ describe('insightHref', () => {
     expect(insightHref('/insights?tab=strength')).toBe('#/strength');
     expect(insightHref(fitnessTarget({}))).toBe('#/fitness');
     expect(insightHref(fitnessTarget({ range: '3m', date: '2026-03-01' }))).toBe(
-      '#/fitness?range=90'
+      '#/fitness?range=last90Days'
     );
-    expect(insightHref(fitnessTarget({ range: '7d' }))).toBe('#/fitness?range=42');
+    expect(insightHref(fitnessTarget({ range: '7d' }))).toBe('#/fitness?range=last7Days');
   });
 
   it('encodes an id and gives null for an unknown or missing target', () => {

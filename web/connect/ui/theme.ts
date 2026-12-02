@@ -208,6 +208,8 @@ export const veloqTheme = createTheme({
         wrapper: { '--input-height': controlHeight(props.size) },
       }),
     }),
+    // Mantine draws a dialog's title row as a header, a second banner beside the page's own.
+    ModalHeader: { defaultProps: { component: 'div' } },
   },
   other: { numerals: 'var(--web-numerals)' },
 });

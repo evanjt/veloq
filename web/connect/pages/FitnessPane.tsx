@@ -63,11 +63,13 @@ import {
   StatStrip,
   StatTile,
   type StatDelta,
+  PeriodPicker,
   Tabs,
   type Column,
 } from '../ui';
 import { plainNumber } from '../format';
-import { BEST_EFFORT_PERIODS, RANGES, widerRange } from '../fitness';
+import { widerPeriod } from '../fitness';
+import { trailingDays } from '../period';
 import type { ReadState } from '../query';
 import type { Methods } from '../schema';
 import type { Panels } from '../fitnessReads';
@@ -1096,18 +1098,14 @@ function OpenedPane({
 
 export function FitnessPane({
   panels,
-  bestEffortDays,
   route,
   choices,
   onChoose,
-  onBestPeriod,
 }: {
   panels: Panels;
-  bestEffortDays: number;
   route: Route;
   choices: FitnessChoices;
   onChoose: (choices: FitnessChoices) => void;
-  onBestPeriod: (days: number) => void;
 }) {
   const { t } = useTranslation();
   const [wellnessAt, setWellnessAt] = useState<number | null>(null);
@@ -1120,11 +1118,15 @@ export function FitnessPane({
   const pickDay = (date: string) => pickDays([date]);
   const power = choices.sport === 'Ride';
   const controls = fitnessControls(fitnessTabFor(route));
-  const widerDays = widerRange(choices.range);
+  const widerTo = widerPeriod(choices.period, new Date());
   const wider: Wider | undefined =
-    widerDays === null
+    widerTo === null
       ? undefined
-      : { days: widerDays, pick: () => onChoose({ ...choices, range: widerDays }) };
+      : {
+          days: trailingDays(widerTo, new Date()),
+          pick: () => onChoose({ ...choices, period: widerTo }),
+        };
+  const bestEffortDays = trailingDays(choices.period, new Date());
   const openActivity = (id: string) => onChoose({ ...choices, open: id });
   const closeOpened = () => onChoose({ ...choices, open: null });
   useEffect(() => {
@@ -1277,21 +1279,7 @@ export function FitnessPane({
           )}
       <GridCell span={2}>
         <Card>
-          <CardHeader
-            title={t('connectPage.fitness.bestEfforts')}
-            actions={
-              <Choices
-                id="best-period"
-                label={t('connectPage.fitness.period')}
-                values={BEST_EFFORT_PERIODS}
-                current={bestEffortDays}
-                name={(n: number) =>
-                  n ? t('connectPage.fitness.days', { count: n }) : t('connectPage.fitness.allTime')
-                }
-                pick={onBestPeriod}
-              />
-            }
-          />
+          <CardHeader title={t('connectPage.fitness.bestEfforts')} />
           <Slot<BestEfforts>
             slot="bestEfforts"
             panels={panels}
@@ -1355,42 +1343,55 @@ export function FitnessPane({
       )}
     </PageGrid>
   );
+  const toolbar = (
+    <div className="toolbar">
+      {controls.range ? (
+        <PeriodPicker
+          value={choices.period}
+          extras={['last42Days']}
+          onChange={(period) => onChoose({ ...choices, period })}
+        />
+      ) : null}
+      {controls.sport ? (
+        <Choices
+          id="sport"
+          label={t('connectPage.fitness.sport')}
+          values={FITNESS_SPORTS}
+          current={choices.sport}
+          name={(n: FitnessChoices['sport']) => t(`activityTypes.${n}`)}
+          pick={(n: string) => onChoose({ ...choices, sport: n as FitnessChoices['sport'] })}
+        />
+      ) : null}
+    </div>
+  );
+  const withToolbar = (panel: ReactNode) => (
+    <>
+      {toolbar}
+      {panel}
+    </>
+  );
   return (
     <section id="fitness-page">
-      <div className="toolbar">
-        {controls.range ? (
-          <Choices
-            id="range"
-            label={t('connectPage.fitness.range')}
-            values={RANGES}
-            current={choices.range}
-            name={(n: number) => t('connectPage.fitness.days', { count: n })}
-            pick={(n: number) => onChoose({ ...choices, range: n })}
-          />
-        ) : null}
-        {controls.sport ? (
-          <Choices
-            id="sport"
-            label={t('connectPage.fitness.sport')}
-            values={FITNESS_SPORTS}
-            current={choices.sport}
-            name={(n: FitnessChoices['sport']) => t(`activityTypes.${n}`)}
-            pick={(n: string) => onChoose({ ...choices, sport: n as FitnessChoices['sport'] })}
-          />
-        ) : null}
-      </div>
       <div className="fitness-layout" data-opened={opened || undefined}>
         <Tabs
           label={t('connectPage.screens.fitness')}
           items={[
-            { id: 'overview', label: t('connectPage.fitness.tabOverview'), panel: overview },
-            { id: 'calendar', label: t('connectPage.fitness.tabCalendar'), panel: calendar },
+            {
+              id: 'overview',
+              label: t('connectPage.fitness.tabOverview'),
+              panel: withToolbar(overview),
+            },
+            {
+              id: 'calendar',
+              label: t('connectPage.fitness.tabCalendar'),
+              panel: withToolbar(calendar),
+            },
             {
               id: 'performance',
               label: t('connectPage.fitness.tabPerformance'),
-              panel: performance,
+              panel: withToolbar(performance),
             },
-            { id: 'trends', label: t('connectPage.fitness.tabTrends'), panel: trends },
+            { id: 'trends', label: t('connectPage.fitness.tabTrends'), panel: withToolbar(trends) },
           ]}
         />
         {opened ? (

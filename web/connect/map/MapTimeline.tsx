@@ -3,6 +3,10 @@
 // the pointer's target at its centre, including when both sit on one day.
 
 import { RangeSlider } from '../ui';
+import { monthLabel } from './view';
+
+/** Up to this many months every tick is named; past it only January is. */
+const MONTHS_NAMED = 14;
 
 export type TimelineMark = { month: string; position: number; active: boolean };
 
@@ -14,6 +18,7 @@ export function MapTimeline(props: {
   until: number;
   dayAt: (index: number) => string;
   marks: readonly TimelineMark[];
+  locale: string;
   disabled: boolean;
   onScrub: (since: number, until: number) => void;
 }) {
@@ -26,7 +31,7 @@ export function MapTimeline(props: {
             data-active={mark.active || undefined}
             style={{ left: `${mark.position * 100}%` }}
           >
-            <span>{mark.month.slice(5) === '01' ? mark.month.slice(0, 4) : ''}</span>
+            <span>{monthLabel(mark.month, props.locale, props.marks.length > MONTHS_NAMED)}</span>
           </li>
         ))}
       </ol>

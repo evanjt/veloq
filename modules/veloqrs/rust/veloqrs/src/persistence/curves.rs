@@ -369,6 +369,8 @@ pub(crate) mod pooled {
 
     use super::{FfiPaceCurve, FfiPowerCurve, parse_pace_curve, parse_power_curve};
     use crate::persistence::bodies::{CurveKind, pooled::stored_curve};
+    use crate::persistence::fitness::curves_local::{self, ends_before_today};
+    use crate::widget_snapshot::Clock;
 
     pub(crate) fn power_curve(
         conn: &Connection,
@@ -393,6 +395,55 @@ pub(crate) mod pooled {
         let curve =
             stored.and_then(|body| parse_pace_curve(&body.raw, sport, body.fetched_at as i64));
         Ok((fetched, curve))
+    }
+
+    /// The window `end` closes, when it closed before today, in the
+    /// wall-clock seconds activity dates are kept in. Every stored curve ends
+    /// today, so such a window has none and is worked out from the rides.
+    pub(crate) fn closed_window_end(end: Option<i64>, clock: Clock) -> Option<i64> {
+        end.filter(|end| ends_before_today(*end, clock.now_wall_seconds))
+    }
+
+    /// [`power_curve`] over the `days` days to `end`, worked out from the
+    /// rides when `end` is before today. The flag is whether the curve is
+    /// settled: a window that closed has nothing to fetch, so it always is.
+    pub(crate) fn power_curve_ending(
+        conn: &Connection,
+        sport: &str,
+        days: i64,
+        end: Option<i64>,
+        clock: Clock,
+    ) -> Result<(bool, Option<FfiPowerCurve>)> {
+        match closed_window_end(end, clock) {
+            Some(end) => {
+                let curve =
+                    curves_local::power_curve_ending(conn, sport, days, end, clock.now_seconds)?;
+                Ok((true, curve))
+            }
+            None => power_curve(conn, sport, days),
+        }
+    }
+
+    /// [`pace_curve`] over the `days` days to `end`, as [`power_curve_ending`]
+    /// reads power. The rides hold no grade adjusted pace, so a closed window
+    /// of that curve is empty.
+    pub(crate) fn pace_curve_ending(
+        conn: &Connection,
+        sport: &str,
+        days: i64,
+        gap: bool,
+        end: Option<i64>,
+        clock: Clock,
+    ) -> Result<(bool, Option<FfiPaceCurve>)> {
+        match closed_window_end(end, clock) {
+            Some(_) if gap => Ok((true, None)),
+            Some(end) => {
+                let curve =
+                    curves_local::pace_curve_ending(conn, sport, days, end, clock.now_seconds)?;
+                Ok((true, curve))
+            }
+            None => pace_curve(conn, sport, days, gap),
+        }
     }
 }
 

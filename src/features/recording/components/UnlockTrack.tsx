@@ -93,6 +93,15 @@ export function UnlockTrack({ onUnlock, hint = 0 }: { onUnlock: () => void; hint
     ]).start();
   }, [hint, translateX]);
 
+  const springToRest = useCallback(() => {
+    motionSpring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      tension: 80,
+      friction: 10,
+    }).start();
+  }, [translateX]);
+
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -113,14 +122,11 @@ export function UnlockTrack({ onUnlock, hint = 0 }: { onUnlock: () => void; hint
         if (threshold > 0 && gesture.dx >= threshold) {
           handleUnlock();
         } else {
-          motionSpring(translateX, {
-            toValue: 0,
-            useNativeDriver: true,
-            tension: 80,
-            friction: 10,
-          }).start();
+          springToRest();
         }
       },
+      // A drag the system takes back never unlocks, and the handle goes back to rest.
+      onPanResponderTerminate: springToRest,
     })
   ).current;
 

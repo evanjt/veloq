@@ -4,12 +4,10 @@
 // samples it covers.
 
 import { useRef, useState, type PointerEvent } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { curveLineSvg } from '@/shared/charts/curvePath';
 import { polylineSvgPath } from '@/shared/charts/svgPath';
 
-import { Button } from '../ui';
 import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
@@ -25,9 +23,13 @@ import {
   valueAxis,
   type AxisUnit,
   yOf,
+  zoomIn,
+  zoomOut,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
+import { ChartToolbar, useBrushHint } from './ChartToolbar';
 import { useBrush } from './useBrush';
+import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
 
 export type CurveProps = {
@@ -56,7 +58,6 @@ export type CurveProps = {
 };
 
 export function Curve(props: CurveProps) {
-  const { t } = useTranslation();
   const ref = useRef<HTMLElement>(null);
   const width = useWidth(ref, props.width);
   const measure = useMeasure(ref);
@@ -90,8 +91,29 @@ export function Curve(props: CurveProps) {
   const height = drawingHeight(width, margins, props.height);
   const box = plotBox(width, height, margins);
   const xScale = logX([low, high], box.left, box.right);
+  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(xScale, all.length > 1, (next) => {
-    if (withIn(next).length > 1) setZoom(next);
+    if (withIn(next).length <= 1) return;
+    dismissHint();
+    setZoom(next);
+  });
+  const full: [number, number] = [first, last];
+  const zoomTo = (next: [number, number] | null) => {
+    if (next === null || withIn(next).length > 1) setZoom(next);
+  };
+  const logged = (next: [number, number] | null): [number, number] | null =>
+    next && [Math.exp(next[0]), Math.exp(next[1])];
+  const logOf = (d: [number, number]): [number, number] => [Math.log(d[0]), Math.log(d[1])];
+  const keys = useChartKeys({
+    at,
+    setAt,
+    count: samples.length,
+    onReset: () => setZoom(null),
+    onZoom: (r) => {
+      const low = samples[r.from]?.x;
+      const high = samples[r.to]?.x;
+      if (low !== undefined && high !== undefined) zoomTo([low, high]);
+    },
   });
   if (all.length < 2)
     return (
@@ -120,6 +142,17 @@ export function Curve(props: CurveProps) {
   const dragRight = brush.drag ? Math.max(brush.drag.from, brush.drag.to) : 0;
   return (
     <figure className="chart curve" ref={ref}>
+      <ChartToolbar
+        zoomed={zoom !== null}
+        hint={hint}
+        resetLabel={props.resetLabel}
+        onZoomIn={() => zoomTo(logged(zoomIn(logOf(domain))))}
+        onZoomOut={() => {
+          const next = zoomOut(logOf(domain), logOf(full));
+          zoomTo(next === null ? null : logged(next));
+        }}
+        onReset={() => setZoom(null)}
+      />
       <svg
         width={width}
         height={height}
@@ -127,6 +160,7 @@ export function Curve(props: CurveProps) {
         fontSize={TEXT_PX}
         role="group"
         aria-label={props.label}
+        tabIndex={0}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -151,6 +185,8 @@ export function Curve(props: CurveProps) {
           if (!brush.drag) setAt(null);
         }}
         onDoubleClick={() => setZoom(null)}
+        onKeyDown={keys.onKeyDown}
+        onBlur={() => setAt(null)}
       >
         <ValueGrid
           axis={axis}
@@ -174,6 +210,15 @@ export function Curve(props: CurveProps) {
             />
           </>
         ) : null}
+        {keys.range ? (
+          <rect
+            className="brush"
+            x={points[keys.range.from]?.x ?? 0}
+            y={box.top}
+            width={(points[keys.range.to]?.x ?? 0) - (points[keys.range.from]?.x ?? 0)}
+            height={box.bottom - box.top}
+          />
+        ) : null}
         {brush.drag ? (
           <rect
             className="brush"
@@ -193,11 +238,6 @@ export function Curve(props: CurveProps) {
         measure={measure}
       />
       <Readout text={text} />
-      {zoom ? (
-        <Button size="sm" variant="ghost" onClick={() => setZoom(null)}>
-          {props.resetLabel ?? t('connectPage.chart.reset')}
-        </Button>
-      ) : null}
     </figure>
   );
 }

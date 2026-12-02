@@ -195,7 +195,12 @@ function RecordingDetailScreenContent() {
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl + scrollEndInset }}>
         {coordinates.length >= 2 && (
           <View style={[styles.mapContainer, { height: mapHeight, borderColor: border }]}>
-            <RecordingMap coordinates={coordinates} currentLocation={null} fitBounds />
+            <RecordingMap
+              coordinates={coordinates}
+              currentLocation={null}
+              fitBounds
+              interactive={false}
+            />
           </View>
         )}
 

@@ -1,55 +1,6 @@
 import { controlHeight, spacing } from '@/theme';
 
 /**
- * Where the Map tab's filter sheet settles after a drag on its handle. A fast
- * flick decides by its direction; otherwise the drag must travel further than
- * the threshold, up to open and down to close.
- */
-const DRAG_THRESHOLD = 24;
-const FLING_VELOCITY = 500;
-
-export function filterSheetExpandedAfterDrag(
-  expanded: boolean,
-  translationY: number,
-  velocityY: number
-): boolean {
-  'worklet';
-  if (Math.abs(velocityY) >= FLING_VELOCITY) return velocityY < 0;
-  if (translationY < -DRAG_THRESHOLD) return true;
-  if (translationY > DRAG_THRESHOLD) return false;
-  return expanded;
-}
-
-/**
- * The sheet's height while a finger drags it from `startHeight`: it follows the
- * finger and stops at the lowered and raised heights.
- */
-export function filterSheetDragHeight(
-  startHeight: number,
-  translationY: number,
-  lowered: number,
-  raised: number
-): number {
-  'worklet';
-  return Math.min(raised, Math.max(lowered, startHeight - translationY));
-}
-
-/**
- * The height the sheet settles on when the finger lifts, the stop
- * `filterSheetExpandedAfterDrag` picks.
- */
-export function filterSheetSettleHeight(
-  expanded: boolean,
-  translationY: number,
-  velocityY: number,
-  lowered: number,
-  raised: number
-): number {
-  'worklet';
-  return filterSheetExpandedAfterDrag(expanded, translationY, velocityY) ? raised : lowered;
-}
-
-/**
  * The sheet's two stops. Lowered it shows `loweredHeight`, the handle and the rows
  * under it; raised it adds the `raisedRows` under those, up to `maxHeight`, past
  * which its filters scroll.
@@ -107,6 +58,16 @@ export function filterSheetMaxHeight(
 ): number | undefined {
   if (screenHeight <= 0) return undefined;
   return Math.max(0, screenHeight - mapControlColumnBottom(insetTop) - Math.max(0, keyboardHeight));
+}
+
+/**
+ * How far the keyboard lifts the sheet and lowers its cap. Android resizes the window for the
+ * keyboard, so the screen the sheet is measured in is already shorter and the keyboard counts
+ * once there. iOS keeps the window's size, so the sheet lifts by the keyboard itself.
+ */
+export function filterSheetKeyboardLift(platform: string, keyboardHeight: number): number {
+  if (platform === 'android') return 0;
+  return Math.max(0, keyboardHeight);
 }
 
 /**

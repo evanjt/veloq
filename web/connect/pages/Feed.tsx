@@ -7,7 +7,8 @@ import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { Sparkline } from "../charts/Sparkline";
-import { CompareTable } from "../CompareTable";
+import { CompareSummary } from "../CompareSummary";
+import { IMPORT_EXPORT_HREF } from "../settings";
 import {
   compareHref,
   compareOverflow,
@@ -53,6 +54,7 @@ import {
   Popover,
   PeriodPicker,
   DataTable,
+  Menu,
   TextField,
   Skeleton,
   StatStrip,
@@ -238,7 +240,7 @@ function Library(props: {
       <aside id="detail-pane" aria-label={t("connectPage.library.detailLabel")}>
         {comparing ? (
           <>
-            <CompareTable
+            <CompareSummary
               cards={compared}
               details={props.details}
               dropped={props.cards
@@ -721,7 +723,32 @@ function FeedTable({
         matching={{ count: matched, scope: filterKey, collect }}
         rowActions={() => []}
         rowName={(card) => card.name}
-        toolbar={<FilterBar query={query} counts={counts} />}
+        toolbar={
+          <>
+            <FilterBar query={query} counts={counts} />
+            <Menu
+              label={t('connectPage.library.transferMenu')}
+              trigger={t('connectPage.library.transferMenu')}
+              size="sm"
+              items={[
+                {
+                  id: 'import',
+                  label: t('connectPage.library.importFiles'),
+                  onSelect: () => {
+                    location.hash = IMPORT_EXPORT_HREF;
+                  },
+                },
+                {
+                  id: 'export',
+                  label: t('connectPage.library.exportWhole'),
+                  onSelect: () => {
+                    location.hash = IMPORT_EXPORT_HREF;
+                  },
+                },
+              ]}
+            />
+          </>
+        }
         href={(card) => `#/activity/${encodeURIComponent(card.id)}`}
         columns={columns}
         rows={rows}

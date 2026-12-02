@@ -123,6 +123,11 @@ const SHEETS: Record<
     },
     dismiss: 'cancel',
   },
+  'sheets/rename': {
+    load: () => require('@/app/sheets/rename').default,
+    input: { label: 'Section name', initial: 'Old climb', save: async () => ({ saved: true }) },
+    dismiss: 'cancel',
+  },
   'sheets/day-activities': {
     load: () => require('@/app/sheets/day-activities').default,
     input: { activities: [{ id: 'a1', name: 'Morning spin', type: 'Ride', load: 40 }] },

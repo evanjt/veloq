@@ -45,6 +45,12 @@ export const GARMIN_SCREEN = 'garmin-settings';
 /** The screen whose choices write through `settings.set`. */
 export const DISPLAY_SCREEN = 'display-settings';
 
+/** The screen whose pane imports files to the phone and saves the whole library from it. */
+export const IMPORT_EXPORT_SCREEN = 'import-export';
+
+/** The address of the import and export pane, which every entry point to it opens. */
+export const IMPORT_EXPORT_HREF = `#/settings/${IMPORT_EXPORT_SCREEN}`;
+
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     title: 'connectPage.settings.groups.athlete',
@@ -73,6 +79,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     rows: [
       { screen: DETECTION_SCREEN, title: 'connectPage.settings.rows.detection' },
       { screen: 'backup-settings', title: 'connectPage.settings.rows.backup' },
+      { screen: IMPORT_EXPORT_SCREEN, title: 'connectPage.settings.rows.importExport' },
       { screen: 'linked-devices', title: 'connectPage.settings.rows.linkedDevices' },
       { screen: 'cache-settings', title: 'connectPage.settings.rows.storage' },
     ],
@@ -110,7 +117,12 @@ export const ON_THE_PHONE: PhoneOnly[] = [
 
 /** The line a readable pane opens with, or null for a pane that writes everything it shows. */
 function noteOf(screen: string): ParseKeys | null {
-  if (screen === DETECTION_SCREEN || screen === THRESHOLDS_SCREEN || screen === GARMIN_SCREEN) {
+  if (
+    screen === DETECTION_SCREEN ||
+    screen === THRESHOLDS_SCREEN ||
+    screen === GARMIN_SCREEN ||
+    screen === IMPORT_EXPORT_SCREEN
+  ) {
     return null;
   }
   return screen === DISPLAY_SCREEN ? DISPLAY_NOTE : PANE_NOTE;
@@ -197,9 +209,6 @@ const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
     label: 'connectPage.settings.values.wellnessSmoothing',
     fallback: 'auto',
   },
-  'veloq-map-preferences': { label: 'connectPage.settings.values.map' },
-  dashboard_summary_card: { label: 'connectPage.settings.values.summaryCard' },
-  'veloq-notification-preferences': { label: 'connectPage.settings.values.notifications' },
   'veloq-route-settings': { label: 'connectPage.settings.values.routes' },
 };
 
@@ -212,10 +221,23 @@ export const SCREEN_SETTINGS: Readonly<Record<string, readonly string[]>> = {
     'veloq-primary-sport',
     'veloq-wellness-smoothing',
   ],
-  'map-settings': ['veloq-map-preferences'],
-  'summary-card-settings': ['dashboard_summary_card'],
-  'notification-settings': ['veloq-notification-preferences'],
 };
+
+/**
+ * The screens drawn from `settings.preferences`: the phone keeps each as one
+ * stored object, and the engine names its fields, so no value reaches the
+ * page as the stored text.
+ */
+export const PREFERENCE_SCREENS = {
+  'map-settings': 'settings-maps',
+  'summary-card-settings': 'settings-summary-card',
+  'notification-settings': 'settings-notifications',
+} as const;
+
+export type PreferenceScreen = keyof typeof PREFERENCE_SCREENS;
+
+export const isPreferenceScreen = (screen: string): screen is PreferenceScreen =>
+  screen in PREFERENCE_SCREENS;
 
 /**
  * The controls of a readable screen, from the phone's `settings.get`. Every
@@ -320,8 +342,39 @@ const STATUS_SCREENS = new Set(['linked-devices', 'backup-settings', 'cache-sett
 /** Whether the page reads the values of a screen from the phone. */
 export const readsScreen = (screen: string) =>
   screen in SCREEN_SETTINGS ||
+  isPreferenceScreen(screen) ||
   screen === DETECTION_SCREEN ||
   screen === PROFILE_SCREEN ||
   screen === THRESHOLDS_SCREEN ||
   screen === GARMIN_SCREEN ||
   STATUS_SCREENS.has(screen);
+
+/** The page's words for each choice the preference panes name; a value the page has no word for is written as the phone sent it. */
+const PREFERENCE_NAMES: Readonly<Record<string, ParseKeys>> = {
+  light: 'connectPage.settings.preferences.style.light',
+  dark: 'connectPage.settings.preferences.style.dark',
+  satellite: 'connectPage.settings.preferences.style.satellite',
+  off: 'connectPage.settings.preferences.terrain.off',
+  smart: 'connectPage.settings.preferences.terrain.smart',
+  always: 'connectPage.settings.preferences.terrain.always',
+};
+
+const METRIC_NAMES: Readonly<Record<string, ParseKeys>> = {
+  hrv: 'connectPage.settings.preferences.metrics.hrv',
+  rhr: 'connectPage.settings.preferences.metrics.rhr',
+  weekHours: 'connectPage.settings.preferences.metrics.weekHours',
+  weekCount: 'connectPage.settings.preferences.metrics.weekCount',
+  ftp: 'connectPage.settings.preferences.metrics.ftp',
+  thresholdPace: 'connectPage.settings.preferences.metrics.thresholdPace',
+  css: 'connectPage.settings.preferences.metrics.css',
+  fitness: 'connectPage.settings.preferences.metrics.fitness',
+  form: 'connectPage.settings.preferences.metrics.form',
+  weight: 'connectPage.settings.preferences.metrics.weight',
+};
+
+/** The key of a map style or a 3D terrain mode name, or null for one the page has no word for. */
+export const preferenceNameKey = (value: string): ParseKeys | null =>
+  PREFERENCE_NAMES[value] ?? null;
+
+/** The key of a summary card metric's name, or null for one the page has no word for. */
+export const metricNameKey = (metric: string): ParseKeys | null => METRIC_NAMES[metric] ?? null;

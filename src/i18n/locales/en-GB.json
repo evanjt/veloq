@@ -3542,7 +3542,8 @@
       "accepted": "Sections accepted",
       "excluded": "Activity left out",
       "included": "Activity included again",
-      "renamed": "Name changed"
+      "renamed": "Name changed",
+      "reference": "Reference changed"
     },
     "title": "Veloq Connect",
     "language": "Language",
@@ -3680,7 +3681,8 @@
       },
       "toggleSidebar": "Collapse or expand the sidebar",
       "toggleTheme": "Toggle theme",
-      "showKeys": "Show keyboard shortcuts"
+      "showKeys": "Show keyboard shortcuts",
+      "exportLibrary": "Export library"
     },
     "library": {
       "activities": "Activities",
@@ -3698,13 +3700,15 @@
       "moreFilters": "More filters",
       "summary": "Summary",
       "fitnessTrend": "Fitness over the last 30 days",
-      "range": "Range",
       "all": "All",
       "open": "Open activity",
       "detailLabel": "Activity detail",
       "clearSearch": "Clear search",
       "sortNote_one": "Sorted over the {{count}} activity loaded so far; more load as you scroll.",
-      "sortNote_other": "Sorted over the {{count}} activities loaded so far; more load as you scroll."
+      "sortNote_other": "Sorted over the {{count}} activities loaded so far; more load as you scroll.",
+      "transferMenu": "Import and export",
+      "importFiles": "Import files",
+      "exportWhole": "Export the whole library"
     },
     "families": {
       "ride": "Ride",
@@ -3874,13 +3878,14 @@
       "time": "Time",
       "axis": "Horizontal axis",
       "legend": "Chart lines and zones",
-      "reset": "Reset zoom"
+      "reset": "Reset zoom",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "hint": "Drag to zoom, double-click to reset"
     },
     "fitness": {
-      "range": "Range",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
-      "allTime": "All time",
       "period": "Period",
       "bestEfforts": "Best efforts",
       "thresholds": "Thresholds",
@@ -3962,12 +3967,6 @@
     },
     "strength": {
       "heading": "Strength",
-      "period": "Period",
-      "period7d": "7 days",
-      "period1m": "30 days",
-      "period3m": "3 months",
-      "period6m": "6 months",
-      "period1y": "1 year",
       "owed_one": "{{count}} strength activity has no sets on your phone yet.",
       "owed_other": "{{count}} strength activities have no sets on your phone yet.",
       "muscles": "Muscles",
@@ -4096,7 +4095,8 @@
         "backup": "Backup",
         "linkedDevices": "Linked devices",
         "storage": "Storage",
-        "thresholds": "Thresholds and zones"
+        "thresholds": "Thresholds and zones",
+        "importExport": "Import and export"
       },
       "garmin": {
         "intro": "Get your Personal key from Garmin Connect, paste it here, and your phone checks it with Garmin and keeps it in its keychain. The key never stays on this page.",
@@ -4119,7 +4119,10 @@
           "noActivityAccess": "Garmin accepted the key but does not let it read activities, so it was not kept.",
           "notKept": "The phone could not keep the key in its keychain.",
           "refused": "It was not allowed on the phone, so nothing was kept."
-        }
+        },
+        "disconnectTitle": "Disconnect Garmin?",
+        "disconnectBody": "This removes your Garmin key from the phone. To connect again, paste a new key.",
+        "disconnectConfirm": "Disconnect"
       },
       "phoneOnly": {
         "sensors": {
@@ -4151,12 +4154,9 @@
         "units": "Units",
         "primarySport": "Primary sport",
         "wellnessSmoothing": "Wellness smoothing",
-        "map": "Map",
         "routes": "Routes",
-        "notifications": "Notifications",
         "recording": "Recording",
-        "experimental": "Experimental features",
-        "summaryCard": "Summary card"
+        "experimental": "Experimental features"
       },
       "options": {
         "system": "System",
@@ -4208,6 +4208,52 @@
           "name": "Zone {{n}}",
           "note": "A sport whose intervals.icu sport settings list no zones shows the default edges."
         }
+      },
+      "saveLibraryLink": "Save the library to this computer",
+      "preferences": {
+        "on": "On",
+        "off": "Off",
+        "none": "None",
+        "followsDefault": "Follows the default style",
+        "style": {
+          "light": "Light",
+          "dark": "Dark",
+          "satellite": "Satellite"
+        },
+        "terrain": {
+          "off": "Off",
+          "smart": "Smart",
+          "always": "Always"
+        },
+        "maps": {
+          "defaultStyle": "Default map style",
+          "exploreStyle": "Explore map style",
+          "terrain": "3D terrain",
+          "terrainFor": "3D terrain {{mode}}"
+        },
+        "card": {
+          "enabled": "Summary card",
+          "hero": "Main figure",
+          "sparkline": "Sparkline",
+          "supporting": "Supporting figures"
+        },
+        "metrics": {
+          "hrv": "HRV",
+          "rhr": "Resting heart rate",
+          "weekHours": "Hours this week",
+          "weekCount": "Activities this week",
+          "ftp": "eFTP",
+          "thresholdPace": "Threshold pace",
+          "css": "CSS",
+          "fitness": "Fitness",
+          "form": "Form",
+          "weight": "Weight"
+        },
+        "notifications": {
+          "enabled": "Notifications",
+          "sectionPr": "Section personal records",
+          "fitnessMilestone": "Fitness milestones"
+        }
       }
     },
     "compare": {
@@ -4241,7 +4287,11 @@
       "needTwoExercises": "Choose two or more exercises to compare.",
       "remove": "Remove {{name}} from the comparison",
       "export": "Export",
-      "droppedItems": "{{max}} at most: {{names}} was dropped."
+      "droppedItems": "{{max}} at most: {{names}} was dropped.",
+      "add": "Add an activity",
+      "addSection": "Add a section",
+      "addExercise": "Add an exercise",
+      "openFull": "Open the full comparison"
     },
     "filter": {
       "activities": "Filter activities",
@@ -4392,10 +4442,6 @@
       "power": "Power"
     },
     "sections": {
-      "acceptAll": "Accept all",
-      "acceptAllTitle": "Accept every detected section?",
-      "acceptAllBody_one": "Detected sections to accept: {{count}}. Each is kept as it is.",
-      "acceptAllBody_other": "Detected sections to accept: {{count}}. Each is kept as it is.",
       "acceptAllNone": "No sections are waiting for review.",
       "acceptAllCount_one": "Accept all ({{count}} to review)",
       "acceptAllCount_other": "Accept all ({{count}} to review)",
@@ -4438,7 +4484,6 @@
       "left": "Left",
       "counted": "Shown in the list",
       "settings": "Settings",
-      "referenceChangeBody": "Activities are compared with the reference.",
       "referenceConfirm": "Change reference",
       "liftChanged": "Changed the lift ground flag",
       "liftGround": "Lift ground",
@@ -4460,7 +4505,6 @@
       "overTime": "Over time",
       "overlap": "Overlap",
       "power": "Power",
-      "range": "Range",
       "range_90d": "90 days",
       "range_1y": "1 year",
       "range_all": "All time",
@@ -4527,7 +4571,8 @@
       "mergeLaps_other": "Laps measured on the kept line: {{count}}.",
       "actions": "Section actions",
       "hidden": "Section hidden",
-      "deleted": "Section deleted for good"
+      "retire": "Retire",
+      "retiredToast": "Retired {{name}}"
     },
     "period": {
       "label": "Period",
@@ -4544,11 +4589,6 @@
       "lastYear": "Last year",
       "allTime": "All time",
       "span": "{{from}} to {{to}}"
-    },
-    "ranges": {
-      "last90Days": "Last 90 days",
-      "thisYear": "This year",
-      "lastYear": "Last year"
     },
     "insights": {
       "closeCard": "Close {{title}}",
@@ -4620,7 +4660,7 @@
       "equipment": "Equipment",
       "daysAgo": "{{days}} d ago",
       "confirmDelete": "Delete {{name}}?",
-      "confirmDeleteBody": "The workout is removed from your phone. Sessions you have already done keep their sets.",
+      "confirmDeleteBody": "The workout is removed from your phone. Sessions you have already done keep their sets.Undo is offered only while the notice is open.",
       "colLastDone": "Last done",
       "cancel": "Cancel"
     },
@@ -4658,12 +4698,12 @@
       "failed": "Import failed",
       "stored": "Stored",
       "alreadyStored": "Already in the library",
-      "failedCount": "Failed"
+      "failedCount": "Failed",
+      "refusedType": "Only .zip, .fit and .fit.gz files can be imported."
     },
     "export": {
       "title": "Export library",
       "note": "Save every activity in the library as one ZIP file. Keep the phone open and in front while it is written and sent. Tracks are untrimmed and the file holds your home location, so share it with care.",
-      "since": "Activities since",
       "originals": "Include original files",
       "start": "Export everything",
       "building": "The phone is writing the archive: {{done}} of {{rides}} activities",

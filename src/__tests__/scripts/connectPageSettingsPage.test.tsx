@@ -16,8 +16,12 @@ import {
 } from 'react-test-renderer';
 
 import { SettingsPage } from '../../../web/connect/pages/Settings';
+import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
+
+beforeEach(installWindowStandIn);
+afterEach(removeWindowStandIn);
 
 const DETECTION = {
   enabled: true,
@@ -56,10 +60,30 @@ function answer(method: string) {
       return THRESHOLDS;
     case 'detection.setStrictness':
       return {};
+    case 'settings.preferences':
+      return PREFERENCES;
     default:
       return {};
   }
 }
+
+const PREFERENCES = {
+  maps: {
+    defaultStyle: 'dark',
+    exploreStyle: 'satellite',
+    terrainMode: 'always',
+    sports: [{ activityType: 'Run', style: 'light', terrainMode: 'off' }],
+  },
+  summaryCard: {
+    enabled: true,
+    heroMetric: 'hrv',
+    showSparkline: false,
+    supportingMetrics: ['ftp', 'weight'],
+  },
+  notifications: { enabled: true, sectionPr: false, fitnessMilestone: true },
+};
+
+const PREFERENCE = 'connectPage.settings.preferences';
 
 const THRESHOLDS = {
   profile: [
@@ -178,7 +202,7 @@ describe('the settings page', () => {
   });
 
   it('draws the import file pick through the kit, with no bare file input in the page', async () => {
-    const { root } = await render(null);
+    const { root } = await render('import-export');
     const bare = root.root.findAll(
       (node) =>
         node.type === 'input' && node.props.type === 'file' && node.props.id === 'import-file'
@@ -366,6 +390,49 @@ function host(root: ReactTestRenderer, tag: string, id: string): ReactTestInstan
   return root.root.find((node) => node.type === tag && node.props.id === id);
 }
 
+describe('the preference panes', () => {
+  const panes = [
+    ['map-settings', 'settings-maps'],
+    ['summary-card-settings', 'settings-summary-card'],
+    ['notification-settings', 'settings-notifications'],
+  ] as const;
+
+  it.each(panes)('shows %s as labelled facts and never as stored JSON', async (screen, id) => {
+    const { root } = await render(screen);
+    expect(root.root.findAllByProps({ id }).length).toBeGreaterThan(0);
+    const shown = leaves(root.toJSON());
+    expect(root.root.findAllByProps({ id: 'settings-rows' })).toHaveLength(0);
+    expect(
+      shown.filter((text) => text.trim().startsWith('{') || text.trim().startsWith('['))
+    ).toEqual([]);
+    expect(shown).toContain('connectPage.settings.paneNote');
+    root.unmount();
+  });
+
+  it('names the map choices, the card choices and the notification categories', async () => {
+    const maps = await render('map-settings');
+    const mapText = leaves(maps.root.toJSON());
+    expect(mapText).toContain(`${PREFERENCE}.style.dark`);
+    expect(mapText).toContain(`${PREFERENCE}.style.satellite`);
+    expect(mapText).toContain(`${PREFERENCE}.terrain.always`);
+    expect(mapText.some((text) => text.includes(`${PREFERENCE}.maps.terrainFor`))).toBe(true);
+    maps.root.unmount();
+
+    const card = await render('summary-card-settings');
+    const cardText = leaves(card.root.toJSON());
+    expect(cardText).toContain(`${PREFERENCE}.metrics.hrv`);
+    expect(cardText.some((text) => text.includes(`${PREFERENCE}.metrics.ftp`))).toBe(true);
+    card.root.unmount();
+
+    const notifications = await render('notification-settings');
+    const notificationText = leaves(notifications.root.toJSON());
+    expect(notificationText).toContain(`${PREFERENCE}.notifications.sectionPr`);
+    expect(notificationText).toContain(`${PREFERENCE}.notifications.fitnessMilestone`);
+    expect(notificationText).not.toContain('privacyAccepted');
+    notifications.root.unmount();
+  });
+});
+
 describe('the settings layout', () => {
   it('draws each control of a settings pane with its label beside it', async () => {
     const { root } = await render('display-settings');
@@ -436,6 +503,43 @@ describe('the settings layout', () => {
           node.props['aria-label'] === 'connectPage.settings.libraryStatus'
       )
     ).toHaveLength(1);
+    root.unmount();
+  });
+});
+
+describe('the import and export pane', () => {
+  const inPane = (root: ReactTestRenderer, id: string) => {
+    const hit = root.root.findAll((n) => n.props.id === id && typeof n.type === 'string');
+    return hit.length > 0 && ancestors(hit[0]!).some((a) => a.props.id === 'settings-pane');
+  };
+
+  it('holds the import control and the export button inside the settings pane', async () => {
+    const { root } = await render('import-export');
+    expect(inPane(root, 'import-file')).toBe(true);
+    expect(inPane(root, 'export-start')).toBe(true);
+    const link = root.root.findAll(
+      (n) => n.type === 'a' && n.props.href === '#/settings/import-export'
+    )[0]!;
+    expect(link.props['aria-current']).toBe(true);
+    root.unmount();
+  });
+
+  it('is not mounted on the landing', async () => {
+    const { root } = await render(null);
+    expect(root.root.findAll((n) => n.props.id === 'export-start')).toHaveLength(0);
+    expect(root.root.findAll((n) => n.props.id === 'import-file')).toHaveLength(0);
+    root.unmount();
+  });
+
+  it('is linked from the backup pane', async () => {
+    const { root } = await render('backup-settings');
+    const links = root.root.findAll(
+      (n) =>
+        n.type === 'a' &&
+        n.props.href === '#/settings/import-export' &&
+        ancestors(n).some((a) => a.props.id === 'settings-pane')
+    );
+    expect(links.length).toBeGreaterThan(0);
     root.unmount();
   });
 });

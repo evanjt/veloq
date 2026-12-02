@@ -17,29 +17,10 @@ set -eu
 export LANG=en_AU.UTF-8
 cd "$(git rev-parse --show-toplevel)"
 
-# Each step runs as a process group of its own, so the step and everything it
-# started die together. A resolver that exits early leaves nothing running in
-# the gate tree.
-group=
-reap() {
-  if [ -n "$group" ]; then
-    kill -TERM -- "-$group" 2>/dev/null || true
-  fi
-}
-trap reap EXIT
+# shellcheck source=bounded-step.sh
+. "$(dirname "$0")/bounded-step.sh"
+trap bounded_reap EXIT
 trap 'exit 1' HUP INT TERM
-
-# `timeout` makes the step its own group and kills that group at the bound.
-# Its status comes back rather than ending the script, so the caller decides.
-run_step() {
-  bound=$1
-  shift
-  timeout -k 30 "$bound" "$@" </dev/null &
-  group=$!
-  step_status=0
-  wait "$group" || step_status=$?
-  return "$step_status"
-}
 
 status=0
 run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || status=$?

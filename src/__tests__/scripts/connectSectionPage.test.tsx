@@ -412,7 +412,7 @@ describe('the section header and its Manage panel', () => {
     await unmount(root);
   });
 
-  it('asks before handing the reference back to detection', async () => {
+  it('hands the reference back to detection at once, with no dialog', async () => {
     const { phone, writes } = demoPhone();
     const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
     await openManage(root);
@@ -420,12 +420,7 @@ describe('the section header and its Manage panel', () => {
       button(root, 'connectPage.sections.resetReference').props.onClick({});
     });
     await settle();
-    expect(writes).toEqual([]);
-    expect(root.root.findAll((node) => node.props.role === 'dialog')).not.toHaveLength(0);
-    await act(async () => {
-      button(root, 'connectPage.sections.referenceConfirm').props.onClick({});
-    });
-    await settle();
+    expect(root.root.findAll((node) => node.props.role === 'dialog')).toHaveLength(0);
     expect(writes.map(([method, params]) => [method, (params as { edit: string }).edit])).toEqual([
       ['section.editBounds', 'resetReference'],
     ]);
@@ -522,7 +517,11 @@ describe('the words on the section header', () => {
 describe('removing one section', () => {
   const detailRoute: Route = { screen: 'section', id: 'section-0', query: [] };
 
-  beforeEach(() => addressIs('#/section/section-0'));
+  beforeEach(() => {
+    addressIs('#/section/section-0');
+    (globalThis as { location?: unknown }).location = { hash: '#/section/section-0' };
+  });
+  afterEach(() => delete (globalThis as { location?: unknown }).location);
 
   const withOrigin = (isUserDefined: boolean) => {
     const detail = SCRIPT.results['section.detail'] as { section: object };
@@ -546,44 +545,28 @@ describe('removing one section', () => {
     await unmount(root);
   });
 
-  it('offers a section the athlete made Delete, and sends it only once confirmed', async () => {
+  it('retires a section the athlete made with no dialog, and its Undo restores it', async () => {
     const { phone, writes } = withOrigin(true);
     const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
     await openManage(root);
     expect(hosts(root, 'label').map(nodeText)).not.toContain('connectPage.sections.counted');
 
     await act(async () => {
-      button(root, 'sections.deleteSection').props.onClick({});
+      button(root, 'connectPage.sections.retire').props.onClick({});
     });
     await settle();
-    expect(writes).toEqual([]);
-    const dialog = root.root.findAll((node) => node.props.role === 'dialog')[0];
-    expect(
-      JSON.stringify(
-        dialog.findAll((n) => typeof n.children[0] === 'string').map((n) => n.children)
-      )
-    ).toContain('sections.deleteSectionConfirm');
-
-    await act(async () => {
-      button(root, 'common.delete').props.onClick({});
-    });
-    await settle();
+    expect(root.root.findAll((node) => node.props.role === 'dialog')).toHaveLength(0);
     expect(writes).toEqual([['section.delete', { id: 'section-0' }]]);
-    await unmount(root);
-  });
+    expect(location.hash).toBe('#/sections');
 
-  it('sends nothing when the confirmation is cancelled', async () => {
-    const { phone, writes } = withOrigin(true);
-    const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
-    await openManage(root);
     await act(async () => {
-      button(root, 'sections.deleteSection').props.onClick({});
-    });
-    await act(async () => {
-      button(root, 'connectPage.sections.cancel').props.onClick({});
+      button(root, 'connectPage.sections.undo').props.onClick({});
     });
     await settle();
-    expect(writes).toEqual([]);
+    expect(writes).toEqual([
+      ['section.delete', { id: 'section-0' }],
+      ['section.restore', { id: 'section-0' }],
+    ]);
     await unmount(root);
   });
 });
@@ -632,7 +615,7 @@ describe('the sections list', () => {
     await unmount(root);
   });
 
-  it('names the count before accepting every detected section, then sends one write', async () => {
+  it('accepts every detected section with one write and no dialog, and offers Undo', async () => {
     const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 3 };
     const { phone, writes } = demoPhone({ 'routes.screen': screen });
     const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
@@ -641,18 +624,8 @@ describe('the sections list', () => {
     await act(async () => {
       button(root, 'connectPage.sections.acceptAllCount').props.onClick({});
     });
-    const dialog = root.root.findAll((node) => node.props.role === 'dialog')[0];
-    expect(
-      JSON.stringify(
-        dialog.findAll((node) => typeof node.children[0] === 'string').map((n) => n.children)
-      )
-    ).toContain('connectPage.sections.acceptAllBody');
-    expect(writes).toEqual([]);
-
-    await act(async () => {
-      button(root, 'connectPage.sections.acceptAll').props.onClick({});
-    });
     await settle();
+    expect(root.root.findAll((node) => node.props.role === 'dialog')).toHaveLength(0);
     expect(writes).toEqual([['section.acceptAll', {}]]);
 
     await act(async () => {
@@ -672,9 +645,6 @@ describe('the sections list', () => {
     const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
     await act(async () => {
       button(root, 'connectPage.sections.acceptAllCount').props.onClick({});
-    });
-    await act(async () => {
-      button(root, 'connectPage.sections.acceptAll').props.onClick({});
     });
     await settle();
     expect(writes).toHaveLength(1);

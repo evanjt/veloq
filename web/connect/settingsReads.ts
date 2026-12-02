@@ -15,6 +15,7 @@ export type SettingsReads = {
     M in
       | 'settings.get'
       | 'settings.profile'
+      | 'settings.preferences'
       | 'status.backgroundJobs'
       | 'status.cache'
       | 'status.backup'
@@ -29,6 +30,7 @@ export function settingsAsks(): { method: keyof SettingsReads; args: object }[] 
   return [
     { method: 'settings.get', args: { keys: SETTING_LABELS.map(([key]) => key) } },
     { method: 'settings.profile', args: {} },
+    { method: 'settings.preferences', args: {} },
     { method: 'status.backgroundJobs', args: {} },
     { method: 'status.cache', args: {} },
     { method: 'status.backup', args: {} },

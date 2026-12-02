@@ -86,6 +86,7 @@ export {
 } from './lib/groupingParams';
 export { fromEditorValue, toEditorText } from './lib/paramUnits';
 export type { ParamEditorSheetInput } from './lib/paramEditorSheet';
+export type { RenameSheetInput } from './lib/renameSheet';
 export type {
   MergeCandidatesSheetInput,
   MergeConfirmSheetInput,

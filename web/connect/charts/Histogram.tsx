@@ -4,9 +4,7 @@
 // bins already made, it draws those and has nothing to bin again.
 
 import { useRef, useState, type PointerEvent } from 'react';
-import { useTranslation } from 'react-i18next';
 
-import { Button } from '../ui';
 import { ChartEmpty, type EmptyNote } from './ChartEmpty';
 import { ValueGrid, XAxisRow } from './Axes';
 import {
@@ -20,9 +18,13 @@ import {
   valueAxis,
   xAxisTicks,
   yOf,
+  zoomIn,
+  zoomOut,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
+import { ChartToolbar, useBrushHint } from './ChartToolbar';
 import { useBrush } from './useBrush';
+import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
 
 /** What the histogram draws: the values, binned here, or the bins already made. */
@@ -53,7 +55,6 @@ export type HistogramProps = HistogramSource & {
 const DEFAULT_BINS = 12;
 
 export function Histogram(props: HistogramProps) {
-  const { t } = useTranslation();
   const ref = useRef<HTMLElement>(null);
   const width = useWidth(ref, props.width);
   const measure = useMeasure(ref);
@@ -80,8 +81,27 @@ export function Histogram(props: HistogramProps) {
   const box = plotBox(width, height, margins);
   const domain: [number, number] = [lowest, highest];
   const x = linearX(domain, box.left, box.right);
+  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(x, values.length > 1, (next) => {
-    if (within(next).length > 0) setZoom(next);
+    if (within(next).length === 0) return;
+    dismissHint();
+    setZoom(next);
+  });
+  const sorted = values.filter(Number.isFinite);
+  const full: [number, number] = [Math.min(...sorted), Math.max(...sorted)];
+  const zoomTo = (next: [number, number] | null) => {
+    if (next === null || within(next).length > 0) setZoom(next);
+  };
+  const keys = useChartKeys({
+    at,
+    setAt,
+    count: bins.length,
+    onReset: () => setZoom(null),
+    onZoom: (r) => {
+      const low = bins[r.from]?.low;
+      const high = bins[r.to]?.high;
+      if (low !== undefined && high !== undefined) zoomTo([low, high]);
+    },
   });
   if (bins.length === 0)
     return (
@@ -111,6 +131,16 @@ export function Histogram(props: HistogramProps) {
   const middle = bin ? x.position((bin.low + bin.high) / 2) : 0;
   return (
     <figure className="chart histogram" ref={ref}>
+      {sorted.length < 2 ? null : (
+        <ChartToolbar
+          zoomed={zoom !== null}
+          hint={hint}
+          resetLabel={props.resetLabel}
+          onZoomIn={() => zoomTo(zoomIn(domain))}
+          onZoomOut={() => zoomTo(zoomOut(domain, full))}
+          onReset={() => setZoom(null)}
+        />
+      )}
       <svg
         width={width}
         height={height}
@@ -118,6 +148,7 @@ export function Histogram(props: HistogramProps) {
         fontSize={TEXT_PX}
         role="group"
         aria-label={props.label}
+        tabIndex={0}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -136,6 +167,8 @@ export function Histogram(props: HistogramProps) {
           if (!brush.drag) setAt(null);
         }}
         onDoubleClick={() => setZoom(null)}
+        onKeyDown={keys.onKeyDown}
+        onBlur={() => setAt(null)}
       >
         <ValueGrid
           axis={axis}
@@ -158,6 +191,18 @@ export function Histogram(props: HistogramProps) {
             opacity={i === at ? 1 : 0.85}
           />
         ))}
+        {keys.range ? (
+          <rect
+            className="brush"
+            x={x.position(bins[keys.range.from]?.low ?? NaN)}
+            y={box.top}
+            width={
+              x.position(bins[keys.range.to]?.high ?? NaN) -
+              x.position(bins[keys.range.from]?.low ?? NaN)
+            }
+            height={box.bottom - box.top}
+          />
+        ) : null}
         {brush.drag ? (
           <rect
             className="brush"
@@ -177,11 +222,6 @@ export function Histogram(props: HistogramProps) {
         measure={measure}
       />
       <Readout text={text} />
-      {zoom ? (
-        <Button size="sm" variant="ghost" onClick={() => setZoom(null)}>
-          {props.resetLabel ?? t('connectPage.chart.reset')}
-        </Button>
-      ) : null}
     </figure>
   );
 }

@@ -3207,13 +3207,20 @@ export type FfiLinkActivitySections = {
 };
 
 /**
- * What `fitness.bestEfforts` is asked: a window in days, where 0 is all time.
+ * What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,
+ * ending at `end_ts` or today.
  */
 export type FfiLinkBestEffortsAsk = {
   /**
    * Unit: day.
    */
   days: number;
+  /**
+   * The last second of the window, in the wall-clock epoch seconds
+   * activities are dated in; absent is today.
+   * Unit: epoch_second.
+   */
+  endTs: number | null;
 };
 
 /**
@@ -4194,6 +4201,28 @@ export type FfiLinkMapAsk = {
 };
 
 /**
+ * The choices in the map preferences.
+ */
+export type FfiLinkMapPreferences = {
+  /**
+   * `light`, `dark` or `satellite`.
+   */
+  defaultStyle: string;
+  /**
+   * The Explore map's own style, none while it follows the default.
+   */
+  exploreStyle: string | null;
+  /**
+   * `off`, `smart` or `always`.
+   */
+  terrainMode: string;
+  /**
+   * The sports that differ from the default, by activity type.
+   */
+  sports: FfiLinkSportMapPreference[];
+};
+
+/**
  * What `map.screen` answers: the phone's map read without its line layers,
  * and the revisions of the two layers the page fetches by URL, so a filter
  * change that leaves a layer alone refetches nothing.
@@ -4327,6 +4356,15 @@ export type FfiLinkNoAsk = {
 };
 
 /**
+ * The notification choices: the switch and the categories.
+ */
+export type FfiLinkNotificationPreferences = {
+  enabled: boolean;
+  sectionPr: boolean;
+  fitnessMilestone: boolean;
+};
+
+/**
  * What `fitness.paceCurve` answers: the stored curve, or none when it was
  * never fetched.
  */
@@ -4335,8 +4373,9 @@ export type FfiLinkPaceCurve = {
 };
 
 /**
- * What `fitness.paceCurve` is asked: a sport, a window in days and whether the
- * pace is grade adjusted.
+ * What `fitness.paceCurve` is asked: a sport, a window in days ending at
+ * `end_ts` or today, and whether the pace is grade adjusted. A window that
+ * ended before today has no grade adjusted curve.
  */
 export type FfiLinkPaceCurveAsk = {
   sport: string;
@@ -4345,6 +4384,12 @@ export type FfiLinkPaceCurveAsk = {
    */
   days: number;
   gap: boolean;
+  /**
+   * The last second of the window, in the wall-clock epoch seconds
+   * activities are dated in; absent is today.
+   * Unit: epoch_second.
+   */
+  endTs: number | null;
 };
 
 /**
@@ -4419,7 +4464,8 @@ export type FfiLinkPowerCurve = {
 
 /**
  * What `fitness.powerCurve` is asked: a sport and a window in days, where 0
- * is all time.
+ * is all time, ending at `end_ts` or today. A window that ended before today
+ * is worked out from the rides in it, since a stored curve ends today.
  */
 export type FfiLinkPowerCurveAsk = {
   sport: string;
@@ -4427,6 +4473,21 @@ export type FfiLinkPowerCurveAsk = {
    * Unit: day.
    */
   days: number;
+  /**
+   * The last second of the window, in the wall-clock epoch seconds
+   * activities are dated in; absent is today.
+   * Unit: epoch_second.
+   */
+  endTs: number | null;
+};
+
+/**
+ * What `settings.preferences` answers.
+ */
+export type FfiLinkPreferences = {
+  maps: FfiLinkMapPreferences;
+  summaryCard: FfiLinkSummaryCardPreferences;
+  notifications: FfiLinkNotificationPreferences;
 };
 
 /**
@@ -4914,6 +4975,16 @@ export type FfiLinkSparklinesAsk = {
 };
 
 /**
+ * One sport's own map style and 3D terrain mode, each none where the sport
+ * follows the default.
+ */
+export type FfiLinkSportMapPreference = {
+  activityType: string;
+  style: string | null;
+  terrainMode: string | null;
+};
+
+/**
  * What `activity.streams` is asked: the activity and the series the chart
  * draws, in any order.
  */
@@ -5041,6 +5112,19 @@ export type FfiLinkSummaryAsk = {
    * Unit: epoch_second.
    */
   nowWallSeconds: number;
+};
+
+/**
+ * The choices in the home summary card.
+ */
+export type FfiLinkSummaryCardPreferences = {
+  enabled: boolean;
+  /**
+   * `fitness`, `form` or `hrv`.
+   */
+  heroMetric: string;
+  showSparkline: boolean;
+  supportingMetrics: string[];
 };
 
 /**
@@ -5599,6 +5683,11 @@ export type FfiMapSection = {
    * Unit: percent.
    */
   maxGradePercent: number | null;
+  /**
+   * Start of the newest included, complete traversal; None when it has none.
+   * Unit: epoch_second.
+   */
+  lastDate: number | null;
   /**
    * Delta+varint encoded coordinates, as every other track leaves the engine.
    */
@@ -10208,6 +10297,7 @@ export type Methods = {
   'heatmap.underPoint': { params: FfiLinkHeatmapUnderPointAsk; result: FfiActivitiesUnderPoint };
   'settings.get': { params: FfiLinkSettingsAsk; result: FfiLinkSettingsAnswer };
   'settings.profile': { params: FfiLinkNoAsk; result: AthleteProfile };
+  'settings.preferences': { params: FfiLinkNoAsk; result: FfiLinkPreferences };
   'settings.thresholds': { params: FfiLinkNoAsk; result: FfiThresholdsScreenData };
   'status.backgroundJobs': { params: FfiLinkNoAsk; result: FfiBackgroundJobsData };
   'status.cache': { params: FfiLinkNoAsk; result: FfiCacheScreenData };

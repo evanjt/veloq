@@ -180,13 +180,13 @@ describe('Chip and ChipGroup', () => {
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it('keeps the count apart from the label in its name and offers nothing at zero', () => {
+  it('names the chip by its visible label and count, and offers nothing at zero', () => {
     const { container, rerender } = renderConnect(
       <Chip selected={false} count={109} onToggle={jest.fn()}>
         Ride
       </Chip>
     );
-    expect(screen.getByRole('button', { name: 'Ride, 109' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ride 109' })).toBeTruthy();
     rerender(
       <Chip selected={false} count={0} onToggle={jest.fn()}>
         Ride

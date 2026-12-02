@@ -4,7 +4,19 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
+import { IMPORT_EXPORT_HREF } from './settings';
+
 export type PageAction = { id: string; label: string; run: () => void };
+
+/** Open an address of the page. */
+export function openAddress(href: string): void {
+  location.hash = href;
+}
+
+/** The palette action that opens the import and export pane. */
+export function exportLibraryAction(label: string, navigate: (href: string) => void): PageAction {
+  return { id: 'export-library', label, run: () => navigate(IMPORT_EXPORT_HREF) };
+}
 
 let held: readonly PageAction[] = [];
 const listeners = new Set<() => void>();

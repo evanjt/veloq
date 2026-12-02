@@ -10,8 +10,11 @@
 //! shape with `source = 'veloq'`, and the daily eFTP written to the wellness
 //! body's `sportInfo` shape.
 //!
-//! A library that holds any intervals.icu activity never writes any of it, and
-//! a body the server sent is never replaced by one written here.
+//! A library that holds any intervals.icu activity never writes a library curve
+//! or an eFTP from them, and a body the server sent is never replaced by one
+//! written here. It does keep each such activity's figures as its streams are
+//! stored, which are what a window that closed before today is worked out
+//! from: the server's curves all end today.
 //!
 //! The model is a linear critical-power fit: work (or distance) against time
 //! over the 3 to 20 minute points, whose slope is critical power (or speed)
@@ -23,6 +26,9 @@ use serde_json::{Value, json};
 
 use crate::net::offline_prefetch::{ALL_TIME_CURVE_DAYS, CURVE_DAYS, CURVE_KEYS};
 use crate::net::types::StreamDto;
+use crate::persistence::curves::{
+    FfiPaceCurve, FfiPowerCurve, parse_pace_curve, parse_power_curve,
+};
 use crate::persistence::{bodies::CurveKind, codec};
 
 /// The `source` of a body worked out here.
@@ -581,7 +587,7 @@ fn stream_values(streams: &[StreamDto], kind: &str) -> Option<Vec<Option<f64>>> 
 /// measures it, pace for one that is run or swum. Empty figures, not an
 /// absent row, when the streams hold nothing to summarise.
 fn ride_curves(conn: &Connection, id: &str, sport: &str) -> Vec<(&'static str, Vec<f32>)> {
-    let Some(raw) = crate::persistence::bodies::pooled::reconstruct_stream_body(
+    let Some(raw) = crate::persistence::bodies::pooled::reconstruct_stream_body_quietly(
         conn,
         id,
         "time,watts,velocity_smooth,distance",
@@ -805,6 +811,101 @@ fn rebuild_library_curves(conn: &Connection, now: i64) -> SqlResult<()> {
                 CurveKind::Pace => pace_body(&inside, window),
             };
             write_local_body(conn, key.kind, key.sport, days, body.as_deref(), now)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether a window ending at `end` closed before today, both read as the
+/// wall-clock epoch seconds activity dates are kept in. A stored curve ends
+/// today, so a window that closed earlier cannot be read from one.
+pub(crate) fn ends_before_today(end: i64, now_wall: i64) -> bool {
+    end.div_euclid(DAY_S) < now_wall.div_euclid(DAY_S)
+}
+
+/// The rides of `kind` for `sport` inside the `days` days to `end`, with the
+/// window they make. `days` 0 is every ride up to `end`.
+fn rides_ending(
+    conn: &Connection,
+    kind: &str,
+    sport: &str,
+    days: i64,
+    end: i64,
+) -> SqlResult<(Vec<RideCurve>, Window)> {
+    let from = (days != ALL_TIME_CURVE_DAYS).then(|| end - days * DAY_S);
+    let rides: Vec<RideCurve> = load_rides(conn, kind, sport)?
+        .into_iter()
+        .filter(|ride| ride.at <= end && from.is_none_or(|from| ride.at >= from))
+        .collect();
+    let window = Window {
+        days,
+        now: end,
+        earliest: rides.iter().map(|r| r.at).min().unwrap_or(end),
+    };
+    Ok((rides, window))
+}
+
+/// The power curve of the rides inside the `days` days to `end`, worked out
+/// from their per-ride figures and marked as Veloq's own, or `None` when no
+/// ride reaches a duration. `days` 0 is every ride up to `end`. `computed_at`
+/// stamps the curve.
+pub(crate) fn power_curve_ending(
+    conn: &Connection,
+    sport: &str,
+    days: i64,
+    end: i64,
+    computed_at: i64,
+) -> SqlResult<Option<FfiPowerCurve>> {
+    let (rides, window) = rides_ending(conn, "power", sport, days, end)?;
+    let inside: Vec<&RideCurve> = rides.iter().collect();
+    let body = power_body(&inside, window, weight_at(conn, end));
+    Ok(body.and_then(|body| parse_power_curve(&body, sport, computed_at)))
+}
+
+/// The pace curve of the rides inside the `days` days to `end`, as
+/// [`power_curve_ending`] reads power. It is never grade adjusted: the
+/// per-ride figures hold the pace as run.
+pub(crate) fn pace_curve_ending(
+    conn: &Connection,
+    sport: &str,
+    days: i64,
+    end: i64,
+    computed_at: i64,
+) -> SqlResult<Option<FfiPaceCurve>> {
+    let (rides, window) = rides_ending(conn, "pace", sport, days, end)?;
+    let inside: Vec<&RideCurve> = rides.iter().collect();
+    let body = pace_body(&inside, window);
+    Ok(body.and_then(|body| parse_pace_curve(&body, sport, computed_at)))
+}
+
+/// Keep the per-ride figures of an activity whose streams were just stored, in
+/// a library that holds intervals.icu activities. Its server curves cover
+/// only windows that end today, and these figures are what a window that
+/// closed earlier is worked out from.
+///
+/// A Garmin-only library is left to [`refresh`], which needs the ride to have
+/// no row so that it knows the library curves have moved. A kind whose
+/// streams hold nothing to summarise gets no row, so a later write that brings
+/// the series is the one that makes it.
+pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<()> {
+    let sport: Option<String> = conn
+        .query_row(
+            "SELECT COALESCE(am.sport_type, a.sport_type)
+               FROM activities a LEFT JOIN activity_metrics am ON am.activity_id = a.id
+              WHERE a.id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(sport) = sport else {
+        return Ok(());
+    };
+    if curve_kinds_for(&sport).is_empty() || is_garmin_only(conn)? {
+        return Ok(());
+    }
+    for (kind, points) in ride_curves(conn, id, &sport) {
+        if points.iter().any(|v| *v > 0.0) {
+            store_ride_curve(conn, id, kind, &points)?;
         }
     }
     Ok(())

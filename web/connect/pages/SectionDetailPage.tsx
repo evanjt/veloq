@@ -46,17 +46,15 @@ import {
   candidatesByOverlap,
   deltasOf,
   recordStepsOf,
-  isRange,
-  OPENING_RANGE,
   pointsOf,
-  RANGES,
+  SECTION_PERIOD,
   statsOf,
   trendTimeOf,
   type Candidate,
   type Direction,
   type Performance,
-  type RangeId,
 } from "../sectionDetail";
+import { periodChanges, readPeriod } from "../period";
 import {
   excludeActivities,
   excludeLaps,
@@ -94,6 +92,7 @@ import {
   EmptyState,
   ManagePanel,
   NameField,
+  PeriodPicker,
   SegmentedControl,
   Skeleton,
   Tabs,
@@ -153,11 +152,10 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
   });
 
   const sportParam = queryValue(route, "sport");
-  const rangeParam = queryValue(route, "range");
-  const range: RangeId = isRange(rangeParam) ? rangeParam : OPENING_RANGE;
+  const period = readPeriod((key) => queryValue(route, key)) ?? SECTION_PERIOD;
   const performance = useRead(
     "section.performance",
-    askOf(id, range, sportParam),
+    askOf(id, period, sportParam, new Date()),
   );
   const [hoveredActivity, setHoveredActivity] = useState<string | null>(null);
   const [litCandidate, setLitCandidate] = useState<string | null>(null);
@@ -311,16 +309,9 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
                 onChange={(sport) => change({ sport })}
               />
             ) : null}
-            <SegmentedControl
-              label={t("connectPage.sections.range")}
-              value={range}
-              options={RANGES.map((entry) => ({
-                value: entry.id,
-                label: t(`connectPage.sections.range_${entry.id}` as never),
-              }))}
-              onChange={(next) =>
-                change({ range: next === OPENING_RANGE ? null : next })
-              }
+            <PeriodPicker
+              value={period}
+              onChange={(next) => change(periodChanges(next, SECTION_PERIOD))}
             />
           </ChartControls>
           <Reading read={performance} subject="connectPage.read.subject.section">
@@ -524,7 +515,7 @@ function Header({
 }
 
 type EditWrite = ReturnType<typeof resetReferenceWrite>;
-type Confirming = "unflag" | "delete" | "setReference" | "resetReference";
+type Confirming = 'unflag';
 
 /**
  * Every setting of one section: its name, whether it is lift ground and whether it counts, which
@@ -550,8 +541,8 @@ function SectionManage({
   const { t } = useTranslation();
   const name = section.name ?? "";
   const [confirming, setConfirming] = useState<Confirming | null>(null);
-  const run = (writes: Write[], message: string, undo: Write[]) =>
-    batch.run(writes, message, undo, t("connectPage.sections.undo"));
+  const run = (writes: Write[], message: string, undo: Write[]): Promise<boolean> =>
+    batch.run(writes, message, undo, t('connectPage.sections.undo'));
   const lift = (on: boolean) => {
     const { writes, undo } = liftWrites(id, on);
     return run(writes, t("connectPage.sections.liftChanged"), undo);
@@ -570,6 +561,14 @@ function SectionManage({
     undoOfEdit(phone, id).then((undo) =>
       batch.run([write], message, undo, t("connectPage.sections.undo")),
     );
+  const retire = async () => {
+    const done = await run(
+      [callOf({ kind: 'deleteSection', id })],
+      t('connectPage.sections.retiredToast', { name: name || t(NO_NAME) }),
+      [{ method: 'section.restore', params: { id } }]
+    );
+    if (done) go({ screen: 'sections', id: null, query: [] });
+  };
   const deletable = section.isUserDefined && !section.disabled;
   const dialogs: Record<
     Confirming,
@@ -586,45 +585,6 @@ function SectionManage({
       body: t("connectPage.sections.unflagLiftBody"),
       confirm: t("connectPage.sections.unflag"),
       run: () => void lift(false),
-    },
-    delete: {
-      title: t("sections.deleteSection"),
-      body: t("sections.deleteSectionConfirm", { name: name || t(NO_NAME) }),
-      confirm: t("common.delete"),
-      variant: "destructive",
-      run: () =>
-        void run(
-          [callOf({ kind: "deleteSection", id })],
-          t("connectPage.sections.deleted"),
-          [],
-        ),
-    },
-    setReference: {
-      title: t("connectPage.sections.useAsReference"),
-      body: t("connectPage.sections.referenceChangeBody"),
-      confirm: t("connectPage.sections.referenceConfirm"),
-      variant: "primary",
-      run: () =>
-        void (
-          referenceActivity &&
-          edit(
-            setReferenceWrite(id, referenceActivity.id),
-            t("connectPage.sections.referenceSet", {
-              name: referenceActivity.name,
-            }),
-          )
-        ),
-    },
-    resetReference: {
-      title: t("connectPage.sections.resetReference"),
-      body: t("connectPage.sections.referenceChangeBody"),
-      confirm: t("connectPage.sections.referenceConfirm"),
-      variant: "primary",
-      run: () =>
-        void edit(
-          resetReferenceWrite(id),
-          t("connectPage.sections.referenceReset"),
-        ),
     },
   };
   const dialog = confirming ? dialogs[confirming] : null;
@@ -674,20 +634,27 @@ function SectionManage({
             <Button
               size="sm"
               disabled={referenceActivity === null}
-              onClick={() => setConfirming("setReference")}
+              onClick={() =>
+                referenceActivity &&
+                void edit(
+                  setReferenceWrite(id, referenceActivity.id),
+                  t('connectPage.sections.referenceSet', { name: referenceActivity.name })
+                )
+              }
             >
               {t("connectPage.sections.useAsReference")}
             </Button>
-            <Button size="sm" onClick={() => setConfirming("resetReference")}>
-              {t("connectPage.sections.resetReference")}
+            <Button
+              size="sm"
+              onClick={() =>
+                void edit(resetReferenceWrite(id), t('connectPage.sections.referenceReset'))
+              }
+            >
+              {t('connectPage.sections.resetReference')}
             </Button>
             {deletable ? (
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => setConfirming("delete")}
-              >
-                {t("sections.deleteSection")}
+              <Button size="sm" onClick={() => void retire()}>
+                {t('connectPage.sections.retire')}
               </Button>
             ) : null}
           </>

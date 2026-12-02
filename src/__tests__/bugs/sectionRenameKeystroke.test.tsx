@@ -1,15 +1,19 @@
 /**
- * Scenario: the rename text lived in the hook the section screen root calls, so
- * every keystroke set state in the root and re-rendered the whole screen.
+ * Scenario: the rename field sat inline in the card, its buttons could not be
+ * pressed on a phone, and its text lived in the screen root so each keystroke
+ * re-rendered the whole screen.
  *
- * Expected behaviour: typing a name re-renders only the header's name editor.
- * The component that owns the actions hook does not render again until the
- * name is saved, and the save hands the typed name to the hook.
+ * Expected behaviour: the name opens a rename sheet with Cancel and Done and
+ * one field. The text is typed in the sheet, so the screen root does not
+ * render again until the name is saved, and the save hands the typed name to
+ * the actions hook.
  */
 
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+import RenameSheet from '@/app/sheets/rename';
 
 import { SectionHeader } from '@/features/routes/components/section/SectionHeader';
 import { useSectionActions } from '@/features/routes/hooks/useSectionActions';
@@ -37,6 +41,19 @@ jest.mock('@/shared/app', () => ({
 const mockRenameSection = jest.fn<Promise<void>, [string, string]>();
 jest.mock('@/features/routes/hooks/useCustomSections', () => ({
   useSectionCommands: () => ({ removeSection: jest.fn(), renameSection: mockRenameSection }),
+}));
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockParams: { request?: string } = {};
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: {
+    push: (...args: unknown[]) => mockPush(...args),
+    canGoBack: () => true,
+    back: () => mockBack(),
+  },
+  useLocalSearchParams: () => mockParams,
 }));
 
 const section: FrequentSection = {
@@ -79,104 +96,114 @@ function Root({ currentSection = section }: { currentSection?: FrequentSection }
 describe('renaming a section', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockParams = {};
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockRenameSection.mockResolvedValue(undefined);
   });
 
-  vaultIt('does not render the screen root on a keystroke', async () => {
-    await render(<Root />);
+  /** Presses the name on the card and renders the sheet it opened. */
+  async function openSheet(currentSection = section) {
+    const tree = await render(<Root currentSection={currentSection} />);
     await fireEvent.press(screen.getByTestId('section-rename-button'));
+    expect(mockPush.mock.calls.at(-1)?.[0].pathname).toBe('sheets/rename');
+    mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+    const sheet = await render(<RenameSheet />);
+    return { tree, sheet };
+  }
+
+  it('opens the rename sheet with Cancel, Done and the field on the name', async () => {
+    await openSheet();
+
+    expect(screen.getByTestId('rename-input').props.value).toBe('Old climb');
+    expect(screen.getByTestId('rename-cancel')).toBeTruthy();
+    expect(screen.getByTestId('rename-save')).toBeTruthy();
+    expect(screen.queryByTestId('section-rename-input')).toBeNull();
+    expect(screen.getByLabelText('sections.sectionNamePlaceholder')).toBe(
+      screen.getByTestId('rename-input')
+    );
+    expect(screen.getByTestId('rename-input').props.maxLength).toBe(255);
+  });
+
+  it('does not render the screen root on a keystroke', async () => {
+    await openSheet();
     const before = rootRendered.mock.calls.length;
 
     for (const text of ['N', 'Ne', 'New', 'New l', 'New lo', 'New loop']) {
-      await fireEvent.changeText(screen.getByTestId('section-rename-input'), text);
+      await fireEvent.changeText(screen.getByTestId('rename-input'), text);
     }
 
-    expect(screen.getByTestId('section-rename-input').props.value).toBe('New loop');
+    expect(screen.getByTestId('rename-input').props.value).toBe('New loop');
     expect(rootRendered).toHaveBeenCalledTimes(before);
   });
 
-  it('starts the input on the name on show', async () => {
-    await render(<Root />);
+  it('holds Done while the text is empty or as it opened', async () => {
+    await openSheet();
+    const disabled = () => screen.getByTestId('rename-save').props.accessibilityState.disabled;
 
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-
-    expect(screen.getByTestId('section-rename-input').props.value).toBe('Old climb');
+    expect(disabled()).toBe(true);
+    await fireEvent.changeText(screen.getByTestId('rename-input'), '   ');
+    expect(disabled()).toBe(true);
+    await fireEvent.changeText(screen.getByTestId('rename-input'), 'New loop');
+    expect(disabled()).toBe(false);
   });
 
-  it('saves the trimmed typed name, closes the input and shows the new name', async () => {
-    await render(<Root />);
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-    await fireEvent.changeText(screen.getByTestId('section-rename-input'), '  New loop  ');
+  it('saves the trimmed typed name, closes the sheet and shows the new name', async () => {
+    const { tree } = await openSheet();
+    await fireEvent.changeText(screen.getByTestId('rename-input'), '  New loop  ');
 
     await act(async () => {
-      await fireEvent.press(screen.getByTestId('section-rename-save'));
+      await fireEvent.press(screen.getByTestId('rename-save'));
     });
 
     expect(mockRenameSection).toHaveBeenCalledWith('s1', 'New loop');
-    expect(screen.queryByTestId('section-rename-input')).toBeNull();
-    expect(screen.getByText('New loop')).toBeTruthy();
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(tree.getByText('New loop')).toBeTruthy();
   });
 
-  it('clears a name and shows the numbered label returned by the engine', async () => {
-    const tree = await render(<Root />);
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-    await fireEvent.changeText(screen.getByTestId('section-rename-input'), '   ');
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('section-rename-save'));
-    });
-
-    expect(mockRenameSection).toHaveBeenCalledWith('s1', '');
-    await tree.rerender(<Root currentSection={{ ...section, name: 'Section 1' }} />);
-    expect(screen.queryByTestId('section-rename-input')).toBeNull();
-    expect(screen.getByText('Section 1')).toBeTruthy();
-  });
-
-  it('keeps the input open with the typed name and the reason when the name is taken', async () => {
+  it('keeps the sheet open with the typed name and the reason when the name is taken', async () => {
     mockRenameSection.mockRejectedValueOnce(new SectionRenameError('taken', 'nameTaken'));
-    await render(<Root />);
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-    await fireEvent.changeText(screen.getByTestId('section-rename-input'), 'Taken climb');
+    await openSheet();
+    await fireEvent.changeText(screen.getByTestId('rename-input'), 'Taken climb');
 
     await act(async () => {
-      await fireEvent.press(screen.getByTestId('section-rename-save'));
+      await fireEvent.press(screen.getByTestId('rename-save'));
     });
 
-    expect(screen.getByTestId('section-rename-input').props.value).toBe('Taken climb');
-    expect(screen.getByTestId('section-rename-input-error')).toHaveTextContent(
-      'sections.nameTaken'
-    );
+    expect(screen.getByTestId('rename-input').props.value).toBe('Taken climb');
+    expect(screen.getByTestId('rename-input-error')).toHaveTextContent('sections.nameTaken');
+    expect(mockBack).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
 
-    await fireEvent.changeText(screen.getByTestId('section-rename-input'), 'Free climb');
-    expect(screen.queryByTestId('section-rename-input-error')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('rename-input'), 'Free climb');
+    expect(screen.queryByTestId('rename-input-error')).toBeNull();
   });
 
-  it('keeps the input open with the typed name when the write fails', async () => {
+  it('keeps the sheet open with the typed name when the write fails', async () => {
     mockRenameSection.mockRejectedValueOnce(new Error('Storage unavailable'));
-    await render(<Root />);
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-    await fireEvent.changeText(screen.getByTestId('section-rename-input'), 'New loop');
+    await openSheet();
+    await fireEvent.changeText(screen.getByTestId('rename-input'), 'New loop');
 
     await act(async () => {
-      await fireEvent.press(screen.getByTestId('section-rename-save'));
+      await fireEvent.press(screen.getByTestId('rename-save'));
     });
 
-    expect(screen.getByTestId('section-rename-input').props.value).toBe('New loop');
+    expect(screen.getByTestId('rename-input').props.value).toBe('New loop');
+    expect(mockBack).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the old name when the edit is cancelled, and starts the next edit from it', async () => {
-    await render(<Root />);
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-    await fireEvent.changeText(screen.getByTestId('section-rename-input'), 'Discarded');
-    await fireEvent.press(screen.getByLabelText('common.cancel'));
+  it('keeps the old name when cancelled, and the next sheet starts from it', async () => {
+    const { tree } = await openSheet();
+    await fireEvent.changeText(screen.getByTestId('rename-input'), 'Discarded');
+    await fireEvent.press(screen.getByTestId('rename-cancel'));
 
+    expect(mockBack).toHaveBeenCalledTimes(1);
     expect(mockRenameSection).not.toHaveBeenCalled();
-    expect(screen.getByText('Old climb')).toBeTruthy();
+    expect(tree.getByText('Old climb')).toBeTruthy();
 
-    await fireEvent.press(screen.getByTestId('section-rename-button'));
-    expect(screen.getByTestId('section-rename-input').props.value).toBe('Old climb');
+    await fireEvent.press(tree.getByTestId('section-rename-button'));
+    mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+    const next = await render(<RenameSheet />);
+    expect(next.getByTestId('rename-input').props.value).toBe('Old climb');
   });
 });

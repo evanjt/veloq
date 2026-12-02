@@ -51,7 +51,7 @@ export const MOCKUPS: Record<string, { hash: string; ready: string }> = {
   },
   section: {
     hash: '#/section/section-0',
-    ready: `${has('#detail-header .section-name')} && ${has('#detail-chart figure')}`,
+    ready: `${has('#section-header')} && ${has('#detail-chart figure')}`,
   },
   fitness: {
     hash: '#/fitness',
