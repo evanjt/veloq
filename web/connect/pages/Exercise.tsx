@@ -14,6 +14,7 @@ import { settledNow, wallSeconds } from '../fitness';
 import { exerciseMuscles, exerciseOf } from '../strengthView';
 import { useTableLabels } from '../tableLabels';
 import { Card, CardHeader, DataTable, EmptyState, type Column } from '../ui';
+import { tableFileName } from '../ui/tableCsv';
 import { useRead } from '../useRead';
 import { dayOf } from './Strength';
 import type { PageProps } from './types';
@@ -143,6 +144,7 @@ function ExercisePane({
       <DataTable
         label={t('connectPage.strength.exercise')}
         tableId="exercise-sessions"
+        exportName={tableFileName('exercise-sessions', detail?.exerciseName)}
         labels={labels}
         columns={columns}
         rows={sessions}

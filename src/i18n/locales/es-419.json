@@ -307,11 +307,6 @@
         "sports": {
           "Run": "Carrera"
         },
-        "fields": {
-          "thresholdHr": "Frecuencia cardiaca de umbral (lpm)",
-          "maxHr": "Frecuencia cardiaca máxima (lpm)",
-          "restingHr": "Frecuencia cardiaca en reposo (lpm)"
-        },
         "source": {
           "athlete": "Ingresado aquí",
           "sportSettings": "Configuración de deporte de intervals.icu"

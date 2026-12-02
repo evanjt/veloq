@@ -44,9 +44,10 @@ import {
   type StatKey,
 } from '../activity';
 import { activityFormatListed, exportActivityFile } from '../activityFiles';
+import { useSingleExport } from '../useSingleExport';
 import { SportGlyph } from '../SportGlyph';
 import { sportMark } from '../preview';
-import { elapsed } from '../format';
+import { elapsed, unitSystemNow } from '../format';
 import type { Detail } from '../feedReads';
 import type { QueryClient, ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
@@ -59,7 +60,8 @@ import { ActivityMap } from '../map/ActivityMap';
 import { CreateSectionPanel } from './CreateSection';
 import { numberSections, type TrackColour } from '../map/activityLayers';
 import { CompareFigures, useCompareReads } from '../CompareFigures';
-import { compareSet, lastAttemptIds, type Compared } from '../compare';
+import { compareSet, lastAttemptIds, readIds, writeIds, type Compared } from '../compare';
+import { go, queryValue, withQuery, type Route } from '../router';
 import { attemptsAsk, type RouteAttempts } from '../routesDetail';
 
 /** A row in the right column that opens another page. */
@@ -100,6 +102,10 @@ export type Facts = {
     name: string;
     time: string;
     distance: string;
+    /** Mean power in watts, heart rate in bpm and pace or speed, each absent when the lap has none. */
+    power?: string;
+    heartRate?: string;
+    pace?: string;
     portion?: { from: number; to: number };
     /** The zone the row is coloured by, from its mean power or heart rate. */
     band?: number;
@@ -196,6 +202,8 @@ export function ActivityPage(props: {
   onPosition?: (position: Position | null) => void;
   /** The activity's stored sets; strength sessions only. */
   exercises?: FfiExerciseSession | undefined;
+  /** The page's address, which holds the last-attempts comparison as `compare`. */
+  route?: Route;
   /** The query layer the map slot reads the phone through; without it the slot stays empty. */
   queries?: QueryClient;
   /** Changes when the library does, so the map names its track by a new url. */
@@ -233,7 +241,15 @@ export function ActivityPage(props: {
   const [creating, setCreating] = useState(false);
   const [managing, setManaging] = useState(false);
   // The activity against its last attempts on its route, opened in place, and why it did not open.
-  const [compared, setCompared] = useState<string[] | null>(null);
+  // The address holds it as `compare`, so a reload or a shared link opens it again.
+  const [compared, holdCompared] = useState<string[] | null>(() => {
+    const named = readIds(queryValue(props.route ?? EMPTY_ROUTE, 'compare'));
+    return named.length >= 2 ? named : null;
+  });
+  const setCompared = (ids: string[] | null) => {
+    holdCompared(ids);
+    if (props.route) go(withQuery(props.route, { compare: ids ? writeIds(ids) : null }));
+  };
   const [compareNote, setCompareNote] = useState<ParseKeys | null>(null);
   const routeId = routeIdOf(detailData, props.id);
   const { queries } = props;
@@ -255,7 +271,6 @@ export function ActivityPage(props: {
         }
       : null;
   const samples = data?.time.length ?? 0;
-  const cutRange = range ?? { from: 0, to: Math.max(0, samples - 1) };
   // A brush or a reset on the charts is not an interval any longer.
   const publishRange = (next: IndexRange | null) => {
     setPickedLap(null);
@@ -287,6 +302,7 @@ export function ActivityPage(props: {
         data={data}
         queries={props.queries}
         onCompareLast={compareLast}
+        createSectionReason={creating ? undefined : t('connectPage.activity.createNeedsTrack')}
         onCreateSection={
           props.queries && data && samples >= 5 && !creating ? () => setCreating(true) : null
         }
@@ -297,7 +313,7 @@ export function ActivityPage(props: {
       <div id="activity-columns" data-map={showMap ? 'track' : 'none'}>
         <div id="activity-side">
           {showMap && props.queries ? (
-            <div id="activity-map" role="region" aria-label={t('connectPage.activity.map')}>
+            <div id="activity-map">
               <ActivityMap
                 id={props.id}
                 revision={props.revision ?? 0}
@@ -307,7 +323,7 @@ export function ActivityPage(props: {
                 litSection={litSection}
                 onLitSection={setLitSection}
                 compare={compareSet(compared ?? [])}
-                range={creating ? cutRange : range}
+                range={range}
                 colour={colour}
                 create={
                   creating
@@ -340,26 +356,19 @@ export function ActivityPage(props: {
                 />
               ) : null}
             </div>
-          ) : (
-            <p id="map-empty" role="status">
-              {t('connectPage.activity.noTrack')}
-            </p>
-          )}
+          ) : null}
           {creating && props.queries && data ? (
             <CreateSectionPanel
               id={props.id}
               sport={record?.sportType ?? ''}
               distance={data.distance}
-              range={cutRange}
+              range={range}
               queries={props.queries}
               onRange={publishRange}
               onClose={() => setCreating(false)}
             />
           ) : (
-            <>
-              <KeyFigures groups={summary} />
-              <StatGroups groups={summary} />
-            </>
+            <KeyFigures groups={summary} />
           )}
         </div>
         <div id="activity-main">
@@ -383,6 +392,7 @@ export function ActivityPage(props: {
           />
           <ActivityTabs
             facts={facts}
+            summary={summary}
             detailData={detailData}
             exercises={props.exercises}
             range={range}
@@ -438,6 +448,8 @@ function ActivityHeader(props: {
   queries: QueryClient | undefined;
   /** Opens the section cutter; null when the ride cannot be cut or it is open. */
   onCreateSection: (() => void) | null;
+  /** Why creating a section is not offered, when the page is not already making one. */
+  createSectionReason?: string | undefined;
   /** Compares the activity with the last attempts on its route; null when it is on no route. */
   onCompareLast: (() => Promise<void>) | null;
   /** Opens the Manage panel. */
@@ -445,6 +457,7 @@ function ActivityHeader(props: {
 }) {
   const { record, detailData, queries } = props;
   const { t } = useTranslation();
+  const { run } = useSingleExport();
   const mark = sportMark(record?.sportType);
   const provenance = detailData?.provenance;
   const intervalsId = detailData?.intervalsId;
@@ -453,14 +466,14 @@ function ActivityHeader(props: {
     items.push({
       id: 'export-gpx',
       label: t('connectPage.activity.exportGpx'),
-      onSelect: () => void exportActivityFile(queries, 'gpx', props.id),
+      onSelect: () => void run('gpx', () => exportActivityFile(queries, 'gpx', props.id), true),
     });
   }
   if (queries && detailData?.hasGpsTrack && activityFormatListed(queries, 'fit')) {
     items.push({
       id: 'export-fit',
       label: t('connectPage.activity.exportFit'),
-      onSelect: () => void exportActivityFile(queries, 'fit', props.id),
+      onSelect: () => void run('fit', () => exportActivityFile(queries, 'fit', props.id), true),
     });
   }
   if (props.onCompareLast) {
@@ -484,15 +497,21 @@ function ActivityHeader(props: {
     <DetailHeader
       id="activity-header"
       metaId="activity-when"
-      glyph={<SportGlyph family={mark.family} label={record?.sportType ?? ''} />}
+      glyph={<SportGlyph family={mark.family} label={record?.sportType} />}
       meta={[whenOf(record?.startDateLocal), record?.sportType].filter(Boolean).join(' · ')}
       note={provenance ? t(PROVENANCE_KEYS[provenance]) : undefined}
+      notice={
+        queries && detailData?.hasGpsTrack === false
+          ? { id: 'activity-no-track', text: t('connectPage.activity.noTrack') }
+          : undefined
+      }
       actionsLabel={t('connectPage.activity.actions')}
       primary={[
         queries && detailData?.hasGpsTrack ? (
           <Button
             size="sm"
-            disabled={props.onCreateSection === null}
+            disabled={props.onCreateSection === null && !props.createSectionReason}
+            disabledReason={props.onCreateSection === null ? props.createSectionReason : undefined}
             onClick={props.onCreateSection ?? undefined}
           >
             {t('connectPage.activity.createSection')}
@@ -582,7 +601,7 @@ function StatGroups({ groups }: { groups: StatGroup[] }) {
   );
 }
 
-type TabId = 'intervals' | 'zones' | 'sections' | 'route' | 'exercises' | 'lengths';
+type TabId = 'intervals' | 'figures' | 'zones' | 'sections' | 'route' | 'exercises' | 'lengths';
 
 /**
  * The tables under the charts, one tab for each part of the activity that has
@@ -591,6 +610,7 @@ type TabId = 'intervals' | 'zones' | 'sections' | 'route' | 'exercises' | 'lengt
  */
 function ActivityTabs(props: {
   facts: Facts;
+  summary: StatGroup[];
   detailData: DetailData | undefined;
   exercises: FfiExerciseSession | undefined;
   range: IndexRange | null;
@@ -688,6 +708,13 @@ function ActivityTabs(props: {
       panel: <PoolLengths swim={lengths} />,
     });
   }
+  if (props.summary.length > 0) {
+    items.push({
+      id: 'figures',
+      label: t('connectPage.activity.tab.figures'),
+      panel: <StatGroups groups={props.summary} />,
+    });
+  }
   if (items.length === 0) return null;
   return (
     <div id="activity-tables">
@@ -708,7 +735,13 @@ function Zones({
   const { t } = useTranslation();
   type Row = { name: string; share: number };
   const columns: Column<Row>[] = [
-    { key: 'name', header: '', clip: true, cell: (row) => row.name },
+    {
+      key: 'name',
+      header: '',
+      label: t('connectPage.columns.name'),
+      clip: true,
+      cell: (row) => row.name,
+    },
     {
       key: 'share',
       header: '%',
@@ -783,6 +816,20 @@ function Laps({
       numeric: true,
       cell: (row) => row.distance,
     },
+    ...(
+      [
+        ['power', 'connectPage.chart.power'],
+        ['heartRate', 'connectPage.chart.heartRate'],
+        ['pace', 'connectPage.chart.pace'],
+      ] as const
+    )
+      .filter(([field]) => rows.some((row) => row[field] !== undefined))
+      .map(([field, label]): Column<Row> => ({
+        key: field,
+        header: t(label),
+        numeric: true,
+        cell: (row) => row[field] ?? '',
+      })),
   ];
   return (
     <DataTable
@@ -992,6 +1039,7 @@ function Routes({ routes }: { routes: NonNullable<Facts['routes']> }) {
     {
       key: 'detail',
       header: '',
+      label: t('connectPage.table.detail'),
       numeric: true,
       cell: (row) => row.detail ?? '',
     },
@@ -1102,13 +1150,16 @@ function PoolLengths({ swim }: { swim: FfiPoolSwim }) {
 function Notes({ notes }: { notes: Facts['notes'] }) {
   const label = notes?.[0]?.label ?? '';
   if (!notes?.length) return null;
-  const columns: Column<{ label: string; value: string }>[] = [
-    { key: 'label', header: '', cell: (row) => row.label },
-    { key: 'value', header: '', cell: (row) => row.value },
-  ];
   return (
     <Card label={label}>
-      <DataTable label={label} columns={columns} rows={notes} rowKey={(r) => r.label} />
+      <dl className="activity-notes">
+        {notes.map((note) => (
+          <div key={note.label}>
+            <dt>{note.label}</dt>
+            <dd>{note.value}</dd>
+          </div>
+        ))}
+      </dl>
     </Card>
   );
 }
@@ -1183,6 +1234,8 @@ export function ManageActivity(props: { id: string; onClose: () => void }) {
 }
 
 /** The activity the route opens, asking the phone for its detail, series and laps. */
+const EMPTY_ROUTE: Route = { screen: 'activity', id: null, query: [] };
+
 export function ActivityRoute({ snapshot, route }: PageProps) {
   const id = route.id as string;
   const queries = useQueries();
@@ -1204,6 +1257,7 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
   return (
     <ActivityPage
       id={id}
+      route={route}
       record={recorded}
       detail={summary.data ? { id, ...summary.data } : undefined}
       detailData={data?.data as Methods['activity.detail']['result'] | undefined}
@@ -1212,7 +1266,8 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
         laps?.data as Methods['activity.intervals']['result'] | undefined,
         data?.data as Methods['activity.detail']['result'] | undefined,
         id,
-        summary.data?.movingTime
+        summary.data?.movingTime,
+        unitSystemNow() === 'imperial'
       )}
       exercises={sets.data}
       queries={queries}

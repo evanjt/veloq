@@ -8,12 +8,15 @@ import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
 import { refusalText } from '../link';
+import { write } from '../router';
 import { ReadNotice } from '../shell/StatePanes';
-import { useQueries, useRead } from '../useRead';
+import { useLiveRead } from '../useLiveSession';
+import { useQueries } from '../useRead';
 import {
   Button,
   Card,
   CardHeader,
+  Checkbox,
   DataTable,
   EmptyState,
   ErrorState,
@@ -30,15 +33,14 @@ import {
   restRemaining,
   typedSet,
   typedValue,
-  type LiveAnswer,
   type LiveEdit,
 } from '../liveSession';
 
 export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?: () => number }) {
   const { t } = useTranslation();
   const queries = useQueries();
-  const liveRead = useRead('strength.live', {} as never);
-  const answer = (liveRead.data as LiveAnswer | undefined) ?? null;
+  const liveRead = useLiveRead();
+  const answer = liveRead.data ?? null;
   const failed = liveRead.error !== null && answer === null;
   const [refused, setRefused] = useState<string | null>(null);
   const [now, setNow] = useState(() => nowSeconds());
@@ -151,6 +153,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
         }
         inputMode="decimal"
         defaultValue={shown}
+        style={{ width: field === 'reps' ? '6ch' : '8ch' }}
         key={`${field}${shown}`}
         inputRef={(element) => {
           if (element) cells.current.set(id, element);
@@ -170,25 +173,29 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
       cell: (row) => (row.first ? `${row.name} · ${row.done}/${row.count}` : ''),
     },
     { key: 'set', header: t('connectPage.live.set'), numeric: true, cell: (row) => row.index + 1 },
-    { key: 'reps', header: t('connectPage.workouts.reps'), cell: (row) => cell(row, 'reps') },
+    {
+      key: 'reps',
+      header: t('connectPage.workouts.reps'),
+      numeric: true,
+      cell: (row) => cell(row, 'reps'),
+    },
     {
       key: 'weight',
       header: t('connectPage.live.weight', { unit: live?.weightUnit ?? '' }),
+      numeric: true,
       cell: (row) => cell(row, 'weight'),
     },
     {
       key: 'done',
       header: t('connectPage.live.tick'),
       cell: (row) => (
-        <Button
-          size="sm"
-          variant={row.set.done ? 'secondary' : 'ghost'}
-          onClick={() =>
-            void edit(row.set.done ? reopenSet(row.at, row.index) : completeSet(row.at, row.index))
+        <Checkbox
+          aria-label={t('connectPage.live.doneSet', { exercise: row.name, set: row.index + 1 })}
+          checked={row.set.done}
+          onChange={(checked) =>
+            void edit(checked ? completeSet(row.at, row.index) : reopenSet(row.at, row.index))
           }
-        >
-          {row.set.done ? t('connectPage.live.reopen') : t('connectPage.live.tick')}
-        </Button>
+        />
       ),
     },
   ];
@@ -213,8 +220,18 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
       {!answer && !failed && liveRead.loading ? (
         <Skeleton lines={6} label={t('connectPage.read.loading')} />
       ) : null}
-      {answer && !live ? <EmptyState title={t('connectPage.live.none')} /> : null}
-      {refused ? <p id="live-refused">{refused}</p> : null}
+      {answer && !live ? (
+        <EmptyState
+          title={t('connectPage.live.none')}
+          detail={t('connectPage.live.noneDetail')}
+          action={
+            <a href={write({ screen: 'workouts', id: null, query: [] })}>
+              {t('connectPage.workouts.heading')}
+            </a>
+          }
+        />
+      ) : null}
+      {refused ? <ErrorState title={refused} /> : null}
       {live && focus ? (
         <>
           <SplitPane
@@ -255,6 +272,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
                     </p>
                     <Button
                       id="live-tick"
+                      variant="primary"
                       onClick={() => void edit(completeSet(here.exercise, here.set))}
                     >
                       {t('connectPage.live.tick')}

@@ -36,10 +36,7 @@ createRoot(container).render(
           <App
             session={session}
             onLanguage={(tag) =>
-              void changeLanguage(localeEnv, i18n, tag).then(() => {
-                setNumberLocale(tag);
-                document.title = i18n.t('connectPage.title');
-              })
+              void changeLanguage(localeEnv, i18n, tag).then(() => setNumberLocale(tag))
             }
           />
         </WriteToasts>

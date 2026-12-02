@@ -7,20 +7,24 @@
 // The filters, the selection, the panel, the range and the viewport live in the
 // hash, and a row and its mark on the map light each other.
 
-import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import type { ParseKeys } from 'i18next';
+import { localWallClockToEpochSeconds } from "@/shared/time/startDate";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ParseKeys } from "i18next";
 
-import type { MapSurfaceSpec } from '@/features/maps/lib/htmlBuilders/mapSurface';
-import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
-import { routePalette, routePaletteExpression, sectionPalette } from '@/theme/colors';
-import { colourIndexExpression } from '@/theme/palette';
+import type { MapSurfaceSpec } from "@/features/maps/lib/htmlBuilders/mapSurface";
+import { EMPTY_FEATURE_COLLECTION } from "@/features/maps/lib/coordinates";
+import {
+  routePalette,
+  routePaletteExpression,
+  sectionPalette,
+} from "@/theme/colors";
+import { colourIndexExpression } from "@/theme/palette";
 
-import { ReadError, type QueryClient } from '../query';
-import type { Methods } from '../schema';
-import { ReadNotice } from '../shell/StatePanes';
-import { useRead as useQueryRead } from '../useRead';
+import { ReadError, type QueryClient } from "../query";
+import type { Methods } from "../schema";
+import { ReadNotice } from "../shell/StatePanes";
+import { useRead as useQueryRead } from "../useRead";
 import {
   formatOrder,
   go as navigate,
@@ -29,34 +33,36 @@ import {
   type Ordering,
   type Route,
   write,
-} from '../router';
-import { isDarkScheme } from '../appearance';
-import { clock, km } from '../format';
-import { useSportName } from '../names';
-import { Preview } from '../ObjectPreview';
-import type { PreviewKind } from '../previewReads';
-import { sportMark } from '../preview';
-import { SportGlyph } from '../SportGlyph';
-import { useTableLabels } from '../tableLabels';
-import { nextOrder, orderRows, sortProp } from '../tableOrder';
-import { RANGE_LABELS, RANGES, rangeBounds, type RangePreset } from '../table';
-import { sportFamilyColours } from '../theme';
+} from "../router";
+import { isDarkScheme } from "../appearance";
+import { clock, km } from "../format";
+import { useSportName } from "../names";
+import { Preview } from "../ObjectPreview";
+import { SelectionCard } from "../SelectionCard";
+import type { PreviewKind } from "../previewReads";
+import { sportMark } from "../preview";
+import { SportGlyph } from "../SportGlyph";
+import { useTableLabels } from "../tableLabels";
+import { nextOrder, orderRows, sortProp } from "../tableOrder";
+import { RANGE_LABELS, RANGES, rangeBounds, type RangePreset } from "../table";
+import { sportFamilyColours } from "../theme";
 import {
   Badge,
   Button,
   Chip,
   ChipGroup,
+  ContextMenu,
   DataTable,
   SearchField,
   SegmentedControl,
   SplitPane,
   type Column,
-} from '../ui';
-import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from '../ui/listPane';
-import { MapControls } from './MapControls';
-import { MapPane } from './MapPane';
-import { MapTimeline } from './MapTimeline';
-import type { PickedFeature } from './hit';
+} from "../ui";
+import { LIST_PANE_MAX, LIST_PANE_MIN, LIST_PANE_WIDTH } from "../ui/listPane";
+import { MapControls } from "./MapControls";
+import { MapPane } from "./MapPane";
+import { MapTimeline } from "./MapTimeline";
+import type { PickedFeature } from "./hit";
 import {
   activityRows,
   groupRows,
@@ -66,8 +72,8 @@ import {
   type UnderPointAnswer,
   type UnderPointGroup,
   type UnderPointKind,
-} from './underPoint';
-import { baseForScheme, pagePalette, toneOf, type PageBase } from './style';
+} from "./underPoint";
+import { baseForScheme, pagePalette, toneOf, type PageBase } from "./style";
 import {
   ACTIVITY_LIST,
   BANDS,
@@ -102,16 +108,18 @@ import {
   type MapActivity,
   type MapState,
   type Viewport,
-} from './view';
+} from "./view";
 
-type Screen = Methods['map.screen']['result'];
-type Activity = Screen['screen']['activities'][number];
+type Screen = Methods["map.screen"]["result"];
+type Activity = Screen["screen"]["activities"][number];
 
 const WORLD_ZOOM = 2;
 
 /** What a fit keeps clear of: the panels and floating boxes drawn over the map. */
 const overlays = () =>
-  Array.from(document.querySelectorAll('#map-screen .map-panel, #map-screen .map-float'));
+  Array.from(
+    document.querySelectorAll("#map-screen .map-panel, #map-screen .map-float"),
+  );
 /** The heatmap is drawn from zoom 1; the map does not go out past it. */
 const MIN_ZOOM = 1;
 const HEATMAP_TILE_PX = 512;
@@ -141,96 +149,99 @@ export type SpecInput = {
 /** The spec for a base and what the phone lists. A layer that is off stays mounted, hidden. */
 export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
   const palette = pagePalette(base);
-  const sources: MapSurfaceSpec['sources'] = {};
-  const layers: MapSurfaceSpec['layers'] = [];
+  const sources: MapSurfaceSpec["sources"] = {};
+  const layers: MapSurfaceSpec["layers"] = [];
   const interactiveLayers: string[] = [];
   const on = (layer: Layer) => input.layers.includes(layer);
-  const lit = ['case', ['boolean', ['feature-state', 'highlighted'], false]];
+  const lit = ["case", ["boolean", ["feature-state", "highlighted"], false]];
   const faint = input.dim ? DIMMED_OPACITY : 1;
-  if (input.methods.includes('heatmap.tile')) {
+  if (input.methods.includes("heatmap.tile")) {
     sources.heatmap = {
-      kind: 'raster',
+      kind: "raster",
       tiles: [`veloq://heatmap-${base}/{z}/{x}/{y}?v=${input.heatmapVersion}`],
       tileSize: HEATMAP_TILE_PX,
       minzoom: MIN_ZOOM,
       maxzoom: HEATMAP_MAX_ZOOM,
     };
     layers.push({
-      id: 'heatmap',
-      type: 'raster',
-      source: 'heatmap',
+      id: "heatmap",
+      type: "raster",
+      source: "heatmap",
       layout: {},
-      visible: on('heatmap'),
+      visible: on("heatmap"),
     });
   }
-  if (input.methods.includes('geo.sections')) {
+  if (input.methods.includes("geo.sections")) {
     sources.sections = {
-      kind: 'geojson',
+      kind: "geojson",
       data: `veloq://geo/sections/all?v=${input.sectionsVersion ?? 0}`,
     };
     layers.push({
-      id: 'sections',
-      type: 'line',
-      source: 'sections',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      id: "sections",
+      type: "line",
+      source: "sections",
+      layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        'line-color': colourIndexExpression(sectionPalette, ['get', 'colorIndex']),
-        'line-width': [...lit, 6, 4],
-        'line-opacity': [...lit, 1, faint],
+        "line-color": colourIndexExpression(sectionPalette, [
+          "get",
+          "colorIndex",
+        ]),
+        "line-width": [...lit, 6, 4],
+        "line-opacity": [...lit, 1, faint],
       },
-      visible: on('sections'),
+      visible: on("sections"),
     });
-    interactiveLayers.push('sections');
+    interactiveLayers.push("sections");
   }
-  if (input.methods.includes('geo.routeLines')) {
+  if (input.methods.includes("geo.routeLines")) {
     sources.routes = {
-      kind: 'geojson',
+      kind: "geojson",
       data: `veloq://geo/route-lines/all?v=${input.routesVersion ?? 0}`,
     };
     layers.push({
-      id: 'routes',
-      type: 'line',
-      source: 'routes',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      id: "routes",
+      type: "line",
+      source: "routes",
+      layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        'line-color': routePaletteExpression(),
-        'line-width': [...lit, 5, 3],
-        'line-opacity': [...lit, 1, faint],
+        "line-color": routePaletteExpression(),
+        "line-width": [...lit, 5, 3],
+        "line-opacity": [...lit, 1, faint],
       },
-      visible: on('routes'),
+      visible: on("routes"),
     });
-    interactiveLayers.push('routes');
+    interactiveLayers.push("routes");
   }
-  if (input.methods.includes('geo.track')) {
+  if (input.methods.includes("geo.track")) {
     // Mounted whether or not an activity is focused: an empty collection draws nothing.
     sources.track = {
-      kind: 'geojson',
+      kind: "geojson",
       data: input.track
         ? `veloq://geo/track/${encodeURIComponent(input.track)}`
         : EMPTY_FEATURE_COLLECTION,
     };
     layers.push({
-      id: 'track',
-      type: 'line',
-      source: 'track',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': palette.route, 'line-width': 4 },
-      visible: on('starts'),
+      id: "track",
+      type: "line",
+      source: "track",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": palette.route, "line-width": 4 },
+      visible: on("starts"),
     });
   }
-  sources.starts = { kind: 'geojson', data: input.starts as never };
+  sources.starts = { kind: "geojson", data: input.starts as never };
   layers.push({
-    id: 'starts',
-    type: 'circle',
-    source: 'starts',
+    id: "starts",
+    type: "circle",
+    source: "starts",
     paint: {
-      'circle-radius': [...lit, 7, 4],
-      'circle-color':
-        input.colouring === 'recency'
+      "circle-radius": [...lit, 7, 4],
+      "circle-color":
+        input.colouring === "recency"
           ? [
-              'interpolate',
-              ['linear'],
-              ['get', 'age'],
+              "interpolate",
+              ["linear"],
+              ["get", "age"],
               0,
               palette.heat[4],
               0.25,
@@ -242,15 +253,15 @@ export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
               1,
               palette.heat[0],
             ]
-          : ['get', 'colour'],
-      'circle-stroke-color': palette.casing,
-      'circle-stroke-width': 1,
-      'circle-opacity': [...lit, 1, faint],
-      'circle-stroke-opacity': [...lit, 1, faint],
+          : ["get", "colour"],
+      "circle-stroke-color": palette.casing,
+      "circle-stroke-width": 1,
+      "circle-opacity": [...lit, 1, faint],
+      "circle-stroke-opacity": [...lit, 1, faint],
     },
-    visible: on('starts'),
+    visible: on("starts"),
   });
-  interactiveLayers.unshift('starts');
+  interactiveLayers.unshift("starts");
   return { sources, layers, interactiveLayers };
 }
 
@@ -265,30 +276,30 @@ export function sportColour(sportType: string, base: PageBase): string {
  */
 export function startPoints(
   activities: readonly Activity[],
-  base: PageBase = 'light',
-  now: number = Math.floor(Date.now() / 1000)
+  base: PageBase = "light",
+  now: number = Math.floor(Date.now() / 1000),
 ) {
   return {
-    type: 'FeatureCollection',
+    type: "FeatureCollection",
     features: activities
       .filter((a) => a.startLat !== null && a.startLng !== null)
       .map((a) => ({
-        type: 'Feature',
+        type: "Feature",
         id: a.activityId,
         properties: {
           id: a.activityId,
           colour: sportColour(a.sportType, base),
           age: recencyAge(a.date, now),
         },
-        geometry: { type: 'Point', coordinates: [a.startLng, a.startLat] },
+        geometry: { type: "Point", coordinates: [a.startLng, a.startLat] },
       })),
   };
 }
 
 /** The window the state asks of the phone, in epoch seconds. */
 export function windowFor(
-  state: Pick<MapState, 'range'>,
-  now: Date
+  state: Pick<MapState, "range">,
+  now: Date,
 ): { startDate: number; endDate: number } {
   const { oldestTs, newestTs } = rangeBounds(state.range, now);
   return {
@@ -307,16 +318,23 @@ function parseLines(text: string): LineFeature[] {
 }
 
 /** One read of the query layer, null until it answers and when the phone does not list it. */
-function useMapRead<T>(method: keyof Methods, params: object, listed: boolean): T | null {
+function useMapRead<T>(
+  method: keyof Methods,
+  params: object,
+  listed: boolean,
+): T | null {
   const read = useQueryRead(method, listed ? (params as never) : null);
   return (read.data as T | undefined) ?? null;
 }
 
 type Row = { id: string; text: string };
 
-const ACTIVITY_COLUMNS = ['date', 'name', 'sport', 'distance'] as const;
+const ACTIVITY_COLUMNS = ["date", "name", "sport", "distance"] as const;
 type ActivityColumn = (typeof ACTIVITY_COLUMNS)[number];
-const ACTIVITY_ORDER: Ordering<ActivityColumn> = { column: 'date', descending: true };
+const ACTIVITY_ORDER: Ordering<ActivityColumn> = {
+  column: "date",
+  descending: true,
+};
 
 export function MapScreen({
   queries,
@@ -353,24 +371,26 @@ export function MapScreen({
   // Whether the mark lit came from the map, which is what shows the hover card.
   const [hoverIsMap, setHoverIsMap] = useState(false);
 
-  const listsSettings = methods.includes('settings.get');
-  const listsMapScreen = methods.includes('map.screen');
-  const listsRouteLines = methods.includes('geo.routeLines');
-  const listsSections = methods.includes('geo.sections');
-  const listsProgress = methods.includes('heatmap.progress');
-  const listsTrack = methods.includes('geo.track');
-  const listsUnderPoint = methods.includes('heatmap.underPoint');
-  const units = useMapRead<Methods['settings.get']['result']>(
-    'settings.get',
-    { keys: ['veloq-resolved-unit-system'] },
-    listsSettings
+  const listsSettings = methods.includes("settings.get");
+  const listsMapScreen = methods.includes("map.screen");
+  const listsRouteLines = methods.includes("geo.routeLines");
+  const listsSections = methods.includes("geo.sections");
+  const listsProgress = methods.includes("heatmap.progress");
+  const listsTrack = methods.includes("geo.track");
+  const listsUnderPoint = methods.includes("heatmap.underPoint");
+  const units = useMapRead<Methods["settings.get"]["result"]>(
+    "settings.get",
+    { keys: ["veloq-resolved-unit-system"] },
+    listsSettings,
   );
-  const metric = isMetricSetting(units?.values.find((v) => v.value !== null)?.value);
+  const metric = isMetricSetting(
+    units?.values.find((v) => v.value !== null)?.value,
+  );
 
   /** The address for a state, carrying the camera as it is now. */
   const commit = useCallback((next: MapState) => {
     navigate({
-      screen: 'map',
+      screen: "map",
       id: null,
       query: mapQuery({ ...next, view: cameraNow.current ?? next.view }),
     });
@@ -390,32 +410,33 @@ export function MapScreen({
       isMetric: metric,
       nameNeedle: state.needle,
     }),
-    [readWindow, sports, band, state.needle, metric]
+    [readWindow, sports, band, state.needle, metric],
   );
-  const screen = useMapRead<Screen>('map.screen', ask, listsMapScreen);
-  const routeLines = useMapRead<Methods['geo.routeLines']['result']>(
-    'geo.routeLines',
+  const screen = useMapRead<Screen>("map.screen", ask, listsMapScreen);
+  const routeLines = useMapRead<Methods["geo.routeLines"]["result"]>(
+    "geo.routeLines",
     { generation: screen?.routeGeneration ?? null },
-    listsRouteLines
+    listsRouteLines,
   );
-  const sectionLines = useMapRead<Methods['geo.sections']['result']>(
-    'geo.sections',
+  const sectionLines = useMapRead<Methods["geo.sections"]["result"]>(
+    "geo.sections",
     { stamp: screen?.sectionStamp ?? null },
-    listsSections
+    listsSections,
   );
 
   // The tiles are drawn while the pass runs, so the source is asked again as
   // its progress moves and once more when it stops.
-  const lastProgress = useRef('');
+  const lastProgress = useRef("");
   useEffect(() => {
     if (!listsProgress) return undefined;
     const poll = () =>
       queries
-        .ask('heatmap.progress', {})
+        .ask("heatmap.progress", {})
         .then((result) => {
-          const { processed, total } = result as Methods['heatmap.progress']['result'];
+          const { processed, total } =
+            result as Methods["heatmap.progress"]["result"];
           const key = `${processed}/${total}`;
-          if (lastProgress.current !== '' && key !== lastProgress.current) {
+          if (lastProgress.current !== "" && key !== lastProgress.current) {
             setHeatmapVersion((version) => version + 1);
           }
           lastProgress.current = key;
@@ -429,7 +450,10 @@ export function MapScreen({
   // The search is asked of the phone once typing pauses.
   useEffect(() => {
     if (needle === state.needle) return undefined;
-    const timer = setTimeout(() => commit({ ...state, needle }), SEARCH_PAUSE_MS);
+    const timer = setTimeout(
+      () => commit({ ...state, needle }),
+      SEARCH_PAUSE_MS,
+    );
     return () => clearTimeout(timer);
   }, [needle, state, commit]);
   // A search the hash changes under the field (back, a link) replaces the draft.
@@ -439,44 +463,62 @@ export function MapScreen({
     setNeedle(state.needle);
   }
 
-  const everyActivity = useMemo<Activity[]>(() => screen?.screen.activities ?? [], [screen]);
+  const everyActivity = useMemo<Activity[]>(
+    () => screen?.screen.activities ?? [],
+    [screen],
+  );
   const activities = useMemo(
     () => within(everyActivity, state.since, state.until),
-    [everyActivity, state.since, state.until]
+    [everyActivity, state.since, state.until],
   );
-  const routes = useMemo(() => parseLines(routeLines?.text ?? ''), [routeLines]);
-  const sections = useMemo(() => parseLines(sectionLines?.text ?? ''), [sectionLines]);
+  const routes = useMemo(
+    () => parseLines(routeLines?.text ?? ""),
+    [routeLines],
+  );
+  const sections = useMemo(
+    () => parseLines(sectionLines?.text ?? ""),
+    [sectionLines],
+  );
   const held = useMemo(() => {
     const area = box ?? view;
     const all = { activities: activities as MapActivity[], routes, sections };
     return area ? inView(area, all) : all;
   }, [activities, routes, sections, view, box]);
 
-  const starts = useMemo(() => startPoints(activities, base), [activities, base]);
+  const starts = useMemo(
+    () => startPoints(activities, base),
+    [activities, base],
+  );
   const selection = selectionRef(state.selected);
-  const selectedId = selection && selection.kind !== 'point' ? selection.id : null;
+  const selectedId =
+    selection && selection.kind !== "point" ? selection.id : null;
   // What lies under a clicked point is the engine's answer at the camera's whole zoom; a phone
   // that does not offer it leaves the point selected with no list.
-  const [underKind, setUnderKind] = useState<UnderPointKind>('all');
+  const [underKind, setUnderKind] = useState<UnderPointKind>("all");
   // The zoom the camera was at when the point was clicked, so panning afterwards asks nothing new.
-  const [clickZoom, setClickZoom] = useState<{ selected: string; zoom: number } | null>(null);
+  const [clickZoom, setClickZoom] = useState<{
+    selected: string;
+    zoom: number;
+  } | null>(null);
   const pointAsk =
-    selection?.kind === 'point'
+    selection?.kind === "point"
       ? underPointAsk(
           selection.at,
-          clickZoom?.selected === state.selected ? clickZoom.zoom : (state.view?.zoom ?? WORLD_ZOOM)
+          clickZoom?.selected === state.selected
+            ? clickZoom.zoom
+            : (state.view?.zoom ?? WORLD_ZOOM),
         )
       : null;
   const underPoint = useMapRead<UnderPointAnswer>(
-    'heatmap.underPoint',
+    "heatmap.underPoint",
     pointAsk ?? {},
-    listsUnderPoint && pointAsk !== null
+    listsUnderPoint && pointAsk !== null,
   );
   const focused = useMemo(() => {
     const isActivity = (id: string | null) =>
       id !== null && everyActivity.some((a) => a.activityId === id);
     if (isActivity(hovered)) return hovered;
-    return selection?.kind === 'activity' ? selection.id : null;
+    return selection?.kind === "activity" ? selection.id : null;
   }, [hovered, selection, everyActivity]);
   const spec = useMemo(
     () =>
@@ -503,16 +545,19 @@ export function MapScreen({
       hovered,
       listsTrack,
       focused,
-    ]
+    ],
   );
   const camera = useMemo(
     () =>
       frame
         ? { bounds: frame.bounds, seq: frame.seq }
         : opening
-          ? { center: opening.center as unknown as maplibregl.LngLat, zoom: opening.zoom }
+          ? {
+              center: opening.center as unknown as maplibregl.LngLat,
+              zoom: opening.zoom,
+            }
           : { center: [0, 0] as maplibregl.LngLat, zoom: WORLD_ZOOM },
-    [frame, opening]
+    [frame, opening],
   );
   // A selection that arrives with the address (a reload, a link, back) is framed once what it
   // names has loaded, unless the address also carries a camera. A pick from a list frames itself.
@@ -526,42 +571,56 @@ export function MapScreen({
       framedFor.current = state.selected;
       return;
     }
-    const bounds = selectionBounds(state.selected, everyActivity, routes, sections);
+    const bounds = selectionBounds(
+      state.selected,
+      everyActivity,
+      routes,
+      sections,
+    );
     if (!bounds) return;
     framedFor.current = state.selected;
     setFit(bounds);
   }, [state.selected, opening, everyActivity, routes, sections, setFit]);
   const highlighted = useMemo(
-    () => [...new Set([hovered, selectedId].filter((id): id is string => id !== null))],
-    [hovered, selectedId]
+    () => [
+      ...new Set(
+        [hovered, selectedId].filter((id): id is string => id !== null),
+      ),
+    ],
+    [hovered, selectedId],
   );
 
   // A mark lit from the map brings its row into the list.
   useEffect(() => {
     if (hovered === null || !hoverFromMap.current) return;
-    const tableId = state.list === 'activities' ? ACTIVITY_LIST : `map-${state.list}`;
-    document.getElementById(`${tableId}-row-${hovered}`)?.scrollIntoView?.({ block: 'nearest' });
+    const tableId =
+      state.list === "activities" ? ACTIVITY_LIST : `map-${state.list}`;
+    document
+      .getElementById(`${tableId}-row-${hovered}`)
+      ?.scrollIntoView?.({ block: "nearest" });
   }, [hovered, state.list]);
-  const hoverFrom = (from: 'map' | 'list') => (id: string | null) => {
-    hoverFromMap.current = from === 'map';
-    setHoverIsMap(from === 'map');
+  const hoverFrom = (from: "map" | "list") => (id: string | null) => {
+    hoverFromMap.current = from === "map";
+    setHoverIsMap(from === "map");
     setHovered(id);
   };
 
   const layerLabel = (layer: Layer) => {
     switch (layer) {
-      case 'heatmap':
-        return t('maps.layerHeatmap');
-      case 'routes':
-        return t('maps.layerRoutes');
-      case 'sections':
-        return t('maps.layerSections');
+      case "heatmap":
+        return t("maps.layerHeatmap");
+      case "routes":
+        return t("maps.layerRoutes");
+      case "sections":
+        return t("maps.layerSections");
       default:
-        return t('maps.layerActivities');
+        return t("maps.layerActivities");
     }
   };
   const toggle = <T,>(list: readonly T[], item: T) =>
-    list.includes(item) ? list.filter((held) => held !== item) : [...list, item];
+    list.includes(item)
+      ? list.filter((held) => held !== item)
+      : [...list, item];
   const fitAll = () => setFit(boundsOfFeatures([], activities) ?? null);
   const clearArea = () => {
     if (box) setBox(null);
@@ -571,7 +630,7 @@ export function MapScreen({
   const pick = (
     selected: string,
     shown: readonly MapActivity[],
-    lines: readonly LineFeature[] = []
+    lines: readonly LineFeature[] = [],
   ) => {
     const bounds = boundsOfFeatures(lines, shown);
     if (bounds) setFit(bounds);
@@ -579,16 +638,22 @@ export function MapScreen({
     change({ selected });
   };
   const pickLine = (id: string) => {
-    const kind = state.list === 'routes' ? 'route' : 'section';
-    const line = (kind === 'route' ? routes : sections).find((each) => each.id === id);
+    const kind = state.list === "routes" ? "route" : "section";
+    const line = (kind === "route" ? routes : sections).find(
+      (each) => each.id === id,
+    );
     pick(`${kind}:${id}`, [], line ? [line] : []);
   };
   const onBox = (next: Box) => {
     setBox(next);
     setFit(next);
   };
-  const kindOf = (feature: PickedFeature): 'activity' | 'route' | 'section' =>
-    feature.layerId === 'starts' ? 'activity' : feature.layerId === 'routes' ? 'route' : 'section';
+  const kindOf = (feature: PickedFeature): "activity" | "route" | "section" =>
+    feature.layerId === "starts"
+      ? "activity"
+      : feature.layerId === "routes"
+        ? "route"
+        : "section";
   const onClick = (feature: PickedFeature) => {
     if (feature.id === null) return;
     change({ selected: `${kindOf(feature)}:${feature.id}` });
@@ -598,8 +663,30 @@ export function MapScreen({
     if (feature.id === null) return;
     navigate({ screen: kindOf(feature), id: feature.id, query: [] });
   };
+  // The feature a right-click landed on, whose menu offers what a click and a double-click do.
+  const [menuFeature, setMenuFeature] = useState<PickedFeature | null>(null);
+  const menuItems = (() => {
+    const feature = menuFeature;
+    if (feature === null || feature.id === null) return [];
+    const to: Route = { screen: kindOf(feature), id: feature.id, query: [] };
+    return [
+      {
+        id: "open",
+        label: t("connectPage.table.rowOpen"),
+        onSelect: () => navigate(to),
+      },
+      {
+        id: "copyLink",
+        label: t("connectPage.table.rowCopyLink"),
+        onSelect: () =>
+          void navigator.clipboard?.writeText(
+            new URL(write(to), globalThis.location.href).href,
+          ),
+      },
+    ];
+  })();
   const onEnter = () => {
-    if (selection && selection.kind !== 'point') {
+    if (selection && selection.kind !== "point") {
       navigate({ screen: selection.kind, id: selection.id, query: [] });
     }
   };
@@ -609,122 +696,151 @@ export function MapScreen({
   const onCamera = (next: Viewport) => {
     cameraNow.current = next;
     const current = parse(location.hash);
-    if (current.screen !== 'map') return;
+    if (current.screen !== "map") return;
     history.replaceState(
       null,
-      '',
-      `${location.pathname}${location.search}${hashOf(readMapQuery(current), next)}`
+      "",
+      `${location.pathname}${location.search}${hashOf(readMapQuery(current), next)}`,
     );
   };
-  const onPoint = (at: [number, number]) => {
-    if (!state.layers.includes('heatmap')) return;
+  // A click on empty map lets go of what is held. What lies under a point is asked from the
+  // right-click menu, so a stray click never swaps the selection for a list.
+  const onPoint = () => {
+    if (state.selected) change({ selected: null });
+  };
+  const askAt = useRef<[number, number] | null>(null);
+  const onAsk = (at: [number, number] | null) => {
+    askAt.current = at;
+  };
+  const whatIsHere = () => {
+    const at = askAt.current;
+    if (!at) return;
     const selected = pointSelection(at);
     setClickZoom({ selected, zoom: cameraNow.current?.zoom ?? WORLD_ZOOM });
     change({ selected });
   };
 
   const lineName = useCallback(
-    (line: LineFeature, kind: 'route' | 'section') =>
-      kind === 'section'
+    (line: LineFeature, kind: "route" | "section") =>
+      kind === "section"
         ? ((line.properties.name as string | null) ?? line.id)
-        : t('maps.underPointRoute', { number: String(line.properties.number ?? line.id) }),
-    [t]
+        : t("maps.underPointRoute", {
+            number: String(line.properties.number ?? line.id),
+          }),
+    [t],
   );
   const hoveredKind = useMemo<PreviewKind | null>(() => {
     if (hovered === null) return null;
-    if (sections.some((line) => line.id === hovered)) return 'section';
-    if (routes.some((line) => line.id === hovered)) return 'route';
-    return everyActivity.some((a) => a.activityId === hovered) ? 'activity' : null;
+    if (sections.some((line) => line.id === hovered)) return "section";
+    if (routes.some((line) => line.id === hovered)) return "route";
+    return everyActivity.some((a) => a.activityId === hovered)
+      ? "activity"
+      : null;
   }, [hovered, sections, routes, everyActivity]);
   const hoveredText = useMemo(() => {
-    if (hovered === null) return '';
+    if (hovered === null) return "";
     const section = sections.find((line) => line.id === hovered);
-    if (section) return lineName(section, 'section');
+    if (section) return lineName(section, "section");
     const found = routes.find((line) => line.id === hovered);
-    if (found) return lineName(found, 'route');
-    return everyActivity.find((a) => a.activityId === hovered)?.name ?? '';
+    if (found) return lineName(found, "route");
+    return everyActivity.find((a) => a.activityId === hovered)?.name ?? "";
   }, [hovered, sections, routes, everyActivity, lineName]);
 
-  const selectedLine =
-    selection && (selection.kind === 'route' || selection.kind === 'section')
-      ? (selection.kind === 'section' ? sections : routes).find((line) => line.id === selection.id)
-      : undefined;
-  const selectedActivity =
-    selection?.kind === 'activity'
-      ? everyActivity.find((a) => a.activityId === selection.id)
-      : undefined;
   const reason = screen?.screen.emptyReason ?? null;
   const unmapped = screen?.screen.unmapped;
 
-  const rangeOptions = RANGES.map((preset) => ({ value: preset, label: t(RANGE_LABELS[preset]) }));
+  const rangeOptions = RANGES.map((preset) => ({
+    value: preset,
+    label: t(RANGE_LABELS[preset]),
+  }));
   const bandOptions = BANDS.map((band) => ({
     value: band,
-    label: band === 'all' ? t('mapScreen.distanceAny') : bandLabel(band, metric),
+    label:
+      band === "all" ? t("mapScreen.distanceAny") : bandLabel(band, metric),
   }));
   const available = screen?.screen.availableSportTypes ?? [];
-  const familyCounts = (screen?.screen.categoryCounts ?? []).filter((entry) => entry.count > 0);
+  const familyCounts = (screen?.screen.categoryCounts ?? []).filter(
+    (entry) => entry.count > 0,
+  );
   const labels = useTableLabels();
   const nameColumns: Column<Row>[] = [
-    { key: 'name', header: t('connectPage.columns.name'), clip: true, cell: (row) => row.text },
+    {
+      key: "name",
+      header: t("connectPage.columns.name"),
+      clip: true,
+      cell: (row) => row.text,
+    },
   ];
   const order = parseOrder(state.sort, ACTIVITY_COLUMNS, ACTIVITY_ORDER);
   const activityRows = orderRows(
     held.activities.map((a) => a as unknown as Activity),
     order,
     (a, column) =>
-      column === 'name'
+      column === "name"
         ? a.name
-        : column === 'date'
+        : column === "date"
           ? a.date
-          : column === 'sport'
+          : column === "sport"
             ? a.sportType
-            : a.distance
+            : a.distance,
   );
   const activityColumns: Column<Activity>[] = [
     {
-      key: 'date',
-      header: t('connectPage.columns.date'),
+      key: "date",
+      header: t("connectPage.columns.date"),
       sortable: true,
       cell: (a) => isoDay(a.date),
     },
     {
-      key: 'name',
-      header: t('connectPage.columns.name'),
+      key: "name",
+      header: t("connectPage.columns.name"),
       sortable: true,
       clip: true,
       cell: (a) => a.name,
     },
     {
-      key: 'sport',
-      header: <span className="map-visually-hidden">{t('connectPage.columns.sport')}</span>,
-      label: t('connectPage.columns.sport'),
+      key: "sport",
+      header: (
+        <span className="map-visually-hidden">
+          {t("connectPage.columns.sport")}
+        </span>
+      ),
+      label: t("connectPage.columns.sport"),
       sortable: true,
       cell: (a) => (
-        <SportGlyph family={sportMark(a.sportType).family} label={sportName(a.sportType)} />
+        <SportGlyph
+          family={sportMark(a.sportType).family}
+          label={sportName(a.sportType)}
+        />
       ),
     },
     {
-      key: 'distance',
-      header: t('connectPage.columns.distance'),
+      key: "distance",
+      header: t("connectPage.columns.distance"),
       numeric: true,
       sortable: true,
       cell: (a) => km(a.distance),
     },
   ];
-  const rowsOf = (lines: readonly LineFeature[], kind: 'route' | 'section'): Row[] =>
+  const rowsOf = (
+    lines: readonly LineFeature[],
+    kind: "route" | "section",
+  ): Row[] =>
     lines.map((line) => ({ id: line.id, text: lineName(line, kind) }));
-  const litProps = (id: string) => ({ 'data-lit': id === hovered || undefined });
+  const litProps = (id: string) => ({
+    "data-lit": id === hovered || undefined,
+  });
   const counts: Record<ListKind, number> = {
     activities: held.activities.length,
     routes: held.routes.length,
     sections: held.sections.length,
   };
   const listLabel = (list: ListKind) =>
-    list === 'activities'
-      ? t('maps.layerActivities')
-      : list === 'routes'
-        ? t('maps.layerRoutes')
-        : t('maps.layerSections');
+    list === "activities"
+      ? t("maps.layerActivities")
+      : list === "routes"
+        ? t("maps.layerRoutes")
+        : t("maps.layerSections");
 
   // The timeline runs over the days the listed activities span.
   const days = useMemo(() => {
@@ -732,22 +848,26 @@ export function MapScreen({
     const dates = everyActivity.map((a) => a.date);
     return { first: Math.min(...dates), last: Math.max(...dates) };
   }, [everyActivity]);
-  const dayCount = days ? Math.max(1, timelineIndex(days.first, isoDay(days.last))) : 1;
+  const dayCount = days
+    ? Math.max(1, timelineIndex(days.first, isoDay(days.last)))
+    : 1;
   const dayIndex = (day: string | null, otherwise: number) =>
-    days && day ? Math.min(dayCount, Math.max(0, timelineIndex(days.first, day))) : otherwise;
+    days && day
+      ? Math.min(dayCount, Math.max(0, timelineIndex(days.first, day)))
+      : otherwise;
   const sinceAt = dayIndex(state.since, 0);
   const untilAt = Math.max(sinceAt, dayIndex(state.until, dayCount));
-  const dayAt = (index: number) => (days ? timelineDay(days.first, index) : '');
+  const dayAt = (index: number) => (days ? timelineDay(days.first, index) : "");
   const marks = useMemo(
     () =>
       days
         ? monthMarks(
             days.first,
             days.last,
-            everyActivity.map((a) => a.date)
+            everyActivity.map((a) => a.date),
           )
         : [],
-    [days, everyActivity]
+    [days, everyActivity],
   );
   const scrub = (since: number, until: number) => {
     if (!days) return;
@@ -764,18 +884,19 @@ export function MapScreen({
       id="map-panel-fold"
       size="sm"
       variant="ghost"
-      aria-label={t('mapScreen.panelFold')}
+      aria-label={t("mapScreen.panelFold")}
       onClick={() => change({ panel: false })}
     >
       −
     </Button>
   );
-  const blocked = !screen && listsMapScreen ? 'loading' : reason ? 'reason' : null;
+  const blocked =
+    !screen && listsMapScreen ? "loading" : reason ? "reason" : null;
 
   return (
     <section id="map-screen">
       <SplitPane
-        label={t('maps.layerActivities')}
+        label={t("maps.layerActivities")}
         storageKey="connect.map.listWidth"
         defaultWidth={LIST_PANE_WIDTH}
         minWidth={LIST_PANE_MIN}
@@ -785,27 +906,33 @@ export function MapScreen({
         collapsed={!state.panel}
         first={
           state.panel ? (
-            <aside id="map-list" className="map-panel" aria-label={t('maps.layerActivities')}>
+            <aside
+              id="map-list"
+              className="map-panel"
+              aria-label={t("maps.layerActivities")}
+            >
               <div className="map-panel-head">
-                <h2>{t('maps.layerActivities')}</h2>
+                <h2>{t("maps.layerActivities")}</h2>
                 {foldButton}
               </div>
               <div className="map-filters">
                 <SearchField
-                  label={t('connectPage.library.searchLabel')}
-                  clearLabel={t('connectPage.library.clearSearch')}
-                  placeholder={t('connectPage.library.searchPlaceholder')}
+                  label={t("connectPage.library.searchLabel")}
+                  clearLabel={t("connectPage.library.clearSearch")}
+                  placeholder={t("connectPage.library.searchPlaceholder")}
                   value={needle}
                   onChange={setNeedle}
                 />
                 <SegmentedControl
                   fill
-                  label={t('connectPage.library.range')}
-                  value={state.range ?? ('' as RangePreset)}
+                  label={t("connectPage.library.range")}
+                  value={state.range ?? ("" as RangePreset)}
                   options={rangeOptions}
-                  onChange={(range) => change({ range: state.range === range ? null : range })}
+                  onChange={(range) =>
+                    change({ range: state.range === range ? null : range })
+                  }
                 />
-                <ChipGroup label={t('connectPage.library.sportLabel')}>
+                <ChipGroup label={t("connectPage.library.sportLabel")}>
                   {familyCounts.map(({ family, count }) => {
                     const name = familyName(family);
                     return (
@@ -814,7 +941,9 @@ export function MapScreen({
                         key={family}
                         selected={familyChipOn(state.sports, name, available)}
                         onToggle={() =>
-                          change({ sports: toggleFamily(state.sports, name, available) })
+                          change({
+                            sports: toggleFamily(state.sports, name, available),
+                          })
                         }
                       >
                         {t(`connectPage.families.${family}` as ParseKeys)}
@@ -825,7 +954,7 @@ export function MapScreen({
                 </ChipGroup>
                 <SegmentedControl
                   fill
-                  label={t('connectPage.columns.distance')}
+                  label={t("connectPage.columns.distance")}
                   value={state.band}
                   options={bandOptions}
                   onChange={(band) => change({ band })}
@@ -834,7 +963,7 @@ export function MapScreen({
               <div className="map-list-head">
                 <SegmentedControl
                   fill
-                  label={t('maps.layers')}
+                  label={t("maps.layers")}
                   value={state.list}
                   options={LISTS.map((list) => ({
                     value: list,
@@ -843,27 +972,30 @@ export function MapScreen({
                   onChange={(list) => change({ list })}
                 />
                 <p id="map-summary">
-                  {t('mapScreen.activitySummary', {
+                  {t("mapScreen.activitySummary", {
                     count: screen?.screen.activityCount ?? 0,
                     mapped: held.activities.length,
                   })}
                   {unmapped && unmapped.withoutGps > 0
-                    ? ` · ${t('mapScreen.unmappedWithoutGps', { count: unmapped.withoutGps })}`
-                    : ''}
+                    ? ` · ${t("mapScreen.unmappedWithoutGps", { count: unmapped.withoutGps })}`
+                    : ""}
                   {unmapped && unmapped.downloading > 0
-                    ? ` · ${t('mapScreen.unmappedDownloading', { count: unmapped.downloading })}`
-                    : ''}
+                    ? ` · ${t("mapScreen.unmappedDownloading", { count: unmapped.downloading })}`
+                    : ""}
                 </p>
               </div>
               <div className="map-list-table">
-                {state.list === 'activities' ? (
+                {state.list === "activities" ? (
                   <DataTable
-                    label={t('maps.layerActivities')}
+                    label={t("maps.layerActivities")}
                     tableId={ACTIVITY_LIST}
                     labels={labels}
                     columns={activityColumns}
                     rows={activityRows}
                     rowKey={(a) => a.activityId}
+                    href={(a) =>
+                      `#/activity/${encodeURIComponent(a.activityId)}`
+                    }
                     sort={sortProp(order)}
                     onSort={(key) =>
                       change({
@@ -871,19 +1003,27 @@ export function MapScreen({
                           nextOrder(
                             order,
                             key as ActivityColumn,
-                            key === 'date' || key === 'distance'
+                            key === "date" || key === "distance",
                           ),
-                          ACTIVITY_ORDER
+                          ACTIVITY_ORDER,
                         ),
                       })
                     }
                     rowProps={(a) => litProps(a.activityId)}
                     selectedKey={selectedId}
-                    onRowHover={(a) => hoverFrom('list')(a ? a.activityId : null)}
-                    onRowClick={(a) =>
-                      pick(`activity:${a.activityId}`, [a as unknown as MapActivity])
+                    onRowHover={(a) =>
+                      hoverFrom("list")(a ? a.activityId : null)
                     }
-                    onOpen={(a) => pick(`activity:${a.activityId}`, [a as unknown as MapActivity])}
+                    onRowClick={(a) =>
+                      pick(`activity:${a.activityId}`, [
+                        a as unknown as MapActivity,
+                      ])
+                    }
+                    onOpen={(a) =>
+                      pick(`activity:${a.activityId}`, [
+                        a as unknown as MapActivity,
+                      ])
+                    }
                   />
                 ) : (
                   <DataTable
@@ -892,13 +1032,13 @@ export function MapScreen({
                     labels={labels}
                     columns={nameColumns}
                     rows={rowsOf(
-                      state.list === 'routes' ? held.routes : held.sections,
-                      state.list === 'routes' ? 'route' : 'section'
+                      state.list === "routes" ? held.routes : held.sections,
+                      state.list === "routes" ? "route" : "section",
                     )}
                     rowKey={(row) => row.id}
                     rowProps={(row) => litProps(row.id)}
                     selectedKey={selectedId}
-                    onRowHover={(row) => hoverFrom('list')(row ? row.id : null)}
+                    onRowHover={(row) => hoverFrom("list")(row ? row.id : null)}
                     onRowClick={(row) => pickLine(row.id)}
                     onOpen={(row) => pickLine(row.id)}
                   />
@@ -917,47 +1057,83 @@ export function MapScreen({
                   variant="ghost"
                   onClick={() => change({ panel: true })}
                 >
-                  {t('maps.layerActivities')}
+                  {t("maps.layerActivities")}
                   <Badge>{String(held.activities.length)}</Badge>
                 </Button>
               </div>
             ) : null}
             {!listsMapScreen && !listsRouteLines && !listsSections ? (
               <div id="map-unsupported" className="map-float">
-                <ReadNotice error={new ReadError('unsupported', 'map.screen')} />
+                <ReadNotice
+                  error={new ReadError("unsupported", "map.screen")}
+                />
               </div>
             ) : null}
-            <MapPane
-              base={base}
-              terrain={state.terrain}
-              spec={spec}
-              camera={camera}
-              overlays={overlays}
-              minZoom={MIN_ZOOM}
-              highlightedIds={highlighted}
-              queries={queries}
-              onHover={hoverFrom('map')}
-              onClick={onClick}
-              onOpen={onOpen}
-              onEnter={onEnter}
-              onPoint={onPoint}
-              onCamera={onCamera}
-              onView={setView}
-              onBox={onBox}
-              onEscape={clearArea}
-            />
+            <ContextMenu
+              bare
+              label={
+                menuFeature !== null && menuFeature.id !== null
+                  ? t("connectPage.table.rowMenu")
+                  : t("maps.whatIsHere")
+              }
+              items={
+                menuFeature !== null && menuFeature.id !== null
+                  ? menuItems
+                  : [
+                      {
+                        id: "whatIsHere",
+                        label: t("maps.whatIsHere"),
+                        onSelect: whatIsHere,
+                      },
+                    ]
+              }
+              when={() =>
+                (menuFeature !== null && menuFeature.id !== null) ||
+                (state.layers.includes("heatmap") && askAt.current !== null)
+              }
+            >
+              <MapPane
+                label={t("connectPage.screens.map")}
+                base={base}
+                terrain={state.terrain}
+                spec={spec}
+                camera={camera}
+                overlays={overlays}
+                minZoom={MIN_ZOOM}
+                highlightedIds={highlighted}
+                queries={queries}
+                onHover={hoverFrom("map")}
+                onClick={onClick}
+                onContextMenu={setMenuFeature}
+                onOpen={onOpen}
+                onEnter={onEnter}
+                onPoint={onPoint}
+                onAsk={onAsk}
+                onCamera={onCamera}
+                onView={setView}
+                onBox={onBox}
+                onEscape={clearArea}
+              />
+            </ContextMenu>
             <output id="map-hover" aria-live="polite">
               {hoveredText}
             </output>
-            {hoveredKind && hovered !== null && hoverIsMap && hovered !== selectedId ? (
-              <aside id="map-hover-card" className="map-panel" aria-label={hoveredText}>
+            {hoveredKind &&
+            hovered !== null &&
+            hoverIsMap &&
+            hovered !== selectedId ? (
+              <aside
+                id="map-hover-card"
+                className="map-panel"
+                aria-label={hoveredText}
+              >
                 <Preview kind={hoveredKind} id={hovered} compact />
               </aside>
             ) : null}
             {blocked ? (
               <div id="map-overlay" role="status">
-                {blocked === 'loading' ? (
-                  <p id="map-loading">{t('mapScreen.loadingHeatmap')}</p>
+                {blocked === "loading" ? (
+                  <p id="map-loading">{t("mapScreen.loadingHeatmap")}</p>
                 ) : reason ? (
                   <EmptyReason reason={reason} />
                 ) : null}
@@ -971,13 +1147,15 @@ export function MapScreen({
               onTerrain={(terrain) => change({ terrain })}
               before={
                 <>
-                  <ChipGroup label={t('maps.layers')}>
+                  <ChipGroup label={t("maps.layers")}>
                     {LAYERS.map((layer) => (
                       <Chip
                         compact
                         key={layer}
                         selected={state.layers.includes(layer)}
-                        onToggle={() => change({ layers: toggle(state.layers, layer) })}
+                        onToggle={() =>
+                          change({ layers: toggle(state.layers, layer) })
+                        }
                       >
                         {layerLabel(layer)}
                       </Chip>
@@ -985,14 +1163,14 @@ export function MapScreen({
                   </ChipGroup>
                   <SegmentedControl
                     fill
-                    label={t('maps.layerActivities')}
+                    label={t("maps.layerActivities")}
                     value={state.colour}
                     options={COLOURINGS.map((colouring) => ({
                       value: colouring,
                       label:
-                        colouring === 'sport'
-                          ? t('connectPage.columns.sport')
-                          : t('maps.keyRecencyAxis'),
+                        colouring === "sport"
+                          ? t("connectPage.columns.sport")
+                          : t("maps.keyRecencyAxis"),
                     }))}
                     onChange={(colour) => change({ colour })}
                   />
@@ -1001,11 +1179,15 @@ export function MapScreen({
               after={
                 <div className="map-actions">
                   <Button size="sm" onClick={fitAll}>
-                    {t('maps.fitAll')}
+                    {t("maps.fitAll")}
                   </Button>
                   {box ? (
-                    <Button size="sm" variant="ghost" onClick={() => setBox(null)}>
-                      {t('mapScreen.emptyClearFilters')}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setBox(null)}
+                    >
+                      {t("mapScreen.emptyClearFilters")}
                     </Button>
                   ) : null}
                 </div>
@@ -1013,14 +1195,21 @@ export function MapScreen({
             />
 
             <div id="map-bottom">
-              <div id="map-legend" className="map-float" role="group" aria-label={t('maps.layers')}>
+              <div
+                id="map-legend"
+                className="map-float"
+                role="group"
+                aria-label={t("maps.layers")}
+              >
                 {LAYERS.map((layer) => (
                   <Button
                     key={layer}
                     size="sm"
                     variant="ghost"
                     aria-pressed={state.layers.includes(layer)}
-                    onClick={() => change({ layers: toggle(state.layers, layer) })}
+                    onClick={() =>
+                      change({ layers: toggle(state.layers, layer) })
+                    }
                   >
                     <span
                       className="map-swatch"
@@ -1030,15 +1219,18 @@ export function MapScreen({
                     {layerLabel(layer)}
                   </Button>
                 ))}
-                <ul id="map-key" aria-label={t('maps.layerActivities')}>
-                  {state.colour === 'sport' ? (
+                <ul id="map-key" aria-label={t("maps.layerActivities")}>
+                  {state.colour === "sport" ? (
                     familyCounts.map(({ family }) => {
                       const name = familyName(family);
                       return (
                         <li key={family}>
                           <span
                             className="map-dot"
-                            style={{ background: sportFamilyColours[toneOf(base)][name][0] }}
+                            style={{
+                              background:
+                                sportFamilyColours[toneOf(base)][name][0],
+                            }}
                             aria-hidden="true"
                           />
                           {t(`connectPage.families.${family}` as ParseKeys)}
@@ -1053,8 +1245,8 @@ export function MapScreen({
                         aria-hidden="true"
                       />
                       <span className="map-ramp-ends">
-                        <span>{t('maps.keyRecent')}</span>
-                        <span>{t('maps.keyYearOrMore')}</span>
+                        <span>{t("maps.keyRecent")}</span>
+                        <span>{t("maps.keyYearOrMore")}</span>
                       </span>
                     </li>
                   )}
@@ -1063,8 +1255,11 @@ export function MapScreen({
             </div>
             <div id="map-timeline" className="map-float">
               <MapTimeline
-                label={`${t('mapScreen.timelineFrom')} – ${t('mapScreen.timelineTo')}`}
-                thumbLabels={[t('mapScreen.timelineFrom'), t('mapScreen.timelineTo')]}
+                label={`${t("mapScreen.timelineFrom")} – ${t("mapScreen.timelineTo")}`}
+                thumbLabels={[
+                  t("mapScreen.timelineFrom"),
+                  t("mapScreen.timelineTo"),
+                ]}
                 dayCount={dayCount}
                 since={sinceAt}
                 until={untilAt}
@@ -1074,55 +1269,41 @@ export function MapScreen({
                 onScrub={scrub}
               />
               <output id="map-timeline-day">
-                {days ? `${dayAt(sinceAt)} – ${dayAt(untilAt)}` : ''}
+                {days ? `${dayAt(sinceAt)} – ${dayAt(untilAt)}` : ""}
               </output>
             </div>
-            {selection && state.panel ? (
-              <aside
+            {selection ? (
+              <SelectionCard
                 id="map-selection"
-                className="map-panel"
-                aria-label={t('maps.layerActivities')}
+                label={t("maps.layerActivities")}
+                {...(selection.kind === "point"
+                  ? {}
+                  : { open: { screen: selection.kind, id: selection.id } })}
+                onClose={() => change({ selected: null })}
               >
-                <div className="map-selection-head">
-                  <Button
-                    id="map-selection-back"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={t('mapScreen.panelBack')}
-                    onClick={() => change({ selected: null })}
-                  >
-                    ←
-                  </Button>
-                  <h2>
-                    {selection.kind === 'point'
-                      ? t('maps.layerActivities')
-                      : selectedActivity
-                        ? selectedActivity.name
-                        : selectedLine
-                          ? lineName(
-                              selectedLine,
-                              selection.kind === 'section' ? 'section' : 'route'
-                            )
-                          : selection.id}
-                    {selection.kind === 'point' && underPoint ? (
-                      <Badge>{String(underPoint.total)}</Badge>
-                    ) : null}
-                  </h2>
-                  {foldButton}
-                </div>
-                {selection.kind === 'point' ? (
-                  <UnderPointList
-                    answer={underPoint}
-                    kind={underKind}
-                    onKind={setUnderKind}
-                    labels={labels}
-                    onHover={(id) => hoverFrom('list')(id)}
-                    onActivity={(id) => change({ selected: `activity:${id}` })}
-                  />
+                {selection.kind === "point" ? (
+                  <>
+                    <h2>
+                      {t("maps.layerActivities")}
+                      {underPoint ? (
+                        <Badge>{String(underPoint.total)}</Badge>
+                      ) : null}
+                    </h2>
+                    <UnderPointList
+                      answer={underPoint}
+                      kind={underKind}
+                      onKind={setUnderKind}
+                      labels={labels}
+                      onHover={(id) => hoverFrom("list")(id)}
+                      onActivity={(id) =>
+                        change({ selected: `activity:${id}` })
+                      }
+                    />
+                  </>
                 ) : (
                   <Preview kind={selection.kind} id={selection.id} />
                 )}
-              </aside>
+              </SelectionCard>
             ) : null}
           </div>
         }
@@ -1136,11 +1317,11 @@ type Palette = ReturnType<typeof pagePalette>;
 /** The fill a layer's legend entry shows. */
 function swatch(layer: Layer, palette: Palette): string {
   switch (layer) {
-    case 'heatmap':
+    case "heatmap":
       return ramp(palette);
-    case 'routes':
+    case "routes":
       return routePalette[0];
-    case 'sections':
+    case "sections":
       return sectionPalette[0];
     default:
       return palette.start;
@@ -1149,54 +1330,68 @@ function swatch(layer: Layer, palette: Palette): string {
 
 /** The age colour's ramp, newest first. */
 const ramp = (palette: Palette) =>
-  `linear-gradient(to right, ${[...palette.heat].reverse().join(', ')})`;
+  `linear-gradient(to right, ${[...palette.heat].reverse().join(", ")})`;
 
 /** The hash a state and camera write. */
 function hashOf(state: MapState, camera: Viewport): string {
-  return write({ screen: 'map', id: null, query: mapQuery({ ...state, view: camera }) });
+  return write({
+    screen: "map",
+    id: null,
+    query: mapQuery({ ...state, view: camera }),
+  });
 }
 
 /** Writes the state to the address in place, and tells the page the address moved. */
 function replaceHash(state: MapState) {
   history.replaceState(
     null,
-    '',
-    `${location.pathname}${location.search}${write({ screen: 'map', id: null, query: mapQuery(state) })}`
+    "",
+    `${location.pathname}${location.search}${write({ screen: "map", id: null, query: mapQuery(state) })}`,
   );
-  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 /** Why the map draws nothing, in the phone's own words. */
-function EmptyReason({ reason }: { reason: NonNullable<Screen['screen']['emptyReason']> }) {
+function EmptyReason({
+  reason,
+}: {
+  reason: NonNullable<Screen["screen"]["emptyReason"]>;
+}) {
   const { t } = useTranslation();
-  if (reason === 'noActivities') {
+  if (reason === "noActivities") {
     return (
       <div id="map-empty">
-        <h2>{t('mapScreen.emptyNoActivities')}</h2>
-        <p>{t('mapScreen.emptyNoActivitiesHint')}</p>
+        <h2>{t("mapScreen.emptyNoActivities")}</h2>
+        <p>{t("mapScreen.emptyNoActivitiesHint")}</p>
       </div>
     );
   }
-  if ('filtered' in reason) {
+  if ("filtered" in reason) {
     return (
       <div id="map-empty">
-        <h2>{t('mapScreen.emptyFiltered')}</h2>
-        <p>{t('mapScreen.emptyFilteredHint', { count: reason.filtered.mapped })}</p>
+        <h2>{t("mapScreen.emptyFiltered")}</h2>
+        <p>
+          {t("mapScreen.emptyFilteredHint", { count: reason.filtered.mapped })}
+        </p>
       </div>
     );
   }
-  if ('tracksPending' in reason) {
+  if ("tracksPending" in reason) {
     return (
       <div id="map-empty">
-        <h2>{t('mapScreen.emptyTracksPending')}</h2>
-        <p>{t('mapScreen.emptyTracksPendingHint', { count: reason.tracksPending.pending })}</p>
+        <h2>{t("mapScreen.emptyTracksPending")}</h2>
+        <p>
+          {t("mapScreen.emptyTracksPendingHint", {
+            count: reason.tracksPending.pending,
+          })}
+        </p>
       </div>
     );
   }
   return (
     <div id="map-empty">
-      <h2>{t('mapScreen.emptyNoGps')}</h2>
-      <p>{t('mapScreen.emptyNoGpsHint')}</p>
+      <h2>{t("mapScreen.emptyNoGps")}</h2>
+      <p>{t("mapScreen.emptyNoGpsHint")}</p>
     </div>
   );
 }
@@ -1221,26 +1416,31 @@ function UnderPointList({
   const sportName = useSportName();
   if (!answer) return null;
   const options = kindOptions(answer);
-  const shown: UnderPointKind = options.some((option) => option.kind === kind) ? kind : 'all';
+  const shown: UnderPointKind = options.some((option) => option.kind === kind)
+    ? kind
+    : "all";
   const kindLabel: Record<UnderPointKind, string> = {
-    all: t('connectPage.library.all'),
-    routes: t('maps.layerRoutes'),
-    sections: t('maps.layerSections'),
-    activities: t('maps.layerActivities'),
+    all: t("connectPage.library.all"),
+    routes: t("maps.layerRoutes"),
+    sections: t("maps.layerSections"),
+    activities: t("maps.layerActivities"),
   };
   const groups = groupRows(answer, shown);
-  const activities = shown === 'routes' || shown === 'sections' ? [] : activityRows(answer);
+  const activities =
+    shown === "routes" || shown === "sections" ? [] : activityRows(answer);
   const groupName = (group: UnderPointGroup) =>
     group.name ??
-    (group.kind === 'route'
-      ? t('maps.underPointRoute', { number: String(group.number ?? group.id ?? '') })
-      : t('sectionHistory.pairUnnamed'));
+    (group.kind === "route"
+      ? t("maps.underPointRoute", {
+          number: String(group.number ?? group.id ?? ""),
+        })
+      : t("sectionHistory.pairUnnamed"));
   return (
     <>
       {options.length > 0 ? (
         <SegmentedControl
           id="map-under-kind"
-          label={t('maps.layerActivities')}
+          label={t("maps.layerActivities")}
           value={shown}
           options={options.map((option) => ({
             value: option.kind,
@@ -1251,85 +1451,91 @@ function UnderPointList({
       ) : null}
       {groups.length > 0 ? (
         <DataTable
-          label={t('maps.layerRoutes')}
+          label={t("maps.layerRoutes")}
           labels={labels}
           columns={[
             {
-              key: 'name',
-              header: t('connectPage.columns.name'),
+              key: "name",
+              header: t("connectPage.columns.name"),
               clip: true,
               cell: (g: UnderPointGroup) => groupName(g),
             },
             {
-              key: 'sport',
-              header: t('connectPage.columns.sport'),
+              key: "sport",
+              header: t("connectPage.columns.sport"),
               cell: (g: UnderPointGroup) =>
-                g.sportTypes.map((sport) => sportName(sport)).join(', '),
+                g.sportTypes.map((sport) => sportName(sport)).join(", "),
             },
             {
-              key: 'count',
-              header: t('maps.layerActivities'),
+              key: "count",
+              header: t("maps.layerActivities"),
               numeric: true,
               cell: (g: UnderPointGroup) => String(g.count),
             },
             {
-              key: 'distance',
-              header: t('connectPage.columns.distance'),
+              key: "distance",
+              header: t("connectPage.columns.distance"),
               numeric: true,
               cell: (g: UnderPointGroup) => km(g.distanceM),
             },
             {
-              key: 'passes',
-              header: t('connectPage.routes.passes'),
+              key: "passes",
+              header: t("connectPage.routes.traversals"),
               numeric: true,
               cell: (g: UnderPointGroup) => String(g.passes),
             },
             {
-              key: 'best',
-              header: t('connectPage.routes.bestTime'),
+              key: "best",
+              header: t("connectPage.routes.bestTime"),
               numeric: true,
-              cell: (g: UnderPointGroup) => (g.bestTime === null ? '' : clock(g.bestTime)),
+              cell: (g: UnderPointGroup) =>
+                g.bestTime === null ? "" : clock(g.bestTime),
             },
             {
-              key: 'last',
-              header: t('connectPage.workouts.colLastDone'),
-              cell: (g: UnderPointGroup) => (g.lastDate === null ? '' : isoDay(g.lastDate)),
+              key: "last",
+              header: t("connectPage.workouts.colLastDone"),
+              cell: (g: UnderPointGroup) =>
+                g.lastDate === null ? "" : isoDay(g.lastDate),
             },
           ]}
           rows={groups}
-          rowKey={(g) => `${g.kind}:${g.id ?? ''}`}
+          rowKey={(g) => `${g.kind}:${g.id ?? ""}`}
           onRowClick={(g) =>
             g.id === null
               ? undefined
-              : navigate({ screen: g.kind as 'route' | 'section', id: g.id, query: [] })
+              : navigate({
+                  screen: g.kind as "route" | "section",
+                  id: g.id,
+                  query: [],
+                })
           }
         />
       ) : null}
       {activities.length > 0 ? (
         <DataTable
-          label={t('maps.layerActivities')}
+          label={t("maps.layerActivities")}
           labels={labels}
           columns={[
             {
-              key: 'date',
-              header: t('connectPage.columns.date'),
+              key: "date",
+              header: t("connectPage.columns.date"),
               cell: (a: UnderPointActivity) => isoDay(a.date),
             },
             {
-              key: 'name',
-              header: t('connectPage.columns.name'),
+              key: "name",
+              header: t("connectPage.columns.name"),
               clip: true,
               cell: (a: UnderPointActivity) => a.name,
             },
             {
-              key: 'distance',
-              header: t('connectPage.columns.distance'),
+              key: "distance",
+              header: t("connectPage.columns.distance"),
               numeric: true,
               cell: (a: UnderPointActivity) => km(a.distance),
             },
             {
-              key: 'time',
-              header: t('connectPage.columns.time'),
+              key: "time",
+              header: t("connectPage.columns.time"),
               numeric: true,
               cell: (a: UnderPointActivity) => clock(a.duration),
             },

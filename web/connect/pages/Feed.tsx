@@ -2,18 +2,23 @@
 // activity and a pane that previews the one pointed at, or compares the ones
 // selected. The range, sports, sort, selection and comparison live in the hash.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { ParseKeys } from 'i18next';
-import { useTranslation } from 'react-i18next';
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { ParseKeys } from "i18next";
+import { useTranslation } from "react-i18next";
 
-import { Sparkline } from '../charts/Sparkline';
-import { CompareTable } from '../CompareTable';
-import { compareHref, MAX_COMPARED } from '../compare';
-import { clock, distanceUnit, km, metresOfDistance } from '../format';
-import type { FeedFilter, SportFamily } from '../link';
-import { sportMark, THUMB, trackShape } from '../preview';
-import { go, queryValue, replaceRoute, type Route } from '../router';
-import { registerShortcuts } from '../shortcuts';
+import { Sparkline } from "../charts/Sparkline";
+import { CompareTable } from "../CompareTable";
+import {
+  compareHref,
+  compareOverflow,
+  compareSet,
+  MAX_COMPARED,
+} from "../compare";
+import { compareAction } from "../compareAction";
+import { clock, distanceUnit, km, metresOfDistance } from "../format";
+import type { FeedFilter, SportFamily } from "../link";
+import { sportMark, THUMB, trackShape } from "../preview";
+import { go, queryValue, replaceRoute, type Route } from "../router";
 import {
   useDetails,
   useFeed,
@@ -21,53 +26,50 @@ import {
   type Detail,
   type Sparklines,
   type Summary,
-} from '../feedReads';
-import { Preview } from '../ObjectPreview';
-import { ReadNotice } from '../shell/StatePanes';
-import { useRead, type Read } from '../useRead';
-import { useSelectionExport } from '../useSelectionExport';
-import { SportGlyph } from '../SportGlyph';
+} from "../feedReads";
+import { Preview } from "../ObjectPreview";
+import { boundsOf } from "../period";
+import { ReadNotice } from "../shell/StatePanes";
+import { useRead, type Read } from "../useRead";
+import { useSelectionExport } from "../useSelectionExport";
+import { SportGlyph } from "../SportGlyph";
 import {
   COLUMNS,
-  RANGES,
-  RANGE_LABELS,
   columnsForWidth,
   feedQuery,
-  rangeBounds,
   readFeedQuery,
   sortRows,
   type ColumnKey,
   type FeedQuery,
-  type RangePreset,
   type Sort,
-} from '../table';
+} from "../table";
 import {
   Badge,
   Button,
   Chip,
   ChipGroup,
   Popover,
+  PeriodPicker,
   DataTable,
-  Select,
   TextField,
   Skeleton,
   StatStrip,
   StatTile,
   type Column,
-} from '../ui';
-import { useTableLabels } from '../tableLabels';
-import { filterCount } from '../ui/filterText';
-import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
-import type { PageProps } from './types';
+} from "../ui";
+import { useTableLabels } from "../tableLabels";
+import { filterCount } from "../ui/filterText";
+import { useFilterDraft, useLastAnswered } from "../useFilterDraft";
+import type { PageProps } from "./types";
 
 const FAMILIES: [family: SportFamily, label: ParseKeys][] = [
-  ['ride', 'connectPage.families.ride'],
-  ['run', 'connectPage.families.run'],
-  ['winter', 'connectPage.families.winter'],
-  ['water', 'connectPage.families.water'],
-  ['foot', 'connectPage.families.foot'],
-  ['strength', 'connectPage.families.strength'],
-  ['other', 'connectPage.families.other'],
+  ["ride", "connectPage.families.ride"],
+  ["run", "connectPage.families.run"],
+  ["winter", "connectPage.families.winter"],
+  ["water", "connectPage.families.water"],
+  ["foot", "connectPage.families.foot"],
+  ["strength", "connectPage.families.strength"],
+  ["other", "connectPage.families.other"],
 ];
 
 /** How long the pointer rests on a row before the detail pane previews it. */
@@ -77,13 +79,15 @@ export function FeedPage({ route }: PageProps) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const feedState = readFeedQuery(route);
   const needle = feedState.search.trim();
-  const familiesKey = feedState.families.join(',');
-  const shownId = previewId ?? queryValue(route, 'id');
+  const familiesKey = feedState.families.join(",");
+  const shownId = queryValue(route, "id") ?? previewId;
   const { minDistance, maxDistance, minMovingTime, maxMovingTime } = feedState;
 
   const filter = useMemo<FeedFilter>(() => {
-    const { oldestTs, newestTs } = rangeBounds(feedState.range, new Date());
-    const families = familiesKey ? (familiesKey.split(',') as SportFamily[]) : [];
+    const { oldestTs, newestTs } = boundsOf(feedState.range, new Date());
+    const families = familiesKey
+      ? (familiesKey.split(",") as SportFamily[])
+      : [];
     return {
       families,
       needle,
@@ -103,17 +107,8 @@ export function FeedPage({ route }: PageProps) {
     minMovingTime,
     maxMovingTime,
   ]);
-  const feed = useFeed(filter);
+  const feed = useFeed(filter, queryValue(route, "id"));
   const details = useDetails([...(shownId ? [shownId] : []), ...feedState.ids]);
-
-  useEffect(
-    () =>
-      registerShortcuts([
-        { keys: ['j', 'k'], label: 'connectPage.keys.step', group: 'page' },
-        { keys: ['Enter'], label: 'connectPage.keys.open', group: 'page' },
-      ]),
-    []
-  );
 
   return (
     <Library
@@ -158,13 +153,31 @@ function Library(props: {
   details: Readonly<Record<string, Detail | undefined>>;
 }) {
   const { t } = useTranslation();
-  const [dropped, setDropped] = useState<string[]>([]);
-  const compared = props.query.ids
-    .map((id) => props.cards.find((row) => row.id === id))
+  // The table's selection is every row chosen. The hash holds the compared rows only, so the
+  // selection is kept here and follows the hash when the address changes the compared rows.
+  const [selected, setSelected] = useState<string[]>(props.query.ids);
+  const [seenIds, setSeenIds] = useState(props.query.ids);
+  if (
+    seenIds !== props.query.ids &&
+    seenIds.join() !== props.query.ids.join()
+  ) {
+    setSeenIds(props.query.ids);
+    if (
+      compareSet(selected)
+        .map((entry) => entry.id)
+        .join() !== props.query.ids.join()
+    ) {
+      setSelected(props.query.ids);
+    }
+  }
+  const dropped = compareOverflow(selected);
+  const compared = compareSet(selected)
+    .map((entry) => props.cards.find((row) => row.id === entry.id))
     .filter((row): row is Card => row !== undefined);
   const comparing = compared.length >= 2;
   // Before any row is pointed at, the newest activity is the one previewed.
-  const card = props.cards.find((row) => row.id === props.shownId) ?? props.cards[0];
+  const card =
+    props.cards.find((row) => row.id === props.shownId) ?? props.cards[0];
   // Until the first page answers, a count or chip would read as a zero the phone never gave.
   const answered = props.first.data !== undefined;
   // A new filter's rows are on their way: the table, and the field in its toolbar, stay mounted
@@ -183,7 +196,7 @@ function Library(props: {
       <div id="list-pane">
         {props.query.sort && props.more ? (
           <p id="sort-note" role="note">
-            {t('connectPage.library.sortNote', { count: props.cards.length })}
+            {t("connectPage.library.sortNote", { count: props.cards.length })}
           </p>
         ) : null}
         {held !== undefined ? (
@@ -196,7 +209,8 @@ function Library(props: {
               previews={props.previews}
               query={props.query}
               onPreview={props.onPreview}
-              onDropped={setDropped}
+              selected={selected}
+              onSelect={setSelected}
               counts={answered ? props.familyCounts : null}
             />
             {props.more ? <MoreButton onMore={props.onMore} /> : null}
@@ -204,24 +218,19 @@ function Library(props: {
         ) : props.first.error ? (
           <ReadNotice error={props.first.error} onRetry={props.first.retry} />
         ) : (
-          <Skeleton lines={5} label={t('connectPage.read.loading')} />
+          <Skeleton lines={5} label={t("connectPage.read.loading")} />
         )}
       </div>
-      <aside id="detail-pane" aria-label={t('connectPage.library.detailLabel')}>
+      <aside id="detail-pane" aria-label={t("connectPage.library.detailLabel")}>
         {comparing ? (
           <>
             <CompareTable
               cards={compared}
               details={props.details}
-              dropped={props.cards.filter((row) => dropped.includes(row.id)).map((row) => row.name)}
+              dropped={props.cards
+                .filter((row) => dropped.includes(row.id))
+                .map((row) => row.name)}
             />
-            <a
-              className="open-activity"
-              id="open-compare"
-              href={compareHref(compared.map((row) => row.id)) ?? undefined}
-            >
-              {t('connectPage.compare.open')}
-            </a>
           </>
         ) : card ? (
           <>
@@ -235,34 +244,64 @@ function Library(props: {
 
 /** Point the feed at a state, keeping the screen. */
 function goFeed(query: FeedQuery) {
-  go({ screen: 'activities', id: null, query: feedQuery(query) });
+  go({ screen: "activities", id: null, query: feedQuery(query) });
 }
 
 /** The week's totals and the wellness headlines, as four tiles above the list. */
-function SummaryStrip({ card, lines }: { card: Summary; lines: Sparklines | null }) {
+function SummaryStrip({
+  card,
+  lines,
+}: {
+  card: Summary;
+  lines: Sparklines | null;
+}) {
   const { t } = useTranslation();
   const { wellness } = card;
   const whole = (value: number | null | undefined) =>
     value == null ? null : String(Math.round(value));
-  const week = (total: Summary['currentWeek']) =>
-    t('connectPage.weekTotal', { time: clock(total.totalDuration), count: total.count });
+  const week = (total: Summary["currentWeek"]) =>
+    t("connectPage.weekTotal", {
+      time: clock(total.totalDuration),
+      count: total.count,
+    });
   const readings = [
-    wellness.hrv == null ? null : `${t('connectPage.facts.hrv')} ${whole(wellness.hrv)}`,
-    wellness.rhr == null ? null : `${t('connectPage.facts.restingHr')} ${whole(wellness.rhr)} bpm`,
+    wellness.hrv == null
+      ? null
+      : `${t("connectPage.facts.hrv")} ${whole(wellness.hrv)}`,
+    wellness.rhr == null
+      ? null
+      : `${t("connectPage.facts.restingHr")} ${whole(wellness.rhr)} bpm`,
   ].filter((reading): reading is string => reading !== null);
-  const tiles: { key: string; label: string; value: string | null; note?: string }[] = [
-    { key: 'thisWeek', label: t('connectPage.facts.thisWeek'), value: week(card.currentWeek) },
-    { key: 'lastWeek', label: t('connectPage.facts.lastWeek'), value: week(card.prevWeek) },
-    { key: 'fitness', label: t('connectPage.facts.fitness'), value: whole(wellness.fitness) },
+  const tiles: {
+    key: string;
+    label: string;
+    value: string | null;
+    note?: string;
+  }[] = [
     {
-      key: 'form',
-      label: t('connectPage.facts.form'),
+      key: "thisWeek",
+      label: t("connectPage.facts.thisWeek"),
+      value: week(card.currentWeek),
+    },
+    {
+      key: "lastWeek",
+      label: t("connectPage.facts.lastWeek"),
+      value: week(card.prevWeek),
+    },
+    {
+      key: "fitness",
+      label: t("connectPage.facts.fitness"),
+      value: whole(wellness.fitness),
+    },
+    {
+      key: "form",
+      label: t("connectPage.facts.form"),
       value: whole(wellness.form),
-      note: readings.join(' · '),
+      note: readings.join(" · "),
     },
   ];
   return (
-    <StatStrip id="summary" line label={t('connectPage.library.summary')}>
+    <StatStrip id="summary" line label={t("connectPage.library.summary")}>
       {tiles.map((tile) => (
         <StatTile
           key={tile.key}
@@ -270,12 +309,12 @@ function SummaryStrip({ card, lines }: { card: Summary; lines: Sparklines | null
           value={tile.value}
           note={tile.note}
           trend={
-            tile.key === 'fitness' ? (
+            tile.key === "fitness" ? (
               <Sparkline
                 className="summary-spark"
                 range="fit"
                 height={32}
-                label={t('connectPage.library.fitnessTrend')}
+                label={t("connectPage.library.fitnessTrend")}
                 lines={[{ values: lines?.fitness ?? [] }]}
               />
             ) : undefined
@@ -290,7 +329,7 @@ const SECONDS_PER_MINUTE = 60;
 
 /** A bound as the text its field shows, in the field's unit to one decimal. */
 function boundText(value: number | null, perUnit: number): string {
-  return value === null ? '' : String(Math.round((value / perUnit) * 10) / 10);
+  return value === null ? "" : String(Math.round((value / perUnit) * 10) / 10);
 }
 
 /**
@@ -311,10 +350,17 @@ function BoundField({
   perUnit: number;
   onCommit: (value: number | null) => void;
 }) {
-  const [draft, setDraft] = useFilterDraft(boundText(value, perUnit), (text) => {
-    const typed = Number(text.trim().replace(',', '.'));
-    onCommit(text.trim() !== '' && Number.isFinite(typed) && typed > 0 ? typed * perUnit : null);
-  });
+  const [draft, setDraft] = useFilterDraft(
+    boundText(value, perUnit),
+    (text) => {
+      const typed = Number(text.trim().replace(",", "."));
+      onCommit(
+        text.trim() !== "" && Number.isFinite(typed) && typed > 0
+          ? typed * perUnit
+          : null,
+      );
+    },
+  );
   return (
     <TextField
       label={label}
@@ -328,8 +374,11 @@ function BoundField({
 }
 
 /** The library's extreme in the field's unit, as the placeholder of an empty field. */
-function boundPlaceholder(value: number | null | undefined, perUnit: number): string {
-  return value == null ? '' : String(Math.round((value / perUnit) * 10) / 10);
+function boundPlaceholder(
+  value: number | null | undefined,
+  perUnit: number,
+): string {
+  return value == null ? "" : String(Math.round((value / perUnit) * 10) / 10);
 }
 
 /**
@@ -345,29 +394,23 @@ function FilterBar({
   counts: Readonly<Partial<Record<string, number>>> | null;
 }) {
   const { t } = useTranslation();
-  const everything = 'all';
-  const bounds = useRead('feed.filterBounds', { unused: null }).data;
+  const bounds = useRead("feed.filterBounds", { unused: null }).data;
   const perDistanceUnit = metresOfDistance(1);
   const unit = distanceUnit();
   return (
     <div id="filters" role="search">
-      <Select
-        hideLabel
-        label={t('connectPage.library.range')}
-        value={query.range ?? everything}
-        options={[
-          { value: everything, label: t('connectPage.library.all') },
-          ...RANGES.map((preset: RangePreset) => ({
-            value: preset,
-            label: t(RANGE_LABELS[preset]),
-          })),
-        ]}
-        onChange={(value) =>
-          goFeed({ ...query, range: value === everything ? null : (value as RangePreset) })
+      <PeriodPicker
+        value={query.range}
+        onChange={(range) =>
+          goFeed({
+            ...query,
+            range:
+              range.kind === "preset" && range.id === "allTime" ? null : range,
+          })
         }
       />
       {counts ? (
-        <ChipGroup label={t('connectPage.library.sportLabel')}>
+        <ChipGroup label={t("connectPage.library.sportLabel")}>
           {FAMILIES.map(([family, label]) => {
             const on = query.families.includes(family);
             return (
@@ -391,40 +434,52 @@ function FilterBar({
         </ChipGroup>
       ) : null}
       <Popover
-        label={t('connectPage.library.bounds')}
-        trigger={t('connectPage.library.moreFilters')}
+        label={t("connectPage.library.bounds")}
+        trigger={t("connectPage.library.moreFilters")}
         size="sm"
       >
         <div id="bounds">
           <fieldset className="bound-pair">
-            <legend>{t('connectPage.library.distance', { unit })}</legend>
+            <legend>{t("connectPage.library.distance", { unit })}</legend>
             <BoundField
-              label={t('connectPage.library.distanceMin', { unit })}
-              placeholder={boundPlaceholder(bounds?.minDistance, perDistanceUnit)}
+              label={t("connectPage.library.distanceMin", { unit })}
+              placeholder={boundPlaceholder(
+                bounds?.minDistance,
+                perDistanceUnit,
+              )}
               value={query.minDistance}
               perUnit={perDistanceUnit}
               onCommit={(minDistance) => goFeed({ ...query, minDistance })}
             />
             <BoundField
-              label={t('connectPage.library.distanceMax', { unit })}
-              placeholder={boundPlaceholder(bounds?.maxDistance, perDistanceUnit)}
+              label={t("connectPage.library.distanceMax", { unit })}
+              placeholder={boundPlaceholder(
+                bounds?.maxDistance,
+                perDistanceUnit,
+              )}
               value={query.maxDistance}
               perUnit={perDistanceUnit}
               onCommit={(maxDistance) => goFeed({ ...query, maxDistance })}
             />
           </fieldset>
           <fieldset className="bound-pair">
-            <legend>{t('connectPage.library.duration')}</legend>
+            <legend>{t("connectPage.library.duration")}</legend>
             <BoundField
-              label={t('connectPage.library.durationMin')}
-              placeholder={boundPlaceholder(bounds?.minMovingTime, SECONDS_PER_MINUTE)}
+              label={t("connectPage.library.durationMin")}
+              placeholder={boundPlaceholder(
+                bounds?.minMovingTime,
+                SECONDS_PER_MINUTE,
+              )}
               value={query.minMovingTime}
               perUnit={SECONDS_PER_MINUTE}
               onCommit={(minMovingTime) => goFeed({ ...query, minMovingTime })}
             />
             <BoundField
-              label={t('connectPage.library.durationMax')}
-              placeholder={boundPlaceholder(bounds?.maxMovingTime, SECONDS_PER_MINUTE)}
+              label={t("connectPage.library.durationMax")}
+              placeholder={boundPlaceholder(
+                bounds?.maxMovingTime,
+                SECONDS_PER_MINUTE,
+              )}
               value={query.maxMovingTime}
               perUnit={SECONDS_PER_MINUTE}
               onCommit={(maxMovingTime) => goFeed({ ...query, maxMovingTime })}
@@ -442,7 +497,7 @@ function MoreButton({ onMore }: { onMore: () => void }) {
   const anchor = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = anchor.current;
-    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    if (!node || typeof IntersectionObserver === "undefined") return undefined;
     const observer = new IntersectionObserver((seen) => {
       if (seen.some((entry) => entry.isIntersecting)) onMore();
     });
@@ -452,7 +507,7 @@ function MoreButton({ onMore }: { onMore: () => void }) {
   return (
     <div ref={anchor} id="feed-more">
       <Button variant="secondary" onClick={onMore}>
-        {t('connectPage.library.loadMore')}
+        {t("connectPage.library.loadMore")}
       </Button>
     </div>
   );
@@ -460,27 +515,31 @@ function MoreButton({ onMore }: { onMore: () => void }) {
 
 /** The next sort when a header is pressed: ascending, descending, then none. */
 function nextSort(sort: Sort | null, column: ColumnKey): Sort | null {
-  if (sort?.column !== column) return { column, dir: 'asc' };
-  return sort.dir === 'asc' ? { column, dir: 'desc' } : null;
+  if (sort?.column !== column) return { column, dir: "asc" };
+  return sort.dir === "asc" ? { column, dir: "desc" } : null;
 }
 
 const cell = (card: Card, key: ColumnKey): string | null => {
   switch (key) {
-    case 'date':
-      return String(card.startDateLocal ?? '').slice(0, 10) || null;
-    case 'sport':
+    case "date":
+      return String(card.startDateLocal ?? "").slice(0, 10) || null;
+    case "sport":
       return card.sportType ?? null;
-    case 'distance':
+    case "distance":
       return km(card.distance);
-    case 'time':
+    case "time":
       return clock(card.movingTime);
-    case 'load':
-      return card.trainingLoad == null ? null : String(Math.round(card.trainingLoad));
-    case 'climb':
-      return card.elevationGain == null ? null : `${Math.round(card.elevationGain)} m`;
-    case 'hr':
+    case "load":
+      return card.trainingLoad == null
+        ? null
+        : String(Math.round(card.trainingLoad));
+    case "climb":
+      return card.elevationGain == null
+        ? null
+        : `${Math.round(card.elevationGain)} m`;
+    case "hr":
       return card.avgHr == null ? null : String(Math.round(card.avgHr));
-    case 'power':
+    case "power":
       return card.avgPower == null ? null : `${Math.round(card.avgPower)} W`;
     default:
       return card.name;
@@ -492,8 +551,8 @@ function useWindowWidth(): number {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
   return width;
 }
@@ -506,7 +565,8 @@ function FeedTable({
   previews,
   query,
   onPreview,
-  onDropped,
+  selected,
+  onSelect,
   counts,
 }: {
   rows: Card[];
@@ -516,13 +576,18 @@ function FeedTable({
   previews: Readonly<Record<string, string>>;
   query: FeedQuery;
   onPreview: (id: string | null) => void;
-  onDropped: (ids: string[]) => void;
+  selected: readonly string[];
+  onSelect: (ids: string[]) => void;
   counts: Readonly<Partial<Record<string, number>>> | null;
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
   const [draft, setDraft] = useFilterDraft(query.search, (search) =>
-    replaceRoute({ screen: 'activities', id: null, query: feedQuery({ ...query, search }) })
+    replaceRoute({
+      screen: "activities",
+      id: null,
+      query: feedQuery({ ...query, search }),
+    }),
   );
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
@@ -530,96 +595,120 @@ function FeedTable({
       clearTimeout(hover.current);
       onPreview(null);
     },
-    [onPreview]
+    [onPreview],
   );
-  const exports = useSelectionExport<Card>('activity', (card) => ({
+  const exports = useSelectionExport<Card>("activity", (card) => ({
     id: card.id,
     label: card.name,
   }));
   const shown = columnsForWidth(useWindowWidth());
-  const columns: Column<Card>[] = COLUMNS.filter((column) => shown.includes(column.key)).map(
-    (column) => ({
-      key: column.key,
-      header: t(column.label),
-      numeric: column.numeric,
-      sortable: true,
-      clip: column.key === 'name',
-      primary: column.key === 'name',
-      ...(column.key === 'name' ? { cellProps: (card: Card) => ({ title: card.name }) } : {}),
-      cell: (card: Card) => {
-        if (column.key === 'name') {
-          return (
-            <span className="feed-name">
-              <Thumbnail card={card} preview={previews[card.id]} />
-              <span className="feed-title">
-                <span className="name">{card.name}</span>
-                {highlights[card.id]?.length ? (
-                  <span className="feed-badges">
-                    {(highlights[card.id] ?? []).map((label, at) => (
-                      <Badge key={at}>{label}</Badge>
-                    ))}
-                  </span>
-                ) : null}
-              </span>
+  const columns: Column<Card>[] = COLUMNS.filter((column) =>
+    shown.includes(column.key),
+  ).map((column) => ({
+    key: column.key,
+    header: t(column.label),
+    numeric: column.numeric,
+    sortable: true,
+    clip: column.key === "name",
+    primary: column.key === "name",
+    ...(column.key === "name"
+      ? { cellProps: (card: Card) => ({ title: card.name }) }
+      : {}),
+    cell: (card: Card) => {
+      if (column.key === "name") {
+        return (
+          <span className="feed-name">
+            <Thumbnail card={card} preview={previews[card.id]} />
+            <span className="feed-title">
+              <span className="name">{card.name}</span>
+              {highlights[card.id]?.length ? (
+                <span className="feed-badges">
+                  {(highlights[card.id] ?? []).map((label, at) => (
+                    <Badge key={at}>{label}</Badge>
+                  ))}
+                </span>
+              ) : null}
             </span>
-          );
-        }
-        if (column.key === 'sport') {
-          const sport = sportMark(card.sportType);
-          return <SportGlyph family={sport.family} label={card.sportType ?? ''} />;
-        }
-        return cell(card, column.key);
-      },
-    })
-  );
+          </span>
+        );
+      }
+      if (column.key === "sport") {
+        const sport = sportMark(card.sportType);
+        return (
+          <SportGlyph family={sport.family} label={card.sportType ?? ""} />
+        );
+      }
+      return cell(card, column.key);
+    },
+  }));
   return (
     <div id="feed-scroll" className="feed-table">
       <DataTable
-        label={t('connectPage.library.activities')}
+        label={t("connectPage.library.activities")}
         tableId="feed"
         labels={labels}
         filter={{
-          id: 'search',
-          label: t('connectPage.filter.activities'),
-          clearLabel: t('connectPage.filter.clear'),
+          id: "search",
+          label: t("connectPage.filter.activities"),
+          landmark: false,
+          clearLabel: t("connectPage.filter.clear"),
           value: draft,
           onChange: setDraft,
-          count: matched === undefined || total === undefined ? null : filterCount(matched, total),
-          countText: (count) => t('connectPage.filter.count', count),
+          count:
+            matched === undefined || total === undefined
+              ? null
+              : filterCount(matched, total),
+          countText: (count) => t("connectPage.filter.count", count),
         }}
         dense
-        rowAction="open"
+        rowAction="preview"
         selectable
-        bulkActions={exports}
+        bulkActions={[
+          compareAction<Card>(t, {
+            max: MAX_COMPARED,
+            href: (chosen) => compareHref(chosen.map((card) => card.id)),
+          }),
+          ...exports,
+        ]}
+        rowActions={() => []}
+        rowName={(card) => card.name}
         toolbar={<FilterBar query={query} counts={counts} />}
         href={(card) => `#/activity/${encodeURIComponent(card.id)}`}
         columns={columns}
         rows={rows}
         rowKey={(card) => card.id}
-        {...(query.sort ? { sort: { key: query.sort.column, direction: query.sort.dir } } : {})}
-        onSort={(key) => goFeed({ ...query, sort: nextSort(query.sort, key as ColumnKey) })}
+        {...(query.sort
+          ? { sort: { key: query.sort.column, direction: query.sort.dir } }
+          : {})}
+        onSort={(key) =>
+          goFeed({ ...query, sort: nextSort(query.sort, key as ColumnKey) })
+        }
         onRowHover={(card) => {
           clearTimeout(hover.current);
           onPreview(null);
-          if (card) hover.current = setTimeout(() => onPreview(card.id), PREVIEW_DELAY_MS);
+          if (card)
+            hover.current = setTimeout(
+              () => onPreview(card.id),
+              PREVIEW_DELAY_MS,
+            );
         }}
         selectedKey={query.id ?? null}
-        {...(query.ids.length >= 2 ? { selectedKeys: query.ids } : {})}
+        {...(selected.length > 0 ? { selectedKeys: selected } : {})}
         onActiveChange={(card) =>
           replaceRoute({
-            screen: 'activities',
+            screen: "activities",
             id: null,
             query: feedQuery({ ...query, id: card.id, ids: [] }),
           })
         }
         onSelectionChange={(chosen) => {
           const ids = chosen.map((card) => card.id);
-          onDropped(ids.slice(MAX_COMPARED));
-          const held = ids.slice(0, MAX_COMPARED);
+          onSelect(ids);
+          const held = compareSet(ids).map((entry) => entry.id);
           goFeed(
             held.length >= 2
               ? { ...query, ids: held, id: query.id ?? held[0] ?? null }
-              : { ...query, ids: [], id: query.id }
+              : { ...query, ids: [], id: query.id },
           );
         }}
       />
@@ -628,12 +717,22 @@ function FeedTable({
 }
 
 /** The track as a static line, or the sport's mark where the card has no track. */
-export function Thumbnail({ card, preview }: { card: Card; preview: string | undefined }) {
+export function Thumbnail({
+  card,
+  preview,
+}: {
+  card: Card;
+  preview: string | undefined;
+}) {
   const shape = card.hasGps && preview ? trackShape(preview) : null;
   const sport = sportMark(card.sportType);
   if (!shape) {
     return (
-      <span className="thumb thumb-sport" data-sport={sport.family} aria-hidden="true">
+      <span
+        className="thumb thumb-sport"
+        data-sport={sport.family}
+        aria-hidden="true"
+      >
         {sport.mark}
       </span>
     );
@@ -646,8 +745,18 @@ export function Thumbnail({ card, preview }: { card: Card; preview: string | und
       aria-hidden="true"
     >
       <path d={shape.path} className="thumb-line" />
-      <circle cx={shape.start[0]} cy={shape.start[1]} r="2.5" className="thumb-start" />
-      <circle cx={shape.end[0]} cy={shape.end[1]} r="2.5" className="thumb-end" />
+      <circle
+        cx={shape.start[0]}
+        cy={shape.start[1]}
+        r="2.5"
+        className="thumb-start"
+      />
+      <circle
+        cx={shape.end[0]}
+        cy={shape.end[1]}
+        r="2.5"
+        className="thumb-end"
+      />
     </svg>
   );
 }

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { chartDataOf, DETAIL_STREAM_TYPES } from '../activity';
 import { activityFormatListed, exportActivityFile, type ActivityFormat } from '../activityFiles';
+import { useSingleExport } from '../useSingleExport';
 import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
 import type { IndexRange } from '../charts/scale';
 import { clock, km, localDateTime } from '../format';
@@ -116,6 +117,7 @@ const FORMAT_LABEL = {
 function RecordingExports({ recording }: { recording: Recording }) {
   const { t } = useTranslation();
   const queries = useQueries();
+  const { busy, run } = useSingleExport();
   const key = recording.engineActivityId;
   if (!key) return null;
   return (
@@ -125,7 +127,8 @@ function RecordingExports({ recording }: { recording: Recording }) {
           <Button
             key={format}
             size="sm"
-            onClick={() => void exportActivityFile(queries, format, key)}
+            busy={busy === format}
+            onClick={() => void run(format, () => exportActivityFile(queries, format, key))}
           >
             {t(FORMAT_LABEL[format])}
           </Button>

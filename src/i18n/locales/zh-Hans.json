@@ -1382,7 +1382,6 @@
     "emptyNoGpsHint": "室内、骑行台和泳池训练没有可绘制的路线。",
     "loadingHeatmap": "正在加载热力图…",
     "panelFold": "收起面板",
-    "panelBack": "返回列表",
     "timelineFrom": "从",
     "timelineTo": "到"
   },
@@ -1457,7 +1456,8 @@
     "underPointCount_other": "点按处共{{count}}项",
     "underPointFilterAll": "全部",
     "underPointOpenRoute": "打开路线{{name}}",
-    "underPointOpenSection": "打开路段{{name}}"
+    "underPointOpenSection": "打开路段{{name}}",
+    "whatIsHere": "此点下方"
   },
   "metrics": {
     "activityCount": "活动",
@@ -3571,7 +3571,7 @@
     "nav": {
       "training": "训练",
       "analysis": "分析",
-      "library": "资料库",
+      "strength": "力量",
       "collapse": "收起侧边栏",
       "expand": "展开侧边栏",
       "breadcrumb": "当前位置",
@@ -3583,6 +3583,13 @@
     "laterScreen": "此屏幕尚未在浏览器中提供。请在手机上打开。",
     "footer": "你的数据直接从手机传到此页面，仅在页面打开期间保留。",
     "unlink": "取消关联此浏览器",
+    "unlinkConfirm": {
+      "title": "取消将此浏览器与 {{phone}} 的关联？",
+      "untitled": "取消关联此浏览器？",
+      "body": "此页面需要在手机上的 Veloq 中重新扫描，才能再次连接。手机上的任何内容都不会被删除。",
+      "confirm": "取消关联",
+      "cancel": "取消"
+    },
     "link": {
       "retry": "重试"
     },
@@ -3608,7 +3615,7 @@
     "keys": {
       "heading": "键盘快捷键",
       "search": "打开搜索",
-      "close": "关闭活动",
+      "close": "关闭预览",
       "list": "此列表",
       "control": "Ctrl",
       "shell": "全局",
@@ -3647,7 +3654,7 @@
       "run": "跑步",
       "winter": "冬季运动",
       "water": "水上运动",
-      "foot": "步行",
+      "foot": "步行和徒步",
       "strength": "力量",
       "other": "其他"
     },
@@ -3685,7 +3692,7 @@
       "reverse": "反向",
       "record": "纪录",
       "unnamed": "未命名",
-      "attempts": "尝试次数",
+      "activities": "活动数",
       "bestTime": "最佳时间",
       "bestTimeReverse": "最佳时间（反向）",
       "trend": "趋势",
@@ -3749,7 +3756,8 @@
         "zones": "区间",
         "route": "路线",
         "exercises": "动作",
-        "lengths": "泳道"
+        "lengths": "泳道",
+        "figures": "全部数据"
       },
       "rank": "排名",
       "record": "纪录",
@@ -4095,11 +4103,11 @@
           "Run": "跑步"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "阈值心率 (bpm)",
-          "maxHr": "最大心率 (bpm)",
-          "restingHr": "静息心率 (bpm)",
-          "weightKg": "体重 (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "阈值心率",
+          "maxHr": "最大心率",
+          "restingHr": "静息心率",
+          "weightKg": "体重"
         },
         "source": {
           "athlete": "在此设置",
@@ -4124,6 +4132,8 @@
     "compare": {
       "heading_other": "正在比较 {{count}} 项活动",
       "heading_one": "正在比较 {{count}} 项活动",
+      "needTwoHint": "选择 2 项进行比较",
+      "firstN": "比较前 {{count}} 项",
       "deltaToBest": "与最佳的差距",
       "fact": "指标",
       "title": "比较",
@@ -4165,7 +4175,15 @@
       "selectAll": "全选",
       "columns": "列",
       "resizeColumn": "调整{{column}}的宽度",
-      "rowMenu": "行操作"
+      "selectRow": "选择{{name}}",
+      "detail": "详情",
+      "preview": "路线预览",
+      "colour": "颜色",
+      "rowMenu": "行操作",
+      "rowOpen": "打开",
+      "rowCopyLink": "复制链接",
+      "rowMore": "{{name}} 的更多操作",
+      "saveCsv": "保存为 CSV"
     },
     "selectionExport": {
       "saved_one": "已保存到 zip 的文件：{{count}}。",
@@ -4201,7 +4219,7 @@
       "sectionFailed": "手机没有返回此路段。",
       "reading": "正在读取",
       "excluded": "已排除",
-      "passes": "经过次数",
+      "traversals": "经过次数",
       "type": "类型",
       "bestTime": "最佳时间",
       "shown_one": "显示 {{count}} 项",
@@ -4222,7 +4240,7 @@
       "attemptsIncluded_one": "已重新纳入 {{count}} 次尝试",
       "attemptsTable": "尝试",
       "axisDate": "日期",
-      "axisDelta": "比参考慢（+）或快（−）的秒数",
+      "axisDelta": "比参考慢（+）或快（−）的时间",
       "axisDistance": "沿路线的距离",
       "axisTime": "用时",
       "deltaChart": "沿路线相对参考的快慢时间",
@@ -4253,8 +4271,8 @@
       "viewTime": "随时间",
       "views": "性能视图",
       "axisBin": "用时，从每个区间的起点计算",
-      "attemptsMenu": "尝试操作",
-      "compareLast": "与此路线的最近三次比较"
+      "compareLast": "与此路线的最近三次比较",
+      "actions": "路线操作"
     },
     "columns": {
       "date": "日期",
@@ -4267,6 +4285,22 @@
       "hr": "心率",
       "power": "功率"
     },
+    "period": {
+      "label": "时间范围",
+      "custom": "自定义范围",
+      "apply": "应用",
+      "cancel": "取消",
+      "last7Days": "最近 7 天",
+      "last30Days": "最近 30 天",
+      "last42Days": "最近 42 天",
+      "last90Days": "最近 90 天",
+      "last6Months": "最近 6 个月",
+      "last12Months": "最近 12 个月",
+      "thisYear": "今年",
+      "lastYear": "去年",
+      "allTime": "全部时间",
+      "span": "{{from}} 至 {{to}}"
+    },
     "ranges": {
       "last90Days": "最近 90 天",
       "thisYear": "今年",
@@ -4277,6 +4311,7 @@
       "failed": "无法根据手机发送的数据生成洞察。",
       "empty": "暂无内容。",
       "method": "方法",
+      "openSubject": "打开",
       "planned": "计划事件，未来 14 天",
       "nothingPlannedAhead": "未来 14 天没有计划事件。",
       "colDay": "日",
@@ -4369,11 +4404,10 @@
       "aheadBehind": "快慢",
       "alongSection": "沿路段（{{unit}}）",
       "average": "平均",
-      "behindReference": "比参考慢的秒数",
+      "behindReference": "比参考慢的时间",
       "best": "最佳",
       "cancel": "取消",
       "changed": "已更改",
-      "close": "关闭",
       "curvesPending": "手机仍在计算这些曲线。",
       "deltaChart": "沿路段相对参考的快慢秒数，每条近期圈速一条线",
       "direction": "方向",
@@ -4423,7 +4457,6 @@
       "range_90d": "90 天",
       "range_1y": "1 年",
       "range_all": "全部时间",
-      "removed": "已从列表中移除该路段",
       "renamed": "已重命名为{{name}}",
       "restore": "恢复",
       "restored": "已恢复{{name}}",
@@ -4470,7 +4503,6 @@
       "boundsStart": "路段起点",
       "boundsTooShort": "路段至少保留五个点。",
       "editBounds": "编辑边界",
-      "lapMenu": "圈操作",
       "referenceReset": "参考已交还给检测",
       "referenceSet": "参考已设为{{name}}",
       "resetReference": "将参考交还给检测",
@@ -4485,12 +4517,20 @@
       "boundsLaps_one": "保存时重新测量的圈：{{count}}。",
       "boundsLaps_other": "保存时重新测量的圈：{{count}}。",
       "mergeLaps_one": "按保留的线测量的圈：{{count}}。",
-      "mergeLaps_other": "按保留的线测量的圈：{{count}}。"
+      "mergeLaps_other": "按保留的线测量的圈：{{count}}。",
+      "actions": "路段操作",
+      "hidden": "已隐藏该路段",
+      "deleted": "已永久删除该路段"
     },
     "workouts": {
       "open": "创建训练",
       "heading": "训练",
-      "blank": "空白训练",
+      "blank": "新建训练",
+      "startFrom": "从此开始",
+      "addExercise": "添加",
+      "replaceTitle": "替换此训练？",
+      "replaceUnsaved": "未保存的更改将丢失。",
+      "replace": "替换",
       "saved": "已保存的训练",
       "noneSaved": "没有已保存的训练",
       "failed": "手机没有响应",
@@ -4508,6 +4548,7 @@
       "kg": "重量 (kg)",
       "secs": "时长 (秒)",
       "removeSet": "删除组",
+      "removeSetOf": "删除{{exercise}}的第{{set}}组",
       "addSet": "添加组",
       "copyFrom": "复制组自",
       "chooseSession": "选择一次训练",
@@ -4530,10 +4571,11 @@
       "heading": "实时训练",
       "failed": "手机没有响应",
       "none": "当前没有正在记录的力量训练",
+      "noneDetail": "力量训练在手机上开始，记录的组会显示在这里。",
       "now": "当前",
       "setOf": "第 {{set}} 组，共 {{of}} 组",
       "tick": "完成",
-      "reopen": "撤销",
+      "doneSet": "{{exercise}}，第 {{set}} 组，完成",
       "finished": "所有组均已完成",
       "rest": "休息 {{time}}",
       "startRest": "开始休息",
@@ -4545,9 +4587,6 @@
       "set": "组",
       "divider": "调整训练表格大小",
       "weight": "重量（{{unit}}）"
-    },
-    "toast": {
-      "dismiss": "关闭"
     }
   },
   "exerciseLabels": {

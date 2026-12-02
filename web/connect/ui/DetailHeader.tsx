@@ -24,6 +24,8 @@ type Meta = {
   metaId?: string;
   meta: ReactNode;
   note?: ReactNode;
+  /** A one-line notice beside the facts, such as what the item lacks. */
+  notice?: { id: string; text: string } | undefined;
   /** The actions kept in view; a missing one is left out. */
   primary?: readonly [ReactNode?, ReactNode?];
   /** The rest of the actions, behind one button; no items draws no button. */
@@ -52,6 +54,11 @@ export function DetailHeader(props: Facts | Meta) {
       <div data-kit="detail-meta">
         <p id={props.metaId}>{props.meta}</p>
         {props.note ? <p data-kit="detail-note">{props.note}</p> : null}
+        {props.notice ? (
+          <p id={props.notice.id} data-kit="detail-note" role="status">
+            {props.notice.text}
+          </p>
+        ) : null}
       </div>
       {primary.length > 0 || menu ? (
         <Group

@@ -17,15 +17,29 @@
 // `VIRTUALISE_PAST` rows only the rows in view are mounted, by the height of a
 // rendered row.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent,
+  MouseEvent,
+  PointerEvent,
+  ReactNode,
+} from "react";
 
-import { UnstyledButton } from '@mantine/core';
+import { UnstyledButton } from "@mantine/core";
 
-import { browserStorage, clampWidth, dividerKey, draggedWidth } from './behaviour';
-import { Button } from './Button';
-import { ListFilter, type ListFilterProps } from './ListFilter';
-import { ContextMenu, type MenuItem } from './Menu';
+import {
+  browserStorage,
+  clampWidth,
+  dividerKey,
+  draggedWidth,
+} from "./behaviour";
+import { registerList } from "../listHandle";
+import { registerShortcuts } from "../shortcuts";
+import { ActionLink, Button } from "./Button";
+import { ListFilter, type ListFilterProps } from "./ListFilter";
+import { ContextMenu, type MenuItem } from "./Menu";
+import { saveText } from "../download";
 import {
   COLUMN_KEY_STEP,
   DEFAULT_VIEWPORT,
@@ -49,15 +63,19 @@ import {
   type RowAction,
   type RowSelection,
   type TableStorage,
-} from './tableModel';
+} from "./tableModel";
+import { tableCsv } from "./tableCsv";
 
-export type SortDirection = 'asc' | 'desc';
+export type SortDirection = "asc" | "desc";
 
 export type Column<Row> = {
   key: string;
   /** What the head shows; a node when the page fills it. */
   header: ReactNode;
-  /** The column's name for the chooser, when the header is not text. */
+  /**
+   * The column's name for the chooser and for assistive technology, when the header is not
+   * text. A column whose header is empty shows it as a visually hidden header.
+   */
   label?: string;
   numeric?: boolean;
   /**
@@ -75,13 +93,67 @@ export type Column<Row> = {
   /** Extra attributes on the column's cell in a row, such as a `data-` hook the page styles by. */
   cellProps?: (row: Row) => Record<string, string | boolean | undefined>;
   cell: (row: Row) => ReactNode;
+  /**
+   * The value the column writes to a CSV file, in the figure and unit the cell shows. A cell that
+   * is text or a number writes itself, so this is for a cell that is a node, such as a link.
+   */
+  text?: (row: Row) => string;
 };
 
+/**
+ * An action on the selected rows. It either acts (`run`, drawn as a button) or navigates
+ * (`href`, drawn as a link that opens in a new tab and shows its address).
+ */
 export type BulkAction<Row> = {
   key: string;
   label: string;
-  run: (rows: readonly Row[]) => void;
+  /** May return a promise; the action reads as busy until it settles. Absent for a link. */
+  run?: (rows: readonly Row[]) => void | Promise<void>;
+  /** A run of this action is in flight: it shows busy and every bulk action is disabled. */
+  busy?: boolean;
+  /** What the running action reports, with its progress and a way to stop it. */
+  running?: {
+    status: string;
+    done: number;
+    total: number;
+    cancel: { label: string; run: () => void };
+  };
+  /** Shown only when this holds for the rows it would act on; absent means always. */
+  when?: (rows: readonly Row[]) => boolean;
+  /** The address the rows lead to, or null when they lead nowhere. Given at most `max` rows. */
+  href?: (rows: readonly Row[]) => string | null;
+  /** Fewest rows the action takes; below it a link is disabled and carries `belowMinHint`. */
+  min?: number;
+  /** Most rows the action takes; past it only the first `max` are given to `href`. */
+  max?: number;
+  belowMinHint?: string;
+  /** The label once more rows are selected than `max`, given how many are used. */
+  pastMaxLabel?: (used: number) => string;
 };
+
+type ResolvedAction = { label: string; href: string | null; hint?: string };
+
+/** What a navigating bulk action shows for the rows selected: its label, address and why not. */
+function resolveLink<Row>(
+  action: BulkAction<Row>,
+  rows: readonly Row[],
+): ResolvedAction {
+  const below = action.min !== undefined && rows.length < action.min;
+  const past = action.max !== undefined && rows.length > action.max;
+  const used = past ? rows.slice(0, action.max) : rows;
+  const href = below ? null : (action.href?.(used) ?? null);
+  const label =
+    past && action.pastMaxLabel
+      ? action.pastMaxLabel(used.length)
+      : action.label;
+  return {
+    label,
+    href,
+    ...(href === null && action.belowMinHint !== undefined
+      ? { hint: action.belowMinHint }
+      : {}),
+  };
+}
 
 /** The words a table shows; the page supplies them, translated. */
 export type TableLabels = {
@@ -90,18 +162,26 @@ export type TableLabels = {
   clearSelection: string;
   selectAll: string;
   columns: string;
-  /** The name of a row's checkbox. */
-  selectRow?: string;
+  /** The name of a row's checkbox, given the row's own name. */
+  selectRow?: (name: string) => string;
   /** The name of a column's resize handle, given the column's name. */
   resizeColumn?: (column: string) => string;
   /** The name of the right-click menu on a row. */
   rowMenu?: string;
+  /** The first item of a linked row's menu, which goes to the row's page. */
+  rowOpen?: string;
+  /** The second item of a linked row's menu, which copies the row's address. */
+  rowCopyLink?: string;
+  /** The name of a row's overflow button, given the row's name; the button is drawn when set. */
+  rowMore?: (name: string) => string;
+  /** The name of the button that saves the table's rows as CSV. */
+  saveCsv?: string;
 };
 
 /** The longest formatted value of each numeric column, in characters, so a window of rows never resizes it. */
 function widestValues<Row>(
   rows: readonly Row[],
-  columns: readonly Column<Row>[]
+  columns: readonly Column<Row>[],
 ): Record<string, number> {
   const widest: Record<string, number> = {};
   for (const column of columns) {
@@ -109,7 +189,7 @@ function widestValues<Row>(
     let longest = 0;
     for (const row of rows) {
       const value = column.cell(row);
-      if (typeof value === 'string' || typeof value === 'number') {
+      if (typeof value === "string" || typeof value === "number") {
         longest = Math.max(longest, String(value).length);
       }
     }
@@ -121,15 +201,35 @@ function widestValues<Row>(
 function initialHidden<Row>(
   storage: TableStorage | null,
   tableId: string | undefined,
-  columns: readonly Column<Row>[]
+  columns: readonly Column<Row>[],
 ): string[] {
   const kept = tableId ? storedHidden(storage, tableId) : null;
-  return kept ?? columns.filter((column) => column.defaultHidden).map((column) => column.key);
+  return (
+    kept ??
+    columns.filter((column) => column.defaultHidden).map((column) => column.key)
+  );
 }
 
 /** A cell's text when it is a string or a number, for a title; a node has none. */
 function plainText(content: ReactNode): string | undefined {
-  return typeof content === 'string' || typeof content === 'number' ? String(content) : undefined;
+  return typeof content === "string" || typeof content === "number"
+    ? String(content)
+    : undefined;
+}
+
+/** True when a header draws nothing, so the column needs a hidden name. */
+function isBlank(content: ReactNode): boolean {
+  return (
+    content === null ||
+    content === undefined ||
+    content === false ||
+    content === ""
+  );
+}
+
+function headerText(content: ReactNode, label: string | undefined): ReactNode {
+  if (!isBlank(content) || label === undefined) return content;
+  return <span data-kit="visually-hidden">{label}</span>;
 }
 
 /** The inline size of a column the browser resized; none leaves the stylesheet's own. */
@@ -146,7 +246,7 @@ function navigateTo(href: string) {
 /** True when the click landed on a control inside the row, which handles it itself. */
 function onControl(target: EventTarget | null): boolean {
   const reach = target as { closest?: (selector: string) => unknown } | null;
-  return Boolean(reach?.closest?.('a, button, input, label, select, textarea'));
+  return Boolean(reach?.closest?.("a, button, input, label, select, textarea"));
 }
 
 export function DataTable<Row>(props: {
@@ -156,7 +256,7 @@ export function DataTable<Row>(props: {
   /** A class the page names for its own cell rules, on the table itself. */
   tableClassName?: string;
   /** A leading cell on every row, before the first column; it has no sort and no chooser entry. */
-  marker?: { header: ReactNode; cell: (row: Row) => ReactNode };
+  marker?: { header: ReactNode; label?: string; cell: (row: Row) => ReactNode };
   /** Extra attributes for a row, such as `data-` hooks the page styles by. */
   rowProps?: (row: Row) => Record<string, string | boolean | undefined>;
   columns: readonly Column<Row>[];
@@ -176,8 +276,9 @@ export function DataTable<Row>(props: {
    */
   litKey?: string | null;
   /**
-   * What a row does: `open` navigates to its `href`, `select` selects it. A table where
-   * rows lead to a page passes `open`.
+   * What a plain click does: `open` navigates to its `href`, `select` selects it, `preview`
+   * selects it and pins it in a preview pane. Enter and a double-click open the row's `href`
+   * in the last two.
    */
   rowAction?: RowAction;
   /** Called by Enter on the active row of a table with no `href`. */
@@ -209,7 +310,14 @@ export function DataTable<Row>(props: {
   onSelectionChange?: (rows: readonly Row[]) => void;
   /** Names the table for the column chooser's kept choice; without it the chooser is off. */
   tableId?: string;
+  /**
+   * The file a save as CSV writes the table's rows to, with the table and period in its name. The
+   * bar shows the save button while it is set and the labels name it.
+   */
+  exportName?: string;
   labels?: TableLabels;
+  /** The row's own name, for its checkbox and overflow button; the primary text cell when absent. */
+  rowName?: (row: Row) => string;
   /**
    * The list's filter, drawn at the start of the toolbar. Its "N of M" count takes the place of
    * the toolbar's row count, and the toolbar stays while the filter leaves no rows.
@@ -222,15 +330,20 @@ export function DataTable<Row>(props: {
   storage?: TableStorage | null;
 }) {
   const { rows, columns } = props;
-  const storage = props.storage === undefined ? browserStorage() : props.storage;
+  const storage =
+    props.storage === undefined ? browserStorage() : props.storage;
   const [hidden, setHidden] = useState<string[]>(() =>
-    initialHidden(storage, props.tableId, columns)
+    initialHidden(storage, props.tableId, columns),
   );
   const [sizes, setSizes] = useState<Record<string, number>>(() =>
-    props.tableId ? readWidths(storage, props.tableId) : {}
+    props.tableId ? readWidths(storage, props.tableId) : {},
   );
   const [measured, setMeasured] = useState<Record<string, number>>({});
-  const [drag, setDrag] = useState<{ key: string; x: number; width: number } | null>(null);
+  const [drag, setDrag] = useState<{
+    key: string;
+    x: number;
+    width: number;
+  } | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const menuTarget = useRef<string | null>(null);
   const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
@@ -239,30 +352,37 @@ export function DataTable<Row>(props: {
     const at = rows.findIndex((row) => props.rowKey(row) === key);
     return at >= 0 ? at : null;
   };
-  const [active, setActive] = useState<number | null>(() => indexOfKey(props.selectedKey));
+  const [active, setActive] = useState<number | null>(() =>
+    indexOfKey(props.selectedKey),
+  );
   const [syncedKey, setSyncedKey] = useState(props.selectedKey);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState<number | undefined>(undefined);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLTableElement | null>(null);
   const [chooserOpen, setChooserOpen] = useState(false);
   const [rowHeight, setRowHeight] = useState(ROW_HEIGHT);
   const chooserButton = useRef<HTMLButtonElement | null>(null);
-  const action: RowAction = props.rowAction ?? 'select';
-  const opens = action === 'open';
+  const action: RowAction = props.rowAction ?? "select";
+  const opens = action === "open";
   const interactive =
     opens ||
-    Boolean(props.selectable || props.onOpen || props.onRowClick || props.rowActions) ||
+    Boolean(
+      props.selectable || props.onOpen || props.onRowClick || props.rowActions,
+    ) ||
     props.isSelected !== undefined ||
     props.selectedKey !== undefined;
   const navigate = props.onNavigate ?? navigateTo;
 
   const order = useMemo(() => rows.map(props.rowKey), [rows, props.rowKey]);
-  const keyAt = (at: number): string => order[at] ?? '';
+  const keyAt = (at: number): string => order[at] ?? "";
   const shown = columns.filter((column) => !hidden.includes(column.key));
   const widths = useMemo(() => widestValues(rows, columns), [rows, columns]);
   const kept = keepPresent(
-    props.selectedKeys ? { keys: props.selectedKeys, anchor: selection.anchor } : selection,
-    order
+    props.selectedKeys
+      ? { keys: props.selectedKeys, anchor: selection.anchor }
+      : selection,
+    order,
   );
   const selectedKeys = new Set(kept.keys);
   const selectedRows = rows.filter((row, at) => selectedKeys.has(keyAt(at)));
@@ -272,9 +392,15 @@ export function DataTable<Row>(props: {
     if (height) setViewport(height);
   }, [rows.length]);
 
-  const windowStart = visibleWindow(rows.length, scrollTop, viewport, rowHeight).start;
+  const windowStart = visibleWindow(
+    rows.length,
+    scrollTop,
+    viewport,
+    rowHeight,
+  ).start;
   useEffect(() => {
-    const first = scroller.current?.querySelector?.<HTMLElement>('tbody tr[data-row]');
+    const first =
+      scroller.current?.querySelector?.<HTMLElement>("tbody tr[data-row]");
     const height = first?.getBoundingClientRect().height;
     if (height && Math.abs(height - rowHeight) > 0.5) setRowHeight(height);
   }, [rows.length, windowStart, rowHeight]);
@@ -287,7 +413,12 @@ export function DataTable<Row>(props: {
     if (at !== null) setActive(at);
   }
 
-  const { start, end } = visibleWindow(rows.length, scrollTop, viewport, rowHeight);
+  const { start, end } = visibleWindow(
+    rows.length,
+    scrollTop,
+    viewport,
+    rowHeight,
+  );
   const virtual = rows.length > end - start;
 
   // A row pointed at from outside is brought into the window; one already in it stays put.
@@ -297,8 +428,35 @@ export function DataTable<Row>(props: {
     const at = indexOfKey(props.litKey);
     if (at !== null && virtual && (at < start || at >= end)) {
       // The header is about a row tall; the measured viewport is state, set once the box has rendered.
-      const next = scrollToRow(at, scrollTop, viewport ?? DEFAULT_VIEWPORT, rowHeight, rowHeight);
+      const next = scrollToRow(
+        at,
+        scrollTop,
+        viewport ?? DEFAULT_VIEWPORT,
+        rowHeight,
+        rowHeight,
+      );
       setScrollTop(next);
+    }
+  }
+  // The page's selected row is in the window once it is loaded, on first mount and when it changes.
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const selectedAt = indexOfKey(props.selectedKey);
+  if (
+    props.selectedKey &&
+    props.selectedKey !== shownKey &&
+    selectedAt !== null
+  ) {
+    setShownKey(props.selectedKey);
+    if (virtual && (selectedAt < start || selectedAt >= end)) {
+      setScrollTop(
+        scrollToRow(
+          selectedAt,
+          scrollTop,
+          viewport ?? DEFAULT_VIEWPORT,
+          rowHeight,
+          rowHeight,
+        ),
+      );
     }
   }
   useEffect(() => {
@@ -318,15 +476,109 @@ export function DataTable<Row>(props: {
     if (row !== undefined) props.onActiveChange?.(row);
     const box = scroller.current;
     if (box && virtual) {
-      const header = box.querySelector('thead')?.clientHeight ?? 0;
-      const next = scrollToRow(index, box.scrollTop, box.clientHeight, header, rowHeight);
+      const header = box.querySelector("thead")?.clientHeight ?? 0;
+      const next = scrollToRow(
+        index,
+        box.scrollTop,
+        box.clientHeight,
+        header,
+        rowHeight,
+      );
       if (next !== box.scrollTop) box.scrollTop = next;
     }
   };
 
+  const openRow = (row: Row) => {
+    if (props.href && (opens || !props.onOpen)) navigate(props.href(row));
+    else props.onOpen?.(row);
+  };
+
+  // The shell drives the newest mounted list from the document, with nothing focused.
+  const drive = useRef({
+    step: (_direction: "next" | "previous") => {},
+    open: () => {},
+  });
+  useEffect(() => {
+    drive.current = {
+      step: (direction) => {
+        gridRef.current?.focus();
+        const moved = moveActive(
+          active,
+          rows.length,
+          direction === "next" ? "ArrowDown" : "ArrowUp",
+        );
+        if (moved !== null) activate(active === null ? 0 : moved);
+      },
+      open: () => {
+        const row = active === null ? undefined : rows[active];
+        if (row && (props.href || props.onOpen)) openRow(row);
+      },
+    };
+  });
+
+  const clears = Boolean(props.preview || props.selectable);
+  useEffect(() => {
+    if (!interactive) return undefined;
+    const off = registerList({
+      step: (direction) => drive.current.step(direction),
+      open: () => drive.current.open(),
+    });
+    const offKeys = registerShortcuts([
+      { keys: ["↑", "↓"], label: "connectPage.keys.step", group: "page" },
+      { keys: ["j", "k"], label: "connectPage.keys.step", group: "page" },
+      { keys: ["Enter"], label: "connectPage.keys.open", group: "page" },
+      ...(clears
+        ? [
+            {
+              keys: ["Esc"],
+              label: "connectPage.keys.close" as const,
+              group: "page" as const,
+            },
+          ]
+        : []),
+    ]);
+    return () => {
+      off();
+      offKeys();
+    };
+  }, [interactive, clears]);
+
+  // The menu opens through a right-click event on the row, so one path serves the pointer, the
+  // overflow button and the keyboard.
+  const askMenu = (at: number) => {
+    const key = keyAt(at);
+    const row = Array.from(
+      scroller.current?.querySelectorAll("[data-row]") ?? [],
+    ).find((candidate) => candidate.getAttribute("data-row") === key);
+    if (!row) return;
+    const box = row.getBoundingClientRect();
+    row.dispatchEvent(
+      new globalThis.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + 8,
+        clientY: box.bottom,
+      }),
+    );
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
+    if (
+      event.shiftKey &&
+      event.key === "F10" &&
+      props.rowActions &&
+      active !== null
+    ) {
+      event.preventDefault();
+      askMenu(active);
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'a' && props.selectable) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key === "a" &&
+        props.selectable
+      ) {
         event.preventDefault();
         choose(selectAll(order));
       }
@@ -334,26 +586,34 @@ export function DataTable<Row>(props: {
     }
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    if (props.rowActions && active !== null && event.key === "ContextMenu") {
+      event.preventDefault();
+      askMenu(active);
+      return;
+    }
     const moved = moveActive(active, rows.length, event.key);
     if (moved !== null) {
       event.preventDefault();
       activate(moved);
       if (props.selectable && event.shiftKey) {
-        choose(selectRow(kept, order, keyAt(moved), 'range'));
+        choose(selectRow(kept, order, keyAt(moved), "range"));
       }
       return;
     }
     const row = active === null ? undefined : rows[active];
     if (!row) return;
     const onLink = target !== null && /^(A|BUTTON)$/.test(target.tagName);
-    if (event.key === 'Enter' && !onLink && (props.href || props.onOpen)) {
+    if (event.key === "Enter" && !onLink && (props.href || props.onOpen)) {
       event.preventDefault();
-      if (opens && props.href) navigate(props.href(row));
-      else props.onOpen?.(row);
-    } else if (((event.key === ' ' && !onLink) || event.key === 'x') && props.selectable) {
+      openRow(row);
+    } else if (
+      ((event.key === " " && !onLink) || event.key === "x") &&
+      props.selectable
+    ) {
       event.preventDefault();
-      choose(selectRow(kept, order, keyAt(active as number), 'toggle'));
-    } else if (event.key === 'Escape' && kept.keys.length > 0) {
+      choose(selectRow(kept, order, keyAt(active as number), "toggle"));
+    } else if (event.key === "Escape" && kept.keys.length > 0) {
+      event.preventDefault();
       choose(NO_SELECTION);
     }
   };
@@ -362,7 +622,7 @@ export function DataTable<Row>(props: {
     const next = toggleColumn(
       hidden,
       columns.map((column) => column.key),
-      key
+      key,
     );
     setHidden(next);
     if (props.tableId) writeHidden(storage, props.tableId, next);
@@ -374,7 +634,8 @@ export function DataTable<Row>(props: {
   };
 
   const widthOf = (key: string, head: Element | null): number =>
-    sizes[key] ?? Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH);
+    sizes[key] ??
+    Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH);
 
   // A column with no width of its own reports the width its header is laid out at. The
   // header is read when the handle attaches, and the value is held in state so React writes
@@ -382,13 +643,16 @@ export function DataTable<Row>(props: {
   // the minimum.
   const measureHandle = (key: string, handle: HTMLElement | null) => {
     if (!handle || sizes[key] !== undefined) return;
-    const head = typeof handle.closest === 'function' ? handle.closest('th') : null;
+    const head =
+      typeof handle.closest === "function" ? handle.closest("th") : null;
     const width = clampWidth(
       Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH),
       MIN_COLUMN_WIDTH,
-      MAX_COLUMN_WIDTH
+      MAX_COLUMN_WIDTH,
     );
-    setMeasured((previous) => (previous[key] === width ? previous : { ...previous, [key]: width }));
+    setMeasured((previous) =>
+      previous[key] === width ? previous : { ...previous, [key]: width },
+    );
   };
 
   const resizeHandle = (column: Column<Row>) => {
@@ -400,15 +664,21 @@ export function DataTable<Row>(props: {
         aria-label={props.labels?.resizeColumn?.(name) ?? name}
         aria-valuemin={MIN_COLUMN_WIDTH}
         aria-valuemax={MAX_COLUMN_WIDTH}
-        aria-valuenow={sizes[column.key] ?? measured[column.key] ?? MIN_COLUMN_WIDTH}
+        aria-valuenow={
+          sizes[column.key] ?? measured[column.key] ?? MIN_COLUMN_WIDTH
+        }
         ref={(handle: HTMLElement | null) => measureHandle(column.key, handle)}
         tabIndex={0}
         data-kit="col-resize"
         data-dragging={drag?.key === column.key || undefined}
         onPointerDown={(event: PointerEvent<HTMLElement>) => {
           event.currentTarget.setPointerCapture?.(event.pointerId);
-          const head = event.currentTarget.closest('th');
-          setDrag({ key: column.key, x: event.clientX, width: widthOf(column.key, head) });
+          const head = event.currentTarget.closest("th");
+          setDrag({
+            key: column.key,
+            x: event.clientX,
+            width: widthOf(column.key, head),
+          });
         }}
         onPointerMove={(event: PointerEvent<HTMLElement>) => {
           if (drag?.key !== column.key) return;
@@ -417,7 +687,7 @@ export function DataTable<Row>(props: {
             drag.x,
             event.clientX,
             MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH
+            MAX_COLUMN_WIDTH,
           );
           setSizes({ ...sizes, [column.key]: to });
         }}
@@ -428,25 +698,31 @@ export function DataTable<Row>(props: {
             drag.x,
             event.clientX,
             MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH
+            MAX_COLUMN_WIDTH,
           );
           setDrag(null);
           keepWidths({ ...sizes, [column.key]: to });
         }}
         onDoubleClick={() => {
           keepWidths(
-            Object.fromEntries(Object.entries(sizes).filter(([key]) => key !== column.key))
+            Object.fromEntries(
+              Object.entries(sizes).filter(([key]) => key !== column.key),
+            ),
           );
         }}
         onKeyDown={(event) => {
-          const head = event.currentTarget.closest('th');
-          const width = clampWidth(widthOf(column.key, head), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);
+          const head = event.currentTarget.closest("th");
+          const width = clampWidth(
+            widthOf(column.key, head),
+            MIN_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH,
+          );
           const to = dividerKey(
             event.key,
             width,
             COLUMN_KEY_STEP,
             MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH
+            MAX_COLUMN_WIDTH,
           );
           if (to === null) return;
           event.preventDefault();
@@ -457,6 +733,17 @@ export function DataTable<Row>(props: {
     );
   };
 
+  const rowName = (row: Row, at: number): string => {
+    if (props.rowName) return props.rowName(row);
+    const column = shown.find((candidate) => candidate.primary) ?? shown[0];
+    return (column ? plainText(column.cell(row)) : undefined) ?? keyAt(at);
+  };
+
+  const checkboxName = (row: Row, at: number): string => {
+    const name = rowName(row, at);
+    return props.labels?.selectRow?.(name) ?? name;
+  };
+
   const renderRow = (row: Row, at: number) => {
     const key = keyAt(at);
     const marked =
@@ -464,14 +751,14 @@ export function DataTable<Row>(props: {
         ? Boolean(
             (props.selectable && selectedKeys.has(key)) ||
             props.isSelected?.(row) ||
-            (props.selectedKey !== undefined && props.selectedKey === key)
+            (props.selectedKey !== undefined && props.selectedKey === key),
           )
         : undefined;
     const primary = shown.find((column) => column.primary) ?? shown[0];
     return (
       <tr
         key={key}
-        id={`${props.tableId ?? 'table'}-row-${key}`}
+        id={`${props.tableId ?? "table"}-row-${key}`}
         aria-selected={marked}
         aria-rowindex={at + 2}
         data-row={key}
@@ -480,29 +767,43 @@ export function DataTable<Row>(props: {
         data-lit={props.litKey === key || undefined}
         onClick={(event) => {
           const intent = rowIntent(event, onControl(event.target), action);
-          if (intent === 'ignore') return;
+          if (intent === "ignore") return;
           setActive(at);
-          if (intent === 'browser') return;
-          if (intent === 'open') {
+          if (intent === "browser") return;
+          if (intent === "open") {
+            props.onActiveChange?.(row);
             if (props.href) navigate(props.href(row));
             return;
           }
           if (props.selectable) choose(selectRow(kept, order, key, intent));
+          if (intent === "single") props.onActiveChange?.(row);
           props.onRowClick?.(row, event);
         }}
-        onMouseEnter={props.onRowHover ? () => props.onRowHover?.(row) : undefined}
-        onMouseLeave={props.onRowHover ? () => props.onRowHover?.(null) : undefined}
+        onDoubleClick={
+          opens || !props.href
+            ? undefined
+            : (event) => {
+                if (!onControl(event.target) && props.href)
+                  navigate(props.href(row));
+              }
+        }
+        onMouseEnter={
+          props.onRowHover ? () => props.onRowHover?.(row) : undefined
+        }
+        onMouseLeave={
+          props.onRowHover ? () => props.onRowHover?.(null) : undefined
+        }
       >
-        {opens && props.selectable ? (
+        {props.selectable ? (
           <td data-box="">
             <input
               type="checkbox"
               data-row-box
               tabIndex={-1}
-              aria-label={props.labels?.selectRow ?? props.label}
+              aria-label={checkboxName(row, at)}
               checked={selectedKeys.has(key)}
               onChange={() => {
-                choose(selectRow(kept, order, key, 'toggle'));
+                choose(selectRow(kept, order, key, "toggle"));
                 setActive(at);
               }}
             />
@@ -532,12 +833,16 @@ export function DataTable<Row>(props: {
               {column === primary && props.href ? (
                 <a
                   href={props.href(row)}
-                  tabIndex={opens ? -1 : undefined}
+                  tabIndex={interactive ? -1 : undefined}
                   onClick={(event) => {
                     setActive(at);
+                    const plain =
+                      !event.shiftKey && !event.ctrlKey && !event.metaKey;
+                    if (opens && plain && event.button === 0)
+                      props.onActiveChange?.(row);
                     if (event.shiftKey && props.selectable) {
                       event.preventDefault();
-                      choose(selectRow(kept, order, key, 'range'));
+                      choose(selectRow(kept, order, key, "range"));
                     }
                   }}
                 >
@@ -549,17 +854,38 @@ export function DataTable<Row>(props: {
             </td>
           );
         })}
+        {props.labels?.rowMore && props.rowActions ? (
+          <td data-more="">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-haspopup="menu"
+              aria-label={props.labels.rowMore(rowName(row, at))}
+              onClick={(event) => {
+                event.stopPropagation();
+                askMenu(at);
+              }}
+            >
+              <span aria-hidden="true">⋯</span>
+            </button>
+          </td>
+        ) : null}
       </tr>
     );
   };
 
   const labels = props.labels;
   const activeRow = active === null ? undefined : rows[active];
-  const leading = (props.marker ? 1 : 0) + (opens && props.selectable ? 1 : 0);
+  const more = Boolean(props.rowActions && labels?.rowMore);
+  const saveCsv = () => {
+    if (props.exportName === undefined) return;
+    saveText(props.exportName, "text/csv", tableCsv(columns, rows, hidden));
+  };
+  const leading = (props.marker ? 1 : 0) + (props.selectable ? 1 : 0);
   const spacer = (height: number, where: string) =>
     height > 0 ? (
       <tr aria-hidden="true" data-spacer={where} style={{ height }}>
-        <td colSpan={shown.length + leading} />
+        <td colSpan={shown.length + leading + (more ? 1 : 0)} />
       </tr>
     ) : null;
 
@@ -568,24 +894,65 @@ export function DataTable<Row>(props: {
     const chosen = new Set(menuTargets(kept.keys, order, menuKey));
     return rows.filter((row, at) => chosen.has(keyAt(at)));
   })();
+  const menuRow = menuRows.length === 1 ? menuRows[0] : undefined;
+  const menuHref = menuRow !== undefined ? props.href?.(menuRow) : undefined;
   const menuItems: MenuItem[] = [
-    ...(menuRows.length === 1 && menuRows[0] !== undefined
-      ? (props.rowActions?.(menuRows[0]) ?? [])
+    ...(menuHref !== undefined && labels?.rowOpen
+      ? [
+          {
+            id: "open",
+            label: labels.rowOpen,
+            onSelect: () => navigate(menuHref),
+          },
+        ]
       : []),
-    ...(props.bulkActions ?? []).map((action) => ({
-      id: action.key,
-      label: action.label,
-      onSelect: () => action.run(menuRows),
-    })),
+    ...(menuHref !== undefined && labels?.rowCopyLink
+      ? [
+          {
+            id: "copyLink",
+            label: labels.rowCopyLink,
+            onSelect: () =>
+              void globalThis.navigator?.clipboard?.writeText(
+                new URL(menuHref, globalThis.location.href).href,
+              ),
+          },
+        ]
+      : []),
+    ...(menuRow !== undefined ? (props.rowActions?.(menuRow) ?? []) : []),
+    ...(props.bulkActions ?? [])
+      .filter((action) => !action.when || action.when(menuRows))
+      .map((action): MenuItem => {
+        if (!action.href) {
+          return {
+            id: action.key,
+            label: action.label,
+            onSelect: () => void action.run?.(menuRows),
+          };
+        }
+        const link = resolveLink(action, menuRows);
+        return {
+          id: action.key,
+          label: link.label,
+          onSelect: () => undefined,
+          disabled: link.href === null,
+          ...(link.href === null ? {} : { href: link.href }),
+          ...(link.hint === undefined ? {} : { hint: link.hint }),
+        };
+      }),
   ];
 
   // A right-click lands on the row under it, or on the focused row when the keyboard asked for
   // the menu, and moves the focus there; anywhere else the browser's own menu is left alone.
   const onContextMenuCapture = (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
-    const onRow = target?.closest?.('[data-row]')?.getAttribute('data-row') ?? null;
-    const onTable = target?.getAttribute?.('role') === 'grid';
-    const key = onRow ?? (onTable && active !== null ? keyAt(active) : null);
+    const onRow =
+      target?.closest?.("[data-row]")?.getAttribute("data-row") ?? null;
+    const onTable = target?.getAttribute?.("role") === "grid";
+    // A link keeps the browser's own menu, with its open and copy items.
+    const onLink = Boolean(target?.closest?.("a[href]"));
+    const key = onLink
+      ? null
+      : (onRow ?? (onTable && active !== null ? keyAt(active) : null));
     menuTarget.current = key;
     setMenuKey(key);
     const at = indexOfKey(key);
@@ -595,6 +962,11 @@ export function DataTable<Row>(props: {
       if (row !== undefined) props.onActiveChange?.(row);
     }
   };
+
+  const bulkBusy = (props.bulkActions ?? []).some((action) => action.busy);
+  const bulkRunning = (props.bulkActions ?? []).find(
+    (action) => action.busy,
+  )?.running;
 
   const frame = (
     <div
@@ -614,11 +986,45 @@ export function DataTable<Row>(props: {
               aria-label={labels.selected(kept.keys.length)}
             >
               <strong>{labels.selected(kept.keys.length)}</strong>
-              {(props.bulkActions ?? []).map((action) => (
-                <Button key={action.key} size="sm" onClick={() => action.run(selectedRows)}>
-                  {action.label}
-                </Button>
-              ))}
+              {(props.bulkActions ?? [])
+                .filter((action) => !action.when || action.when(selectedRows))
+                .map((action) => {
+                  if (!action.href) {
+                    return (
+                      <Button
+                        key={action.key}
+                        size="sm"
+                        busy={action.busy === true}
+                        disabled={bulkBusy ? action.busy !== true : false}
+                        onClick={() => {
+                          if (!bulkBusy) void action.run?.(selectedRows);
+                        }}
+                      >
+                        {action.label}
+                      </Button>
+                    );
+                  }
+                  const link = resolveLink(action, selectedRows);
+                  return (
+                    <ActionLink
+                      key={action.key}
+                      size="sm"
+                      href={link.href}
+                      {...(link.hint === undefined ? {} : { hint: link.hint })}
+                    >
+                      {link.label}
+                    </ActionLink>
+                  );
+                })}
+              {bulkRunning ? (
+                <>
+                  <span role="status">{bulkRunning.status}</span>
+                  <progress value={bulkRunning.done} max={bulkRunning.total} />
+                  <Button size="sm" onClick={bulkRunning.cancel.run}>
+                    {bulkRunning.cancel.label}
+                  </Button>
+                </>
+              ) : null}
               <Button size="sm" onClick={() => choose(NO_SELECTION)}>
                 {labels.clearSelection}
               </Button>
@@ -637,7 +1043,7 @@ export function DataTable<Row>(props: {
             <span
               data-kit="table-chooser"
               onKeyDown={(event) => {
-                if (event.key !== 'Escape' || !chooserOpen) return;
+                if (event.key !== "Escape" || !chooserOpen) return;
                 event.stopPropagation();
                 event.preventDefault();
                 setChooserOpen(false);
@@ -670,6 +1076,11 @@ export function DataTable<Row>(props: {
               ) : null}
             </span>
           ) : null}
+          {props.exportName !== undefined && labels?.saveCsv ? (
+            <Button size="sm" onClick={saveCsv}>
+              {labels.saveCsv}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <div
@@ -677,20 +1088,27 @@ export function DataTable<Row>(props: {
         ref={scroller}
         data-virtual={virtual || undefined}
         tabIndex={virtual && !interactive ? 0 : undefined}
-        onScroll={virtual ? (event) => setScrollTop(event.currentTarget.scrollTop) : undefined}
+        onScroll={
+          virtual
+            ? (event) => setScrollTop(event.currentTarget.scrollTop)
+            : undefined
+        }
       >
         <table
+          ref={gridRef}
           className={props.tableClassName}
           data-kit="table"
           id={props.tableId}
           aria-label={props.label}
           aria-rowcount={rows.length + 1}
-          role={interactive ? 'grid' : undefined}
+          role={interactive ? "grid" : undefined}
           tabIndex={interactive ? 0 : undefined}
-          aria-multiselectable={interactive && props.selectable ? true : undefined}
+          aria-multiselectable={
+            interactive && props.selectable ? true : undefined
+          }
           aria-activedescendant={
             interactive && activeRow !== undefined
-              ? `${props.tableId ?? 'table'}-row-${keyAt(active as number)}`
+              ? `${props.tableId ?? "table"}-row-${keyAt(active as number)}`
               : undefined
           }
           data-open={opens || undefined}
@@ -698,22 +1116,33 @@ export function DataTable<Row>(props: {
         >
           <thead>
             <tr>
-              {opens && props.selectable ? (
+              {props.selectable ? (
                 <th scope="col" data-box="">
                   <input
                     type="checkbox"
                     tabIndex={-1}
                     aria-label={labels?.selectAll ?? props.label}
-                    checked={rows.length > 0 && kept.keys.length === rows.length}
+                    checked={
+                      rows.length > 0 && kept.keys.length === rows.length
+                    }
                     onChange={() =>
-                      choose(kept.keys.length === rows.length ? NO_SELECTION : selectAll(order))
+                      choose(
+                        kept.keys.length === rows.length
+                          ? NO_SELECTION
+                          : selectAll(order),
+                      )
                     }
                   />
                 </th>
               ) : null}
-              {props.marker ? <th scope="col">{props.marker.header}</th> : null}
+              {props.marker ? (
+                <th scope="col">
+                  {headerText(props.marker.header, props.marker.label)}
+                </th>
+              ) : null}
               {shown.map((column) => {
-                const sorted = props.sort?.key === column.key ? props.sort.direction : null;
+                const sorted =
+                  props.sort?.key === column.key ? props.sort.direction : null;
                 return (
                   <th
                     key={column.key}
@@ -725,29 +1154,43 @@ export function DataTable<Row>(props: {
                     style={sizeStyle(sizes[column.key])}
                     title={column.clip ? plainText(column.header) : undefined}
                     aria-sort={
-                      sorted === null ? undefined : sorted === 'asc' ? 'ascending' : 'descending'
+                      sorted === null
+                        ? undefined
+                        : sorted === "asc"
+                          ? "ascending"
+                          : "descending"
                     }
                   >
                     {column.sortable && props.onSort ? (
-                      <UnstyledButton data-kit="sort" onClick={() => props.onSort?.(column.key)}>
-                        {column.header}
+                      <UnstyledButton
+                        data-kit="sort"
+                        onClick={() => props.onSort?.(column.key)}
+                      >
+                        {headerText(column.header, column.label)}
                         <span aria-hidden="true">
-                          {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : '↕'}
+                          {sorted === "asc"
+                            ? "▲"
+                            : sorted === "desc"
+                              ? "▼"
+                              : "↕"}
                         </span>
                       </UnstyledButton>
                     ) : (
-                      column.header
+                      headerText(column.header, column.label)
                     )}
                     {props.tableId ? resizeHandle(column) : null}
                   </th>
                 );
               })}
+              {more ? <th scope="col" data-more="" aria-hidden="true" /> : null}
             </tr>
           </thead>
           <tbody>
-            {spacer(start * rowHeight, 'start')}
-            {rows.slice(start, end).map((row, at) => renderRow(row, start + at))}
-            {spacer((rows.length - end) * rowHeight, 'end')}
+            {spacer(start * rowHeight, "start")}
+            {rows
+              .slice(start, end)
+              .map((row, at) => renderRow(row, start + at))}
+            {spacer((rows.length - end) * rowHeight, "end")}
           </tbody>
         </table>
       </div>

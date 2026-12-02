@@ -116,12 +116,9 @@
   font-weight: 600;
 }
 
-.settings-source {
+.settings-table .settings-source {
   color: var(--colour-text-secondary);
-}
-
-.settings-source button {
-  margin-inline-start: var(--space-sm);
+  white-space: normal;
 }
 
 #thresholds-pane #settings-zones {
@@ -166,6 +163,11 @@
     grid-column: 1;
   }
 
+  /* A pane whose note sits inside it, not beside it, takes the whole form. */
+  .settings-form:not(:has(> .note)) > * {
+    grid-column: 1 / -1;
+  }
+
   .settings-form > .note {
     grid-column: 2;
     grid-row: 2;
@@ -177,12 +179,4 @@
   .settings-page {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.settings-notice {
-  margin: var(--space-xs) 0 0;
-  color: var(--colour-error-text);
-  font-size: var(--web-type-caption-size);
-  line-height: var(--web-type-caption-line);
-  white-space: normal;
 }

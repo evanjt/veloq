@@ -1382,7 +1382,6 @@
     "emptyNoGpsHint": "Indendørs-, hometrainer- og svømmehalspas har ingen rute at tegne.",
     "loadingHeatmap": "Indlæser varmekortet…",
     "panelFold": "Skjul panelet",
-    "panelBack": "Tilbage til listen",
     "timelineFrom": "Fra",
     "timelineTo": "Til"
   },
@@ -1457,7 +1456,8 @@
     "underPointCount_other": "{{count}} under trykket",
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Åbn rute {{name}}",
-    "underPointOpenSection": "Åbn sektion {{name}}"
+    "underPointOpenSection": "Åbn sektion {{name}}",
+    "whatIsHere": "Under dette punkt"
   },
   "metrics": {
     "activityCount": "Aktiviteter",
@@ -3571,7 +3571,7 @@
     "nav": {
       "training": "Træning",
       "analysis": "Analyse",
-      "library": "Bibliotek",
+      "strength": "Styrke",
       "collapse": "Skjul sidepanelet",
       "expand": "Vis sidepanelet",
       "breadcrumb": "Hvor du er",
@@ -3583,6 +3583,13 @@
     "laterScreen": "Denne skærm er ikke i browseren endnu. Åbn den på din telefon.",
     "footer": "Dine data går direkte fra din telefon til denne side og gemmes kun, mens den er åben.",
     "unlink": "Fjern tilknytningen til denne browser",
+    "unlinkConfirm": {
+      "title": "Fjern tilknytningen mellem denne browser og {{phone}}?",
+      "untitled": "Fjern tilknytningen til denne browser?",
+      "body": "Siden skal have en ny scanning fra Veloq på din telefon for at forbinde igen. Intet på telefonen slettes.",
+      "confirm": "Fjern tilknytning",
+      "cancel": "Annuller"
+    },
     "link": {
       "retry": "Prøv igen"
     },
@@ -3608,7 +3615,7 @@
     "keys": {
       "heading": "Tastaturgenveje",
       "search": "Åbn søgningen",
-      "close": "Luk aktiviteten",
+      "close": "Luk forhåndsvisningen",
       "list": "Denne liste",
       "control": "Ctrl",
       "shell": "Overalt",
@@ -3647,7 +3654,7 @@
       "run": "Løb",
       "winter": "Vintersport",
       "water": "Vandsport",
-      "foot": "Til fods",
+      "foot": "Gå og vandre",
       "strength": "Styrke",
       "other": "Andet"
     },
@@ -3685,7 +3692,7 @@
       "reverse": "omvendt",
       "record": "Rekord",
       "unnamed": "Uden navn",
-      "attempts": "Forsøg",
+      "activities": "Aktiviteter",
       "bestTime": "Bedste tid",
       "bestTimeReverse": "Bedste tid, omvendt",
       "trend": "Tendens",
@@ -3749,7 +3756,8 @@
         "zones": "Zoner",
         "route": "Rute",
         "exercises": "Øvelser",
-        "lengths": "Baner"
+        "lengths": "Baner",
+        "figures": "Alle tal"
       },
       "rank": "Placering",
       "record": "Rekord",
@@ -4095,11 +4103,11 @@
           "Run": "Løb"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "Tærskelpuls (bpm)",
-          "maxHr": "Maksimal puls (bpm)",
-          "restingHr": "Hvilepuls (bpm)",
-          "weightKg": "Vægt (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "Tærskelpuls",
+          "maxHr": "Maksimal puls",
+          "restingHr": "Hvilepuls",
+          "weightKg": "Vægt"
         },
         "source": {
           "athlete": "Angivet her",
@@ -4124,6 +4132,8 @@
     "compare": {
       "heading_one": "Sammenligner {{count}} aktivitet",
       "heading_other": "Sammenligner {{count}} aktiviteter",
+      "needTwoHint": "Vælg 2 for at sammenligne",
+      "firstN": "Sammenlign de første {{count}}",
       "deltaToBest": "Forskel til bedste",
       "fact": "Måling",
       "title": "Sammenlign",
@@ -4165,7 +4175,15 @@
       "selectAll": "Vælg alle",
       "columns": "Kolonner",
       "resizeColumn": "Tilpas bredden på {{column}}",
-      "rowMenu": "Rækkehandlinger"
+      "selectRow": "Vælg {{name}}",
+      "detail": "Detalje",
+      "preview": "Rutevisning",
+      "colour": "Farve",
+      "rowMenu": "Rækkehandlinger",
+      "rowOpen": "Åbn",
+      "rowCopyLink": "Kopiér link",
+      "rowMore": "Flere handlinger for {{name}}",
+      "saveCsv": "Gem som CSV"
     },
     "selectionExport": {
       "saved_one": "Filer gemt i en zip: {{count}}.",
@@ -4201,7 +4219,7 @@
       "sectionFailed": "Telefonen svarede ikke på denne sektion.",
       "reading": "Læser",
       "excluded": "Udeladt",
-      "passes": "Passager",
+      "traversals": "Passager",
       "type": "Type",
       "bestTime": "Bedste tid",
       "shown_one": "{{count}} vist",
@@ -4222,7 +4240,7 @@
       "attempts": "Forsøg",
       "attemptsTable": "Forsøg",
       "axisDate": "Dato",
-      "axisDelta": "Sekunder bag (+) eller foran (−) referencen",
+      "axisDelta": "Tid bag (+) eller foran (−) referencen",
       "axisDistance": "Distance langs ruten",
       "axisTime": "Tid",
       "deltaChart": "Tid foran eller bag referencen langs ruten",
@@ -4253,8 +4271,8 @@
       "viewTime": "Over tid",
       "views": "Præstationsvisninger",
       "axisBin": "Tid, fra starten af hvert interval",
-      "attemptsMenu": "Handlinger for forsøg",
-      "compareLast": "Sammenlign med de sidste tre på denne rute"
+      "compareLast": "Sammenlign med de sidste tre på denne rute",
+      "actions": "Rutehandlinger"
     },
     "columns": {
       "date": "Dato",
@@ -4267,6 +4285,22 @@
       "hr": "Puls",
       "power": "Effekt"
     },
+    "period": {
+      "label": "Periode",
+      "custom": "Brugerdefineret periode",
+      "apply": "Anvend",
+      "cancel": "Annuller",
+      "last7Days": "Seneste 7 dage",
+      "last30Days": "Seneste 30 dage",
+      "last42Days": "Seneste 42 dage",
+      "last90Days": "Seneste 90 dage",
+      "last6Months": "Seneste 6 måneder",
+      "last12Months": "Seneste 12 måneder",
+      "thisYear": "I år",
+      "lastYear": "Sidste år",
+      "allTime": "Hele perioden",
+      "span": "{{from}} til {{to}}"
+    },
     "ranges": {
       "last90Days": "Seneste 90 dage",
       "thisYear": "I år",
@@ -4277,6 +4311,7 @@
       "failed": "Indsigterne kunne ikke laves ud fra det, telefonen sendte.",
       "empty": "Intet at vise endnu.",
       "method": "Metode",
+      "openSubject": "Åbn",
       "planned": "Planlagte hændelser, næste 14 dage",
       "nothingPlannedAhead": "Ingen hændelser planlagt for de næste 14 dage.",
       "colDay": "Dag",
@@ -4369,11 +4404,10 @@
       "aheadBehind": "Foran eller bag",
       "alongSection": "Langs sektionen ({{unit}})",
       "average": "Gennemsnit",
-      "behindReference": "Sekunder bag referencen",
+      "behindReference": "Tid bag referencen",
       "best": "Bedst",
       "cancel": "Annuller",
       "changed": "Ændret",
-      "close": "Luk",
       "curvesPending": "Telefonen er stadig i gang med at beregne disse kurver.",
       "deltaChart": "Sekunder foran eller bag referencen langs sektionen, en linje for hvert nylige omløb",
       "direction": "Retning",
@@ -4423,7 +4457,6 @@
       "range_90d": "90 dage",
       "range_1y": "1 år",
       "range_all": "Hele tiden",
-      "removed": "Fjernede sektionen fra listen",
       "renamed": "Omdøbt til {{name}}",
       "restore": "Gendan",
       "restored": "Gendannede {{name}}",
@@ -4470,7 +4503,6 @@
       "boundsStart": "Sektionens start",
       "boundsTooShort": "En sektion beholder mindst fem punkter.",
       "editBounds": "Rediger grænser",
-      "lapMenu": "Handlinger for omgang",
       "referenceReset": "Referencen er givet tilbage til registreringen",
       "referenceSet": "Referencen er sat til {{name}}",
       "resetReference": "Giv referencen tilbage til registreringen",
@@ -4485,12 +4517,20 @@
       "boundsLaps_one": "Omgange, der måles igen ved gem: {{count}}.",
       "boundsLaps_other": "Omgange, der måles igen ved gem: {{count}}.",
       "mergeLaps_one": "Omgange målt på den beholdte linje: {{count}}.",
-      "mergeLaps_other": "Omgange målt på den beholdte linje: {{count}}."
+      "mergeLaps_other": "Omgange målt på den beholdte linje: {{count}}.",
+      "actions": "Strækningshandlinger",
+      "hidden": "Strækningen er skjult",
+      "deleted": "Strækningen er slettet for altid"
     },
     "workouts": {
       "open": "Byg en træning",
       "heading": "Træninger",
-      "blank": "Tom træning",
+      "blank": "Ny træning",
+      "startFrom": "Start herfra",
+      "addExercise": "Tilføj",
+      "replaceTitle": "Erstat denne træning?",
+      "replaceUnsaved": "Dine ikke-gemte ændringer går tabt.",
+      "replace": "Erstat",
       "saved": "Gemte træninger",
       "noneSaved": "Ingen gemte træninger",
       "failed": "Telefonen svarede ikke",
@@ -4508,6 +4548,7 @@
       "kg": "Vægt (kg)",
       "secs": "Varighed (s)",
       "removeSet": "Fjern sæt",
+      "removeSetOf": "Fjern sæt {{set}} af {{exercise}}",
       "addSet": "Tilføj sæt",
       "copyFrom": "Kopiér sæt fra",
       "chooseSession": "Vælg en session",
@@ -4530,10 +4571,11 @@
       "heading": "Live-session",
       "failed": "Telefonen svarede ikke",
       "none": "Der optages ingen styrkesession",
+      "noneDetail": "En styrkesession starter på telefonen, og dens sæt vises her, efterhånden som de registreres.",
       "now": "Nu",
       "setOf": "Sæt {{set}} af {{of}}",
       "tick": "Udført",
-      "reopen": "Fortryd",
+      "doneSet": "{{exercise}}, sæt {{set}}, udført",
       "finished": "Alle sæt er udført",
       "rest": "Pause {{time}}",
       "startRest": "Start pause",
@@ -4545,9 +4587,6 @@
       "set": "Sæt",
       "divider": "Ændr størrelsen på sessionstabellen",
       "weight": "Vægt ({{unit}})"
-    },
-    "toast": {
-      "dismiss": "Luk"
     }
   },
   "exerciseLabels": {

@@ -15,6 +15,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -276,9 +277,7 @@ describe('SearchField and ListFilter', () => {
     const search = screen.getByRole('search');
     const live = search.querySelector('[aria-live="polite"]') as HTMLElement;
     expect(live.textContent).toBe('');
-    expect(
-      screen.getByLabelText('Filter rides').classList.contains('mantine-TextInput-input')
-    ).toBe(true);
+    expect(search.querySelector('input')?.classList.contains('mantine-TextInput-input')).toBe(true);
     rerender(
       <ListFilter
         label="Filter rides"
@@ -436,5 +435,60 @@ describe('RangeSlider', () => {
     fireEvent.keyDown(to, { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith([3, 7]);
     expect(to.getAttribute('aria-valuenow')).toBe('7');
+  });
+});
+
+describe('Button with a disabled reason', () => {
+  it('stays focusable, blocks the click and is described by the reason', () => {
+    const onClick = jest.fn();
+    renderConnect(
+      <Button disabledReason="Pick a ride first" onClick={onClick}>
+        Set reference
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: 'Set reference' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    const describedBy = button.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? '')?.textContent).toBe('Pick a ride first');
+  });
+
+  it('is an ordinary button once the reason is gone', () => {
+    const onClick = jest.fn();
+    renderConnect(
+      <Button disabledReason={undefined} onClick={onClick}>
+        Set reference
+      </Button>
+    );
+    const button = screen.getByRole('button', { name: 'Set reference' });
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(button.hasAttribute('aria-describedby')).toBe(false);
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Alert', () => {
+  it('announces an error with a mark and the words', () => {
+    renderConnect(<Alert tone="error">Could not save</Alert>);
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('✕Could not save');
+    expect(alert.querySelector('[aria-hidden="true"]')?.textContent).toBe('✕');
+  });
+
+  it('reports a warning and an info line as status, not alert', () => {
+    renderConnect(
+      <>
+        <Alert tone="warning">Slow</Alert>
+        <Alert tone="info">Note</Alert>
+      </>
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByRole('status').map((n) => n.textContent)).toEqual(['!Slow', 'iNote']);
   });
 });

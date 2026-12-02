@@ -15,21 +15,22 @@ import { deviceLines } from '../link';
 import {
   DETECTION_SCREEN,
   GARMIN_SCREEN,
-  PANE_NOTE,
   PROFILE_SCREEN,
   SCREEN_SETTINGS,
   SETTINGS_GROUPS,
   THRESHOLDS_SCREEN,
   measurementKey,
+  profileRows,
   syncStateKey,
   pane,
   paneControls,
   readsScreen,
   type Pane,
 } from '../settings';
+import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
 import { useSettingsReads, type SettingsReads } from '../settingsReads';
-import { Card as Panel, Select, Skeleton } from '../ui';
+import { Alert, Card as Panel, Select, Skeleton } from '../ui';
 import { useSavedWrite } from '../useSavedWrite';
 import type { PageProps } from './types';
 
@@ -57,12 +58,20 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
   return (
     <Panel label={t('connectPage.screens.settings')}>
       <ul id="settings-rows" className="settings-list">
-        {controls.map((control) => (
+        {controls.map((control) => {
+          const label = t('connectPage.settings.scope.phone', { setting: t(control.label) });
+          const withDefault = (text: string) =>
+            control.isDefault ? t('connectPage.settings.withDefault', { value: text }) : text;
+          const option = (value: string) => {
+            const known = control.kind === 'choice' && control.options.find((o) => o.value === value);
+            return known ? t(known.label) : value;
+          };
+          return (
           <li key={control.key} className="settings-row">
             {control.kind === 'choice' ? (
               <Select
                 id={`setting-${control.key}`}
-                label={t(control.label)}
+                label={label}
                 beside
                 value={control.value ?? ''}
                 onChange={(value) =>
@@ -80,29 +89,32 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
                 }
                 options={[
                   ...(control.value === null
-                    ? [{ value: '', label: t('connectPage.settings.notSet') }]
+                    ? [{ value: '', label: withDefault(t('connectPage.settings.followsLibrary')) }]
                     : []),
-                  ...control.options.map((option) => ({
-                    value: option.value,
-                    label: t(option.label),
+                  ...control.options.map((choice) => ({
+                    value: choice.value,
+                    label: choice.value === control.value ? withDefault(t(choice.label)) : t(choice.label),
                   })),
                 ]}
               />
             ) : (
               <>
-                <span className="settings-label">{t(control.label)}</span>
+                <span className="settings-label">{label}</span>
                 <span className="settings-value">
-                  {control.value ?? t('connectPage.settings.notSet')}
+                  {control.value === null
+                    ? t('connectPage.settings.notSet')
+                    : withDefault(option(control.value))}
                 </span>
               </>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {refusal ? (
-        <p id="settings-notice" role="alert">
+        <Alert tone="error" id="settings-notice">
           {refusal}
-        </p>
+        </Alert>
       ) : null}
     </Panel>
   );
@@ -188,16 +200,15 @@ function ScreenReadout({ screen, reads }: { screen: string; reads: Readonly<Sett
   return <LibraryStatus reads={reads} />;
 }
 
-/** The athlete's profile, each value with where the phone got it. */
+/** The athlete's profile, each value with where the page got it and where it is changed. */
 function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
   const { t } = useTranslation();
-  const profile = reads['settings.profile'];
-  const units = measurementKey(profile?.measurementPreference);
-  const rows: [label: string, value: string | null][] = [
-    [t('connectPage.settings.name'), profile?.name ?? null],
-    [t('connectPage.settings.units'), units ? t(units) : (profile?.measurementPreference ?? null)],
-    [t('connectPage.settings.weight'), profile?.weightKg == null ? null : `${profile.weightKg} kg`],
-  ];
+  const rows = profileRows(reads['settings.profile'], reads['settings.get']?.values);
+  const labels = {
+    name: t('connectPage.settings.name'),
+    units: t('connectPage.settings.units'),
+    weight: t('connectPage.settings.weight'),
+  };
   return (
     <table id="settings-profile" className="settings-table">
       <thead>
@@ -208,15 +219,29 @@ function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
         </tr>
       </thead>
       <tbody>
-        {rows
-          .filter(([, value]) => value)
-          .map(([label, value]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
+        {rows.map((row) => {
+          const value =
+            row.key === 'units'
+              ? t(measurementKey(row.value === 'imperial' ? 'feet' : 'meters') as ParseKeys)
+              : row.value;
+          return (
+            <tr key={row.key}>
+              <th scope="row">{labels[row.key]}</th>
               <td>{value}</td>
-              <td className="settings-source">{t('connectPage.settings.source.intervals')}</td>
+              <td className="settings-source">
+                {row.source === 'phone'
+                  ? t('connectPage.settings.source.phone')
+                  : t('connectPage.settings.source.intervals')}
+                {row.link ? (
+                  <>
+                    {' '}
+                    <a href={`#/settings/${row.link}`}>{t('connectPage.settings.changeIn')}</a>
+                  </>
+                ) : null}
+              </td>
             </tr>
-          ))}
+          );
+        })}
       </tbody>
     </table>
   );
@@ -263,6 +288,14 @@ function SettingsBody({
   reads: Readonly<SettingsReads>;
 }) {
   const { t } = useTranslation();
+  // The top bar names the pane, so the crumb above it reads Settings and the title reads the pane.
+  usePageName(
+    shown.kind === 'readable' || shown.kind === 'phone'
+      ? t(shown.title)
+      : shown.kind === 'unknown'
+        ? t('connectPage.settings.notOnBrowser')
+        : null
+  );
   if (shown.kind === 'readable' && screen === DETECTION_SCREEN) {
     return (
       <>
@@ -330,7 +363,6 @@ function SettingsBody({
       <h3 id="settings-title" className="panel-title">
         {t('connectPage.settings.pick')}
       </h3>
-      <p className="note">{t(PANE_NOTE)}</p>
       <h3>{t('connectPage.settings.profile')}</h3>
       <Profile reads={reads} />
       <h3>{t('connectPage.settings.libraryStatus')}</h3>

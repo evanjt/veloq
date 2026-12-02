@@ -15,7 +15,7 @@ import {
   compareSeries,
   cardOfRecord,
   compareHref,
-  compareLinePaths,
+  compareGrid,
   compareOverflow,
   readElapsed,
   compareSet,
@@ -205,35 +205,37 @@ describe('a compared set across the pass table, the chart and the map slot', () 
   });
 });
 
-describe('compareLinePaths', () => {
+describe('compareGrid', () => {
   const data = (time: number[], watts: number[]): ChartData => ({
     time,
     distance: time,
     series: { watts },
   });
 
-  it('draws every line on one pair of axes, so a longer or higher line reaches further', () => {
-    const set = compareSet(['a', 'b']);
+  it('puts every line on one grid, null where a shorter line has ended', () => {
     const lines = compareSeries(
-      set,
+      compareSet(['a', 'b']),
       { a: data([0, 10], [100, 200]), b: data([0, 20], [100, 300]) },
       'watts'
     );
-    const [a, b] = compareLinePaths(lines, 'time', 'watts', 200, 100);
-    expect(a?.d).toBe('M0.0 100.0L100.0 50.0');
-    expect(b?.d).toBe('M0.0 100.0L200.0 0.0');
+    const grid = compareGrid(lines, 'time', 'watts', 3);
+    expect(grid.xs).toEqual([0, 10, 20]);
+    expect(grid.lines.map((line) => line.values)).toEqual([
+      [100, 200, null],
+      [100, 200, 300],
+    ]);
   });
 
-  it('breaks a line at a gap and draws nothing with no finite value', () => {
+  it('breaks at a gap and is empty with no finite value', () => {
     const lines = compareSeries(
       compareSet(['a', 'b']),
       { a: data([0, 1, 2, 3], [1, NaN, 2, 3]), b: data([0, 1], [NaN, NaN]) },
       'watts'
     );
-    const [a, b] = compareLinePaths(lines, 'time', 'watts', 30, 10);
-    expect(a?.d.match(/M/g)).toHaveLength(2);
-    expect(b?.d).toBe('');
-    expect(compareLinePaths([], 'time', 'watts', 30, 10)).toEqual([]);
+    const grid = compareGrid(lines, 'time', 'watts', 4);
+    expect(grid.lines[0]?.values).toEqual([1, null, 2, 3]);
+    expect(grid.lines[1]?.values).toEqual([null, null, null, null]);
+    expect(compareGrid([], 'time', 'watts')).toEqual({ xs: [], lines: [] });
   });
 });
 

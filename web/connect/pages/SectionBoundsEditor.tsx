@@ -28,8 +28,10 @@ import {
   type Handle,
   type Span,
 } from '../sectionBounds';
-import { Button, Card, ConfirmDialog, SegmentedControl } from '../ui';
+import { Alert, Button, Card, ConfirmDialog, SegmentedControl } from '../ui';
 import type { Batch } from '../useBatch';
+import { leavesPage } from '../router';
+import { useLeaveGuard } from '../useLeaveGuard';
 import { useRead } from '../useRead';
 
 type Section = NonNullable<Methods['section.detail']['result']['section']>;
@@ -122,15 +124,22 @@ export function useBoundsEditing(args: {
 
   const open = draft !== null;
   const dirty = open && !unchanged;
+  useLeaveGuard(
+    { screen: 'section', id, query: [] },
+    dirty,
+    t('connectPage.sections.boundsDiscardTitle'),
+    leavesPage
+  );
   useEffect(() => {
     if (!open) return undefined;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
       if (escapeAction(dirty) === 'close') setDraft(null);
       else setDiscarding(true);
     };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
   }, [open, dirty]);
 
   const label = section?.name ?? t('connectPage.routes.unnamedSection');
@@ -210,9 +219,7 @@ export function useBoundsEditing(args: {
         </p>
       ) : null}
       {keepsEnough(span) ? null : (
-        <p className="notice" role="alert">
-          {t('connectPage.sections.boundsTooShort')}
-        </p>
+        <Alert tone="error">{t('connectPage.sections.boundsTooShort')}</Alert>
       )}
       <div className="section-actions">
         <Button

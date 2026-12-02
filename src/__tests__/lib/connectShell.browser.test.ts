@@ -251,6 +251,29 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
         `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
       );
       await connect.until(`document.getElementById('account-menu') === null`);
+
+      const clickButton = (name: string) =>
+        connect.evaluate(
+          `[...document.querySelectorAll('.mantine-Modal-content button')].find((b) => b.textContent === ${JSON.stringify(name)}).click()`
+        );
+      await connect.evaluate(`document.getElementById('account-button').click()`);
+      await connect.until(`document.getElementById('account-menu') !== null`);
+      await connect.evaluate(`document.querySelector('#account-menu #forget').click()`);
+      await connect.until(`document.querySelector('.mantine-Modal-content') !== null`);
+      expect(await connect.evaluate(text('.mantine-Modal-content'))).toContain(
+        'Unlink this browser from Sam’s phone?'
+      );
+      expect(await connect.evaluate(CONNECTED)).toBe(true);
+      await clickButton('Cancel');
+      await connect.until(`document.querySelector('.mantine-Modal-content') === null`);
+      expect(await connect.evaluate(CONNECTED)).toBe(true);
+
+      await connect.evaluate(`document.getElementById('account-button').click()`);
+      await connect.until(`document.getElementById('account-menu') !== null`);
+      await connect.evaluate(`document.querySelector('#account-menu #forget').click()`);
+      await connect.until(`document.querySelector('.mantine-Modal-content') !== null`);
+      await clickButton('Unlink');
+      await connect.until(`document.querySelector('#pair #code') !== null`, TIMEOUT_MS);
     },
     TIMEOUT_MS
   );
@@ -271,6 +294,47 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
       await connect.evaluate(`document.querySelector('.skip-link').click()`);
       expect(await connect.evaluate(`document.activeElement.id`)).toBe('content');
       expect(await connect.evaluate(`location.hash`)).toBe('#/activities');
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'names the document after the top bar title, so a tab and its history read the page on view',
+    async () => {
+      const shown = ACTIVITIES.find((each) => each.id === SHOWN_ACTIVITY);
+      await connect.evaluate(`location.hash = '#/activity/${SHOWN_ACTIVITY}'`);
+      await connect.until(`${text('#topbar h1')} === ${JSON.stringify(shown?.name)}`);
+      expect(await connect.evaluate(`document.title`)).toContain(shown?.name as string);
+
+      await connect.evaluate(`location.hash = '#/settings/display-settings'`);
+      await connect.until(`${text('#topbar h1')} === 'Display'`);
+      expect(await connect.evaluate(text('#breadcrumb li:last-child'))).toBe('Settings');
+      expect(await connect.evaluate(`document.title`)).toContain('Display');
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'moves focus to the top bar title when the address changes to another page',
+    async () => {
+      await connect.evaluate(`location.hash = '#/'`);
+      await connect.until(`${text('#topbar h1')} === 'Activities'`);
+      await connect.evaluate(`location.hash = '#/routes'`);
+      await connect.until(`${text('#topbar h1')} === 'Routes'`);
+      await connect.until(`document.activeElement === document.querySelector('#topbar h1')`);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'leaves focus where it is when a filter is written into the hash of the same page',
+    async () => {
+      await connect.evaluate(`location.hash = '#/activities'`);
+      await connect.until(`document.getElementById('search') !== null`);
+      await connect.evaluate(`document.getElementById('search').focus()`);
+      await connect.evaluate(`location.hash = '#/activities?sort=name:asc'`);
+      await connect.until(`location.hash === '#/activities?sort=name:asc'`);
+      expect(await connect.evaluate(`document.activeElement.id`)).toBe('search');
     },
     TIMEOUT_MS
   );

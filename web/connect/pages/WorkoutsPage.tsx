@@ -42,12 +42,14 @@ import {
   fromGroup,
   fromWorkout,
   isChanged,
+  leavesWorkout,
   movedExercise,
   movedTo,
   namesOf,
   openingPicker,
   pickerAsk,
   reorderStep,
+  replaceDraft,
   restoreAsk,
   saveAsk,
   setsOfSame,
@@ -83,6 +85,12 @@ const SET_FIELDS = [
 ] as const;
 
 type SetKey = (typeof SET_FIELDS)[number][0];
+
+/**
+ * The draft a page about to open should start with. A saved workout and a new one are different
+ * pages, so a draft started while one is open crosses to the new page through here.
+ */
+let handoff: Draft | null = null;
 
 const cardId = (exercise: number) => `workout-card-${exercise}`;
 const fieldId = (exercise: number, set: number, key: SetKey) => `set-${exercise}-${set}-${key}`;
@@ -163,7 +171,12 @@ export function WorkoutsPage({ route }: { route: Route }) {
   const editing = route.screen === 'workout' ? route.id : null;
   // Held for the visit, so the picker's key does not move on every render.
   const now = useMemo(() => Math.floor(wallSeconds(settledNow())), []);
-  const [draft, setDraft] = useState<Draft>(blankDraft);
+  const [draft, setDraft] = useState<Draft>(() => handoff ?? blankDraft());
+  // The draft a start was asked for, held until the athlete accepts losing what is in the builder.
+  const [replacing, setReplacing] = useState<Draft | null>(null);
+  useEffect(() => {
+    handoff = null;
+  }, []);
   // What the draft started as: the workout opened, or nothing. Leaving with a different draft asks first.
   const [started, setStarted] = useState<Draft>(blankDraft);
   const [picker, setPicker] = useState<PickerState>(openingPicker);
@@ -233,7 +246,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
   }
 
   const changed = isChanged(draft, started);
-  useLeaveGuard(route, changed, t('connectPage.workouts.leaveUnsaved'));
+  useLeaveGuard(route, changed, t('connectPage.workouts.leaveUnsaved'), leavesWorkout);
 
   // A set added by Enter takes the keyboard once it is on the page.
   useEffect(() => {
@@ -246,6 +259,26 @@ export function WorkoutsPage({ route }: { route: Route }) {
     names.get(exerciseKey(category, name)) ?? t('connectPage.workouts.unnamedExercise');
   const groupName = (group: { exercises: DraftExercise[] }) =>
     group.exercises.map((exercise) => nameFor(exercise.category, exercise.name)).join(', ');
+
+  // Every start of another draft goes through here: a recent session, New workout. Changes in the
+  // builder are asked about first, and a saved workout's page is left for the new one.
+  const startWith = (next: Draft) => {
+    if (replaceDraft(draft, started, next).kind === 'ask') {
+      setReplacing(next);
+      return;
+    }
+    applyStart(next);
+  };
+  const applyStart = (next: Draft) => {
+    setReplacing(null);
+    if (editing === null) {
+      setDraft(next);
+      return;
+    }
+    handoff = next;
+    setStarted(draft);
+    go({ screen: 'workouts', id: null, query: [] });
+  };
 
   const add = (category: number, name: number | null) => {
     if (last.error) last.retry();
@@ -353,6 +386,16 @@ export function WorkoutsPage({ route }: { route: Route }) {
       numeric: true,
       cell: (row) => t('connectPage.workouts.times', { times: row.times }),
     },
+    {
+      key: 'start',
+      header: '',
+      label: t('connectPage.workouts.startFrom'),
+      cell: (row) => (
+        <Button size="sm" variant="secondary" onClick={() => startWith(fromGroup(row))}>
+          {t('connectPage.workouts.startFrom')}
+        </Button>
+      ),
+    },
   ];
   const pickerColumns: Column<PickerRow>[] = [
     {
@@ -370,6 +413,16 @@ export function WorkoutsPage({ route }: { route: Route }) {
           ? ''
           : t('connectPage.workouts.daysAgo', { days: row.lastDoneDays }),
     },
+    {
+      key: 'add',
+      header: '',
+      label: t('connectPage.workouts.addExercise'),
+      cell: (row) => (
+        <Button size="sm" variant="secondary" onClick={() => void add(row.category, row.name)}>
+          {t('connectPage.workouts.addExercise')}
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -384,11 +437,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
           <div className="workouts-library">
             <div className="workouts-heading">
               <h2>{t('connectPage.workouts.saved')}</h2>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => go({ screen: 'workouts', id: null, query: [] })}
-              >
+              <Button size="sm" variant="secondary" onClick={() => startWith(blankDraft())}>
                 {t('connectPage.workouts.blank')}
               </Button>
             </div>
@@ -426,8 +475,6 @@ export function WorkoutsPage({ route }: { route: Route }) {
               columns={recentColumns}
               rows={groups.value ?? []}
               rowKey={(row) => row.signature}
-              onRowClick={(row) => setDraft(fromGroup(row))}
-              onOpen={(row) => setDraft(fromGroup(row))}
             />
           </div>
         }
@@ -593,6 +640,10 @@ export function WorkoutsPage({ route }: { route: Route }) {
                               <Button
                                 size="sm"
                                 variant="ghost"
+                                aria-label={t('connectPage.workouts.removeSetOf', {
+                                  set: index + 1,
+                                  exercise: nameFor(exercise.category, exercise.name),
+                                })}
                                 onClick={() => setDraft(withoutSet(draft, at, index))}
                               >
                                 {t('connectPage.workouts.removeSet')}
@@ -671,6 +722,18 @@ export function WorkoutsPage({ route }: { route: Route }) {
           </div>
         }
       />
+      {replacing === null ? null : (
+        <ConfirmDialog
+          open
+          title={t('connectPage.workouts.replaceTitle')}
+          description={t('connectPage.workouts.replaceUnsaved')}
+          confirmLabel={t('connectPage.workouts.replace')}
+          cancelLabel={t('connectPage.workouts.cancel')}
+          variant="destructive"
+          onConfirm={() => replacing && applyStart(replacing)}
+          onClose={() => setReplacing(null)}
+        />
+      )}
       <ConfirmDialog
         open={deleting.length > 0}
         title={t('connectPage.workouts.confirmDelete', {

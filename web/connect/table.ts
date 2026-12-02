@@ -4,6 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
+import { periodQuery, readPeriod, type Period } from './period';
 import { queryValue, type Route } from './router';
 import { readIds, writeIds } from './compare';
 import { FILTER_KEY } from './ui/filterText';
@@ -129,7 +130,7 @@ export function rangeBounds(
 }
 
 export type FeedQuery = {
-  range: RangePreset | null;
+  range: Period | null;
   families: SportFamily[];
   sort: Sort | null;
   id: string | null;
@@ -168,7 +169,7 @@ const FAMILY_KEYS: readonly string[] = [
 /** The feed's state as hash query pairs; a default is not written. */
 export function feedQuery(state: FeedQuery): [string, string][] {
   const query: [string, string][] = [];
-  if (state.range) query.push(['range', state.range]);
+  query.push(...periodQuery(state.range));
   if (state.families.length) query.push(['sport', state.families.join(',')]);
   if (state.sort) query.push(['sort', `${state.sort.column}:${state.sort.dir}`]);
   if (state.id) query.push(['id', state.id]);
@@ -185,11 +186,10 @@ export function feedQuery(state: FeedQuery): [string, string][] {
 /** The feed's state in a route's query; anything unknown reads as the default. */
 export function readFeedQuery(route: Route): FeedQuery {
   const get = (key: string) => queryValue(route, key);
-  const range = get('range');
   const [column, dir] = (get('sort') ?? '').split(':');
   const known = COLUMNS.some((c) => c.key === column);
   return {
-    range: RANGES.find((r) => r === range) ?? null,
+    range: readPeriod(get),
     families: (get('sport') ?? '')
       .split(',')
       .filter((f): f is SportFamily => FAMILY_KEYS.includes(f)),

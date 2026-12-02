@@ -1303,6 +1303,14 @@ const GUARDS = [
       'a connect page drawing its own screen name as an h1 or h2 under the top bar, which already shows it, so the title appears twice',
   },
   {
+    name: 'lint:connect-terms',
+    kind: 'correctness',
+    paths: ['src/i18n/locales/en-GB.json', 'scripts/lint-connect-terms.mjs'],
+    cmd: node('lint-connect-terms.mjs'),
+    catches:
+      'a retired Connect term (ride for an activity, passes, attempts or visits for a count) reappears in a connectPage string',
+  },
+  {
     name: 'lint:connect-bare-controls',
     kind: 'style',
     paths: [
@@ -1316,12 +1324,33 @@ const GUARDS = [
       'a bare button, select or input in a connect page file instead of the kit in web/connect/ui, so controls differ page to page',
   },
   {
+    name: 'lint:connect-alert-owner',
+    kind: 'style',
+    paths: ['web/connect/', 'scripts/lint-connect-alert-owner.mjs', 'scripts/lib/'],
+    cmd: node('lint-connect-alert-owner.mjs'),
+    catches:
+      'a refusal drawn as plain muted text with no tone or icon, because a page wrote role="alert" itself instead of using Alert from web/connect/ui',
+  },
+  {
     name: 'lint:connect-mantine',
     kind: 'correctness',
     paths: ['web/connect/', 'scripts/lint-connect-mantine.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-mantine.mjs'),
     catches:
       "a Mantine import outside web/connect/ui, or ColorSchemeScript, an inline script the page's strict script-src blocks so the page boots without its colour scheme",
+  },
+  {
+    name: 'lint:connect-i18n-namespaces',
+    kind: 'correctness',
+    paths: [
+      'web/connect/',
+      'src/i18n/locales/',
+      'scripts/lint-connect-i18n-namespaces.mjs',
+      'scripts/lib/',
+    ],
+    cmd: node('lint-connect-i18n-namespaces.mjs'),
+    catches:
+      'a connect page calling t() under a namespace its locale chunk does not carry, so the reader sees a raw translation key where the words belong, on a label, a toast or a confirm',
   },
   {
     name: 'lint:hand-rolled-buttons',

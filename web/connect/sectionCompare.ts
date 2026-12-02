@@ -86,7 +86,7 @@ const SPECS: {
   },
   {
     key: 'visits',
-    label: 'connectPage.routes.passes',
+    label: 'connectPage.routes.traversals',
     value: (f) => f.visits,
     text: String,
     best: 'max',
@@ -143,41 +143,9 @@ export function sectionFigureRows(sections: readonly SectionFacts[]): FigureRow[
   });
 }
 
-export type ChartSection = { id: string; points: readonly { date: number; speed: number }[] };
-export type SectionPath = { id: string; d: string };
+/** One outing's lap on a section: its date in unix seconds and its speed in metres per second. */
+export type SectionPoint = { date: number; speed: number };
 
-/**
- * Each section's speed over time as an SVG path in a `width` by `height` plot.
- * Every section is drawn on one date range and one speed range, taken across
- * all of them, so a height and a length mean the same in every tile.
- */
-export function sectionChartPaths(
-  sections: readonly ChartSection[],
-  width: number,
-  height: number
-): { paths: SectionPath[]; range: { low: number; high: number } | null } {
-  const all = sections.flatMap((section) =>
-    section.points.filter((p) => finite(p.date) && finite(p.speed))
-  );
-  if (all.length === 0) return { paths: [], range: null };
-  const dates = all.map((p) => p.date);
-  const speeds = all.map((p) => p.speed);
-  const xLow = Math.min(...dates);
-  const xSpan = Math.max(...dates) - xLow || 1;
-  const low = Math.min(...speeds);
-  const high = Math.max(...speeds);
-  const ySpan = high - low || 1;
-  const paths = sections.flatMap((section) => {
-    const own = section.points.filter((p) => finite(p.date) && finite(p.speed));
-    if (own.length === 0) return [];
-    const d = own
-      .map((p, at) => {
-        const x = (((p.date - xLow) / xSpan) * width).toFixed(1);
-        const y = (height - ((p.speed - low) / ySpan) * height).toFixed(1);
-        return `${at === 0 ? 'M' : 'L'}${x} ${y}`;
-      })
-      .join('');
-    return [{ id: section.id, d }];
-  });
-  return { paths, range: { low, high } };
-}
+/** The points a section's chart draws: those with a finite date and speed, oldest first. */
+export const sectionChartPoints = (points: readonly SectionPoint[]): SectionPoint[] =>
+  points.filter((p) => finite(p.date) && finite(p.speed)).sort((a, b) => a.date - b.date);

@@ -1,7 +1,8 @@
-// The toast host for writes. Each write the phone answers with a notice shows
+// The one toast host of the connect page. Each write the phone answers with a notice shows
 // it as a toast; a toast whose write offers an undo carries that undo as its
-// button. Mounted once, under the query provider, so every page's writes reach
-// it.
+// button. Pages raise their own notices through the same host. Mounted once, under
+// the query provider, so every page's writes and notices reach it and each is drawn
+// once.
 
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';

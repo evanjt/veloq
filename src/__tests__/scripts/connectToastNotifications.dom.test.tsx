@@ -3,19 +3,28 @@
  *
  * Scenario: the connect page's write toasts are Mantine notifications, with the kit's own
  * lifetimes, a hold while the pointer is over a toast or keyboard focus is inside it, and an undo
- * that runs once.
+ * that runs once. The page mounts one host for them, and a refused batch is drawn as a failure.
  *
  * Expected behaviour: a notice shows a toast with its message; undo runs once however often it is
  * pressed and removes the toast; a toast without undo lasts 6 s and one with undo 10 s; a toast
  * the pointer rests on, or that has focus inside it, stays past its lifetime, and when the hold
- * ends the time left runs on.
+ * ends the time left runs on. In the production composition a write notice shows one toast, not
+ * one per host. A confirmation is a status toast with a check mark, a failure an alert toast with
+ * a cross, and a partly refused batch is one alert toast.
  */
 
 import { notifications } from '@mantine/notifications';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 
+import { App } from '../../../web/connect/App';
+import type { QueryClient } from '../../../web/connect/query';
+import type { Session } from '../../../web/connect/session';
+import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { ToastProvider, useToast } from '../../../web/connect/ui';
+import { useBatch, type Batch, type Write } from '../../../web/connect/useBatch';
+import { QueryProvider } from '../../../web/connect/useRead';
+import { fakePhone } from '../__shared__/connectPhone';
 import { renderConnect } from '../__shared__/connectMantine';
 
 const raised: { current: ReturnType<typeof useToast> } = { current: () => {} };
@@ -26,7 +35,8 @@ function Probe() {
   }, [notify]);
   return null;
 }
-const notify: ReturnType<typeof useToast> = (message, undo) => raised.current(message, undo);
+const notify: ReturnType<typeof useToast> = (message, undo, tone) =>
+  raised.current(message, undo, tone);
 
 function mount() {
   renderConnect(
@@ -40,6 +50,80 @@ function mount() {
 const pass = (ms: number) => {
   for (let spent = 0; spent < ms; spent += 100) act(() => void jest.advanceTimersByTime(100));
 };
+
+const toastsShown = () => Array.from(document.querySelectorAll<HTMLElement>('[data-kit="toast"]'));
+
+/** A phone that answers every write, except the one at `refuseAt` (counting writes from zero), which it refuses. */
+function phoneRefusing(refuseAt: number | null) {
+  let seen = 0;
+  return fakePhone((method) => {
+    if (!method.startsWith('route.')) return {};
+    const at = seen;
+    seen += 1;
+    if (at === refuseAt) throw new Error('phone locked');
+    return { ok: true };
+  });
+}
+
+/** The session the shell reads: a link that has not paired yet, so no page is drawn under the toasts. */
+function unpairedSession(queries: QueryClient): Session {
+  const snapshot = {
+    state: { name: 'unpaired' },
+    code: null,
+    upload: null,
+    libraryExport: null,
+    writeNotice: null,
+    libraryChanges: 0,
+    failed: false,
+    connectedSince: null,
+    held: false,
+  };
+  return {
+    subscribe: () => () => {},
+    get: () => snapshot,
+    dispatch: () => {},
+    start: async () => {},
+    unlink: () => {},
+    retry: () => {},
+    queries,
+    connectionFacts: async () => null,
+    importArchive: async () => {},
+    exportLibrary: async () => {},
+  } as unknown as Session;
+}
+
+const writes: Write[] = ['a', 'b', 'c'].map(
+  (id) => ({ method: 'route.excludeActivity', params: { id } }) as Write
+);
+const inverses: Write[] = ['a', 'b', 'c'].map(
+  (id) => ({ method: 'route.includeActivity', params: { id } }) as Write
+);
+
+/** The page's own composition: the write host over the shell, with a probe for each hook under test. */
+function mountComposition(phone: ReturnType<typeof phoneRefusing>) {
+  const handles: { notify?: ReturnType<typeof useToast>; batch?: Batch } = {};
+  function Handles() {
+    const notify = useToast();
+    const batch = useBatch(phone.queries, 'failed');
+    useEffect(() => {
+      handles.notify = notify;
+      handles.batch = batch;
+    });
+    return null;
+  }
+  renderConnect(
+    <QueryProvider client={phone.queries}>
+      <WriteToasts>
+        <Handles />
+        <App session={unpairedSession(phone.queries)} onLanguage={() => {}} />
+      </WriteToasts>
+    </QueryProvider>
+  );
+  return handles as { notify: NonNullable<typeof handles.notify>; batch: Batch };
+}
+
+// The shell draws no page here: the page modules reach the native theme, which the dom project cannot load.
+jest.mock('../../../web/connect/pages/index', () => ({ PAGES: {} }));
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => {
@@ -77,7 +161,7 @@ describe('write toasts on Mantine notifications', () => {
   it('holds a toast while the pointer is over it', () => {
     mount();
     act(() => notify('Saved'));
-    const toast = screen.getByText('Saved').closest('[role="alert"]') as HTMLElement;
+    const toast = screen.getByText('Saved').closest('[data-kit="toast"]') as HTMLElement;
     fireEvent.mouseEnter(toast);
     pass(20_000);
     expect(screen.queryByText('Saved')).toBeTruthy();
@@ -104,7 +188,7 @@ describe('write toasts on Mantine notifications', () => {
   it('keeps a toast held while the pointer is over it and focus is inside it', () => {
     mount();
     act(() => notify('Saved', { label: 'Undo', run: () => {} }));
-    const toast = screen.getByText('Saved').closest('[role="alert"]') as HTMLElement;
+    const toast = screen.getByText('Saved').closest('[data-kit="toast"]') as HTMLElement;
     fireEvent.mouseEnter(toast);
     act(() => screen.getByRole('button', { name: 'Undo' }).focus());
     fireEvent.mouseLeave(toast);
@@ -137,5 +221,60 @@ describe('write toasts on Mantine notifications', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     pass(1000);
     expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('marks a confirmation as a status with a check mark, and a failure as an alert with a cross', () => {
+    mount();
+    act(() => notify('Saved'));
+    const confirmed = screen.getByText('Saved').closest('[data-kit="toast"]') as HTMLElement;
+    expect(confirmed.getAttribute('role')).toBe('status');
+    expect(confirmed.textContent).toContain('✓');
+    act(() => notify('Could not move', undefined, 'error'));
+    const failed = screen.getByText('Could not move').closest('[data-kit="toast"]') as HTMLElement;
+    expect(failed.getAttribute('role')).toBe('alert');
+    expect(failed.textContent).toContain('✕');
+    expect(failed.textContent).not.toContain('✓');
+  });
+});
+
+describe('write toasts in the page composition', () => {
+  it('shows one toast for a write notice, not one per toast host', async () => {
+    const phone = phoneRefusing(null);
+    mountComposition(phone);
+    await act(async () => {
+      await phone.queries.write(
+        'route.excludeActivity',
+        { id: 'a' },
+        {
+          notice: 'connectPage.settings.toast.saved',
+          undo: () => ({ method: 'route.includeActivity', params: { id: 'a' } }),
+        }
+      );
+    });
+    expect(toastsShown()).toHaveLength(1);
+  });
+
+  it('shows a fully accepted batch as one status toast', async () => {
+    const phone = phoneRefusing(null);
+    const { batch } = mountComposition(phone);
+    await act(async () => {
+      await batch.run(writes, 'done', inverses, 'undo');
+    });
+    const shown = toastsShown();
+    expect(shown).toHaveLength(1);
+    expect(shown[0].getAttribute('role')).toBe('status');
+  });
+
+  it('shows a partly refused batch as one alert toast', async () => {
+    const phone = phoneRefusing(1);
+    const { batch } = mountComposition(phone);
+    let outcome: boolean | undefined;
+    await act(async () => {
+      outcome = await batch.run(writes, 'done', inverses, 'undo');
+    });
+    expect(outcome).toBe(false);
+    const shown = toastsShown();
+    expect(shown).toHaveLength(1);
+    expect(shown[0].getAttribute('role')).toBe('alert');
   });
 });

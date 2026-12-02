@@ -3,11 +3,14 @@
 // their own. The address holds the sort, search, filters, selection and view;
 // the engine orders, filters and counts, and this draws its answer.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
 
 import { km } from '../format';
-import { sectionCompareHref } from '../sectionCompare';
+import { compareAction } from '../compareAction';
+import { MAX_SECTIONS, sectionCompareHref } from '../sectionCompare';
 import { MapControls, OtherListLayer, useMapStyle } from '../map/MapControls';
 import { RoutesMap } from '../map/RoutesMap';
 import { go, type Route } from '../router';
@@ -28,6 +31,7 @@ import { useTableLabels } from '../tableLabels';
 import { filterCount } from '../ui/filterText';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import {
+  Alert,
   Button,
   Card,
   Chip as ChipToggle,
@@ -45,7 +49,8 @@ import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
 import { useSelectionExport } from '../useSelectionExport';
 import { useWholeScreen } from '../useWholeScreen';
-import { ListSelection } from './ListSelection';
+import { Preview } from '../ObjectPreview';
+import { SelectionCard } from '../SelectionCard';
 import { StatusBadges, Trend } from './SectionParts';
 
 const CHIP_KEYS: Record<
@@ -73,6 +78,10 @@ export function SectionsPage({ route }: { route: Route }) {
 }
 
 function Sections({ view }: { view: SectionsView }) {
+  useEffect(
+    () => registerShortcuts([{ keys: ['Esc'], label: 'connectPage.keys.close', group: 'page' }]),
+    []
+  );
   const { t } = useTranslation();
   const phone = useQueries();
   const change = (next: Partial<SectionsView>) => go(routeOf({ ...view, ...next }));
@@ -97,11 +106,7 @@ function Sections({ view }: { view: SectionsView }) {
           toReview={toReview}
           onAcceptAll={() => setConfirming(true)}
         />
-        {batch.refusal ? (
-          <p className="notice" role="alert">
-            {batch.refusal}
-          </p>
-        ) : null}
+        {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
         {view.retired ? (
           <Reading read={retired}>
             {(data) => (
@@ -147,22 +152,29 @@ function Sections({ view }: { view: SectionsView }) {
         onHoverRow={setHovered}
         askedTracks={[]}
         selected={[]}
+        focused={view.selected}
         onOpen={(id) => change({ selected: id })}
         withOther={withRoutes}
         onOpenOther={(id) => go({ screen: 'routes', id: null, query: [['selected', id]] })}
         onPickPass={() => undefined}
       />
       {view.selected ? (
-        <ListSelection
-          kind="section"
-          id={view.selected}
+        <SelectionCard
+          id="sections-selection"
           label={t('connectPage.sections.selected')}
-          badges={(() => {
-            const row = listRows(list.data ?? null).find((held) => held.id === view.selected);
-            return row ? <StatusBadges status={row.status} /> : null;
-          })()}
+          open={{ screen: 'section', id: view.selected }}
           onClose={() => change({ selected: null })}
-        />
+        >
+          {(() => {
+            const row = listRows(list.data ?? null).find((held) => held.id === view.selected);
+            return row ? (
+              <p className="badge-row">
+                <StatusBadges status={row.status} />
+              </p>
+            ) : null;
+          })()}
+          <Preview kind="section" id={view.selected} />
+        </SelectionCard>
       ) : null}
       <MapControls
         base={style.base}
@@ -277,7 +289,11 @@ function Toolbar({
               {t('connectPage.insights.recentRecords')}
             </ChipToggle>
           </ChipGroup>
-          <Button variant="primary" disabled={toReview === 0} onClick={onAcceptAll}>
+          <Button
+            variant="primary"
+            disabledReason={toReview === 0 ? t('connectPage.sections.acceptAllNone') : undefined}
+            onClick={onAcceptAll}
+          >
             {t('connectPage.sections.acceptAllCount', { count: toReview })}
           </Button>
         </>
@@ -340,7 +356,7 @@ function SectionTable({
     },
     {
       key: 'visits',
-      header: t('connectPage.routes.passes'),
+      header: t('connectPage.routes.traversals'),
       numeric: true,
       sortable: true,
       cell: (row) => String(row.passes),
@@ -377,21 +393,20 @@ function SectionTable({
         columns={columns}
         rows={rows}
         rowKey={(row) => row.id}
-        rowAction="open"
+        rowAction="preview"
+        onActiveChange={(row) => onChange({ selected: row.id })}
         href={(row) => `#/section/${encodeURIComponent(row.id)}`}
         sort={{ key: view.sort, direction: view.sort === 'name' ? 'asc' : 'desc' }}
         onSort={(sort) => onChange({ sort, selected: null })}
         selectedKey={view.selected}
         selectable
+        rowActions={() => []}
+        rowName={(row) => row.name ?? t(NO_NAME)}
         bulkActions={[
-          {
-            key: 'compare',
-            label: t('connectPage.compare.open'),
-            run: (chosen) => {
-              const href = sectionCompareHref(chosen.map((row) => row.id));
-              if (href) window.location.hash = href;
-            },
-          },
+          compareAction<ListRow>(t, {
+            max: MAX_SECTIONS,
+            href: (chosen) => sectionCompareHref(chosen.map((row) => row.id)),
+          }),
           ...exports,
         ]}
         onRowHover={(row) => onHover(row?.id ?? null)}
@@ -436,7 +451,7 @@ function RetiredTable({
     },
     {
       key: 'passes',
-      header: t('connectPage.routes.passes'),
+      header: t('connectPage.routes.traversals'),
       numeric: true,
       cell: (row) => (row.passes === null ? null : String(row.passes)),
     },

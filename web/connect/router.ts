@@ -2,6 +2,8 @@
 // query, the paths one for one with the phone's own. Pure, so a test drives it
 // without a browser.
 
+import { rememberList } from './listMemory';
+
 /** The tabs in the phone's order. */
 export const TABS = ['feed', 'fitness', 'insights', 'map', 'settings'] as const;
 
@@ -125,6 +127,11 @@ export function formatOrder<C extends string>(
   return `${order.column}:${order.descending ? 'desc' : 'asc'}`;
 }
 
+/** Whether an address is another screen, or another thing on the same screen, than the one held. */
+export function leavesPage(from: Route, to: Route): boolean {
+  return from.screen !== to.screen || from.id !== to.id;
+}
+
 /** A route's query value, or null. */
 export function queryValue(route: Route, key: string): string | null {
   return route.query.find(([name]) => name === key)?.[1] ?? null;
@@ -147,14 +154,35 @@ export function withQuery(route: Route, changes: Record<string, string | null>):
   return { ...route, query };
 }
 
+/** Pages that list rows and keep one row's preview open in the query. */
+const LISTS = new Set(['activities', 'routes', 'sections', 'recordings']);
+
+/**
+ * Where Escape goes. It dismisses the innermost transient layer and never
+ * leaves a page: on a list it clears the compare selection first, then the
+ * open preview, keeping the filters. Null when an inner handler already took
+ * the key, on a full detail page, or when nothing is open.
+ */
+export function escapeTarget(route: Route, defaultPrevented: boolean): Route | null {
+  if (defaultPrevented || !LISTS.has(route.screen)) return null;
+  for (const key of ['ids', 'id', 'selected']) {
+    if (route.query.some(([name]) => name === key)) return withQuery(route, { [key]: null });
+  }
+  return null;
+}
+
 /** Point the address at a route; the hash change redraws. */
 export function go(route: Route): void {
-  location.hash = write(route);
+  const hash = write(route);
+  rememberList(hash);
+  location.hash = hash;
 }
 
 /** Point the address at a route without adding a history entry, for a cursor that moves by key. */
 export function replaceRoute(route: Route): void {
-  history.replaceState(null, '', `${location.pathname}${location.search}${write(route)}`);
+  const hash = write(route);
+  rememberList(hash);
+  history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
@@ -176,6 +204,19 @@ export function resolve(
 /** The hash to restore when the link connects: the one held, else the one in the address bar. */
 export function restore(held: Route | null, hash: string): string {
   return held ? write(held) : write(parse(hash));
+}
+
+/**
+ * The route Escape goes to: an open activity returns to the feed, and on any
+ * other page the open selection, the open card or the previewed id is cleared,
+ * in that order.
+ */
+export function closeDetailRoute(route: Route): Route {
+  if (route.screen === 'activity') return FEED;
+  const has = (name: string) => route.query.some(([key]) => key === name);
+  if (has('ids')) return withQuery(route, { ids: null });
+  if (has('card')) return withQuery(route, { card: null });
+  return withQuery(route, { id: null });
 }
 
 export type Press = {

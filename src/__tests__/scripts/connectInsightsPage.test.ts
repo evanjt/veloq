@@ -11,11 +11,14 @@ import {
   eventsOn,
   groupByCategory,
   hasHistory,
+  insightHref,
   localDay,
   plannedWindow,
   type PlannedEvent,
 } from '../../../web/connect/insightsPage';
 import type { Insight } from '@/features/insights/types';
+import { fitnessTarget } from '@/shared/app/fitnessEntry';
+import { closeDetailRoute, parse } from '../../../web/connect/router';
 
 const card = (id: string, category: Insight['category']) => ({ id, category }) as Insight;
 
@@ -76,5 +79,38 @@ describe('hasHistory', () => {
     expect(hasHistory(withSeries(2))).toBe(true);
     expect(hasHistory(withSeries(1))).toBe(false);
     expect(hasHistory({} as Insight)).toBe(false);
+  });
+});
+
+describe('insightHref', () => {
+  it('maps the phone target forms to Connect routes', () => {
+    expect(insightHref('/section/s1')).toBe('#/section/s1');
+    expect(insightHref('/route/r1')).toBe('#/route/r1');
+    expect(insightHref('/insights?tab=strength')).toBe('#/strength');
+    expect(insightHref(fitnessTarget({}))).toBe('#/fitness');
+    expect(insightHref(fitnessTarget({ range: '3m', date: '2026-03-01' }))).toBe(
+      '#/fitness?range=90'
+    );
+    expect(insightHref(fitnessTarget({ range: '7d' }))).toBe('#/fitness?range=42');
+  });
+
+  it('encodes an id and gives null for an unknown or missing target', () => {
+    expect(insightHref('/section/a b')).toBe('#/section/a%20b');
+    expect(insightHref('/nowhere/1')).toBeNull();
+    expect(insightHref('/section/')).toBeNull();
+    expect(insightHref('')).toBeNull();
+    expect(insightHref(undefined)).toBeNull();
+  });
+});
+
+describe('closeDetailRoute', () => {
+  it('clears an open insight card', () => {
+    expect(closeDetailRoute(parse('#/insights?card=x'))).toEqual(parse('#/insights'));
+  });
+
+  it('keeps the other choices: an activity goes to the feed, ids and id are cleared', () => {
+    expect(closeDetailRoute(parse('#/activity/a1'))).toEqual(parse('#/activities'));
+    expect(closeDetailRoute(parse('#/routes?ids=a,b&x=1'))).toEqual(parse('#/routes?x=1'));
+    expect(closeDetailRoute(parse('#/feed?id=a1&sort=date'))).toEqual(parse('#/feed?sort=date'));
   });
 });

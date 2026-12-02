@@ -87,3 +87,25 @@ it('passes when every flow calls the helper, which alone holds the openLink', ()
 
   expect(runGuard(root).status).toBe(0);
 });
+
+it('fails on a tap of the open sheet that must find it, since the sheet can leave between the check and the tap', () => {
+  const root = fixture({
+    [HELPER]: HELPER_BODY,
+    '.maestro/helpers/launch.yaml':
+      'appId: x\n---\n- runFlow:\n    when:\n      visible: "Open"\n    commands:\n      - tapOn: "Open"\n',
+  });
+  const { status, output } = runGuard(root);
+
+  expect(status).toBe(1);
+  expect(output).toContain('.maestro/helpers/launch.yaml:7');
+});
+
+it('passes on a tap of the open sheet that is optional', () => {
+  const root = fixture({
+    [HELPER]: HELPER_BODY,
+    '.maestro/helpers/launch.yaml':
+      'appId: x\n---\n- tapOn:\n    text: "Open"\n    optional: true\n',
+  });
+
+  expect(runGuard(root).status).toBe(0);
+});

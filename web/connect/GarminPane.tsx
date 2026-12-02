@@ -14,7 +14,7 @@ import { formatPullMonth, garminPullKey } from '../../src/shared/net/garminPullK
 import { canSend, resultKey, wasKept } from './garminSettings';
 import { refusalText } from './link';
 import type { FfiGarminPull } from './schema';
-import { Button, LinkButton, TextField } from './ui';
+import { Alert, Button, LinkButton, TextField } from './ui';
 import { useRead, useWrite } from './useRead';
 
 /** The Garmin pull's status line and its counts, as the settings screen words them. */
@@ -108,9 +108,9 @@ export function GarminPane() {
         </p>
       ) : null}
       {notice ? (
-        <p id="garmin-notice" role="alert">
+        <Alert tone="error" id="garmin-notice">
           {notice}
-        </p>
+        </Alert>
       ) : null}
       {standing ? (
         <p id="garmin-state">

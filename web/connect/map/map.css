@@ -1,10 +1,11 @@
 /* The global map page: the map fills the page and its controls float over it
    on the surface-raised tokens. Sizes come from the `--web-*` desktop scale. */
 
-/* Every page that draws a map over a pane shares these: the inset of what floats on it, the height of
-   its buttons and the surface it floats on. */
+/* Every map draws in a `.map-pane`, whichever page hosts it, so the pane is where these are set: the
+   inset of what floats on it, the height of its buttons and the surface it floats on. */
 #map-screen,
-.map-host {
+.map-host,
+.map-pane {
   --map-inset: 0.625rem;
   --map-button: 2.125rem;
   --map-surface: color-mix(in srgb, var(--colour-surface-raised) 90%, transparent);
@@ -303,8 +304,10 @@
   padding-inline: var(--space-md);
 }
 
+/* The credit sits one inset above the bottom edge, and above the timeline on the global map. */
 #map-screen {
   --map-timeline-height: 3.5rem;
+  --map-credit-bottom: calc(2 * var(--map-inset) + var(--map-timeline-height));
 }
 
 .map-timeline-track {
@@ -467,7 +470,7 @@
 .map-attribution {
   position: absolute;
   right: 0;
-  bottom: calc(2 * var(--map-inset) + var(--map-timeline-height));
+  bottom: var(--map-credit-bottom, var(--map-inset));
   margin: 0;
   padding: var(--space-xxs) var(--space-xs-plus);
   font-size: var(--web-type-caption-size);
@@ -515,4 +518,59 @@
     height: 70vh;
     min-height: 30rem;
   }
+}
+
+/* The card a selected route, section or activity opens over the map of its page: the body scrolls
+   and the way to open the page stays in view below it. */
+.selection-card {
+  position: absolute;
+  top: var(--space-md);
+  left: var(--space-md);
+  z-index: var(--layer-map-overlay);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--web-layout-selection-panel), calc(100% - 2 * var(--space-md)));
+  max-height: calc(100% - 2 * var(--space-md));
+  background: var(--map-surface, var(--colour-surface-raised));
+  color: var(--text);
+  border: var(--stroke-1) solid var(--colour-border);
+  border-radius: var(--web-radius-lg);
+}
+
+.selection-card-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-xs) var(--space-xs) 0;
+}
+
+.selection-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-sm-plus) var(--space-sm);
+}
+
+.selection-card-body h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0 0 var(--space-sm);
+  font-size: var(--web-type-title-size);
+  line-height: var(--web-type-title-line);
+  font-weight: var(--web-type-title-weight);
+}
+
+.selection-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-sm) var(--space-sm-plus);
+  border-top: var(--stroke-1) solid var(--colour-border);
+}
+
+.map-pane:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: calc(-1 * var(--focus-width));
 }

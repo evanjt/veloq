@@ -2,6 +2,8 @@
 // text colour. The family comes from `sportMark`; the sport's own name is the
 // accessible label.
 
+import { useTranslation } from 'react-i18next';
+
 import type { SportMark } from './preview';
 
 const SHAPES: Record<SportMark['family'], string[]> = {
@@ -24,7 +26,29 @@ const SHAPES: Record<SportMark['family'], string[]> = {
   other: ['M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
 };
 
-export function SportGlyph({ family, label }: { family: SportMark['family']; label: string }) {
+/** The translated family name each glyph falls back to when an activity has no sport type. */
+type FamilyKey = 'ride' | 'run' | 'water' | 'foot' | 'other';
+const FAMILY_KEY: Record<SportMark['family'], FamilyKey> = {
+  ride: 'ride',
+  run: 'run',
+  swim: 'water',
+  walk: 'foot',
+  other: 'other',
+};
+
+export function glyphFamilyKey(family: SportMark['family']): FamilyKey {
+  return FAMILY_KEY[family];
+}
+
+export function SportGlyph({
+  family,
+  label,
+}: {
+  family: SportMark['family'];
+  label?: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  const name = label ? label : t(`connectPage.families.${glyphFamilyKey(family)}`);
   return (
     <svg
       className="sport-glyph"
@@ -33,7 +57,7 @@ export function SportGlyph({ family, label }: { family: SportMark['family']; lab
       width="20"
       height="20"
       role="img"
-      aria-label={label}
+      aria-label={name}
       fill="none"
       stroke="currentColor"
       strokeWidth={1.75}

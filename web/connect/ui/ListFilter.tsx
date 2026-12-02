@@ -17,6 +17,8 @@ export type ListFilterProps = {
   /** Null while the phone has not answered, so the count never reads as a zero it was never given. */
   count: FilterCount | null;
   countText: (count: FilterCount) => string;
+  /** False when the page already draws one search landmark, so the table adds no second. */
+  landmark?: boolean;
 };
 
 function Funnel() {
@@ -34,7 +36,11 @@ function Funnel() {
 
 export function ListFilter(props: ListFilterProps) {
   return (
-    <div data-kit="list-filter" role="search">
+    <div
+      data-kit="list-filter"
+      role={props.landmark === false ? undefined : 'search'}
+      aria-label={props.landmark === false ? undefined : props.label}
+    >
       <TextInput
         id={props.id}
         wrapperProps={{ 'data-kit': 'filter-box' }}

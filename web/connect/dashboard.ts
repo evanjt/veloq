@@ -51,14 +51,46 @@ export function fitnessQuery(route: Route, choices: FitnessChoices): Route {
   return { ...route, query };
 }
 
+/** Joins the ids of a day's activities in the `open` choice. */
+export const OPEN_SEPARATOR = ',';
+
+/** The activity ids the `open` choice holds: one for a picked activity, several for a picked day. */
+export function openedIds(open: string | null): string[] {
+  return open ? open.split(OPEN_SEPARATOR).filter(Boolean) : [];
+}
+
 type Dot = { activityId: string; startDateLocal: string };
 
 /** The activities that began on a local day, `YYYY-MM-DD`, in start order. */
 export function dotsOnDay(dots: readonly Dot[], day: string): string[] {
+  return dotsOnDays(dots, [day]);
+}
+
+/** The seven local days from a week's start, `YYYY-MM-DD`. */
+export function weekDays(start: string): string[] {
+  const first = Date.parse(`${start.slice(0, 10)}T00:00:00Z`);
+  return Array.from({ length: 7 }, (_, n) =>
+    new Date(first + n * 86_400_000).toISOString().slice(0, 10)
+  );
+}
+
+/** The activities that began on any of the days, in start order. */
+export function dotsOnDays(dots: readonly Dot[], days: readonly string[]): string[] {
   return dots
-    .filter((dot) => dot.startDateLocal.slice(0, 10) === day)
+    .filter((dot) => days.includes(dot.startDateLocal.slice(0, 10)))
     .sort((a, b) => (a.startDateLocal < b.startDateLocal ? -1 : 1))
     .map((dot) => dot.activityId);
+}
+
+/** A month's label in the page language, from the table's `YYYY-MM` sort key. */
+export function monthLabel(key: string, locale: string): string {
+  const [year, month] = key.split('-').map(Number);
+  if (!year || !month) return key;
+  return new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
 }
 
 export type MonthRow = {

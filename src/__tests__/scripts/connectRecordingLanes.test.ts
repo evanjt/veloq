@@ -7,7 +7,7 @@
  * activity has no streams or the recording has no engine activity.
  */
 
-import { recordedLanes } from '../../../web/connect/charts/ActivityLanes';
+import { defaultOffLanes, recordedLanes } from '../../../web/connect/charts/ActivityLanes';
 import type { ChartData } from '../../../web/connect/chart';
 
 const data = (series: Record<string, number[]>): ChartData => ({
@@ -39,5 +39,18 @@ describe('recording lanes', () => {
   it('has no lanes without streams', () => {
     expect(keys(null, 'Ride', undefined)).toEqual([]);
     expect(keys(data({}), 'Ride', undefined)).toEqual([]);
+  });
+});
+
+describe('lanes drawn on first view', () => {
+  it('keeps four lanes on and the rest off, skipping a lane the activity lacks', () => {
+    const all = ['altitude', 'heartrate', 'watts', 'velocity', 'cadence', 'grade'];
+    expect([...defaultOffLanes(all)].sort()).toEqual(['cadence', 'grade']);
+    const noPower = ['altitude', 'heartrate', 'velocity', 'cadence', 'grade'];
+    expect([...defaultOffLanes(noPower)].sort()).toEqual(['grade']);
+  });
+
+  it('turns nothing off when four or fewer lanes exist', () => {
+    expect(defaultOffLanes(['altitude', 'watts']).size).toBe(0);
   });
 });

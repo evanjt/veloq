@@ -1,7 +1,9 @@
 // The bulk actions that export a table's selection as one zip of GPX or FIT. A format the phone
-// does not list has no action. The outcome is one toast: the files saved, and the rows with no
-// file named, so nothing is dropped silently.
+// does not list has no action. A run shows its progress and can be cancelled, a second run cannot
+// start while one is in flight, and the outcome is one toast that names a read that failed apart
+// from a row that has no file.
 
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -9,6 +11,7 @@ import {
   selectionListed,
   type SelectionFormat,
   type SelectionKind,
+  type SelectionOutcome,
   type SelectionRow,
 } from './selectionExport';
 import { useToast } from './ui';
@@ -17,6 +20,8 @@ import { useQueries } from './useRead';
 
 const FORMATS: readonly SelectionFormat[] = ['gpx', 'fit'];
 
+type Running = { format: SelectionFormat; done: number; total: number };
+
 export function useSelectionExport<Row>(
   kind: SelectionKind,
   rowOf: (row: Row) => SelectionRow
@@ -24,20 +29,90 @@ export function useSelectionExport<Row>(
   const { t } = useTranslation();
   const toast = useToast();
   const queries = useQueries();
-  return FORMATS.filter((format) => selectionListed(queries, kind, format)).map((format) => ({
-    key: `export-${format}`,
-    label: t(format === 'gpx' ? 'connectPage.routes.exportGpx' : 'connectPage.routes.exportFit'),
-    run: (rows) => {
-      void exportSelection(queries, kind, format, rows.map(rowOf)).then(({ saved, skipped }) => {
-        const names = skipped.join(', ');
-        toast(
-          saved === 0
-            ? t('connectPage.selectionExport.none', { names })
-            : skipped.length === 0
-              ? t('connectPage.selectionExport.saved', { count: saved })
-              : t('connectPage.selectionExport.savedSkipped', { count: saved, names })
-        );
+  const [running, setRunning] = useState<Running | null>(null);
+  const controller = useRef<AbortController | null>(null);
+
+  const start = async (format: SelectionFormat, rows: readonly SelectionRow[]) => {
+    if (controller.current) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setRunning({ format, done: 0, total: rows.length });
+    let outcome: SelectionOutcome | null = null;
+    try {
+      outcome = await exportSelection(queries, kind, format, rows, {
+        signal: abort.signal,
+        onProgress: (done, total) => setRunning({ format, done, total }),
       });
-    },
-  }));
+    } finally {
+      controller.current = null;
+      setRunning(null);
+    }
+    report(format, outcome);
+  };
+
+  const report = (format: SelectionFormat, outcome: SelectionOutcome) => {
+    if (outcome.cancelled) {
+      toast(t('connectPage.selectionExport.cancelled'));
+      return;
+    }
+    const retry =
+      outcome.failedRows.length > 0
+        ? {
+            label: t('connectPage.selectionExport.retry'),
+            run: () => void start(format, outcome.failedRows),
+          }
+        : undefined;
+    const summary = t('connectPage.selectionExport.summary', {
+      saved: outcome.saved,
+      noFile: outcome.noFile.length,
+      failed: outcome.failed.length,
+    });
+    const names = [...outcome.noFile, ...outcome.failed];
+    if (names.length === 0) {
+      toast(summary);
+      return;
+    }
+    toast(summary, {
+      label: t('connectPage.selectionExport.details'),
+      run: () =>
+        toast(
+          [
+            outcome.noFile.length > 0
+              ? t('connectPage.selectionExport.noFileNames', { names: outcome.noFile.join(', ') })
+              : '',
+            outcome.failed.length > 0
+              ? t('connectPage.selectionExport.failedNames', { names: outcome.failed.join(', ') })
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+          retry
+        ),
+    });
+  };
+
+  return FORMATS.filter((format) => selectionListed(queries, kind, format)).map((format) => {
+    const active = running?.format === format ? running : null;
+    const action: BulkAction<Row> = {
+      key: `export-${format}`,
+      label: t(format === 'gpx' ? 'connectPage.routes.exportGpx' : 'connectPage.routes.exportFit'),
+      run: (rows) => start(format, rows.map(rowOf)),
+      busy: active !== null,
+    };
+    if (active) {
+      action.running = {
+        status: t('connectPage.selectionExport.progress', {
+          done: active.done,
+          total: active.total,
+        }),
+        done: active.done,
+        total: active.total,
+        cancel: {
+          label: t('connectPage.selectionExport.cancel'),
+          run: () => controller.current?.abort(),
+        },
+      };
+    }
+    return action;
+  });
 }

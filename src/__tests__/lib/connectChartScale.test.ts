@@ -20,6 +20,7 @@ import {
   drawingHeight,
   laneHeight,
   plotHeight,
+  durationAxisFormat,
   durationTicks,
   estimateWidth,
   fitText,
@@ -33,6 +34,7 @@ import {
   plotBox,
   stackLayout,
   timeTicks,
+  valueAxis,
   visibleIndexes,
   xAxisTicks,
   xOfIndex,
@@ -384,5 +386,37 @@ describe('plot heights derived from width', () => {
     const derived = drawingHeight(1400, margins);
     expect(derived).toBe(plotHeight(1400 - 52) + 30);
     expect(drawingHeight(1400, margins, 180)).toBe(180);
+  });
+});
+
+describe('value axis in the unit the reader sees', () => {
+  it('ticks a speed in whole multiples of 5 km/h, not steps of 1 m/s', () => {
+    const axis = valueAxis([7, 11], false, 4, { kind: 'linear', factor: 3.6 });
+    expect(axis.ticks.length).toBeGreaterThan(2);
+    for (const tick of axis.ticks) expect(Math.round(tick * 3.6 * 1e6) % 5_000_000).toBe(0);
+    expect(axis.low).toBeLessThanOrEqual(7);
+    expect(axis.high).toBeGreaterThanOrEqual(11);
+  });
+
+  it('ticks a duration on whole or half hours over 0 to 20000 s', () => {
+    const axis = valueAxis([0, 20_000], false, 4, { kind: 'duration' });
+    expect(axis.ticks.length).toBeGreaterThan(2);
+    for (const tick of axis.ticks) expect(tick % 1800).toBe(0);
+    expect(axis.high).toBeGreaterThanOrEqual(20_000);
+  });
+
+  it('writes every tick of one duration axis in the same form', () => {
+    const hours = durationAxisFormat([0, 3600, 7200, 10_800]);
+    const forms = [0, 3600, 7200, 10_800].map((t) => hours(t).replace(/\d+/g, 'n'));
+    expect(new Set(forms).size).toBe(1);
+    const minutes = durationAxisFormat([0, 300, 600]);
+    expect([0, 300, 600].map(minutes)).toEqual(['0:00', '5:00', '10:00']);
+  });
+
+  it('carries a sign on a signed duration axis', () => {
+    const write = durationAxisFormat([-3600, 0, 3600], true);
+    expect(write(3600)).toBe('+1:00');
+    expect(write(-3600)).toBe('−1:00');
+    expect(write(0)).toBe('0:00');
   });
 });

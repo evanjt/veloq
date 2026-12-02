@@ -60,21 +60,42 @@ describe('exporting an activity file', () => {
     expect(saveText).not.toHaveBeenCalled();
   });
 
-  it('saves nothing for an answer that is not ready: no track, a track the trim removed, no samples', async () => {
+  it('reports the saved file name', async () => {
     const { queries } = queriesOf({
-      'export.activityGpx': { outcome: 'noTrack', file: null },
-      'export.activityFit': { outcome: 'noRows', file: null },
+      'export.activityGpx': { outcome: 'ready', file: { filename: 'a1.gpx', content: '<gpx/>' } },
     });
-    await exportActivityFile(queries, 'gpx', 'a1');
-    await exportActivityFile(queries, 'fit', 'a1');
-    const trimmed = queriesOf({
-      'export.activityGpx': { outcome: 'trimmedAway', file: null },
-      'export.activityFit': { outcome: 'trimmedAway', file: null },
+    expect(await exportActivityFile(queries, 'gpx', 'a1')).toEqual({
+      outcome: 'saved',
+      filename: 'a1.gpx',
     });
-    await exportActivityFile(trimmed.queries, 'gpx', 'a1');
-    await exportActivityFile(trimmed.queries, 'fit', 'a1');
+  });
+
+  it.each([
+    ['gpx', 'export.activityGpx', 'noTrack'],
+    ['fit', 'export.activityFit', 'noRows'],
+    ['gpx', 'export.activityGpx', 'trimmedAway'],
+    ['fit', 'export.activityFit', 'trimmedAway'],
+  ] as const)(
+    'saves nothing and reports the %s answer %s as its own outcome',
+    async (format, method, outcome) => {
+      const { queries } = queriesOf({ [method]: { outcome, file: null } });
+      expect(await exportActivityFile(queries, format, 'a1')).toEqual({ outcome });
+      expect(saveText).not.toHaveBeenCalled();
+      expect(saveBytes).not.toHaveBeenCalled();
+    }
+  );
+
+  it('reports a rejected read as failed without throwing', async () => {
+    const queries = {
+      fetch: async () => {
+        throw new Error('timed out');
+      },
+    } as unknown as QueryClient;
+    expect(await exportActivityFile(queries, 'gpx', 'a1')).toEqual({
+      outcome: 'failed',
+      error: 'timed out',
+    });
     expect(saveText).not.toHaveBeenCalled();
-    expect(saveBytes).not.toHaveBeenCalled();
   });
 });
 

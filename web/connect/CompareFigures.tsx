@@ -8,17 +8,22 @@ import { useTranslation } from 'react-i18next';
 import { chartDataOf, DETAIL_STREAM_TYPES } from './activity';
 import type { ChartData } from './chart';
 import { CompareTable } from './CompareTable';
+import { Chart } from './charts/Chart';
+import { compareLineColour } from './charts/colours';
 import {
   cardOfRecord,
-  compareLinePaths,
+  compareGrid,
   compareSeries,
   COMPARE_SERIES,
-  firstSeries,
+  readCompareView,
+  type CompareAxis,
+  type CompareView,
   type Compared,
   type Pass,
   type RecordFacts,
 } from './compare';
 import type { Detail } from './feedReads';
+import { clock, distanceUnit, distanceValue } from './format';
 import type { LatLng } from './fit';
 import { geoText, trackPositions } from './map/activityLayers';
 import type { Methods } from './schema';
@@ -26,9 +31,17 @@ import type { ReadError } from './query';
 import { Card, CardHeader, EmptyState, SegmentedControl, Skeleton } from './ui';
 import { useQueries, useReads } from './useRead';
 
-const CHART = { width: 1000, height: 260 };
+/** The unit each series is written in on the axis, and the factor from the stream's own unit. */
+const SERIES_UNITS: Record<string, { unit: string; scale: number }> = {
+  velocity: { unit: 'km/h', scale: 3.6 },
+  heartrate: { unit: 'bpm', scale: 1 },
+  watts: { unit: 'W', scale: 1 },
+  cadence: { unit: 'rpm', scale: 1 },
+  altitude: { unit: 'm', scale: 1 },
+};
 
-type Axis = 'distance' | 'time';
+/** The colour of a line while another id is lit: a faint tint of its own. */
+const dimmed = (colour: string) => `color-mix(in srgb, ${colour} 30%, transparent)`;
 
 const SERIES_NAMES = {
   velocity: 'connectPage.compare.series.velocity',
@@ -108,25 +121,39 @@ export function useCompareReads(wanted: readonly string[]): CompareReads {
 }
 
 /**
- * The compared lines as one series on shared axes, and the table of figures.
- * The series and the axis are chosen here; `passes` adds elapsed time to the table.
+ * The compared lines as one series on shared axes, and the table of figures. The series and the
+ * axis are the `view` when the parent holds it in the address, else kept here; `passes` adds
+ * elapsed time to the table. `lit` names the id the pointer is over elsewhere.
  */
 export function CompareFigures(props: {
   set: readonly Compared[];
   reads: CompareReads;
   passes?: Record<string, Pass>;
+  view?: CompareView;
+  onView?: (view: CompareView) => void;
+  lit?: string | null;
+  onLit?: (id: string | null) => void;
 }) {
   const { set, reads } = props;
   const { t } = useTranslation();
-  const [axis, setAxis] = useState<Axis>('distance');
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [own, setOwn] = useState<{ axis: CompareAxis; series: string | null }>({
+    axis: 'distance',
+    series: null,
+  });
   const available = COMPARE_SERIES.filter((key) =>
     Object.values(reads.streams).some((data) => data?.series[key])
   );
-  const key =
-    chosen && available.some((name) => name === chosen) ? chosen : firstSeries(reads.streams);
+  const view = readCompareView((props.view ?? own).axis, (props.view ?? own).series, available);
+  const choose = props.onView ?? setOwn;
+  const { axis } = view;
+  const key = view.series;
   const lines = key ? compareSeries(set, reads.streams, key) : [];
-  const paths = key ? compareLinePaths(lines, axis, key, CHART.width, CHART.height) : [];
+  const grid = key ? compareGrid(lines, axis, key) : { xs: [], lines: [] };
+  const unit = key ? SERIES_UNITS[key] : undefined;
+  const scale = unit?.scale ?? 1;
+  const lit = props.lit ?? null;
+  const nameOf = (id: string) => reads.cards.find((card) => card.id === id)?.name ?? id;
+  const writeX = (value: number) => (axis === 'time' ? (clock(value) ?? '') : distanceValue(value));
 
   return (
     <>
@@ -135,14 +162,14 @@ export function CompareFigures(props: {
           title={t('connectPage.compare.chart')}
           actions={
             <>
-              <SegmentedControl<Axis>
+              <SegmentedControl<CompareAxis>
                 label={t('connectPage.compare.axis')}
                 value={axis}
                 options={[
                   { value: 'distance', label: t('connectPage.compare.byDistance') },
                   { value: 'time', label: t('connectPage.compare.byTime') },
                 ]}
-                onChange={setAxis}
+                onChange={(next) => choose({ axis: next, series: key })}
               />
               {available.length > 1 ? (
                 <SegmentedControl<string>
@@ -152,7 +179,7 @@ export function CompareFigures(props: {
                     value: name,
                     label: t(SERIES_NAMES[name]),
                   }))}
-                  onChange={setChosen}
+                  onChange={(next) => choose({ axis, series: next })}
                 />
               ) : null}
             </>
@@ -160,26 +187,28 @@ export function CompareFigures(props: {
         />
         {reads.loading ? (
           <Skeleton lines={4} label={t('connectPage.read.loading')} />
-        ) : paths.length ? (
-          <svg
-            id="compare-chart"
-            viewBox={`0 0 ${CHART.width} ${CHART.height}`}
-            role="img"
-            aria-label={t('connectPage.compare.chart')}
-          >
-            {paths.map((path) => (
-              <path
-                key={path.id}
-                id={`compare-line-${path.id}`}
-                className={`compare-line ${path.colour}`}
-                data-compared={path.id}
-                d={path.d}
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            ))}
-          </svg>
+        ) : grid.lines.length ? (
+          <div id="compare-chart" data-axis={axis} data-series={key ?? undefined}>
+            <Chart
+              kind="line"
+              categories={grid.xs.map(writeX)}
+              x={{ values: grid.xs, kind: 'number', format: writeX }}
+              xTitle={axis === 'time' ? t('connectPage.compare.byTime') : distanceUnit()}
+              {...(unit ? { yTitle: unit.unit } : {})}
+              series={grid.lines.map((line) => {
+                const colour = compareLineColour(line.colour);
+                return {
+                  name: nameOf(line.id),
+                  colour: lit === null || lit === line.id ? colour : dimmed(colour),
+                  values: line.values.map((value) => (value === null ? null : value * scale)),
+                };
+              })}
+              format={(value) => `${Math.round(value * 10) / 10}${unit ? ` ${unit.unit}` : ''}`}
+              label={t('connectPage.compare.chart')}
+              empty={t('connectPage.compare.noSeries')}
+              none="–"
+            />
+          </div>
         ) : (
           <EmptyState title={t('connectPage.compare.noSeries')} />
         )}

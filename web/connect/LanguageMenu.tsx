@@ -10,8 +10,7 @@ export function LanguageMenu({ onChange }: { onChange: (tag: string) => void }) 
   return (
     <Select
       id="language"
-      hideLabel
-      label={t('connectPage.language')}
+      label={t('connectPage.settings.scope.computer', { setting: t('connectPage.language') })}
       value={i18n.language}
       options={Object.entries(LANGUAGE_NAMES).map(([value, label]) => ({ value, label }))}
       onChange={onChange}

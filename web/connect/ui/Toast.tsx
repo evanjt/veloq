@@ -1,15 +1,18 @@
 // Toasts with an optional undo action, drawn as Mantine notifications. A toast stays until
 // dismissed or its lifetime ends, the lifetime pauses while the pointer is over it or keyboard
-// focus is inside it, and undo is a real button that runs once.
+// focus is inside it, and undo is a real button that runs once. A confirmation is a status with a
+// check mark; a failure is an alert with a cross, so it is told apart by more than its words.
 
-import { Group } from '@mantine/core';
+import { Box, Group } from '@mantine/core';
 import { Notifications, notifications } from '@mantine/notifications';
 import { createContext, useCallback, useContext, useRef, type ReactNode } from 'react';
 
 import { toastLifetime, type ToastEntry } from './behaviour';
 import { Button } from './Button';
 
-type Notify = (message: string, undo?: ToastEntry['undo']) => void;
+type Tone = 'success' | 'error';
+
+type Notify = (message: string, undo?: ToastEntry['undo'], tone?: Tone) => void;
 const ToastContext = createContext<Notify>(() => {});
 
 /** Marks the toast's root so a test or a page script can find it; the notification's data type names no data attribute. */
@@ -60,9 +63,23 @@ function toastClock(lifetimeMs: number, onEnd: () => void) {
 
 export const useToast = () => useContext(ToastContext);
 
-function ToastBody(props: { message: string; undo?: ToastEntry['undo']; onUndo: () => void }) {
+const MARK: Record<Tone, { glyph: string; colour: string }> = {
+  success: { glyph: '✓', colour: 'var(--colour-success-text)' },
+  error: { glyph: '✕', colour: 'var(--colour-error-text)' },
+};
+
+function ToastBody(props: {
+  message: string;
+  tone: Tone;
+  undo?: ToastEntry['undo'];
+  onUndo: () => void;
+}) {
+  const mark = MARK[props.tone];
   return (
     <Group wrap="nowrap" gap="var(--space-sm)" c="var(--colour-text-primary)">
+      <Box component="span" aria-hidden="true" c={mark.colour}>
+        {mark.glyph}
+      </Box>
       <span>{props.message}</span>
       {props.undo ? (
         <Button size="sm" variant="ghost" onClick={props.onUndo}>
@@ -82,7 +99,7 @@ export function ToastProvider({
 }) {
   const next = useRef(1);
   const notify = useCallback<Notify>(
-    (message, undo) => {
+    (message, undo, tone = 'success') => {
       const id = `toast-${next.current++}`;
       let used = false;
       const onUndo = () => {
@@ -97,7 +114,8 @@ export function ToastProvider({
       );
       notifications.show({
         id,
-        message: <ToastBody message={message} undo={undo} onUndo={onUndo} />,
+        role: tone === 'error' ? 'alert' : 'status',
+        message: <ToastBody message={message} tone={tone} undo={undo} onUndo={onUndo} />,
         autoClose: false,
         onClose: () => clock.cancel(),
         ...TOAST_PART,

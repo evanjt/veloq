@@ -24,6 +24,7 @@ import {
   leavesWorkout,
   movedExercise,
   reorderStep,
+  replaceDraft,
   openingPicker,
   pickerAsk,
   restoreAsk,
@@ -176,6 +177,20 @@ describe('the draft', () => {
     expect(draft.exercises[0].sets).toEqual([SET(8, 60)]);
   });
 
+  it('replaces the draft when it is unchanged and asks first when it holds changes', () => {
+    const started = withExercise(blankDraft(), 0, 1, [SET(8, 40)]);
+    const next = withExercise(blankDraft(), 7, 2, []);
+    expect(replaceDraft(started, started, next)).toEqual({ kind: 'replace', draft: next });
+    expect(replaceDraft(blankDraft(), blankDraft(), next)).toEqual({
+      kind: 'replace',
+      draft: next,
+    });
+    expect(replaceDraft({ ...started, name: 'Push' }, started, next)).toEqual({ kind: 'ask' });
+    expect(replaceDraft(editedSet(started, 0, 0, 'reps', 9), started, next)).toEqual({
+      kind: 'ask',
+    });
+  });
+
   it('saves only with a name and an exercise, and sends the name trimmed', () => {
     const draft = withExercise(blankDraft(), 0, 1, []);
     expect(canSave(draft)).toBe(false);
@@ -297,6 +312,26 @@ describe('the builder page', () => {
     await settle();
     const names = pickerRows(root).map((row) => row.findAllByType('td')[0].props.children);
     expect(names).toEqual(['Bench press', 'Incline press']);
+    root.unmount();
+  });
+
+  it('names each remove-set button for its set and exercise', async () => {
+    const phone = fakeSession();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        phone.wrap(<WorkoutsPage route={{ screen: 'workouts', id: null, query: [] }} />)
+      );
+    });
+    await settle();
+    await act(async () => {
+      pickerRows(root)[0].props.onClick({});
+    });
+    await settle();
+    const names = buttonsOf(root)
+      .map((button) => button.props['aria-label'])
+      .filter((name) => typeof name === 'string' && name.includes('removeSetOf'));
+    expect(names.length).toBeGreaterThan(0);
     root.unmount();
   });
 
@@ -541,6 +576,121 @@ describe('deleting saved workouts', () => {
     expect(undoButton).toBeUndefined();
     expect(root.root.findByProps({ title: 'connectPage.notice.phoneLocked' })).toBeTruthy();
     expect(phone.callsOf('strength.restoreWorkout')).toEqual([]);
+    root.unmount();
+  });
+});
+
+describe('replacing the draft on the page', () => {
+  const globals = globalThis as { document?: unknown };
+  const originalDocument = globals.document;
+  beforeAll(() => {
+    globals.document = { activeElement: null };
+  });
+  afterAll(() => {
+    globals.document = originalDocument;
+  });
+
+  const group = {
+    signature: '0.1',
+    times: 3,
+    lastDone: 1,
+    latestActivityId: 'a1',
+    muscles: [],
+    equipment: [],
+    exercises: [{ category: 0, name: 1, groupNo: null, restSecs: null, sets: [SET(8, 60)] }],
+  };
+  const saved = {
+    id: 'saved-1',
+    name: 'Pull',
+    exercises: [{ category: 0, name: 2, groupNo: null, restSecs: null, sets: [SET(5, 80)] }],
+    groups: [],
+  };
+  const phone = () =>
+    fakePhone((method: string) => {
+      if (method === 'strength.picker') return { rows: ROWS, equipment: [], muscles: [] };
+      if (method === 'strength.workouts') {
+        return {
+          workouts: [
+            {
+              id: 'saved-1',
+              name: 'Pull',
+              exerciseCount: 1,
+              setCount: 1,
+              lastUsedAt: null,
+              createdAt: 1,
+            },
+          ],
+        };
+      }
+      if (method === 'strength.workout') return { workout: saved };
+      if (method === 'strength.groups') return { groups: [group] };
+      throw new Error(`unexpected read ${method}`);
+    });
+
+  async function open(route: { screen: string; id: string | null; query: [] }) {
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone().wrap(<WorkoutsPage route={route} />));
+    });
+    await settle();
+    return root;
+  }
+  const press = async (root: ReactTestRenderer, label: string) => {
+    await act(async () => {
+      buttonsOf(root)
+        .find((button) => button.props.children === label)
+        ?.props.onClick();
+    });
+    await settle();
+  };
+  const cards = (root: ReactTestRenderer) =>
+    root.root.findByProps({ id: 'workout-exercises' }).findAllByType('li').length;
+  const nameValue = (root: ReactTestRenderer) =>
+    root.root.findAll((node) => node.type === 'input' && node.props.id === 'workout-name')[0].props
+      .value;
+
+  it('keeps an edited saved workout when the replacement is declined', async () => {
+    const root = await open({ screen: 'workout', id: 'saved-1', query: [] });
+    await act(async () => {
+      root.root
+        .findAll((node) => node.type === 'input' && node.props.id === 'workout-name')[0]
+        .props.onChange({ currentTarget: { value: 'Pull day' } });
+    });
+    await press(root, 'connectPage.workouts.startFrom');
+    const ask = root.root.findByProps({ confirmLabel: 'connectPage.workouts.replace' });
+    await act(async () => {
+      ask.props.onClose();
+    });
+    expect(nameValue(root)).toBe('Pull day');
+    expect(cards(root)).toBe(1);
+    root.unmount();
+  });
+
+  it('starts from a recent session at once when nothing is edited', async () => {
+    const root = await open({ screen: 'workouts', id: null, query: [] });
+    await press(root, 'connectPage.workouts.startFrom');
+    expect(cards(root)).toBe(1);
+    root.unmount();
+  });
+
+  it('clears the exercises when New workout follows a session started from', async () => {
+    const root = await open({ screen: 'workouts', id: null, query: [] });
+    await press(root, 'connectPage.workouts.startFrom');
+    expect(cards(root)).toBe(1);
+    await press(root, 'connectPage.workouts.blank');
+    await act(async () => {
+      root.root.findByProps({ confirmLabel: 'connectPage.workouts.replace' }).props.onConfirm();
+    });
+    await settle();
+    expect(cards(root)).toBe(0);
+    root.unmount();
+  });
+
+  it('labels each picker row and recent session row with a button that acts', async () => {
+    const root = await open({ screen: 'workouts', id: null, query: [] });
+    const labels = buttonsOf(root).map((button) => button.props.children);
+    expect(labels.filter((label) => label === 'connectPage.workouts.addExercise')).toHaveLength(2);
+    expect(labels.filter((label) => label === 'connectPage.workouts.startFrom')).toHaveLength(1);
     root.unmount();
   });
 });

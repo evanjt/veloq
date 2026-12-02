@@ -146,24 +146,39 @@ export type PaneControl =
       key: string;
       label: ParseKeys;
       value: string | null;
+      isDefault: boolean;
+      scope: 'phone';
       options: ChoiceOption[];
     }
-  | { kind: 'text'; key: string; label: ParseKeys; value: string | null };
+  | {
+      kind: 'text';
+      key: string;
+      label: ParseKeys;
+      value: string | null;
+      isDefault: boolean;
+      scope: 'phone';
+    };
 
-type SettingSpec = { label: ParseKeys; options?: ChoiceOption[] };
+/** `fallback` is the value in effect while the phone holds none; null where the phone has none to name. */
+type SettingSpec = { label: ParseKeys; options?: ChoiceOption[]; fallback?: string };
 
 const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
   'veloq-theme-preference': {
     label: 'connectPage.settings.values.theme',
+    fallback: 'system',
     options: [
       { value: 'system', label: 'connectPage.settings.options.system' },
       { value: 'light', label: 'connectPage.settings.options.light' },
       { value: 'dark', label: 'connectPage.settings.options.dark' },
     ],
   },
-  'veloq-language-preference': { label: 'connectPage.settings.values.language' },
+  'veloq-language-preference': {
+    label: 'connectPage.settings.values.language',
+    fallback: 'system',
+  },
   'veloq-unit-preference': {
     label: 'connectPage.settings.values.units',
+    fallback: 'auto',
     options: [
       { value: 'auto', label: 'connectPage.settings.options.auto' },
       { value: 'metric', label: 'connectPage.settings.options.metric' },
@@ -178,7 +193,10 @@ const SETTING_SPECS: Readonly<Record<string, SettingSpec>> = {
       { value: 'Swimming', label: 'connectPage.settings.options.swimming' },
     ],
   },
-  'veloq-wellness-smoothing': { label: 'connectPage.settings.values.wellnessSmoothing' },
+  'veloq-wellness-smoothing': {
+    label: 'connectPage.settings.values.wellnessSmoothing',
+    fallback: 'auto',
+  },
   'veloq-map-preferences': { label: 'connectPage.settings.values.map' },
   dashboard_summary_card: { label: 'connectPage.settings.values.summaryCard' },
   'veloq-notification-preferences': { label: 'connectPage.settings.values.notifications' },
@@ -199,7 +217,11 @@ export const SCREEN_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   'notification-settings': ['veloq-notification-preferences'],
 };
 
-/** The controls of a readable screen, from the phone's `settings.get`. */
+/**
+ * The controls of a readable screen, from the phone's `settings.get`. Every
+ * key the screen draws has a control: one the phone holds nothing for shows
+ * the value in effect and is marked as the default.
+ */
 export function paneControls(
   screen: string,
   answer: { values: { key: string; value: string | null }[] } | undefined
@@ -209,12 +231,12 @@ export function paneControls(
   const held = new Map(answer.values.map((entry) => [entry.key, entry.value]));
   return keys.flatMap((key): PaneControl[] => {
     const spec = SETTING_SPECS[key];
-    if (!spec || !held.has(key)) return [];
-    const value = held.get(key) ?? null;
+    const isHeld = held.get(key) != null;
+    if (!spec) return [];
+    const value = held.get(key) ?? spec.fallback ?? null;
+    const base = { key, label: spec.label, value, isDefault: !isHeld, scope: 'phone' } as const;
     return [
-      spec.options
-        ? { kind: 'choice', key, label: spec.label, value, options: spec.options }
-        : { kind: 'text', key, label: spec.label, value },
+      spec.options ? { kind: 'choice', ...base, options: spec.options } : { kind: 'text', ...base },
     ];
   });
 }
@@ -229,6 +251,50 @@ export function unitSystem(
 ): 'metric' | 'imperial' {
   if (preference === 'metric' || preference === 'imperial') return preference;
   return measurement === 'feet' ? 'imperial' : 'metric';
+}
+
+/** Where a profile row's value comes from. */
+export type ProfileSource = 'intervals' | 'phone';
+
+/** One row of the Profile pane: its value, its source and the pane where it is changed. */
+export type ProfileRow = {
+  key: 'name' | 'units' | 'weight';
+  value: string;
+  source: ProfileSource;
+  link: string | null;
+};
+
+/**
+ * The Profile pane's rows. Units are the system the page draws figures in, so
+ * the source is the phone when it chose one and the intervals.icu profile
+ * otherwise. Weight is the profile's figure; the thresholds table edits it.
+ */
+export function profileRows(
+  profile:
+    | { name?: string | null; measurementPreference?: string | null; weightKg?: number | null }
+    | undefined,
+  phoneSettings: readonly { key: string; value: string | null }[] | undefined
+): ProfileRow[] {
+  const phoneUnits = phoneSettings?.find((entry) => entry.key === 'veloq-unit-preference')?.value;
+  const chose = phoneUnits === 'metric' || phoneUnits === 'imperial';
+  const rows: ProfileRow[] = [];
+  if (profile?.name)
+    rows.push({ key: 'name', value: profile.name, source: 'intervals', link: null });
+  rows.push({
+    key: 'units',
+    value: unitSystem(phoneUnits, profile?.measurementPreference),
+    source: chose ? 'phone' : 'intervals',
+    link: DISPLAY_SCREEN,
+  });
+  if (profile?.weightKg != null) {
+    rows.push({
+      key: 'weight',
+      value: `${profile.weightKg} kg`,
+      source: 'intervals',
+      link: THRESHOLDS_SCREEN,
+    });
+  }
+  return rows;
 }
 
 /** The page's words for the unit system intervals.icu's `measurementPreference` names. */

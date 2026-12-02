@@ -93,7 +93,7 @@ export function useBatch(
       if (refused) {
         setRefusal(textOf(refused));
         if (answers.length > 0) {
-          toast(textOf(refused), undoOf(takenBack(), undoLabel));
+          toast(textOf(refused), undoOf(takenBack(), undoLabel), 'error');
         }
         return false;
       }

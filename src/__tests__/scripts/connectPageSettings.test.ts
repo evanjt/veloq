@@ -16,6 +16,7 @@ import {
   SETTINGS_GROUPS,
   pane,
   paneControls,
+  profileRows,
   readsScreen,
   unitSystem,
 } from '../../../web/connect/settings';
@@ -101,6 +102,29 @@ describe('settings pane controls', () => {
     expect(smoothing?.kind).toBe('text');
   });
 
+  vaultIt('draws every display setting with its default when the phone holds none', () => {
+    const controls = paneControls('display-settings', read({}));
+
+    expect(controls.map((control) => control.key)).toEqual([
+      'veloq-theme-preference',
+      'veloq-language-preference',
+      'veloq-unit-preference',
+      'veloq-primary-sport',
+      'veloq-wellness-smoothing',
+    ]);
+    const theme = controls.find((control) => control.key === 'veloq-theme-preference');
+    expect(theme).toMatchObject({ value: 'system', isDefault: true });
+    const units = controls.find((control) => control.key === 'veloq-unit-preference');
+    expect(units).toMatchObject({ value: 'auto', isDefault: true });
+    expect(controls.every((control) => control.scope === 'phone')).toBe(true);
+  });
+
+  vaultIt('marks a stored value as not the default', () => {
+    const [theme] = paneControls('display-settings', read({ 'veloq-theme-preference': 'dark' }));
+
+    expect(theme).toMatchObject({ value: 'dark', isDefault: false });
+  });
+
   vaultIt('shows a setting the phone has not set as unset, not as a made-up value', () => {
     const [control] = paneControls('map-settings', read({ 'veloq-map-preferences': null }));
 
@@ -111,6 +135,44 @@ describe('settings pane controls', () => {
     expect(paneControls('linked-devices', read({}))).toEqual([]);
     expect(paneControls('sensor-settings', read({}))).toEqual([]);
     expect(paneControls('display-settings', undefined)).toEqual([]);
+  });
+
+  it('names the phone as the source of units when it chose them', () => {
+    const rows = profileRows({ measurementPreference: 'meters' }, [
+      { key: 'veloq-unit-preference', value: 'imperial' },
+    ]);
+
+    expect(rows.find((row) => row.key === 'units')).toMatchObject({
+      value: 'imperial',
+      source: 'phone',
+    });
+  });
+
+  it('names intervals.icu as the source of units when the phone has no choice', () => {
+    for (const phone of [[], [{ key: 'veloq-unit-preference', value: 'auto' }]]) {
+      const rows = profileRows({ measurementPreference: 'feet' }, phone);
+      expect(rows.find((row) => row.key === 'units')).toMatchObject({
+        value: 'imperial',
+        source: 'intervals',
+      });
+    }
+    expect(profileRows({}, []).find((row) => row.key === 'units')).toMatchObject({
+      value: 'metric',
+      source: 'intervals',
+    });
+  });
+
+  it('points weight at the thresholds table and omits rows with no value', () => {
+    const rows = profileRows({ name: 'Ada', weightKg: 71.4 }, []);
+
+    expect(rows.find((row) => row.key === 'weight')).toMatchObject({
+      value: '71.4 kg',
+      link: 'thresholds-settings',
+    });
+    expect(rows.find((row) => row.key === 'units')).toMatchObject({ link: 'display-settings' });
+    expect(profileRows({}, []).some((row) => row.key === 'name' || row.key === 'weight')).toBe(
+      false
+    );
   });
 
   it('resolves the unit system from the phone preference, then the profile', () => {

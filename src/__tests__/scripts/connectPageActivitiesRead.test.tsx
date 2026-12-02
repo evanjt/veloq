@@ -53,14 +53,14 @@ async function settle() {
   }
 }
 
-async function mount(handler: (method: string, params: object) => unknown) {
+async function mount(handler: (method: string, params: object) => unknown, hash = '#/activities') {
   const stand = fakePhone(handler);
   let root!: ReactTestRenderer;
   await act(async () => {
     root = create(
       stand.wrap(
         <FeedPage
-          route={parse('#/activities')}
+          route={parse(hash)}
           session={{} as Session}
           snapshot={{ libraryChanges: 0 } as Snapshot}
         />
@@ -126,6 +126,20 @@ describe('the activities page when the phone cannot answer', () => {
     const { root } = await mount((method) => (method === 'feed.page' ? EMPTY_LIBRARY : undefined));
     expect(alerts(root)).toEqual([]);
     expect(counts(root)).toEqual(expect.arrayContaining([' 0']));
+    root.unmount();
+  });
+});
+
+describe('the activities page with a custom range in the hash', () => {
+  it('asks the phone for the whole local days of the range', async () => {
+    const { root, stand } = await mount(
+      (method) => (method === 'feed.page' ? EMPTY_LIBRARY : undefined),
+      '#/activities?from=2026-03-01&to=2026-03-31'
+    );
+    expect(stand.callsOf('feed.page')[0]?.params).toMatchObject({
+      oldestTs: Date.UTC(2026, 2, 1) / 1000,
+      newestTs: Date.UTC(2026, 2, 31, 23, 59, 59) / 1000,
+    });
     root.unmount();
   });
 });

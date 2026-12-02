@@ -5,6 +5,7 @@
 import { courseListed, exportCourse, type CourseKind } from '../courses';
 import type { QueryClient } from '../query';
 import type { MenuItem } from '../ui';
+import type { useSingleExport } from '../useSingleExport';
 
 /**
  * The course exports as header menu items, each present only where the phone lists the method
@@ -15,7 +16,8 @@ export function courseMenu(
   kind: CourseKind,
   id: string,
   sport: string | null,
-  labels: { gpx: string; fit: string }
+  labels: { gpx: string; fit: string },
+  run: ReturnType<typeof useSingleExport>['run']
 ): { items: MenuItem[]; needsUpdate: boolean } {
   const gpx = courseListed(queries, kind, 'gpx');
   const fit = courseListed(queries, kind, 'fit');
@@ -24,14 +26,14 @@ export function courseMenu(
     items.push({
       id: 'export-gpx',
       label: labels.gpx,
-      onSelect: () => void exportCourse(queries, kind, 'gpx', id, sport),
+      onSelect: () => void run('gpx', () => exportCourse(queries, kind, 'gpx', id, sport), true),
     });
   }
   if (fit) {
     items.push({
       id: 'export-fit',
       label: labels.fit,
-      onSelect: () => void exportCourse(queries, kind, 'fit', id, sport),
+      onSelect: () => void run('fit', () => exportCourse(queries, kind, 'fit', id, sport), true),
     });
   }
   return { items, needsUpdate: !(gpx && fit) };

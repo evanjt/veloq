@@ -13,7 +13,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { phoneScript } from '../src/__tests__/__shared__/connectPhoneScripts';
-import { SHOWN_ACTIVITY, UNTRACKED_ACTIVITY } from '../src/__tests__/__shared__/connectDemoLibrary';
+import {
+  COMPARED_RIDES,
+  SHOWN_ACTIVITY,
+  UNTRACKED_ACTIVITY,
+} from '../src/__tests__/__shared__/connectDemoLibrary';
 import {
   buildPage,
   findChromium,
@@ -38,8 +42,15 @@ export const SIZES: Size[] = [
 /** Injected into each page, so no capture depends on a copy the page loads itself. */
 const AXE_SOURCE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 
-/** A violation of these fails the run. Lesser impacts are written beside the PNG and pass. */
+/** A violation of these fails the run. Other impacts are written beside the PNG and pass. */
 const BLOCKING_IMPACTS = new Set(['serious', 'critical']);
+
+/** Rules that fail the run whatever their impact: a repeated landmark name or a blank table header. */
+const BLOCKING_RULES = new Set(['landmark-unique', 'empty-table-header']);
+
+export function blocksRun(violation: Pick<Violation, 'id' | 'impact'>): boolean {
+  return BLOCKING_IMPACTS.has(violation.impact ?? '') || BLOCKING_RULES.has(violation.id);
+}
 
 interface Violation {
   id: string;
@@ -199,6 +210,16 @@ export const ROUTES: Record<string, Capture> = {
   'sections-review': {
     hash: '#/sections',
     ready: `[...document.querySelectorAll('.filter-bar button')].some((b) => /to review/.test(b.textContent) && !b.disabled) && ${has('#sections-list tbody tr[data-row="section-5"]')}`,
+  },
+  // Three activities on the shared chart with its axes, and their tracks on the shared map.
+  'compare-activities': {
+    hash: `#/compare?ids=${COMPARED_RIDES.join(',')}`,
+    ready: has('#compare-chart figure.chart'),
+  },
+  // Two sections, each tile's laps through the shared chart in its compare colour.
+  'compare-sections': {
+    hash: '#/compare?kind=sections&ids=section-0,section-1',
+    ready: has('#section-compare-tiles figure.chart'),
   },
   section: { hash: '#/section/section-0', ready: has('#detail-header .section-name') },
   // The ends of the section's line as two grips on the map, with the length and grade between them.
@@ -441,9 +462,7 @@ export async function captureScreenshots(options: Options): Promise<Report> {
             if (logged.length > 0) {
               report.failed.push({ name, size, scheme, message: logged.join('\n') });
             }
-            const blocking = violations.filter((violation) =>
-              BLOCKING_IMPACTS.has(violation.impact ?? '')
-            );
+            const blocking = violations.filter(blocksRun);
             if (blocking.length > 0) {
               report.failed.push({
                 name,

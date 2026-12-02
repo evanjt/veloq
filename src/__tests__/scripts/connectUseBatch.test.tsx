@@ -77,7 +77,9 @@ async function run(refuseAt: number | null, undo: Undo) {
   const undoButton = root.root.findAll(
     (node) => node.type === 'button' && node.findAll((n) => n.children.includes('undo')).length > 0
   )[0];
-  const message = toasts[0]?.findAll((n) => n.type === 'span')[0]?.children.join('');
+  const message = toasts[0]
+    ?.findAll((n) => n.type === 'span' && n.props['aria-hidden'] !== 'true')[0]
+    ?.children.join('');
   return { phone, root, outcome, toasts, undoButton, message, batch: () => batch };
 }
 

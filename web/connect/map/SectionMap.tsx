@@ -4,6 +4,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import { useTranslation } from 'react-i18next';
+
 import { MapPane, type MapHandle } from './MapPane';
 import type { QueryClient } from '../query';
 import { boundsOf } from './activityLayers';
@@ -47,6 +49,7 @@ export function SectionMap(props: {
   /** Present while the section's ends are being edited. */
   editor?: BoundsEditor | null;
 }) {
+  const { t } = useTranslation();
   const { queries, id } = props;
   const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
   const [fit, setFit] = useState<{ id: string; bounds: maplibregl.Bounds } | null>(null);
@@ -116,6 +119,7 @@ export function SectionMap(props: {
 
   return (
     <MapPane
+      label={t('connectPage.screens.map')}
       base={base}
       spec={spec}
       camera={framed ? { bounds: framed } : fit?.id === id ? { bounds: fit.bounds } : {}}

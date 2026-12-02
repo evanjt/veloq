@@ -275,7 +275,7 @@ describe('the activity Manage panel heatmap switch', () => {
     const again = await mount(refused.phone.wrap(<Switch />));
     await hideFromHeatmap(again);
     expect(
-      again.root.findAll((n) => n.props.role === 'alert').map((n) => n.children)
+      again.root.findAll((n) => n.props.role === 'alert').map((n) => n.children.slice(-1))
     ).toContainEqual(['not now']);
     expect(count(refused.reads, 'activity.detail')).toBe(1);
     again.unmount();

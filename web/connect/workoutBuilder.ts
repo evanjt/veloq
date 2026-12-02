@@ -4,7 +4,7 @@
 // workout is; this only edits the list the athlete is building and says which
 // question to ask.
 
-import type { Route } from './router';
+import { leavesPage, type Route } from './router';
 import type { Methods } from './schema';
 
 export type DraftSet =
@@ -217,6 +217,18 @@ export function fromGroup(group: Methods['strength.groups']['result']['groups'][
   return { ...blankDraft(), exercises: group.exercises.map((exercise) => ({ ...exercise })) };
 }
 
+/**
+ * What starting another draft does to the one being built: it replaces it when nothing in it
+ * differs from what it started as, and asks first when it holds changes the replacement would lose.
+ */
+export function replaceDraft(
+  draft: Draft,
+  started: Draft,
+  next: Draft
+): { kind: 'replace'; draft: Draft } | { kind: 'ask' } {
+  return isChanged(draft, started) ? { kind: 'ask' } : { kind: 'replace', draft: next };
+}
+
 /** Whether the draft can be saved: it has a name and an exercise. */
 export const canSave = (draft: Draft): boolean =>
   draft.name.trim() !== '' && draft.exercises.length > 0;
@@ -273,6 +285,4 @@ export function isChanged(draft: Draft, started: Draft): boolean {
  * Whether going from one address to another leaves the workout being edited. A change of the
  * filter text in the query keeps the same screen and workout, so it leaves nothing behind.
  */
-export function leavesWorkout(from: Route, to: Route): boolean {
-  return from.screen !== to.screen || from.id !== to.id;
-}
+export const leavesWorkout = leavesPage;

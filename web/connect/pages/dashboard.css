@@ -279,22 +279,20 @@
   grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
 }
 
-/* Each category is one full-width row of the page: its heading, then its own grid of cards. */
+/* Every category flows into one grid; each card names its own category. */
 #insights-page .insight-cards {
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
-#insights-page .insight-cards > section {
-  min-width: 0;
-}
-
-#insights-page .insight-cards > section > h3 {
-  margin: 0 0 var(--space-sm);
+#insights-page .insight-cards .category {
+  margin: 0 0 var(--space-xs);
+  color: var(--text-muted);
+  font-size: var(--web-type-caption-size);
 }
 
 /* Cards are 17.5 to 22.5 rem wide. An empty track collapses, so a row starts at the left and
-   only the last row of a category can be short. */
+   only the last row can be short. */
 #insights-page .insight-cards ul {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(17.5rem, 22.5rem));
@@ -407,5 +405,25 @@
 
   #fitness-page .fitness-rail {
     grid-column: span 4;
+  }
+}
+
+/* The opened activity sits beside whichever tab is showing. On a wide page it is a column that
+   stays in view as the page scrolls; below that it follows the tab. */
+#fitness-page .fitness-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+@media (min-width: 1200px) {
+  #fitness-page .fitness-layout[data-opened] {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+
+  #fitness-page .fitness-opened {
+    position: sticky;
+    top: var(--space-md);
   }
 }

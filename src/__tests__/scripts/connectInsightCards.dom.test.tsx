@@ -11,7 +11,8 @@
  * and Routes.
  */
 
-import { fireEvent, screen } from '@testing-library/react';
+import * as React from 'react';
+import { act, fireEvent, screen } from '@testing-library/react';
 
 import { Cards, InsightsPane } from '../../../web/connect/pages/InsightsPane';
 import type { Insight, InsightCategory } from '@/features/insights/types';
@@ -23,8 +24,9 @@ import { renderConnect } from '../__shared__/connectMantine';
 // structure is what these suites test, so the data layer and the chart are stood in for.
 jest.mock('../../../web/connect/insights', () => ({
   insightsSettings: () => ({ routeMatchingOn: true, efficiencyTrendsOn: false, isMetric: true }),
-  insightsOf: () => ({ insights: [], failed: false }),
+  insightsOf: () => ({ insights: mockInsights, failed: false }),
 }));
+let mockInsights: unknown[] = [];
 jest.mock('../../../web/connect/pages/FitnessPane', () => ({
   LineChart: () => null,
   clock: (seconds: number) => String(seconds),
@@ -57,17 +59,16 @@ describe('insight cards', () => {
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
   });
 
-  it('groups the cards under their category heading, in the engine order', () => {
+  it('draws the cards in the engine order, whatever their category', () => {
     const { container } = renderConnect(
       <Cards insights={insights} openCard={null} onOpenCard={() => {}} />
     );
 
-    const groups = [...container.querySelectorAll('section[data-group]')];
-    expect(groups.map((group) => group.getAttribute('data-group'))).toEqual([
-      'route',
-      'section_pr',
-    ]);
-    expect(groups[0]?.querySelectorAll('li')).toHaveLength(2);
+    expect(
+      [...container.querySelectorAll('#insight-cards li')].map((li) =>
+        li.getAttribute('data-category')
+      )
+    ).toEqual(['route', 'section_pr', 'route']);
   });
 });
 
@@ -107,5 +108,65 @@ describe('insights page', () => {
       '#/routes',
       '#/sections?recent=14',
     ]);
+  });
+});
+
+describe('insight drawer', () => {
+  const reply = {
+    form: null,
+    rankedSections: [],
+    routeInsights: [],
+    recentPrs: [],
+  } as unknown as InsightsReply;
+  const withTarget = {
+    ...card('s', 'section_pr', 'Section card'),
+    navigationTarget: '/section/s1',
+  } as Insight;
+
+  afterEach(() => {
+    mockInsights = [];
+  });
+
+  function Harness({ initial }: { initial: string | null }) {
+    const [open, setOpen] = React.useState<string | null>(initial);
+    return (
+      <InsightsPane parts={{ data: reply }} openCard={open} onOpenCard={setOpen} planned={[]} />
+    );
+  }
+
+  it('draws one link to the card subject, and none for a card without a target', () => {
+    mockInsights = [withTarget];
+    const { container, unmount } = renderConnect(<Harness initial="s" />);
+    const link = container.querySelector('#insight-drawer a[data-action="open-subject"]');
+    expect(link?.getAttribute('href')).toBe('#/section/s1');
+    unmount();
+
+    mockInsights = [card('p', 'route', 'Plain')];
+    const plain = renderConnect(<Harness initial="p" />);
+    expect(
+      plain.container.querySelector('#insight-drawer a[data-action="open-subject"]')
+    ).toBeNull();
+  });
+
+  it('moves focus into the drawer on open and back to the card title on close', () => {
+    mockInsights = [withTarget];
+    const { container } = renderConnect(<Harness initial={null} />);
+    const title = screen.getByRole('button', { name: 'Section card' });
+
+    fireEvent.click(title);
+    expect(document.activeElement?.closest('#insight-drawer')).not.toBeNull();
+
+    act(() => {
+      fireEvent.click(container.querySelector('#insight-drawer [data-action="close"]') as Element);
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Section card' }));
+  });
+
+  it('draws every category in one grid with a category label on each card', () => {
+    mockInsights = [card('a', 'route', 'One'), card('b', 'section_pr', 'Two')];
+    const { container } = renderConnect(<Harness initial={null} />);
+    expect(container.querySelectorAll('#insight-cards ul')).toHaveLength(1);
+    expect(container.querySelectorAll('#insight-cards li [data-role="category"]')).toHaveLength(2);
+    expect(container.querySelector('#insight-cards h3.panel-title')).toBeNull();
   });
 });

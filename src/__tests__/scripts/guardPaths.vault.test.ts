@@ -255,6 +255,7 @@ describe('the guard list', () => {
         'lint:connect-contrast',
         'lint:connect-css',
         'lint:connect-css-elements',
+        'lint:connect-i18n-namespaces',
         'lint:connect-mantine',
         'lint:engine-surface',
         ...SCOPED_STYLE_GUARDS,

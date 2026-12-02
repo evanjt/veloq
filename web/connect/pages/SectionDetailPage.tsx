@@ -3,15 +3,15 @@
 // could merge with in tabs. The address holds the sport, range, direction, chart view and tab. The
 // engine computes every figure; this places it and sends the athlete's edits.
 
-import type { TFunction } from 'i18next';
-import { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import type { TFunction } from "i18next";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
+import { changeCopy } from "@/features/routes/lib/sectionChangeCopy";
 
-import { Chart } from '../charts/Chart';
-import { Histogram } from '../charts/Histogram';
-import { curveColour, directionColour } from '../charts/colours';
+import { Chart } from "../charts/Chart";
+import { Histogram } from "../charts/Histogram";
+import { curveColour, directionColour } from "../charts/colours";
 import {
   distanceUnit,
   distanceValue,
@@ -20,13 +20,21 @@ import {
   kmh,
   metricUnits,
   signedDuration,
-} from '../format';
-import { pointsOf as trackPoints } from '../preview';
-import { compareSet, MAX_COMPARED } from '../compare';
-import { SectionMap } from '../map/SectionMap';
-import { refusalText } from '../link';
-import { go, queryValue, withQuery, type Route } from '../router';
-import { historyRowsOf, trendBandOf } from '../routesDetail';
+  speedAxisUnit,
+} from "../format";
+import { pointsOf as trackPoints } from "../preview";
+import {
+  compareHref,
+  compareSet,
+  MAX_COMPARED,
+  readIds,
+  writeSelection,
+} from "../compare";
+import { compareAction } from "../compareAction";
+import { SectionMap } from "../map/SectionMap";
+import { refusalText } from "../link";
+import { go, queryValue, withQuery, type Route } from "../router";
+import { historyRowsOf, trendBandOf } from "../routesDetail";
 import {
   askOf,
   binsOf,
@@ -43,7 +51,7 @@ import {
   type Direction,
   type Performance,
   type RangeId,
-} from '../sectionDetail';
+} from "../sectionDetail";
 import {
   excludeActivities,
   excludeLaps,
@@ -53,7 +61,7 @@ import {
   undoOf,
   type LapRow,
   type LapWrite,
-} from '../sectionLaps';
+} from "../sectionLaps";
 import {
   liftWrites,
   mergeWithUndo,
@@ -61,18 +69,18 @@ import {
   resetReferenceWrite,
   setReferenceWrite,
   undoOfEdit,
-} from '../sectionBounds';
-import { callOf } from '../routesEdits';
-import { usePageName } from '../shell/pageName';
-import { Reading } from '../shell/StatePanes';
-import { useTableLabels } from '../tableLabels';
+} from "../sectionBounds";
+import { callOf } from "../routesEdits";
+import { usePageName } from "../shell/pageName";
+import { Reading } from "../shell/StatePanes";
+import { useTableLabels } from "../tableLabels";
 import {
+  Alert,
   Badge,
   Button,
   ChartControls,
   Card,
   ConfirmDialog,
-  ContextMenu,
   DataTable,
   DetailHeader,
   DetailPage,
@@ -88,31 +96,33 @@ import {
   type ButtonVariant,
   type ManageRow,
   type MenuItem,
-} from '../ui';
-import { useBatch, type Batch, type Write } from '../useBatch';
-import { useQueries, useRead } from '../useRead';
-import type { QueryClient } from '../query';
-import type { Methods } from '../schema';
-import { useBoundsEditing } from './SectionBoundsEditor';
-import { courseMenu } from './CourseExports';
-import { MergeDialog } from './MergeDialog';
-import { StatusBadges } from './SectionParts';
-import { statusOf } from '../sectionsList';
+} from "../ui";
+import { useBatch, type Batch, type Write } from "../useBatch";
+import { useQueries, useRead } from "../useRead";
+import type { QueryClient } from "../query";
+import type { Methods } from "../schema";
+import { useBoundsEditing } from "./SectionBoundsEditor";
+import { courseMenu } from "./CourseExports";
+import { useSingleExport } from "../useSingleExport";
+import { MergeDialog } from "./MergeDialog";
+import { StatusBadges } from "./SectionParts";
+import { statusOf } from "../sectionsList";
 
-type Detail = Methods['section.detail']['result'];
-type Section = NonNullable<Detail['section']>;
+type Detail = Methods["section.detail"]["result"];
+type Section = NonNullable<Detail["section"]>;
 
-const NO_NAME = 'connectPage.routes.unnamedSection';
+const NO_NAME = "connectPage.routes.unnamedSection";
 
-const dateOf = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
+const dateOf = (seconds: number) =>
+  new Date(seconds * 1000).toISOString().slice(0, 10);
 
-type View = 'time' | 'spread' | 'delta';
-const VIEWS: readonly View[] = ['time', 'spread', 'delta'];
+type View = "time" | "spread" | "delta";
+const VIEWS: readonly View[] = ["time", "spread", "delta"];
 
 /** The chart view the address names, over time when it names none the page has. */
 const viewOf = (route: Route): View => {
-  const named = queryValue(route, 'view');
-  return VIEWS.find((view) => view === named) ?? 'time';
+  const named = queryValue(route, "view");
+  return VIEWS.find((view) => view === named) ?? "time";
 };
 
 export function SectionDetailPage({ route }: { route: Route }) {
@@ -123,10 +133,10 @@ export function SectionDetailPage({ route }: { route: Route }) {
 function SectionDetail({ route, id }: { route: Route; id: string }) {
   const { t } = useTranslation();
   const phone = useQueries();
-  const detail = useRead('section.detail', { id });
+  const detail = useRead("section.detail", { id });
   const section = detail.data?.section ?? null;
   usePageName(section?.name);
-  const batch = useBatch(phone, t('connectPage.routes.editFailed'));
+  const batch = useBatch(phone, t("connectPage.routes.editFailed"));
   const editing = useBoundsEditing({
     id,
     section,
@@ -135,14 +145,20 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
     batch,
   });
 
-  const sportParam = queryValue(route, 'sport');
-  const rangeParam = queryValue(route, 'range');
+  const sportParam = queryValue(route, "sport");
+  const rangeParam = queryValue(route, "range");
   const range: RangeId = isRange(rangeParam) ? rangeParam : OPENING_RANGE;
-  const performance = useRead('section.performance', askOf(id, range, sportParam));
+  const performance = useRead(
+    "section.performance",
+    askOf(id, range, sportParam),
+  );
   const [hoveredActivity, setHoveredActivity] = useState<string | null>(null);
   const [litCandidate, setLitCandidate] = useState<string | null>(null);
   // Versions belong to the section they were chosen on, so another section starts with none.
-  const [chosen, setChosen] = useState<{ id: string; versions: readonly number[] }>({
+  const [chosen, setChosen] = useState<{
+    id: string;
+    versions: readonly number[];
+  }>({
     id,
     versions: [],
   });
@@ -157,7 +173,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
 
   const candidates = useMemo(
     () => candidatesByOverlap(detail.data?.mergeCandidates ?? []),
-    [detail.data?.mergeCandidates]
+    [detail.data?.mergeCandidates],
   );
   const lines = useMemo(
     () =>
@@ -165,14 +181,19 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
         id: candidate.sectionId,
         points: trackPoints(candidate.encodedPolyline),
       })),
-    [candidates]
+    [candidates],
   );
-  const change = (changes: Record<string, string | null>) => go(withQuery(route, changes));
-  const asked = queryValue(route, 'dir');
-  const chooseDirection = (next: Direction) => change({ dir: next === 'forward' ? null : next });
+  const change = (changes: Record<string, string | null>) =>
+    go(withQuery(route, changes));
+  const asked = queryValue(route, "dir");
+  const chooseDirection = (next: Direction) =>
+    change({ dir: next === "forward" ? null : next });
   const view = viewOf(route);
   // The laps selected in the table: their activities are drawn on the map in their own colours.
-  const [selected, setSelected] = useState<{ id: string; activities: readonly string[] }>({
+  const [selected, setSelected] = useState<{
+    id: string;
+    activities: readonly string[];
+  }>({
     id,
     activities: [],
   });
@@ -180,7 +201,9 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
   const [managing, setManaging] = useState(false);
   const onlyCompared = compared.length === 1 ? (compared[0] ?? null) : null;
   const referenceActivity = useMemo(() => {
-    const record = performance.data?.lapRecords.find((entry) => entry.activityId === onlyCompared);
+    const record = performance.data?.lapRecords.find(
+      (entry) => entry.activityId === onlyCompared,
+    );
     return record ? { id: record.activityId, name: record.activityName } : null;
   }, [performance.data?.lapRecords, onlyCompared]);
 
@@ -193,16 +216,17 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
   }
   const data = detail.data;
   const sports = performance.data?.sportCounts ?? [];
-  const chosenSport = sportParam ?? performance.data?.sportType ?? sports[0]?.sportType ?? null;
+  const chosenSport =
+    sportParam ?? performance.data?.sportType ?? sports[0]?.sportType ?? null;
   const viewNames: Record<View, string> = {
-    time: t('connectPage.sections.overTime'),
-    spread: t('connectPage.sections.spread'),
-    delta: t('connectPage.sections.aheadBehind'),
+    time: t("connectPage.sections.overTime"),
+    spread: t("connectPage.sections.spread"),
+    delta: t("connectPage.sections.aheadBehind"),
   };
   return (
     <DetailPage
       id="section-page"
-      mapLabel={t('connectPage.activity.map')}
+      mapLabel={t("connectPage.activity.map")}
       header={
         <Reading read={detail}>
           {(loaded) =>
@@ -216,7 +240,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
                   onEditBounds={editing.active ? null : editing.begin}
                   sport={chosenSport}
                   onManage={() => setManaging(true)}
-                  onMerge={() => change({ tab: 'merge' })}
+                  onMerge={() => change({ tab: "merge" })}
                 />
                 {managing ? (
                   <SectionManage
@@ -230,9 +254,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
                 ) : null}
                 {editing.panel}
                 {batch.refusal ? (
-                  <p className="notice" role="alert">
-                    {batch.refusal}
-                  </p>
+                  <Alert tone="error">{batch.refusal}</Alert>
                 ) : null}
               </>
             ) : null
@@ -250,7 +272,9 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
           litCandidate={litCandidate}
           onHoverActivity={setHoveredActivity}
           onHoverCandidate={setLitCandidate}
-          onPickCandidate={(candidateId) => change({ tab: 'merge', candidate: candidateId })}
+          onPickCandidate={(candidateId) =>
+            change({ tab: "merge", candidate: candidateId })
+          }
           editor={editing.map}
         />
       }
@@ -259,15 +283,20 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
           <ChartControls>
             <SegmentedControl
               id="section-views"
-              label={t('connectPage.sections.views')}
+              label={t("connectPage.sections.views")}
               value={view}
-              options={VIEWS.map((key) => ({ value: key, label: viewNames[key] }))}
-              onChange={(next) => change({ view: next === 'time' ? null : next })}
+              options={VIEWS.map((key) => ({
+                value: key,
+                label: viewNames[key],
+              }))}
+              onChange={(next) =>
+                change({ view: next === "time" ? null : next })
+              }
             />
             {sports.length > 1 ? (
               <SegmentedControl
-                label={t('connectPage.sections.sport')}
-                value={chosenSport ?? ''}
+                label={t("connectPage.sections.sport")}
+                value={chosenSport ?? ""}
                 options={sports.map((entry) => ({
                   value: entry.sportType,
                   label: `${t(`activityTypes.${entry.sportType}` as never, { defaultValue: entry.sportType })} (${entry.count})`,
@@ -276,20 +305,26 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
               />
             ) : null}
             <SegmentedControl
-              label={t('connectPage.sections.range')}
+              label={t("connectPage.sections.range")}
               value={range}
               options={RANGES.map((entry) => ({
                 value: entry.id,
                 label: t(`connectPage.sections.range_${entry.id}` as never),
               }))}
-              onChange={(next) => change({ range: next === OPENING_RANGE ? null : next })}
+              onChange={(next) =>
+                change({ range: next === OPENING_RANGE ? null : next })
+              }
             />
           </ChartControls>
           <Reading read={performance}>
             {(loaded) => {
-              const props = { performance: loaded, asked, choose: chooseDirection };
-              if (view === 'spread') return <Spread {...props} />;
-              if (view === 'delta') return <AheadBehind {...props} />;
+              const props = {
+                performance: loaded,
+                asked,
+                choose: chooseDirection,
+              };
+              if (view === "spread") return <Spread {...props} />;
+              if (view === "delta") return <AheadBehind {...props} />;
               return <OverTime {...props} onAt={setHoveredActivity} />;
             }}
           </Reading>
@@ -309,6 +344,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
                   batch={batch}
                   phone={phone}
                   onHover={setHoveredActivity}
+                  route={route}
                   onSelect={(activities) => setSelected({ id, activities })}
                 />
               </>
@@ -316,22 +352,30 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
           </Reading>
           <Tabs
             nowrap
-            label={t('connectPage.sections.tabs')}
+            label={t("connectPage.sections.tabs")}
             items={[
               {
-                id: 'history',
-                label: t('connectPage.sections.history'),
-                panel: <History id={id} shown={shownVersions} onToggle={toggleVersion} />,
+                id: "history",
+                label: t("connectPage.sections.history"),
+                panel: (
+                  <History
+                    id={id}
+                    shown={shownVersions}
+                    onToggle={toggleVersion}
+                  />
+                ),
               },
               {
-                id: 'merge',
-                label: t('connectPage.sections.mergeCandidates', { count: candidates.length }),
+                id: "merge",
+                label: t("connectPage.sections.mergeCandidates", {
+                  count: candidates.length,
+                }),
                 panel: (
                   <MergeCandidates
                     id={id}
                     kept={section}
                     candidates={candidates}
-                    selected={queryValue(route, 'candidate')}
+                    selected={queryValue(route, "candidate")}
                     lit={litCandidate}
                     phone={phone}
                     onLit={setLitCandidate}
@@ -349,9 +393,9 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
 
 /** A section's type in words. */
 function typeName(t: TFunction, type: string): string {
-  if (type === 'auto') return t('connectPage.sections.typeAuto');
-  if (type === 'custom') return t('connectPage.sections.typeCustom');
-  return t('connectPage.sections.typeOther');
+  if (type === "auto") return t("connectPage.sections.typeAuto");
+  if (type === "custom") return t("connectPage.sections.typeCustom");
+  return t("connectPage.sections.typeOther");
 }
 
 function Header({
@@ -377,14 +421,26 @@ function Header({
   onMerge: () => void;
 }) {
   const { t } = useTranslation();
-  const name = section.name ?? '';
-  const exports = courseMenu(queries, 'section', id, sport, {
-    gpx: t('connectPage.routes.exportGpx'),
-    fit: t('connectPage.routes.exportFit'),
-  });
+  const name = section.name ?? "";
+  const { run: exportRun } = useSingleExport();
+  const exports = courseMenu(
+    queries,
+    "section",
+    id,
+    sport,
+    {
+      gpx: t("connectPage.routes.exportGpx"),
+      fit: t("connectPage.routes.exportFit"),
+    },
+    exportRun,
+  );
   const items: MenuItem[] = [
-    { id: 'manage', label: t('connectPage.activity.manage'), onSelect: onManage },
-    { id: 'merge', label: t('connectPage.sections.merge'), onSelect: onMerge },
+    {
+      id: "manage",
+      label: t("connectPage.activity.manage"),
+      onSelect: onManage,
+    },
+    { id: "merge", label: t("connectPage.sections.merge"), onSelect: onMerge },
     ...exports.items,
   ];
   return (
@@ -395,14 +451,22 @@ function Header({
         name || t(NO_NAME),
         typeName(t, section.sectionType),
         km(section.distanceMeters),
-        section.avgGradePercent === null ? null : `${section.avgGradePercent.toFixed(1)} %`,
-        section.elevationGainM === null ? null : `${Math.round(section.elevationGainM)} m`,
-        `${t('connectPage.routes.passes')}: ${section.visitCount}`,
+        section.avgGradePercent === null
+          ? null
+          : `${section.avgGradePercent.toFixed(1)} %`,
+        section.elevationGainM === null
+          ? null
+          : `${Math.round(section.elevationGainM)} m`,
+        t("sections.traversalsCount", { count: section.visitCount }),
       ]
         .filter(Boolean)
-        .join(' · ')}
-      note={exports.needsUpdate ? t('connectPage.routes.exportNeedsUpdate') : undefined}
-      actionsLabel={t('connectPage.activity.actions')}
+        .join(" · ")}
+      note={
+        exports.needsUpdate
+          ? t("connectPage.routes.exportNeedsUpdate")
+          : undefined
+      }
+      actionsLabel={t("connectPage.sections.actions")}
       primary={[
         section.isUserDefined ? null : (
           <Button
@@ -410,28 +474,34 @@ function Header({
             variant="primary"
             onClick={() =>
               void batch.run(
-                [{ method: 'section.accept', params: { id } }],
-                t('connectPage.sections.accepted', { name: name || t(NO_NAME) }),
-                [{ method: 'section.unaccept', params: { ids: [id] } }],
-                t('connectPage.sections.undo')
+                [{ method: "section.accept", params: { id } }],
+                t("connectPage.sections.accepted", {
+                  name: name || t(NO_NAME),
+                }),
+                [{ method: "section.unaccept", params: { ids: [id] } }],
+                t("connectPage.sections.undo"),
               )
             }
           >
-            {t('connectPage.routes.actionAccept')}
+            {t("connectPage.routes.actionAccept")}
           </Button>
         ),
         <Button
           key="edit-bounds"
           size="sm"
-          disabled={onEditBounds === null || section.disabled}
+          disabledReason={
+            onEditBounds === null || section.disabled
+              ? t("connectPage.sections.editBoundsDisabled")
+              : undefined
+          }
           onClick={onEditBounds ?? undefined}
         >
-          {t('connectPage.sections.editBounds')}
+          {t("connectPage.sections.editBounds")}
         </Button>,
       ]}
       menu={{
-        label: t('connectPage.activity.actions'),
-        trigger: t('connectPage.activity.more'),
+        label: t("connectPage.sections.actions"),
+        trigger: t("connectPage.activity.more"),
         items,
       }}
     />
@@ -439,7 +509,7 @@ function Header({
 }
 
 type EditWrite = ReturnType<typeof resetReferenceWrite>;
-type Confirming = 'unflag' | 'delete' | 'setReference' | 'resetReference';
+type Confirming = "unflag" | "delete" | "setReference" | "resetReference";
 
 /**
  * Every setting of one section: its name, whether it is lift ground and whether it counts, which
@@ -463,78 +533,98 @@ function SectionManage({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const name = section.name ?? '';
+  const name = section.name ?? "";
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const run = (writes: Write[], message: string, undo: Write[]) =>
-    batch.run(writes, message, undo, t('connectPage.sections.undo'));
+    batch.run(writes, message, undo, t("connectPage.sections.undo"));
   const lift = (on: boolean) => {
     const { writes, undo } = liftWrites(id, on);
-    return run(writes, t('connectPage.sections.liftChanged'), undo);
+    return run(writes, t("connectPage.sections.liftChanged"), undo);
   };
   const setCounted = (on: boolean) =>
     run(
-      [{ method: on ? 'section.enable' : 'section.disable', params: { id } }],
-      t(on ? 'connectPage.sections.restoredShort' : 'connectPage.sections.removed'),
-      [{ method: on ? 'section.disable' : 'section.enable', params: { id } }]
+      [{ method: on ? "section.enable" : "section.disable", params: { id } }],
+      t(
+        on
+          ? "connectPage.sections.restoredShort"
+          : "connectPage.sections.hidden",
+      ),
+      [{ method: on ? "section.disable" : "section.enable", params: { id } }],
     );
   const edit = (write: EditWrite, message: string) =>
     undoOfEdit(phone, id).then((undo) =>
-      batch.run([write], message, undo, t('connectPage.sections.undo'))
+      batch.run([write], message, undo, t("connectPage.sections.undo")),
     );
   const deletable = section.isUserDefined && !section.disabled;
   const dialogs: Record<
     Confirming,
-    { title: string; body: string; confirm: string; variant?: ButtonVariant; run: () => void }
+    {
+      title: string;
+      body: string;
+      confirm: string;
+      variant?: ButtonVariant;
+      run: () => void;
+    }
   > = {
     unflag: {
-      title: t('connectPage.sections.unflagLift'),
-      body: t('connectPage.sections.unflagLiftBody'),
-      confirm: t('connectPage.sections.unflag'),
+      title: t("connectPage.sections.unflagLift"),
+      body: t("connectPage.sections.unflagLiftBody"),
+      confirm: t("connectPage.sections.unflag"),
       run: () => void lift(false),
     },
     delete: {
-      title: t('sections.deleteSection'),
-      body: t('sections.deleteSectionConfirm', { name: name || t(NO_NAME) }),
-      confirm: t('common.delete'),
-      variant: 'destructive',
+      title: t("sections.deleteSection"),
+      body: t("sections.deleteSectionConfirm", { name: name || t(NO_NAME) }),
+      confirm: t("common.delete"),
+      variant: "destructive",
       run: () =>
-        void run([callOf({ kind: 'deleteSection', id })], t('connectPage.sections.removed'), []),
+        void run(
+          [callOf({ kind: "deleteSection", id })],
+          t("connectPage.sections.deleted"),
+          [],
+        ),
     },
     setReference: {
-      title: t('connectPage.sections.useAsReference'),
-      body: t('connectPage.sections.referenceChangeBody'),
-      confirm: t('connectPage.sections.referenceConfirm'),
-      variant: 'primary',
+      title: t("connectPage.sections.useAsReference"),
+      body: t("connectPage.sections.referenceChangeBody"),
+      confirm: t("connectPage.sections.referenceConfirm"),
+      variant: "primary",
       run: () =>
         void (
           referenceActivity &&
           edit(
             setReferenceWrite(id, referenceActivity.id),
-            t('connectPage.sections.referenceSet', { name: referenceActivity.name })
+            t("connectPage.sections.referenceSet", {
+              name: referenceActivity.name,
+            }),
           )
         ),
     },
     resetReference: {
-      title: t('connectPage.sections.resetReference'),
-      body: t('connectPage.sections.referenceChangeBody'),
-      confirm: t('connectPage.sections.referenceConfirm'),
-      variant: 'primary',
-      run: () => void edit(resetReferenceWrite(id), t('connectPage.sections.referenceReset')),
+      title: t("connectPage.sections.resetReference"),
+      body: t("connectPage.sections.referenceChangeBody"),
+      confirm: t("connectPage.sections.referenceConfirm"),
+      variant: "primary",
+      run: () =>
+        void edit(
+          resetReferenceWrite(id),
+          t("connectPage.sections.referenceReset"),
+        ),
     },
   };
   const dialog = confirming ? dialogs[confirming] : null;
   const rows: ManageRow[] = [
     {
-      id: 'lift',
-      label: t('connectPage.sections.liftGround'),
+      id: "lift",
+      label: t("connectPage.sections.liftGround"),
       on: section.isLift,
-      onChange: (on) => (on ? void lift(true) : setConfirming('unflag')),
+      onChange: (on) => (on ? void lift(true) : setConfirming("unflag")),
     },
   ];
   if (!deletable) {
     rows.push({
-      id: 'counted',
-      label: t('connectPage.sections.counted'),
+      id: "counted",
+      label: t("connectPage.sections.counted"),
       on: !section.disabled,
       onChange: (on) => void setCounted(on),
     });
@@ -543,40 +633,46 @@ function SectionManage({
     <>
       <ManagePanel
         id="section-manage"
-        title={t('connectPage.activity.manage')}
-        closeLabel={t('common.close')}
+        title={t("connectPage.activity.manage")}
+        closeLabel={t("common.close")}
         fields={
           <NameField
             key={name}
-            label={t('connectPage.routes.name')}
-            saveLabel={t('connectPage.routes.actionRename')}
+            label={t("connectPage.routes.name")}
+            saveLabel={t("connectPage.routes.actionRename")}
             value={name}
             placeholder={t(NO_NAME)}
             onSave={(next) =>
               void run(
-                [{ method: 'section.rename', params: { id, name: next } }],
-                t('connectPage.sections.renamed', { name: next }),
-                [{ method: 'section.rename', params: { id, name } }]
+                [{ method: "section.rename", params: { id, name: next } }],
+                t("connectPage.sections.renamed", { name: next }),
+                [{ method: "section.rename", params: { id, name } }],
               )
             }
           />
         }
-        groups={[{ id: 'settings', title: t('connectPage.sections.settings'), rows }]}
+        groups={[
+          { id: "settings", title: t("connectPage.sections.settings"), rows },
+        ]}
         actions={
           <>
             <Button
               size="sm"
               disabled={referenceActivity === null}
-              onClick={() => setConfirming('setReference')}
+              onClick={() => setConfirming("setReference")}
             >
-              {t('connectPage.sections.useAsReference')}
+              {t("connectPage.sections.useAsReference")}
             </Button>
-            <Button size="sm" onClick={() => setConfirming('resetReference')}>
-              {t('connectPage.sections.resetReference')}
+            <Button size="sm" onClick={() => setConfirming("resetReference")}>
+              {t("connectPage.sections.resetReference")}
             </Button>
             {deletable ? (
-              <Button size="sm" variant="destructive" onClick={() => setConfirming('delete')}>
-                {t('sections.deleteSection')}
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setConfirming("delete")}
+              >
+                {t("sections.deleteSection")}
               </Button>
             ) : null}
           </>
@@ -585,10 +681,10 @@ function SectionManage({
       />
       <ConfirmDialog
         open={dialog !== null}
-        title={dialog?.title ?? ''}
-        description={dialog?.body ?? ''}
-        confirmLabel={dialog?.confirm ?? ''}
-        cancelLabel={t('connectPage.sections.cancel')}
+        title={dialog?.title ?? ""}
+        description={dialog?.body ?? ""}
+        confirmLabel={dialog?.confirm ?? ""}
+        cancelLabel={t("connectPage.sections.cancel")}
         {...(dialog?.variant ? { variant: dialog.variant } : {})}
         onConfirm={() => dialog?.run()}
         onClose={() => setConfirming(null)}
@@ -604,14 +700,16 @@ function Stats({ performance }: { performance: Performance }) {
   if (rows.length === 0) return null;
   return (
     <table className="section-stats">
-      <caption className="visually-hidden">{t('connectPage.sections.stats')}</caption>
+      <caption className="visually-hidden">
+        {t("connectPage.sections.stats")}
+      </caption>
       <thead>
         <tr>
-          <th scope="col">{t('connectPage.sections.direction')}</th>
-          <th scope="col">{t('connectPage.sections.laps')}</th>
-          <th scope="col">{t('connectPage.sections.best')}</th>
-          <th scope="col">{t('connectPage.sections.average')}</th>
-          <th scope="col">{t('connectPage.sections.latest')}</th>
+          <th scope="col">{t("connectPage.sections.direction")}</th>
+          <th scope="col">{t("connectPage.sections.laps")}</th>
+          <th scope="col">{t("connectPage.sections.best")}</th>
+          <th scope="col">{t("connectPage.sections.average")}</th>
+          <th scope="col">{t("connectPage.sections.latest")}</th>
         </tr>
       </thead>
       <tbody>
@@ -622,10 +720,14 @@ function Stats({ performance }: { performance: Performance }) {
             <td data-numeric>
               {row.best === null ? null : elapsed(row.best * 1000)}
               {row.record ? (
-                <Badge tone="record">{t('connectPage.sections.statusRecord')}</Badge>
+                <Badge tone="record">
+                  {t("connectPage.sections.statusRecord")}
+                </Badge>
               ) : null}
             </td>
-            <td data-numeric>{row.avgTime === null ? null : elapsed(row.avgTime * 1000)}</td>
+            <td data-numeric>
+              {row.avgTime === null ? null : elapsed(row.avgTime * 1000)}
+            </td>
             <td>{row.last === null ? null : dateOf(row.last)}</td>
           </tr>
         ))}
@@ -638,14 +740,20 @@ function Stats({ performance }: { performance: Performance }) {
 const CHART_HEIGHT = 240;
 
 const DIRECTION_COLOURS: Record<Direction, string> = {
-  forward: directionColour('forward'),
-  reverse: directionColour('reverse'),
+  forward: directionColour("forward"),
+  reverse: directionColour("reverse"),
 };
 
 /** The direction a view shows: the one the address names when the section has it, else forward. */
-function directionOf(performance: Performance, asked: string | null): [Direction, Direction[]] {
+function directionOf(
+  performance: Performance,
+  asked: string | null,
+): [Direction, Direction[]] {
   const directions = directionsOf(performance);
-  return [directions.find((candidate) => candidate === asked) ?? 'forward', directions];
+  return [
+    directions.find((candidate) => candidate === asked) ?? "forward",
+    directions,
+  ];
 }
 
 function DirectionControl({
@@ -661,7 +769,7 @@ function DirectionControl({
   if (directions.length < 2) return null;
   return (
     <SegmentedControl
-      label={t('connectPage.sections.direction')}
+      label={t("connectPage.sections.direction")}
       value={direction}
       options={directions.map((entry) => ({
         value: entry,
@@ -691,16 +799,20 @@ function OverTime({
   const named = picked === null ? null : points[picked];
   return (
     <div className="section-view">
-      <DirectionControl direction={direction} directions={directions} onChange={choose} />
+      <DirectionControl
+        direction={direction}
+        directions={directions}
+        onChange={choose}
+      />
       <Chart
         kind="scatter"
-        label={t('connectPage.routes.performanceChart')}
-        empty={t('connectPage.routes.noAttempts')}
-        none={t('connectPage.sections.noValue')}
+        label={t("connectPage.routes.performanceChart")}
+        empty={t("connectPage.routes.noAttempts")}
+        none={t("connectPage.sections.noValue")}
         categories={points.map((point) => dateOf(point.date))}
         x={{
           values: points.map((point) => point.date * 1000),
-          kind: 'time',
+          kind: "time",
           locale: i18n.language,
         }}
         series={[
@@ -710,18 +822,25 @@ function OverTime({
             values: points.map((point) => point.speed),
           },
         ]}
-        format={(value) => kmh(value) ?? ''}
-        xTitle={t('connectPage.strength.colDate')}
-        yTitle={t('connectPage.routes.speed')}
-        curveBand={{ points: trendBandOf(trendSpeedOf(performance, direction)) }}
+        format={(value) => kmh(value) ?? ""}
+        unit={speedAxisUnit()}
+        xTitle={t("connectPage.strength.colDate")}
+        yTitle={t("connectPage.routes.speed")}
+        curveBand={{
+          points: trendBandOf(trendSpeedOf(performance, direction)),
+        }}
         picked={picked}
         onPick={setPicked}
-        onAt={(at) => onAt(at === null ? null : (points[at]?.activityId ?? null))}
+        onAt={(at) =>
+          onAt(at === null ? null : (points[at]?.activityId ?? null))
+        }
         height={CHART_HEIGHT}
       />
       {named ? (
         <p className="meta" role="status">
-          <a href={`#/activity/${encodeURIComponent(named.activityId)}`}>{named.name}</a>
+          <a href={`#/activity/${encodeURIComponent(named.activityId)}`}>
+            {named.name}
+          </a>
           {` · ${dateOf(named.date)} · ${elapsed(named.seconds * 1000)}`}
         </p>
       ) : null}
@@ -743,19 +862,25 @@ function Spread({
   const bins = binsOf(performance, direction);
   return (
     <div className="section-view">
-      <DirectionControl direction={direction} directions={directions} onChange={choose} />
+      <DirectionControl
+        direction={direction}
+        directions={directions}
+        onChange={choose}
+      />
       {bins.length === 0 ? (
-        <EmptyState title={t('connectPage.routes.noAttempts')} />
+        <EmptyState title={t("connectPage.routes.noAttempts")} />
       ) : (
         <Histogram
           binned={bins}
-          label={t('connectPage.sections.spreadChart')}
-          empty={t('connectPage.routes.noAttempts')}
+          label={t("connectPage.sections.spreadChart")}
+          empty={t("connectPage.routes.noAttempts")}
           format={(seconds) => elapsed(seconds * 1000)}
           count={(n) => String(Math.round(n))}
-          binText={(low, high, n) => `${elapsed(low * 1000)}–${elapsed(high * 1000)}: ${n}`}
-          xTitle={t('connectPage.facts.time')}
-          yTitle={t('connectPage.sections.laps')}
+          binText={(low, high, n) =>
+            `${elapsed(low * 1000)}–${elapsed(high * 1000)}: ${n}`
+          }
+          xTitle={t("connectPage.facts.time")}
+          yTitle={t("connectPage.sections.laps")}
           colour={DIRECTION_COLOURS[direction]}
           height={CHART_HEIGHT}
         />
@@ -782,22 +907,28 @@ function AheadBehind({
   const shown = set?.curves.slice(-CURVE_LAPS) ?? [];
   return (
     <div className="section-view">
-      <DirectionControl direction={direction} directions={directions} onChange={choose} />
+      <DirectionControl
+        direction={direction}
+        directions={directions}
+        onChange={choose}
+      />
       {performance.curvesPending ? (
-        <Skeleton lines={1} label={t('connectPage.sections.curvesPending')} />
+        <Skeleton lines={1} label={t("connectPage.sections.curvesPending")} />
       ) : null}
       {set === null || shown.length === 0 ? (
-        <EmptyState title={t('connectPage.sections.noCurves')} />
+        <EmptyState title={t("connectPage.sections.noCurves")} />
       ) : (
         <Chart
           kind="line"
-          label={t('connectPage.sections.deltaChart')}
-          empty={t('connectPage.sections.noCurves')}
-          none={t('connectPage.sections.noValue')}
-          categories={set.metres.map((metres) => `${distanceValue(metres)} ${distanceUnit()}`)}
+          label={t("connectPage.sections.deltaChart")}
+          empty={t("connectPage.sections.noCurves")}
+          none={t("connectPage.sections.noValue")}
+          categories={set.metres.map(
+            (metres) => `${distanceValue(metres)} ${distanceUnit()}`,
+          )}
           x={{
             values: set.metres,
-            kind: 'number',
+            kind: "number",
             format: (metres) => `${distanceValue(metres)} ${distanceUnit()}`,
           }}
           series={shown.map((curve, at) => ({
@@ -806,8 +937,11 @@ function AheadBehind({
             values: curve.values,
           }))}
           format={signedDuration}
-          xTitle={t('connectPage.sections.alongSection', { unit: distanceUnit() })}
-          yTitle={t('connectPage.sections.behindReference')}
+          unit={{ kind: "duration", signed: true }}
+          xTitle={t("connectPage.sections.alongSection", {
+            unit: distanceUnit(),
+          })}
+          yTitle={t("connectPage.sections.behindReference")}
           height={CHART_HEIGHT}
         />
       )}
@@ -816,11 +950,15 @@ function AheadBehind({
 }
 
 /** The activities of the laps with these ids, each once, in the order the laps were chosen. */
-function rowActivities(rows: readonly LapRow[], ids: readonly string[]): string[] {
+function rowActivities(
+  rows: readonly LapRow[],
+  ids: readonly string[],
+): string[] {
   const found: string[] = [];
   for (const id of ids) {
     const activity = rows.find((row) => row.id === id)?.activityId;
-    if (activity !== undefined && !found.includes(activity)) found.push(activity);
+    if (activity !== undefined && !found.includes(activity))
+      found.push(activity);
   }
   return found;
 }
@@ -832,6 +970,7 @@ function Laps({
   batch,
   phone,
   onHover,
+  route,
   onSelect,
 }: {
   id: string;
@@ -840,15 +979,30 @@ function Laps({
   batch: Batch;
   phone: QueryClient;
   onHover: (activityId: string | null) => void;
+  /** Its `ids` query value holds the selected laps, so a reload or a shared link keeps them. */
+  route: Route;
   /** Told the activities of the selected laps, in selection order, for the map to draw. */
   onSelect: (activities: readonly string[]) => void;
 }) {
   const { t } = useTranslation();
-  const labels = useTableLabels();
-  // The row a right click landed on, which the menu's items act on.
-  const [menuRow, setMenuRow] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-  const rows = useMemo(() => lapRows(performance.lapRecords), [performance.lapRecords]);
+  const labels = useTableLabels("traversals");
+  // The laps chosen in the table, which the address holds up to MAX_COMPARED of; until the table
+  // changes them they are the address's.
+  const [held, setHeld] = useState<{
+    id: string;
+    keys: readonly string[];
+  } | null>(null);
+  const chosen =
+    held?.id === id ? held.keys : readIds(queryValue(route, "ids"));
+  const rows = useMemo(
+    () => lapRows(performance.lapRecords),
+    [performance.lapRecords],
+  );
+  useEffect(() => {
+    if (chosen.length > 0) onSelect(rowActivities(rows, chosen));
+    // Told once, when the page opens with laps already in its address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const together =
     chosen.length >= 2 && chosen.length <= MAX_COMPARED
       ? compareSet(rowActivities(rows, chosen))
@@ -859,174 +1013,212 @@ function Laps({
       writes as Write[],
       message,
       undoOf(writes) as Write[],
-      t('connectPage.sections.undo')
+      t("connectPage.sections.undo"),
     );
   const bulk: BulkAction<LapRow>[] = [
+    compareAction<LapRow>(t, {
+      max: MAX_COMPARED,
+      href: (picked) => {
+        const found = new Map<string, number>();
+        for (const row of picked)
+          if (!found.has(row.activityId)) found.set(row.activityId, row.time);
+        return compareHref([...found.keys()], [...found.values()]);
+      },
+    }),
     {
-      key: 'exclude',
-      label: t('connectPage.sections.excludeLaps'),
+      key: "setReference",
+      label: t("connectPage.sections.useAsReference"),
+      when: (chosen) => chosen.length === 1,
+      run: ([lap]) => {
+        if (!lap) return;
+        void undoOfEdit(phone, id).then((undo) =>
+          batch.run(
+            [setReferenceWrite(id, lap.activityId)],
+            t("connectPage.sections.referenceSet", { name: lap.activityName }),
+            undo,
+            t("connectPage.sections.undo"),
+          ),
+        );
+      },
+    },
+    {
+      key: "resetReference",
+      label: t("connectPage.sections.resetReference"),
+      when: (chosen) => chosen.length === 1,
+      run: () =>
+        void undoOfEdit(phone, id).then((undo) =>
+          batch.run(
+            [resetReferenceWrite(id)],
+            t("connectPage.sections.referenceReset"),
+            undo,
+            t("connectPage.sections.undo"),
+          ),
+        ),
+    },
+    {
+      key: "exclude",
+      label: t("connectPage.sections.excludeLaps"),
       run: (chosen) => {
         const writes = excludeLaps(id, chosen);
-        void send(writes, t('connectPage.sections.lapsExcluded', { count: writes.length }));
+        void send(
+          writes,
+          t("connectPage.sections.lapsExcluded", { count: writes.length }),
+        );
       },
     },
     {
-      key: 'include',
-      label: t('connectPage.sections.includeLaps'),
+      key: "include",
+      label: t("connectPage.sections.includeLaps"),
       run: (chosen) => {
         const writes = includeLaps(id, chosen);
-        void send(writes, t('connectPage.sections.lapsIncluded', { count: writes.length }));
+        void send(
+          writes,
+          t("connectPage.sections.lapsIncluded", { count: writes.length }),
+        );
       },
     },
     {
-      key: 'excludeActivities',
-      label: t('connectPage.sections.excludeActivities'),
+      key: "excludeActivities",
+      label: t("connectPage.sections.excludeActivities"),
       run: (chosen) => {
         const writes = excludeActivities(id, chosen);
-        void send(writes, t('connectPage.sections.activitiesExcluded', { count: writes.length }));
+        void send(
+          writes,
+          t("connectPage.sections.activitiesExcluded", {
+            count: writes.length,
+          }),
+        );
       },
     },
     {
-      key: 'includeActivities',
-      label: t('connectPage.sections.includeActivities'),
+      key: "includeActivities",
+      label: t("connectPage.sections.includeActivities"),
       run: (chosen) => {
         const writes = includeActivities(id, chosen);
-        void send(writes, t('connectPage.sections.activitiesIncluded', { count: writes.length }));
+        void send(
+          writes,
+          t("connectPage.sections.activitiesIncluded", {
+            count: writes.length,
+          }),
+        );
       },
     },
   ];
   const columns: Column<LapRow>[] = [
-    { key: 'date', header: t('connectPage.strength.colDate'), cell: (row) => dateOf(row.date) },
     {
-      key: 'name',
-      header: t('connectPage.routes.sortName'),
+      key: "date",
+      header: t("connectPage.strength.colDate"),
+      cell: (row) => dateOf(row.date),
+    },
+    {
+      key: "name",
+      header: t("connectPage.routes.sortName"),
       clip: true,
       cell: (row) => row.activityName,
     },
     {
-      key: 'direction',
-      header: t('connectPage.sections.direction'),
+      key: "direction",
+      header: t("connectPage.sections.direction"),
       cell: (row) =>
-        t(`connectPage.sections.${row.direction === 'reverse' ? 'reverse' : 'forward'}`),
+        t(
+          `connectPage.sections.${row.direction === "reverse" ? "reverse" : "forward"}`,
+        ),
     },
     {
-      key: 'time',
-      header: t('connectPage.facts.time'),
+      key: "time",
+      header: t("connectPage.facts.time"),
       numeric: true,
       cell: (row) => elapsed(row.time * 1000),
     },
     {
-      key: 'speed',
-      header: t('connectPage.routes.speed'),
+      key: "speed",
+      header: t("connectPage.routes.speed"),
       numeric: true,
       cell: (row) => kmh(row.pace),
     },
     {
-      key: 'power',
-      header: t('connectPage.sections.power'),
+      key: "power",
+      header: t("connectPage.sections.power"),
       numeric: true,
       defaultHidden: true,
-      cell: (row) => (row.avgPower === null ? null : `${Math.round(row.avgPower)} W`),
+      cell: (row) =>
+        row.avgPower === null ? null : `${Math.round(row.avgPower)} W`,
     },
     {
-      key: 'hr',
-      header: t('connectPage.columns.hr'),
+      key: "hr",
+      header: t("connectPage.columns.hr"),
       numeric: true,
       defaultHidden: true,
       cell: (row) => (row.avgHr === null ? null : `${Math.round(row.avgHr)}`),
     },
     {
-      key: 'match',
-      header: t('connectPage.sections.match'),
+      key: "match",
+      header: t("connectPage.sections.match"),
       numeric: true,
       defaultHidden: true,
       cell: (row) => (row.match === null ? null : `${Math.round(row.match)} %`),
     },
     {
-      key: 'status',
-      header: t('connectPage.sections.status'),
+      key: "status",
+      header: t("connectPage.sections.status"),
       cell: (row) => (
         <span className="section-badges">
           {row.excluded || excludedActivities.has(row.activityId) ? (
-            <Badge tone="warning">{t('connectPage.routes.excluded')}</Badge>
+            <Badge tone="warning">{t("connectPage.routes.excluded")}</Badge>
           ) : null}
           {row.isRecord ? (
-            <Badge tone="record">{t('connectPage.sections.statusRecord')}</Badge>
+            <Badge tone="record">
+              {t("connectPage.sections.statusRecord")}
+            </Badge>
           ) : null}
-          {row.outsideBand ? <Badge>{t('connectPage.sections.outsideBand')}</Badge> : null}
+          {row.outsideBand ? (
+            <Badge>{t("connectPage.sections.outsideBand")}</Badge>
+          ) : null}
         </span>
       ),
     },
   ];
-  if (rows.length === 0) return <EmptyState title={t('connectPage.routes.noAttempts')} />;
-  const aimed = rows.find((row) => row.id === menuRow) ?? null;
-  const menu = [
-    {
-      id: 'setReference',
-      label: t('connectPage.sections.useAsReference'),
-      disabled: aimed === null,
-      onSelect: () => {
-        if (!aimed) return;
-        void undoOfEdit(phone, id).then((undo) =>
-          batch.run(
-            [setReferenceWrite(id, aimed.activityId)],
-            t('connectPage.sections.referenceSet', { name: aimed.activityName }),
-            undo,
-            t('connectPage.sections.undo')
-          )
-        );
-      },
-    },
-    {
-      id: 'resetReference',
-      label: t('connectPage.sections.resetReference'),
-      onSelect: () =>
-        void undoOfEdit(phone, id).then((undo) =>
-          batch.run(
-            [resetReferenceWrite(id)],
-            t('connectPage.sections.referenceReset'),
-            undo,
-            t('connectPage.sections.undo')
-          )
-        ),
-    },
-  ];
+  if (rows.length === 0)
+    return <EmptyState title={t("connectPage.routes.noAttempts")} />;
   return (
-    <div
-      onContextMenuCapture={(event) =>
-        setMenuRow(
-          (event.target as HTMLElement).closest?.('[data-row]')?.getAttribute('data-row') ?? null
-        )
-      }
-    >
-      <ContextMenu label={t('connectPage.sections.lapMenu')} items={menu}>
-        <DataTable
-          label={t('connectPage.sections.laps')}
-          tableId="section-laps"
-          labels={labels}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          rowProps={(row) => ({ 'data-excluded': row.excluded || undefined })}
-          href={(row) => `#/activity/${encodeURIComponent(row.activityId)}`}
-          marker={{
-            header: null,
-            cell: (row) => {
-              const colour = together.find((entry) => entry.id === row.activityId)?.colour;
-              return colour ? <span className={`swatch ${colour}`} /> : null;
-            },
-          }}
-          selectable
-          onSelectionChange={(picked) => {
-            const keys = picked.map((row) => row.id);
-            setChosen(keys);
-            onSelect(rowActivities(rows, keys));
-          }}
-          bulkActions={bulk}
-          onRowHover={(row) => onHover(row?.activityId ?? null)}
-        />
-      </ContextMenu>
-    </div>
+    <>
+      <DataTable
+        label={t("connectPage.sections.laps")}
+        tableId="section-laps"
+        labels={labels}
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        rowProps={(row) => ({ "data-excluded": row.excluded || undefined })}
+        href={(row) => `#/activity/${encodeURIComponent(row.activityId)}`}
+        marker={{
+          header: null,
+          label: t("connectPage.table.colour"),
+          cell: (row) => {
+            const colour = together.find(
+              (entry) => entry.id === row.activityId,
+            )?.colour;
+            return colour ? <span className={`swatch ${colour}`} /> : null;
+          },
+        }}
+        selectable
+        selectedKeys={chosen}
+        onSelectionChange={(picked) => {
+          const keys = picked.map((row) => row.id);
+          setHeld({ id, keys });
+          onSelect(rowActivities(rows, keys));
+          go(
+            withQuery(route, {
+              ids: writeSelection(keys.slice(0, MAX_COMPARED)),
+            }),
+          );
+        }}
+        bulkActions={bulk}
+        rowActions={() => []}
+        rowName={(row) => row.activityName}
+        onRowHover={(row) => onHover(row?.activityId ?? null)}
+      />
+    </>
   );
 }
 
@@ -1040,38 +1232,46 @@ function History({
   onToggle: (version: number) => void;
 }) {
   const { t } = useTranslation();
-  const read = useRead('section.history', { id });
+  const read = useRead("section.history", { id });
   return (
     <Reading read={read}>
       {(data) => {
         const rows = historyRowsOf(data);
         return (
           <div className="section-view">
-            <h3 className="panel-title">{t('connectPage.sections.ledger')}</h3>
+            <h3 className="panel-title">{t("connectPage.sections.ledger")}</h3>
             {rows.length === 0 ? (
-              <EmptyState title={t('connectPage.sections.noHistory')} />
+              <EmptyState title={t("connectPage.sections.noHistory")} />
             ) : (
               <ol className="history">
                 {rows.map((row) => (
                   <li key={row.id} data-pinned={row.pinned}>
-                    <time dateTime={row.at}>{row.at.slice(0, 10)}</time>{' '}
-                    <HistoryHeadline event={data.history.find((event) => event.id === row.id)} />
-                    {row.activities.length ? ` · ${row.activities.join(', ')}` : ''}
+                    <time dateTime={row.at}>{row.at.slice(0, 10)}</time>{" "}
+                    <HistoryHeadline
+                      event={data.history.find((event) => event.id === row.id)}
+                    />
+                    {row.activities.length
+                      ? ` · ${row.activities.join(", ")}`
+                      : ""}
                   </li>
                 ))}
               </ol>
             )}
-            <h3 className="panel-title">{t('connectPage.sections.geometryVersions')}</h3>
+            <h3 className="panel-title">
+              {t("connectPage.sections.geometryVersions")}
+            </h3>
             <ul className="history">
               {data.geometryVersions.map((version) => (
                 <li key={version.version} data-pinned={version.pinned}>
-                  {t('connectPage.routes.version', { n: version.version })} ·{' '}
+                  {t("connectPage.routes.version", { n: version.version })} ·{" "}
                   {version.createdAt.slice(0, 10)}
-                  {version.pinned ? ` · ${t('connectPage.routes.pinned')}` : ''}{' '}
+                  {version.pinned
+                    ? ` · ${t("connectPage.routes.pinned")}`
+                    : ""}{" "}
                   <Button size="sm" onClick={() => onToggle(version.version)}>
                     {shown.includes(version.version)
-                      ? t('connectPage.sections.hideFromMap')
-                      : t('connectPage.sections.showOnMap')}
+                      ? t("connectPage.sections.hideFromMap")
+                      : t("connectPage.sections.showOnMap")}
                   </Button>
                 </li>
               ))}
@@ -1086,7 +1286,7 @@ function History({
 function HistoryHeadline({
   event,
 }: {
-  event: Methods['section.history']['result']['history'][number] | undefined;
+  event: Methods["section.history"]["result"]["history"][number] | undefined;
 }) {
   const { t } = useTranslation();
   if (!event) return null;
@@ -1101,9 +1301,9 @@ function HistoryHeadline({
       anchoredInPlace: details?.moved === false,
       rideCount: details?.around.length ?? 0,
     } as never,
-    metricUnits()
+    metricUnits(),
   );
-  return <>{copy.headline ?? t('connectPage.sections.changed')}</>;
+  return <>{copy.headline ?? t("connectPage.sections.changed")}</>;
 }
 
 function MergeCandidates({
@@ -1131,43 +1331,44 @@ function MergeCandidates({
   const toast = useToast();
   const [pending, setPending] = useState<{
     candidate: Candidate;
-    dropped: Methods['section.mergePreview']['result']['dropped'];
+    dropped: Methods["section.mergePreview"]["result"]["dropped"];
     laps: number;
   } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   useEffect(() => {
     onLit(selected);
   }, [selected, onLit]);
-  if (candidates.length === 0) return <EmptyState title={t('connectPage.sections.noCandidates')} />;
+  if (candidates.length === 0)
+    return <EmptyState title={t("connectPage.sections.noCandidates")} />;
   const columns: Column<Candidate>[] = [
     {
-      key: 'name',
-      header: t('connectPage.routes.sortName'),
+      key: "name",
+      header: t("connectPage.routes.sortName"),
       clip: true,
       cell: (row) => row.name ?? t(NO_NAME),
     },
     {
-      key: 'overlap',
-      header: t('connectPage.sections.overlap'),
+      key: "overlap",
+      header: t("connectPage.sections.overlap"),
       numeric: true,
       cell: (row) => `${Math.round(row.overlapPct)} %`,
     },
     {
-      key: 'distance',
-      header: t('connectPage.routes.sortDistance'),
+      key: "distance",
+      header: t("connectPage.routes.sortDistance"),
       numeric: true,
       cell: (row) => km(row.distanceMeters),
     },
     {
-      key: 'passes',
-      header: t('connectPage.routes.passes'),
+      key: "passes",
+      header: t("connectPage.routes.traversals"),
       numeric: true,
       cell: (row) => String(row.visitCount),
     },
     {
-      key: 'merge',
+      key: "merge",
       header: null,
-      label: t('connectPage.sections.merge'),
+      label: t("connectPage.sections.merge"),
       cell: (row) => (
         <Button
           size="sm"
@@ -1184,25 +1385,21 @@ function MergeCandidates({
                 setRefusal(
                   error instanceof Error
                     ? refusalText(error, t)
-                    : t('connectPage.routes.editFailed')
-                )
+                    : t("connectPage.routes.editFailed"),
+                ),
             );
           }}
         >
-          {t('connectPage.sections.merge')}
+          {t("connectPage.sections.merge")}
         </Button>
       ),
     },
   ];
   return (
     <div className="section-view">
-      {refusal ? (
-        <p className="notice" role="alert">
-          {refusal}
-        </p>
-      ) : null}
+      {refusal ? <Alert tone="error">{refusal}</Alert> : null}
       <DataTable
-        label={t('connectPage.sections.mergeCandidatesLabel')}
+        label={t("connectPage.sections.mergeCandidatesLabel")}
         tableId="section-candidates"
         labels={labels}
         columns={columns}
@@ -1224,22 +1421,24 @@ function MergeCandidates({
           void mergeWithUndo(phone, id, candidate.sectionId).then(
             ({ outcome, undo }) => {
               toast(
-                t('connectPage.sections.mergeDone', {
+                t("connectPage.sections.mergeDone", {
                   name: candidate.name ?? t(NO_NAME),
                 }),
                 {
-                  label: t('connectPage.sections.undo'),
+                  label: t("connectPage.sections.undo"),
                   run: () => {
                     void undo().catch(() => undefined);
                   },
-                }
+                },
               );
-              go({ screen: 'section', id: outcome.sectionId, query: [] });
+              go({ screen: "section", id: outcome.sectionId, query: [] });
             },
             (error: unknown) =>
               setRefusal(
-                error instanceof Error ? refusalText(error, t) : t('connectPage.routes.editFailed')
-              )
+                error instanceof Error
+                  ? refusalText(error, t)
+                  : t("connectPage.routes.editFailed"),
+              ),
           );
         }}
       />
@@ -1248,20 +1447,31 @@ function MergeCandidates({
 }
 
 /** A section no longer in the list: when and how it left, and the way back when the engine keeps one. */
-function Retired({ detail, id, batch }: { detail: Detail; id: string; batch: Batch }) {
+function Retired({
+  detail,
+  id,
+  batch,
+}: {
+  detail: Detail;
+  id: string;
+  batch: Batch;
+}) {
   const { t } = useTranslation();
   const retirement = detail.retirement;
-  if (!retirement) return <EmptyState title={t('connectPage.routes.sectionFailed')} />;
+  if (!retirement)
+    return <EmptyState title={t("connectPage.routes.sectionFailed")} />;
   return (
     <Card>
-      <h2 className="panel-title">{t('connectPage.sections.retiredHeading')}</h2>
+      <h2 className="panel-title">
+        {t("connectPage.sections.retiredHeading")}
+      </h2>
       <p>
-        {t('connectPage.sections.retiredBody', {
+        {t("connectPage.sections.retiredBody", {
           date: retirement.at.slice(0, 10),
         })}
         {retirement.into ? (
           <>
-            {' '}
+            {" "}
             <a href={`#/section/${encodeURIComponent(retirement.into)}`}>
               {retirement.intoName ?? t(NO_NAME)}
             </a>
@@ -1271,14 +1481,14 @@ function Retired({ detail, id, batch }: { detail: Detail; id: string; batch: Bat
       <Button
         onClick={() =>
           void batch.run(
-            [{ method: 'section.restore', params: { id } }],
-            t('connectPage.sections.restoredShort'),
+            [{ method: "section.restore", params: { id } }],
+            t("connectPage.sections.restoredShort"),
             [],
-            ''
+            "",
           )
         }
       >
-        {t('connectPage.sections.restore')}
+        {t("connectPage.sections.restore")}
       </Button>
     </Card>
   );

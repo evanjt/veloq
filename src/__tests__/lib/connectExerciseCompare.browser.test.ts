@@ -79,11 +79,11 @@ describeWithChromium('the exercises compare view on the demo phone', () => {
         `document.querySelector('#strength-exercises tbody tr[data-row="${SQUAT}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`
       );
       await connect.until(
-        `[...document.querySelectorAll('[data-kit=table-bulk] button')].some((b) => b.textContent === 'Compare')`,
+        `[...document.querySelectorAll('[data-kit=table-bulk] a')].some((b) => b.textContent === 'Compare')`,
         TIMEOUT_MS
       );
       await connect.evaluate(
-        `[...document.querySelectorAll('[data-kit=table-bulk] button')].find((b) => b.textContent === 'Compare').click()`
+        `[...document.querySelectorAll('[data-kit=table-bulk] a')].find((b) => b.textContent === 'Compare').click()`
       );
 
       await connect.until(

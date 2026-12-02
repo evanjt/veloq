@@ -59,7 +59,7 @@ export function selectRow(
   return { keys: held, anchor: key };
 }
 
-export type RowAction = 'open' | 'select';
+export type RowAction = 'open' | 'preview' | 'select';
 
 export type RowIntent = 'open' | 'browser' | 'range' | 'single' | 'toggle' | 'ignore';
 
@@ -67,7 +67,9 @@ export type RowIntent = 'open' | 'browser' | 'range' | 'single' | 'toggle' | 'ig
  * What a click on a row asks for. A click on a control inside the row is left to the
  * control. In an `open` table a plain click opens the row, a shift-click selects a range,
  * and a ctrl, cmd or middle click is the browser's own (a new tab). In a `select` table the
- * modifiers choose how the selection changes.
+ * modifiers choose how the selection changes. A `preview` table selects like a `select` one,
+ * so a plain click pins the row in the preview pane, and leaves a middle click to the browser;
+ * opening is Enter, a double-click or the name link.
  */
 export function rowIntent(
   event: { button: number; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
@@ -76,6 +78,7 @@ export function rowIntent(
 ): RowIntent {
   if (onControl) return 'ignore';
   if (action === 'select') return clickMode(event);
+  if (action === 'preview') return event.button !== 0 ? 'browser' : clickMode(event);
   if (event.shiftKey) return 'range';
   if (event.ctrlKey || event.metaKey || event.button !== 0) return 'browser';
   return 'open';

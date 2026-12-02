@@ -17,8 +17,9 @@ import {
   thresholdUndo,
   thresholdWrite,
   type Figure,
+  type ThresholdField,
 } from './thresholdSettings';
-import { Button, Skeleton, TextField } from './ui';
+import { Alert, Button, Skeleton, TextField } from './ui';
 import { useRead } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
 
@@ -29,6 +30,15 @@ const SPORT_KEYS: Readonly<Record<string, ParseKeys>> = {
 
 /** The value intervals.icu puts last in a list of power zones for a top zone with no upper edge. */
 const POWER_ZONE_OPEN_TOP_PERCENT = 999;
+
+/** The unit each figure is entered in, shown at the end of its field rather than in its label. */
+const FIGURE_UNITS: Readonly<Partial<Record<ThresholdField, string>>> = {
+  ftp: 'W',
+  thresholdHr: 'bpm',
+  maxHr: 'bpm',
+  restingHr: 'bpm',
+  weightKg: 'kg',
+};
 
 const cellId = (sport: string, field: string) => `threshold-${sport}-${field}`;
 
@@ -89,6 +99,7 @@ export function ThresholdsPane() {
               <th scope="col">{t('connectPage.settings.columns.setting')}</th>
               <th scope="col">{t('connectPage.settings.columns.value')}</th>
               <th scope="col">{t('connectPage.settings.columns.source')}</th>
+              <th scope="col">{t('connectPage.table.rowMenu')}</th>
             </tr>
           </thead>
           <tbody>
@@ -112,6 +123,8 @@ export function ThresholdsPane() {
                         id={id}
                         label={t(label)}
                         hideLabel
+                        width="figure"
+                        unit={FIGURE_UNITS[field]}
                         inputMode="decimal"
                         value={draft}
                         onChange={(next) => setDrafts((current) => ({ ...current, [id]: next }))}
@@ -126,15 +139,17 @@ export function ThresholdsPane() {
                       />
                     </form>
                     {noticeAt === id && (invalid || refusal) ? (
-                      <p id="threshold-notice" className="settings-notice" role="alert">
+                      <Alert tone="error" id="threshold-notice">
                         {invalid ? t(invalid) : refusal}
-                      </p>
+                      </Alert>
                     ) : null}
                   </td>
                   <td className="settings-source">
                     {figure.source
                       ? t(SOURCE_KEYS[figure.source])
                       : t('connectPage.settings.notSet')}
+                  </td>
+                  <td>
                     {figure.source === 'athlete' ? (
                       <Button
                         id={`threshold-clear-${entry.sport}-${field}`}

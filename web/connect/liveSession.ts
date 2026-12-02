@@ -43,6 +43,23 @@ export function typedSet(
   return liveEdit(field === 'reps' ? 'setReps' : 'setWeightEntered', { exercise, set, value });
 }
 
+/** The live session as the top bar names it: the current exercise and the set on view. */
+export type LiveNow = { exercise: string | null; set: number | null; of: number | null };
+
+/** What the phone records now, or null when no session is live. */
+export function liveNow(answer: LiveAnswer | undefined): LiveNow | null {
+  const session = answer?.session ?? null;
+  if (session === null) return null;
+  const current = answer?.focus?.current ?? null;
+  const exercise =
+    session.currentExercise === null ? undefined : session.exercises[session.currentExercise];
+  return {
+    exercise: exercise?.displayName ?? null,
+    set: current ? current.setNumber : null,
+    of: current ? current.setCount : null,
+  };
+}
+
 /** Whole seconds left of the running rest, never below zero; null when none runs. */
 export function restRemaining(focus: LiveAnswer['focus'], nowSeconds: number): number | null {
   if (!focus || focus.phase !== 'rest' || focus.restEndsAt === null) return null;

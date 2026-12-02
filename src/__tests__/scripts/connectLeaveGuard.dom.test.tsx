@@ -10,10 +10,12 @@
 
 import { render } from '@testing-library/react';
 
+import { leavesWorkout } from '../../../web/connect/workoutBuilder';
 import { useLeaveGuard } from '../../../web/connect/useLeaveGuard';
+import { leavesPage } from '../../../web/connect/router';
 
 function Page(props: { changed: boolean }) {
-  useLeaveGuard({ screen: 'workout', id: 'a', query: [] }, props.changed, 'Leave?');
+  useLeaveGuard({ screen: 'workout', id: 'a', query: [] }, props.changed, 'Leave?', leavesWorkout);
   return null;
 }
 
@@ -53,6 +55,32 @@ describe('leaving a workout with changes', () => {
     navigate('#/workouts');
     expect(confirm).not.toHaveBeenCalled();
     expect(location.hash).toBe('#/workouts');
+    confirm.mockRestore();
+  });
+});
+
+function SectionDraft(props: { changed: boolean }) {
+  useLeaveGuard({ screen: 'section', id: 's1', query: [] }, props.changed, 'Discard?', leavesPage);
+  return null;
+}
+
+describe('leaving a section edit with changes', () => {
+  beforeEach(() => history.replaceState(null, '', `${location.pathname}#/section/s1`));
+
+  it('asks before the address moves to another section, and restores it on refusal', () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<SectionDraft changed />);
+    navigate('#/section/s2');
+    expect(confirm).toHaveBeenCalledWith('Discard?');
+    expect(location.hash).toBe('#/section/s1');
+    confirm.mockRestore();
+  });
+
+  it('does not ask while the draft is unchanged', () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<SectionDraft changed={false} />);
+    navigate('#/section/s2');
+    expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
   });
 });

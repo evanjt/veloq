@@ -3,7 +3,7 @@
 // write and reads `detection.settings` again, so the pane shows what the
 // phone holds; a refusal shows the engine's own message.
 
-import { Checkbox, Skeleton, TextField } from './ui';
+import { Alert, Checkbox, Skeleton, TextField } from './ui';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
@@ -124,18 +124,18 @@ export function DetectionPane() {
                 />
               </form>
               {noticeAt === field.key && (notice || refusal) ? (
-                <p id="detection-notice" className="settings-notice" role="alert">
+                <Alert tone="error" id="detection-notice">
                   {notice ? t(notice.key) : refusal}
-                </p>
+                </Alert>
               ) : null}
             </li>
           );
         })}
       </ul>
       {(notice || refusal) && noticeAt === null ? (
-        <p id="detection-notice" className="settings-notice" role="alert">
+        <Alert tone="error" id="detection-notice">
           {notice ? t(notice.key) : refusal}
-        </p>
+        </Alert>
       ) : null}
     </div>
   );

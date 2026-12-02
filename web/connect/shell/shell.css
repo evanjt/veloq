@@ -171,6 +171,41 @@ a {
   font-size: var(--web-type-micro-size);
 }
 
+/* The live session, while the phone records one: a link at the right of the bar, beside the search. */
+#topbar-live {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  height: var(--web-size-control);
+  padding: 0 var(--space-sm);
+  color: var(--colour-action-link);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+  text-decoration: none;
+  border: var(--stroke-1) solid var(--colour-border-strong);
+  border-radius: var(--web-radius-md);
+}
+
+#topbar-live:hover {
+  background: var(--colour-state-hover);
+}
+
+#topbar-live .topbar-live-title {
+  flex: none;
+  font-weight: var(--web-type-title-weight);
+  white-space: nowrap;
+}
+
+#topbar-live .topbar-live-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--colour-text-secondary);
+}
+
 .account {
   position: relative;
 }
@@ -184,6 +219,13 @@ a {
 
 .account #account-menu h2 {
   margin: 0;
+}
+
+.account #account-menu hr {
+  width: 100%;
+  margin: var(--space-xs) 0;
+  border: 0;
+  border-top: var(--stroke-1) solid var(--colour-border);
 }
 
 .account #account-menu .note {
@@ -231,6 +273,11 @@ a {
   font-weight: var(--web-type-title-weight);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* Settings sits apart at the foot of the sidebar, under the content groups. */
+#rail .group-foot {
+  margin-top: auto;
 }
 
 #rail ul {

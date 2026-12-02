@@ -11,6 +11,7 @@
 
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { ContextMenu } from '../../../web/connect/ui';
 import { MapScreen } from '../../../web/connect/map/MapScreen';
 import {
   activityRows,
@@ -203,8 +204,7 @@ jest.mock('../../../web/connect/map/MapPane', () => ({
   },
 }));
 
-const lastPane = () =>
-  mockPane.mock.calls.at(-1)?.[0] as { onPoint: (at: [number, number]) => void };
+const lastPane = () => mockPane.mock.calls.at(-1)?.[0] as { onAsk: (at: [number, number]) => void };
 
 const settle = async () => {
   for (let at = 0; at < 3; at += 1) {
@@ -246,10 +246,12 @@ async function draw(page: Page) {
 
 type Page = Awaited<ReturnType<typeof open>>;
 
-/** A click on the heatmap at `at`, then the page drawn again from the address the click wrote. */
+/** What-is-here asked from the map at `at`, then the page drawn again from the address the click wrote. */
 async function clickPoint(page: Page, at: [number, number]) {
   await act(async () => {
-    lastPane().onPoint(at);
+    lastPane().onAsk(at);
+    const menu = (page.root as ReactTestRenderer).root.findByType(ContextMenu);
+    menu.props.items[0].onSelect();
   });
   return draw(page);
 }

@@ -1,8 +1,8 @@
 /**
  * Scenario: three activities are named in the compare address.
  *
- * Expected behaviour: the page shows three swatches, three overlay paths, three
- * chart lines and a table with three columns; the phone is asked `geo.track`
+ * Expected behaviour: the page shows three swatches, the shared map with three track layers, a
+ * chart figure with labelled axes and three lines and a table with three columns; the phone is asked `geo.track`
  * once per id and `activity.streams` once per id; a second axis choice redraws
  * the lines without asking again; an eleventh id is named as dropped.
  */
@@ -10,8 +10,19 @@
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ComparePage } from '../../../web/connect/pages/ComparePage';
+import * as router from '../../../web/connect/router';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
+
+type MapProps = { compare: readonly { id: string; colour: string }[] };
+let mapProps: MapProps | null = null;
+
+jest.mock('../../../web/connect/map/CompareMap', () => ({
+  CompareMap: (props: MapProps) => {
+    mapProps = props;
+    return null;
+  },
+}));
 
 const doubles = (values: number[]) => {
   const view = new DataView(new ArrayBuffer(values.length * 8));
@@ -107,6 +118,7 @@ const all = (root: ReactTestRenderer, test: (node: ReactTestInstance) => boolean
 describe('the compare page', () => {
   beforeEach(() => {
     phone.calls.length = 0;
+    mapProps = null;
   });
 
   it('draws three swatches, tracks, lines and table columns and asks once per id', async () => {
@@ -114,18 +126,16 @@ describe('the compare page', () => {
     const compared = (type: string) =>
       all(root, (node) => node.type === type && node.props['data-compared'] !== undefined);
     expect(compared('li')).toHaveLength(3);
-    expect(
-      all(
-        root,
-        (node) => node.type === 'path' && String(node.props.className).includes('compare-track')
-      )
-    ).toHaveLength(3);
-    expect(
-      all(
-        root,
-        (node) => node.type === 'path' && String(node.props.className).includes('compare-line')
-      )
-    ).toHaveLength(3);
+    expect(mapProps?.compare.map((entry) => entry.id)).toEqual(['a1', 'a2', 'a3']);
+    expect(all(root, (node) => node.props.id === 'compare-overlay')).toHaveLength(0);
+    const figure = all(root, (node) => node.type === 'figure' && node.props.className === 'chart');
+    expect(figure).toHaveLength(1);
+    const axisText = (kind: string) =>
+      all(root, (node) => node.type === 'g' && node.props.className === `axis ${kind}`).flatMap(
+        (axis) => axis.findAll((node) => node.type === 'text')
+      );
+    expect(axisText('y-axis').length).toBeGreaterThan(1);
+    expect(axisText('x-axis').length).toBeGreaterThan(1);
     expect(
       all(
         root,
@@ -154,6 +164,28 @@ describe('the compare page', () => {
     expect(
       all(root, (node) => node.type === 'li' && node.props['data-compared'] !== undefined)
     ).toHaveLength(10);
+  });
+
+  it('writes the axis to the address and keeps it from there', async () => {
+    const replace = jest.spyOn(router, 'replaceRoute').mockImplementation(() => undefined);
+    const root = await mount('#/compare?ids=a1,a2,a3');
+    const text = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === 'string' ? child : text(child))).join('');
+    const byTime = all(
+      root,
+      (node) =>
+        node.props['aria-pressed'] === false &&
+        typeof node.props.onClick === 'function' &&
+        text(node) === 'connectPage.compare.byTime'
+    )[0]!;
+    await act(async () => byTime.props.onClick());
+    const written = replace.mock.calls[0]?.[0];
+    expect(written && router.queryValue(written, 'axis')).toBe('time');
+    replace.mockRestore();
+
+    const again = await mount(`#/compare?ids=a1,a2,a3&axis=time`);
+    const chart = all(again, (node) => node.props.id === 'compare-chart')[0];
+    expect(chart?.props['data-axis']).toBe('time');
   });
 
   it('asks nothing with fewer than two ids', async () => {

@@ -4,6 +4,7 @@
 import { Skeleton as KitSkeleton } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { ToneMark } from './Alert';
 import { Button } from './Button';
 
 export function EmptyState(props: { title: string; detail?: string; action?: ReactNode }) {
@@ -35,8 +36,7 @@ export function ErrorState(props: {
   return (
     <div data-kit="state" data-tone="error" role="alert">
       <strong>
-        <span aria-hidden="true">✕ </span>
-        {props.title}
+        <ToneMark tone="error" /> {props.title}
       </strong>
       {props.detail ? <p>{props.detail}</p> : null}
       {props.onRetry && props.retryLabel ? (

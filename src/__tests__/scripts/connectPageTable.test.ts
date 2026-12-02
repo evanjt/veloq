@@ -90,7 +90,7 @@ const empty = {
 describe('the hash query', () => {
   vaultIt('round-trips range, sport, sort and selection', () => {
     const state = {
-      range: 'thisYear' as const,
+      range: { kind: 'preset', id: 'thisYear' } as const,
       families: ['ride' as const, 'run' as const],
       sort: { column: 'load' as const, dir: 'desc' as const },
       id: 'i 42',

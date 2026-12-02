@@ -30,7 +30,7 @@ import { SectionMap, type BoundsEditor } from '../../../web/connect/map/SectionM
 import { km } from '../../../web/connect/format';
 import { pointsOf } from '../../../web/connect/preview';
 import { lngLatOf } from '../../../web/connect/sectionBounds';
-import { ContextMenu, ToastProvider } from '../../../web/connect/ui';
+import { DataTable, ToastProvider } from '../../../web/connect/ui';
 import { SectionDetailPage } from '../../../web/connect/pages/SectionDetailPage';
 import { SectionsPage } from '../../../web/connect/pages/SectionsPage';
 import type { Route } from '../../../web/connect/router';
@@ -460,6 +460,65 @@ describe('accepting one section', () => {
   });
 });
 
+describe('the words on the section header', () => {
+  const detailRoute: Route = { screen: 'section', id: 'section-0', query: [] };
+
+  beforeEach(() => addressIs('#/section/section-0'));
+
+  const withOrigin = (isUserDefined: boolean) => {
+    const detail = SCRIPT.results['section.detail'] as { section: object };
+    return demoPhone({
+      'section.detail': { ...detail, section: { ...detail.section, isUserDefined } },
+    });
+  };
+
+  it('counts the section in traversals', async () => {
+    const { phone } = withOrigin(false);
+    const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
+    const text = nodeText(headerOf(root));
+    expect(text).toContain('sections.traversalsCount');
+    expect(text).not.toContain('connectPage.routes.passes');
+    await unmount(root);
+  });
+
+  it('names the header menu for a section, not an activity', async () => {
+    const { phone } = withOrigin(false);
+    const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
+    const labels = headerOf(root)
+      .findAll((node) => node.props['aria-label'] !== undefined)
+      .map((node) => node.props['aria-label']);
+    expect(labels).toContain('connectPage.sections.actions');
+    expect(labels).not.toContain('connectPage.activity.actions');
+    await unmount(root);
+  });
+
+  it('toasts a hide and a permanent delete from different keys', async () => {
+    const hide = withOrigin(false);
+    const hideRoot = await mount(hide.phone.wrap(<SectionDetailPage route={detailRoute} />));
+    await openManage(hideRoot);
+    await flip(hideRoot, 'connectPage.sections.counted', false);
+    const hidden = toasts(hideRoot).map(nodeText).join('');
+    await unmount(hideRoot);
+
+    const gone = withOrigin(true);
+    const goneRoot = await mount(gone.phone.wrap(<SectionDetailPage route={detailRoute} />));
+    await openManage(goneRoot);
+    await act(async () => {
+      button(goneRoot, 'sections.deleteSection').props.onClick({});
+    });
+    await act(async () => {
+      button(goneRoot, 'common.delete').props.onClick({});
+    });
+    await settle();
+    const deleted = toasts(goneRoot).map(nodeText).join('');
+    await unmount(goneRoot);
+
+    expect(hidden).toContain('connectPage.sections.hidden');
+    expect(deleted).toContain('connectPage.sections.deleted');
+    expect(hidden).not.toEqual(deleted);
+  });
+});
+
 describe('removing one section', () => {
   const detailRoute: Route = { screen: 'section', id: 'section-0', query: [] };
 
@@ -628,7 +687,7 @@ describe('the sections list', () => {
     const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 0 };
     const { phone } = demoPhone({ 'routes.screen': screen });
     const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
-    expect(button(root, 'connectPage.sections.acceptAllCount').props.disabled).toBe(true);
+    expect(button(root, 'connectPage.sections.acceptAllCount').props['aria-disabled']).toBe(true);
     await unmount(root);
   });
 });
@@ -844,19 +903,19 @@ describe("editing a section's ends", () => {
   });
 
   it('closes on Escape and on Cancel and sends nothing', async () => {
-    const keys: ((event: { key: string }) => void)[] = [];
+    const keys: ((event: { key: string; preventDefault: () => void }) => void)[] = [];
     const { phone, writes } = demoPhone();
     const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
     (globalThis as { window: { addEventListener: unknown } }).window.addEventListener = (
       type: string,
-      listener: (event: { key: string }) => void
+      listener: (event: { key: string; preventDefault: () => void }) => void
     ) => {
       if (type === 'keydown') keys.push(listener);
     };
     await open(root);
     expect(keys.length).toBeGreaterThan(0);
     await act(async () => {
-      for (const listener of keys) listener({ key: 'Escape' });
+      for (const listener of keys) listener({ key: 'Escape', preventDefault: () => undefined });
     });
     expect(editorOf(root)).toBeNull();
 
@@ -951,29 +1010,27 @@ describe("setting a section's reference from the laps table", () => {
 
   beforeEach(() => addressIs('#/section/section-0'));
 
-  it('sets the reference to the ride of the row the menu was opened on, and undoes it', async () => {
+  const lapsTable = (root: ReactTestRenderer) =>
+    root.root.findAll((node) => node.type === DataTable && node.props.tableId === 'section-laps')[0]
+      .props as {
+      bulkActions: {
+        key: string;
+        when?: (rows: unknown[]) => boolean;
+        run: (rows: unknown[]) => void;
+      }[];
+      rows: { id: string; activityId: string }[];
+    };
+
+  it('sets the reference to the ride of the one lap chosen, and undoes it', async () => {
     const { phone, writes } = demoPhone();
     const root = await mount(phone.wrap(<SectionDetailPage route={lapsAt} />));
-    const row = rows(root)[1];
-    const lap = String(row.props['data-row']);
-    const performance = SCRIPT.byActivity?.['section.performance']?.['section-0'] as {
-      lapRecords: { activityId: string; laps: { id: string }[] }[];
-    };
-    const owner = performance.lapRecords.find((record) =>
-      record.laps.some((entry) => entry.id === lap)
-    );
-
-    const wrapper = root.root.findAll((node) => node.props.onContextMenuCapture !== undefined)[0];
+    const table = lapsTable(root);
+    const lap = table.rows[1];
+    const action = table.bulkActions.find((entry) => entry.key === 'setReference');
+    expect(action?.when?.([lap])).toBe(true);
+    expect(action?.when?.([lap, table.rows[0]])).toBe(false);
     await act(async () => {
-      wrapper.props.onContextMenuCapture({
-        target: { closest: () => ({ getAttribute: () => lap }) },
-      });
-    });
-    const menu = root.root.findByType(ContextMenu).props as {
-      items: { id: string; onSelect: () => void }[];
-    };
-    await act(async () => {
-      menu.items.find((item) => item.id === 'setReference')?.onSelect();
+      action?.run([lap]);
     });
     await settle();
     expect(writes[0]).toEqual([
@@ -981,7 +1038,7 @@ describe("setting a section's reference from the laps table", () => {
       {
         id: 'section-0',
         edit: 'setReference',
-        activityId: owner?.activityId,
+        activityId: lap?.activityId,
         startIndex: null,
         endIndex: null,
         version: null,
@@ -996,15 +1053,13 @@ describe("setting a section's reference from the laps table", () => {
     await unmount(root);
   });
 
-  it('hands the reference back to detection from the same menu', async () => {
+  it('hands the reference back to detection from the same actions', async () => {
     const { phone, writes } = demoPhone();
     const root = await mount(phone.wrap(<SectionDetailPage route={lapsAt} />));
-    const menu = root.root.findByType(ContextMenu).props as {
-      items: { id: string; onSelect: () => void; disabled?: boolean }[];
-    };
-    expect(menu.items.find((item) => item.id === 'setReference')?.disabled).toBe(true);
     await act(async () => {
-      menu.items.find((item) => item.id === 'resetReference')?.onSelect();
+      lapsTable(root)
+        .bulkActions.find((entry) => entry.key === 'resetReference')
+        ?.run([]);
     });
     await settle();
     expect(writes[0]?.[1]).toMatchObject({ edit: 'resetReference', id: 'section-0' });

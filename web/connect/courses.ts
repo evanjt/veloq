@@ -2,6 +2,7 @@
 // for it and saves the answer. The header actions of both pages read this, so each course format is
 // asked the same way wherever it is offered.
 
+import { failedOutcome, type ExportOutcome } from './exportOutcome';
 import { saveBytes, saveText } from './download';
 import { bytesOf } from './link';
 import type { QueryClient } from './query';
@@ -32,7 +33,8 @@ export function courseListed(
 
 /**
  * Asks the phone for the course in this format and saves the file it answers. A course with no
- * file, such as a line too short to be a track after the export privacy trim, saves nothing.
+ * file, such as a line too short to be a track after the export privacy trim, saves nothing and
+ * reports `noFile`; a read that fails is an outcome too, never a throw.
  * A GPX is saved as the text the phone wrote; a FIT is saved as the bytes its base64 text holds.
  */
 export async function exportCourse(
@@ -41,14 +43,21 @@ export async function exportCourse(
   format: CourseFormat,
   id: string,
   sport: string | null
-): Promise<void> {
+): Promise<ExportOutcome> {
   const method = METHODS[kind][format];
   const args = { id, sport };
-  if (format === 'gpx') {
-    const { file } = (await queries.fetch(method, args)) as FfiLinkGpxFile;
-    if (file) saveText(file.filename, MIME.gpx, file.content);
-    return;
+  try {
+    if (format === 'gpx') {
+      const { file } = (await queries.fetch(method, args)) as FfiLinkGpxFile;
+      if (!file) return { outcome: 'noFile' };
+      saveText(file.filename, MIME.gpx, file.content);
+      return { outcome: 'saved', filename: file.filename };
+    }
+    const { file } = (await queries.fetch(method, args)) as FfiLinkFitFile;
+    if (!file) return { outcome: 'noFile' };
+    saveBytes(file.filename, MIME.fit, bytesOf(file.content));
+    return { outcome: 'saved', filename: file.filename };
+  } catch (error) {
+    return failedOutcome(error);
   }
-  const { file } = (await queries.fetch(method, args)) as FfiLinkFitFile;
-  if (file) saveBytes(file.filename, MIME.fit, bytesOf(file.content));
 }

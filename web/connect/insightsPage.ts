@@ -4,7 +4,11 @@
 
 import type { Insight, InsightCategory } from '@/features/insights/types';
 
+import { RANGES } from './fitness';
+import { write } from './router';
 import type { Methods } from './schema';
+
+const SPAN_DAYS: Record<string, number> = { '7d': 7, '1m': 30, '3m': 90, '6m': 180, '1y': 365 };
 
 export type PlannedEvent = Methods['insights.plannedEvents']['result']['events'][number];
 
@@ -63,4 +67,37 @@ export function eventsOn(events: readonly PlannedEvent[], day: string): PlannedE
 export function hasHistory(insight: Insight): boolean {
   const history = insight.supportingData?.history;
   return !!history && 'series' in history && history.series.some((s) => s.points.length > 1);
+}
+
+/** Phone paths that name one thing, and the Connect page that holds it. */
+const TARGET_PAGES = new Set(['section', 'route']);
+
+/**
+ * The Connect address a card's phone target opens, or null for a target with no
+ * page here. A fitness window becomes the narrowest Connect range that covers
+ * it; the phone's chart and day choices have no address on this page.
+ */
+export function insightHref(target: string | undefined): string | null {
+  if (!target) return null;
+  const [path = '', search = ''] = target.split('?', 2);
+  const parts = path.split('/');
+  if (parts[0] !== '') return null;
+  const page = parts[1] ?? '';
+  const params = new URLSearchParams(search);
+  if (TARGET_PAGES.has(page) && parts.length === 3 && parts[2]) {
+    return write({ screen: page, id: decodeURIComponent(parts[2]), query: [] });
+  }
+  if (page === 'insights' && params.get('tab') === 'strength') {
+    return write({ screen: 'strength', id: null, query: [] });
+  }
+  if (page === 'fitness' && parts.length === 2) {
+    const days = SPAN_DAYS[params.get('range') ?? ''];
+    const range = days === undefined ? undefined : RANGES.find((each) => each >= days);
+    return write({
+      screen: 'fitness',
+      id: null,
+      query: range === undefined ? [] : [['range', String(range)]],
+    });
+  }
+  return null;
 }

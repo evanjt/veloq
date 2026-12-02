@@ -171,9 +171,9 @@
           "Run": "Carrera"
         },
         "fields": {
-          "thresholdHr": "Frecuencia cardíaca de umbral (lpm)",
-          "maxHr": "Frecuencia cardíaca máxima (lpm)",
-          "restingHr": "Frecuencia cardíaca en reposo (lpm)"
+          "thresholdHr": "Frecuencia cardíaca de umbral",
+          "maxHr": "Frecuencia cardíaca máxima",
+          "restingHr": "Frecuencia cardíaca en reposo"
         },
         "zones": {
           "title": "Zonas de frecuencia cardíaca de {{sport}}",

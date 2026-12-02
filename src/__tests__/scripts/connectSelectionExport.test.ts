@@ -96,7 +96,7 @@ describe('exporting a selection', () => {
       { id: 'a3', label: 'Evening ride' },
     ]);
     expect(asked.map(([, args]) => args)).toEqual([{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }]);
-    expect(result).toEqual({ saved: 2, skipped: ['Gym'] });
+    expect(result).toEqual(expect.objectContaining({ saved: 2, noFile: ['Gym'], failed: [] }));
     const zip = saved();
     expect(zip.name).toBe('veloq-activities-gpx.zip');
     expect(zip.mime).toBe('application/zip');
@@ -110,12 +110,12 @@ describe('exporting a selection', () => {
     });
     const result = await exportSelection(queries, 'route', 'fit', [{ id: 'r1', label: 'Loop' }]);
     expect(asked).toEqual([['export.routeFit', { id: 'r1', sport: null }]]);
-    expect(result).toEqual({ saved: 1, skipped: [] });
+    expect(result).toEqual(expect.objectContaining({ saved: 1, noFile: [], failed: [] }));
     expect(saved().name).toBe('veloq-routes-fit.zip');
     expect(Array.from(saved().files[0]!.bytes)).toEqual([0x00, 0xff, 0x80]);
   });
 
-  it('skips a section whose request fails and still saves the others', async () => {
+  it('names a section whose request fails as failed, not as without a file, and still saves the others', async () => {
     const { queries } = phoneOf({
       'export.sectionGpx': ({ id }) => {
         if (id === 's2') throw new Error('refused');
@@ -126,7 +126,7 @@ describe('exporting a selection', () => {
       { id: 's1', label: 'Climb' },
       { id: 's2', label: 'Sprint' },
     ]);
-    expect(result).toEqual({ saved: 1, skipped: ['Sprint'] });
+    expect(result).toEqual(expect.objectContaining({ saved: 1, noFile: [], failed: ['Sprint'] }));
     expect(saved().files.map((file) => file.name)).toEqual(['s1.gpx']);
   });
 
@@ -145,7 +145,66 @@ describe('exporting a selection', () => {
   it('saves nothing when no row has a file', async () => {
     const { queries } = phoneOf({ 'export.routeGpx': () => ({ file: null }) });
     const result = await exportSelection(queries, 'route', 'gpx', [{ id: 'r1', label: 'Loop' }]);
-    expect(result).toEqual({ saved: 0, skipped: ['Loop'] });
+    expect(result).toEqual(expect.objectContaining({ saved: 0, noFile: ['Loop'], failed: [] }));
+    expect(saveBytes).not.toHaveBeenCalled();
+  });
+});
+
+describe('progress and cancel', () => {
+  const rows = [
+    { id: 'r1', label: 'One' },
+    { id: 'r2', label: 'Two' },
+    { id: 'r3', label: 'Three' },
+  ];
+
+  it('separates a row with no file from a failed read and reports each settled row', async () => {
+    const { queries } = phoneOf({
+      'export.routeGpx': ({ id }) => {
+        if (id === 'r3') throw new Error('link dropped');
+        return id === 'r2' ? { file: null } : { file: { filename: 'one.gpx', content: '<gpx/>' } };
+      },
+    });
+    const onProgress = jest.fn();
+    const result = await exportSelection(queries, 'route', 'gpx', rows, { onProgress });
+    expect(result).toEqual({
+      saved: 1,
+      noFile: ['Two'],
+      failed: ['Three'],
+      failedRows: [rows[2]],
+      cancelled: false,
+    });
+    expect(onProgress.mock.calls).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
+  it('stops after an abort, asks for no more rows and saves nothing', async () => {
+    const { queries, asked } = phoneOf({
+      'export.routeGpx': () => ({ file: { filename: 'f.gpx', content: '<gpx/>' } }),
+    });
+    const controller = new AbortController();
+    const result = await exportSelection(queries, 'route', 'gpx', rows, {
+      signal: controller.signal,
+      onProgress: () => controller.abort(),
+    });
+    expect(asked).toHaveLength(1);
+    expect(result.cancelled).toBe(true);
+    expect(result.saved).toBe(0);
+    expect(saveBytes).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing when aborted after the last row', async () => {
+    const { queries } = phoneOf({
+      'export.routeGpx': () => ({ file: { filename: 'f.gpx', content: '<gpx/>' } }),
+    });
+    const controller = new AbortController();
+    const result = await exportSelection(queries, 'route', 'gpx', [rows[0]!], {
+      signal: controller.signal,
+      onProgress: () => controller.abort(),
+    });
+    expect(result.cancelled).toBe(true);
     expect(saveBytes).not.toHaveBeenCalled();
   });
 });

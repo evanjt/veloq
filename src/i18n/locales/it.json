@@ -1415,7 +1415,6 @@
     "emptyNoGpsHint": "Le sessioni indoor, sui rulli e in piscina non hanno un percorso da disegnare.",
     "loadingHeatmap": "Caricamento della mappa di calore…",
     "panelFold": "Comprimi il pannello",
-    "panelBack": "Torna all'elenco",
     "timelineFrom": "Da",
     "timelineTo": "A"
   },
@@ -1492,7 +1491,8 @@
     "underPointCount_other": "{{count}} sotto il tocco",
     "underPointFilterAll": "Tutte",
     "underPointOpenRoute": "Apri il percorso {{name}}",
-    "underPointOpenSection": "Apri la sezione {{name}}"
+    "underPointOpenSection": "Apri la sezione {{name}}",
+    "whatIsHere": "Sotto questo punto"
   },
   "metrics": {
     "activityCount": "Attività",
@@ -3670,7 +3670,7 @@
     "nav": {
       "training": "Allenamento",
       "analysis": "Analisi",
-      "library": "Libreria",
+      "strength": "Forza",
       "collapse": "Comprimi la barra laterale",
       "expand": "Espandi la barra laterale",
       "breadcrumb": "Percorso di navigazione",
@@ -3682,6 +3682,13 @@
     "laterScreen": "Questa schermata non è ancora disponibile nel browser. Aprila sul telefono.",
     "footer": "I tuoi dati passano direttamente dal telefono a questa pagina e vengono conservati solo finché resta aperta.",
     "unlink": "Scollega questo browser",
+    "unlinkConfirm": {
+      "title": "Scollegare questo browser da {{phone}}?",
+      "untitled": "Scollegare questo browser?",
+      "body": "Questa pagina avrà bisogno di una nuova scansione da Veloq sul telefono per ricollegarsi. Non viene eliminato nulla sul telefono.",
+      "confirm": "Scollega",
+      "cancel": "Annulla"
+    },
     "link": {
       "retry": "Riprova"
     },
@@ -3707,7 +3714,7 @@
     "keys": {
       "heading": "Scorciatoie da tastiera",
       "search": "Apri la ricerca",
-      "close": "Chiudi l'attività",
+      "close": "Chiudi l'anteprima",
       "list": "Questo elenco",
       "control": "Ctrl",
       "shell": "Ovunque",
@@ -3746,7 +3753,7 @@
       "run": "Corsa",
       "winter": "Sport invernali",
       "water": "Sport acquatici",
-      "foot": "A piedi",
+      "foot": "Camminata e escursionismo",
       "strength": "Forza",
       "other": "Altro"
     },
@@ -3784,7 +3791,7 @@
       "reverse": "inverso",
       "record": "Primato",
       "unnamed": "Senza nome",
-      "attempts": "Tentativi",
+      "activities": "Attività",
       "bestTime": "Miglior tempo",
       "bestTimeReverse": "Miglior tempo, inverso",
       "trend": "Tendenza",
@@ -3848,7 +3855,8 @@
         "zones": "Zone",
         "route": "Percorso",
         "exercises": "Esercizi",
-        "lengths": "Vasche"
+        "lengths": "Vasche",
+        "figures": "Tutti i valori"
       },
       "rank": "Posizione",
       "record": "Record",
@@ -4194,11 +4202,11 @@
           "Run": "Corsa"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "Frequenza cardiaca di soglia (bpm)",
-          "maxHr": "Frequenza cardiaca massima (bpm)",
-          "restingHr": "Frequenza cardiaca a riposo (bpm)",
-          "weightKg": "Peso (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "Frequenza cardiaca di soglia",
+          "maxHr": "Frequenza cardiaca massima",
+          "restingHr": "Frequenza cardiaca a riposo",
+          "weightKg": "Peso"
         },
         "source": {
           "athlete": "Inserito qui",
@@ -4223,6 +4231,8 @@
     "compare": {
       "heading_one": "Confronto di {{count}} attività",
       "heading_other": "Confronto di {{count}} attività",
+      "needTwoHint": "Seleziona 2 elementi da confrontare",
+      "firstN": "Confronta i primi {{count}}",
       "deltaToBest": "Differenza dal migliore",
       "fact": "Misura",
       "title": "Confronta",
@@ -4264,7 +4274,15 @@
       "selectAll": "Seleziona tutto",
       "columns": "Colonne",
       "resizeColumn": "Ridimensiona {{column}}",
-      "rowMenu": "Azioni della riga"
+      "selectRow": "Seleziona {{name}}",
+      "detail": "Dettaglio",
+      "preview": "Anteprima del percorso",
+      "colour": "Colore",
+      "rowMenu": "Azioni della riga",
+      "rowOpen": "Apri",
+      "rowCopyLink": "Copia link",
+      "rowMore": "Altre azioni per {{name}}",
+      "saveCsv": "Salva come CSV"
     },
     "selectionExport": {
       "saved_one": "File salvati in uno zip: {{count}}.",
@@ -4302,7 +4320,7 @@
       "sectionFailed": "Il telefono non ha risposto per questo tratto.",
       "reading": "Lettura",
       "excluded": "Escluse",
-      "passes": "Passaggi",
+      "traversals": "Passaggi",
       "type": "Tipo",
       "bestTime": "Miglior tempo",
       "shown_one": "{{count}} mostrato",
@@ -4323,7 +4341,7 @@
       "attempts": "Tentativi",
       "attemptsTable": "Tentativi",
       "axisDate": "Data",
-      "axisDelta": "Secondi di ritardo (+) o di vantaggio (−) sul riferimento",
+      "axisDelta": "Tempo di ritardo (+) o di vantaggio (−) sul riferimento",
       "axisDistance": "Distanza lungo il percorso",
       "axisTime": "Tempo impiegato",
       "deltaChart": "Vantaggio o ritardo sul riferimento lungo il percorso",
@@ -4354,8 +4372,8 @@
       "viewTime": "Nel tempo",
       "views": "Viste delle prestazioni",
       "axisBin": "Tempo impiegato, dall'inizio di ciascun intervallo",
-      "attemptsMenu": "Azioni del tentativo",
-      "compareLast": "Confronta con gli ultimi tre tentativi su questo percorso"
+      "compareLast": "Confronta con gli ultimi tre tentativi su questo percorso",
+      "actions": "Azioni del percorso"
     },
     "columns": {
       "date": "Data",
@@ -4368,6 +4386,22 @@
       "hr": "FC",
       "power": "Potenza"
     },
+    "period": {
+      "label": "Periodo",
+      "custom": "Intervallo personalizzato",
+      "apply": "Applica",
+      "cancel": "Annulla",
+      "last7Days": "Ultimi 7 giorni",
+      "last30Days": "Ultimi 30 giorni",
+      "last42Days": "Ultimi 42 giorni",
+      "last90Days": "Ultimi 90 giorni",
+      "last6Months": "Ultimi 6 mesi",
+      "last12Months": "Ultimi 12 mesi",
+      "thisYear": "Quest’anno",
+      "lastYear": "Anno scorso",
+      "allTime": "Sempre",
+      "span": "Dal {{from}} al {{to}}"
+    },
     "ranges": {
       "last90Days": "Ultimi 90 giorni",
       "thisYear": "Quest'anno",
@@ -4378,6 +4412,7 @@
       "failed": "Non è stato possibile creare le analisi da ciò che ha inviato il telefono.",
       "empty": "Ancora niente da mostrare.",
       "method": "Metodo",
+      "openSubject": "Apri",
       "planned": "Eventi previsti, prossimi 14 giorni",
       "nothingPlannedAhead": "Nessun evento previsto per i prossimi 14 giorni.",
       "colDay": "Giorno",
@@ -4475,11 +4510,10 @@
       "aheadBehind": "Vantaggio o ritardo",
       "alongSection": "Lungo la sezione ({{unit}})",
       "average": "Media",
-      "behindReference": "Secondi di ritardo sul riferimento",
+      "behindReference": "Tempo di ritardo sul riferimento",
       "best": "Migliore",
       "cancel": "Annulla",
       "changed": "Modificata",
-      "close": "Chiudi",
       "curvesPending": "Il telefono sta ancora calcolando queste curve.",
       "deltaChart": "Secondi di vantaggio o ritardo sul riferimento lungo la sezione, una linea per ogni giro recente",
       "direction": "Direzione",
@@ -4533,7 +4567,6 @@
       "range_90d": "90 giorni",
       "range_1y": "1 anno",
       "range_all": "Tutto",
-      "removed": "Sezione rimossa dall'elenco",
       "renamed": "Rinominata in {{name}}",
       "restore": "Ripristina",
       "restored": "{{name}} ripristinata",
@@ -4580,7 +4613,6 @@
       "boundsStart": "Inizio della sezione",
       "boundsTooShort": "Una sezione mantiene almeno cinque punti.",
       "editBounds": "Modifica i limiti",
-      "lapMenu": "Azioni del giro",
       "referenceReset": "Riferimento restituito al rilevamento",
       "referenceSet": "Riferimento impostato su {{name}}",
       "resetReference": "Restituisci il riferimento al rilevamento",
@@ -4598,12 +4630,20 @@
       "boundsLaps_other": "Giri misurati di nuovo al salvataggio: {{count}}.",
       "mergeLaps_one": "Giri misurati sulla linea mantenuta: {{count}}.",
       "mergeLaps_many": "Giri misurati sulla linea mantenuta: {{count}}.",
-      "mergeLaps_other": "Giri misurati sulla linea mantenuta: {{count}}."
+      "mergeLaps_other": "Giri misurati sulla linea mantenuta: {{count}}.",
+      "actions": "Azioni della sezione",
+      "hidden": "Sezione nascosta",
+      "deleted": "Sezione eliminata per sempre"
     },
     "workouts": {
       "open": "Crea un allenamento",
       "heading": "Allenamenti",
-      "blank": "Allenamento vuoto",
+      "blank": "Nuovo allenamento",
+      "startFrom": "Parti da questa",
+      "addExercise": "Aggiungi",
+      "replaceTitle": "Sostituire questo allenamento?",
+      "replaceUnsaved": "Le modifiche non salvate andranno perse.",
+      "replace": "Sostituisci",
       "saved": "Allenamenti salvati",
       "noneSaved": "Nessun allenamento salvato",
       "failed": "Il telefono non ha risposto",
@@ -4622,6 +4662,7 @@
       "kg": "Peso (kg)",
       "secs": "Durata (s)",
       "removeSet": "Rimuovi serie",
+      "removeSetOf": "Rimuovi la serie {{set}} di {{exercise}}",
       "addSet": "Aggiungi serie",
       "copyFrom": "Copia le serie da",
       "chooseSession": "Scegli una sessione",
@@ -4644,10 +4685,11 @@
       "heading": "Sessione in diretta",
       "failed": "Il telefono non ha risposto",
       "none": "Nessuna sessione di forza in registrazione",
+      "noneDetail": "Una sessione di forza inizia sul telefono e le sue serie compaiono qui man mano che vengono registrate.",
       "now": "Ora",
       "setOf": "Serie {{set}} di {{of}}",
       "tick": "Fatta",
-      "reopen": "Annulla",
+      "doneSet": "{{exercise}}, serie {{set}}, fatta",
       "finished": "Tutte le serie sono completate",
       "rest": "Recupero {{time}}",
       "startRest": "Avvia recupero",
@@ -4659,9 +4701,6 @@
       "set": "Serie",
       "divider": "Ridimensiona la tabella della sessione",
       "weight": "Peso ({{unit}})"
-    },
-    "toast": {
-      "dismiss": "Chiudi"
     }
   },
   "exerciseLabels": {

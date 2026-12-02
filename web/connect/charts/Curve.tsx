@@ -20,7 +20,9 @@ import {
   drawingHeight,
   nearestIndex,
   plotBox,
+  tickWriter,
   valueAxis,
+  type AxisUnit,
   yOf,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
@@ -35,6 +37,8 @@ export type CurveProps = {
   xTicks: readonly number[];
   xFormat: (value: number) => string;
   yFormat: (value: number) => string;
+  /** The unit the y axis ticks in; unset, ticks fall on round stored values. */
+  yUnit?: AxisUnit;
   xTitle: string;
   yTitle: string;
   colour: string;
@@ -68,9 +72,10 @@ export function Curve(props: CurveProps) {
   const samples = withIn(domain);
   const low = samples[0]?.x ?? 1;
   const high = samples[samples.length - 1]?.x ?? 1;
-  const axis = valueAxis(samples.map((s) => s.y), false);
+  const axis = valueAxis(samples.map((s) => s.y), false, 4, props.yUnit);
+  const yTick = tickWriter(props.yUnit, axis.ticks, props.yFormat);
   const margins = chartMargins({
-    yLabels: axis.ticks.map(props.yFormat),
+    yLabels: axis.ticks.map(yTick),
     measure,
     xTitle: true,
     yTitle: true,
@@ -128,7 +133,7 @@ export function Curve(props: CurveProps) {
         }}
         onDoubleClick={() => setZoom(null)}
       >
-        <ValueGrid axis={axis} box={box} format={props.yFormat} title={props.yTitle} width={width} measure={measure} />
+        <ValueGrid axis={axis} box={box} format={yTick} title={props.yTitle} width={width} measure={measure} />
         <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
         <path className="mark-line" d={d} fill="none" stroke={props.colour} />
         {sample && marker ? (

@@ -11,7 +11,9 @@ appId: ${APP_ID}
     when:
       visible: "Open"
     commands:
-      - tapOn: "Open"
+      - tapOn:
+          text: "Open"
+          optional: true
 - extendedWaitUntil:
     visible:
       id: "login-screen"

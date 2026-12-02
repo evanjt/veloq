@@ -14,12 +14,15 @@ import { LivePage } from '../../../web/connect/pages/LivePage';
 import {
   clock,
   completeSet,
+  reopenSet,
+  liveNow,
   restRemaining,
   typedSet,
   typedValue,
   type LiveAnswer,
 } from '../../../web/connect/liveSession';
-import { parse, tabOf } from '../../../web/connect/router';
+import { parse, tabOf, write } from '../../../web/connect/router';
+import { Checkbox } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
 
 const set = (done: boolean) => ({
@@ -106,6 +109,19 @@ function phoneHolding(held: { value: LiveAnswer }, refusal?: string) {
 const text = (root: ReactTestRenderer, id: string) =>
   JSON.stringify(root.root.findByProps({ id }).props.children);
 
+const alerts = (root: ReactTestRenderer) =>
+  root.root.findAll((node) => node.type === 'div' && node.props.role === 'alert');
+
+/** The words a rendered node holds, read through its element children. */
+const wordsOf = (node: unknown): string => {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(wordsOf).join('');
+  if (node && typeof node === 'object' && 'props' in node) {
+    return wordsOf((node as { props: { children?: unknown } }).props.children);
+  }
+  return '';
+};
+
 describe('the live session pane', () => {
   it('shows the set to do and the rest left from the engine focus', async () => {
     const held = { value: answer(1, 1_000_090) };
@@ -179,12 +195,25 @@ describe('the live session pane', () => {
       root.root.findByProps({ id: 'live-tick' }).props.onClick();
     });
     await settle();
-    expect(text(root, 'live-refused')).toContain('no strength session is live');
+    expect(alerts(root)).toHaveLength(1);
+    expect(wordsOf(alerts(root)[0].props.children)).toContain('no strength session is live');
     expect(root.root.findByProps({ id: 'live-set' })).toBeTruthy();
     root.unmount();
   });
 
-  it('says so when no session is live', async () => {
+  it('draws the Done action for the current set as the primary action', async () => {
+    const held = { value: answer(0, null) };
+    const phone = phoneHolding(held);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<LivePage />));
+    });
+    await settle();
+    expect(root.root.findByProps({ id: 'live-tick' }).props.variant).toBe('primary');
+    root.unmount();
+  });
+
+  it('says so when no session is live, and points to the workouts page', async () => {
     const held = { value: { session: null, focus: null } as LiveAnswer };
     const phone = phoneHolding(held);
     let root!: ReactTestRenderer;
@@ -193,6 +222,15 @@ describe('the live session pane', () => {
     });
     await settle();
     expect(root.root.findAllByProps({ id: 'live-current' })).toHaveLength(0);
+    const empty = root.root.findAll(
+      (node) => node.type === 'div' && node.props['data-kit'] === 'state'
+    );
+    expect(empty).toHaveLength(1);
+    expect(wordsOf(empty[0].props.children)).toContain('connectPage.live.noneDetail');
+    const links = root.root.findAll((node) => node.type === 'a');
+    expect(links.map((link) => link.props.href)).toEqual([
+      write({ screen: 'workouts', id: null, query: [] }),
+    ]);
     root.unmount();
   });
 });
@@ -227,6 +265,8 @@ describe('the live session table', () => {
             focused.push(String((element.props as Record<string, unknown>)['aria-label'])),
           select: () => undefined,
           blur: () => undefined,
+          removeAttribute: () => undefined,
+          setAttribute: () => undefined,
         }),
       });
     });
@@ -309,6 +349,52 @@ describe('the live session table', () => {
     expect(text(root, 'live-exercise')).toContain('Row');
     root.unmount();
   });
+
+  it('holds a checkbox per set, checked where the set is done, and no button in the rows', async () => {
+    const { root } = await mount({ value: answer(2, null) });
+    const table = root.root.findAll((node) => node.type === 'table')[0];
+    const boxes = table.findAllByType(Checkbox);
+    expect(boxes.map((box) => box.props.checked)).toEqual([true, true, false]);
+    expect(boxes.every((box) => box.props['aria-label'])).toBe(true);
+    const body = table.findAllByType('tbody')[0];
+    expect(body.findAll((node) => node.type === 'button')).toHaveLength(0);
+    root.unmount();
+  });
+
+  it('marks the set, reps and weight columns numeric so their figures line up right', async () => {
+    const { root } = await mount({ value: answer(2, null) });
+    const numeric = root.root.findAll(
+      (node) => node.type === 'td' && node.props['data-numeric'] === true
+    );
+    expect(numeric).toHaveLength(3 * 3);
+    root.unmount();
+  });
+
+  it('completes an open set when its checkbox is ticked', async () => {
+    const { root, phone } = await mount({ value: answer(2, null) });
+    const boxes = root.root.findAllByType(Checkbox);
+    await act(async () => {
+      boxes[2].props.onChange(true);
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toEqual([
+      { method: 'strength.liveEdit', params: { edit: completeSet(0, 2) } },
+    ]);
+    root.unmount();
+  });
+
+  it('reopens a done set when its checkbox is cleared', async () => {
+    const { root, phone } = await mount({ value: answer(2, null) });
+    const boxes = root.root.findAllByType(Checkbox);
+    await act(async () => {
+      boxes[0].props.onChange(false);
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toEqual([
+      { method: 'strength.liveEdit', params: { edit: reopenSet(0, 0) } },
+    ]);
+    root.unmount();
+  });
 });
 
 describe('the live helpers', () => {
@@ -338,5 +424,22 @@ describe('the live helpers', () => {
   it('names the address under the insights tab', () => {
     expect(parse('#/live').screen).toBe('live');
     expect(tabOf(parse('#/live'))).toBe('insights');
+  });
+});
+
+describe('the live session named in the top bar', () => {
+  it('names the exercise and the set the focus shows', () => {
+    expect(liveNow(answer(1, null))).toEqual({ exercise: 'Bench press', set: 2, of: 3 });
+  });
+
+  it('names no exercise when the session has none on view', () => {
+    const base = answer(1, null);
+    const between = { ...base, session: { ...base.session!, currentExercise: null } } as LiveAnswer;
+    expect(liveNow(between)).toMatchObject({ exercise: null });
+  });
+
+  it('names nothing when the engine answers no session', () => {
+    expect(liveNow({ session: null, focus: null } as LiveAnswer)).toBeNull();
+    expect(liveNow(undefined)).toBeNull();
   });
 });

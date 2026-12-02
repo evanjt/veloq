@@ -4,7 +4,9 @@
 // here orders or counts what the engine did.
 
 import type { ParseKeys } from 'i18next';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
 
 import { clock, km } from '../format';
@@ -42,7 +44,8 @@ import { useSelectionExport } from '../useSelectionExport';
 import { useWholeScreen } from '../useWholeScreen';
 import type { ReadError } from '../query';
 import type { Methods } from '../schema';
-import { ListSelection } from './ListSelection';
+import { Preview } from '../ObjectPreview';
+import { SelectionCard } from '../SelectionCard';
 import { RoutePage } from './RouteDetail';
 import { Refused } from './routePanes';
 
@@ -250,6 +253,7 @@ function ListColumn({
             }}
             marker={{
               header: null,
+              label: t('connectPage.table.preview'),
               cell: (row) => <RowThumb polyline={row.polyline} sports={row.sports} />,
             }}
             columns={columns}
@@ -261,9 +265,12 @@ function ListColumn({
             }}
             onSort={(key) => onChange({ sort: key, selected: null })}
             selectedKey={state.selected}
-            rowAction="open"
+            rowAction="preview"
+            onActiveChange={(row) => onChange({ selected: row.id })}
             selectable
             bulkActions={exports}
+            rowActions={() => []}
+            rowName={(row) => row.name}
             href={(row) =>
               write({
                 screen: sections ? 'section' : 'route',
@@ -311,6 +318,10 @@ function RoutesList({ route }: { route: Route }) {
   };
   const style = useMapStyle();
   const [withSections, setWithSections] = useState(false);
+  useEffect(
+    () => registerShortcuts([{ keys: ['Esc'], label: 'connectPage.keys.close', group: 'page' }]),
+    []
+  );
   if (!page) return null;
   const selected = queryValue(route, 'selected');
   const change = (next: Partial<ListState>) =>
@@ -347,18 +358,21 @@ function RoutesList({ route }: { route: Route }) {
               onHoverRow={setHovered}
               askedTracks={[]}
               selected={[]}
+              focused={selected}
               onOpen={select}
               withOther={withSections}
               onOpenOther={(id) => go({ screen: 'sections', id: null, query: [['selected', id]] })}
               onPickPass={() => undefined}
             />
             {selected ? (
-              <ListSelection
-                kind="route"
-                id={selected}
+              <SelectionCard
+                id="routes-selection"
                 label={t('connectPage.routes.selected')}
+                open={{ screen: 'route', id: selected }}
                 onClose={() => select(null)}
-              />
+              >
+                <Preview kind="route" id={selected} />
+              </SelectionCard>
             ) : null}
             <MapControls
               base={style.base}

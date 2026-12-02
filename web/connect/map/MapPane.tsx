@@ -3,16 +3,16 @@
 // the last one, a base change swaps the style and puts the spec back, and a
 // camera change moves the camera.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from "react";
 
 import type {
   MapLayerSpec,
   MapSourceSpec,
   MapSurfaceSpec,
-} from '@/features/maps/lib/htmlBuilders/mapSurface';
+} from "@/features/maps/lib/htmlBuilders/mapSurface";
 
-import { NOT_CONNECTED } from '../connection';
-import { hitBox, pickFeature, type PickedFeature } from './hit';
+import { NOT_CONNECTED } from "../connection";
+import { hitBox, pickFeature, type PickedFeature } from "./hit";
 import {
   FIT_PADDING_PX,
   MAX_FRAME_ZOOM,
@@ -24,12 +24,17 @@ import {
   shouldRefit,
   type Rect,
   type Size,
-} from './framing';
-import { boxFromCorners, type Box, type Viewport } from './view';
-import type { QueryClient } from '../query';
-import { installProtocol } from './protocol';
-import { highlightChange, reconcile } from './reconcile';
-import { TERRAIN_PITCH, pageAttribution, pageStyle, type PageBase } from './style';
+} from "./framing";
+import { boxFromCorners, type Box, type Viewport } from "./view";
+import type { QueryClient } from "../query";
+import { installProtocol } from "./protocol";
+import { highlightChange, reconcile } from "./reconcile";
+import {
+  TERRAIN_PITCH,
+  pageAttribution,
+  pageStyle,
+  type PageBase,
+} from "./style";
 
 export interface MapCamera {
   center?: maplibregl.LngLat;
@@ -51,6 +56,8 @@ export interface MapHandle {
 }
 
 export interface MapPaneProps {
+  /** The map's accessible name, translated. The pane is the only region the map draws. */
+  label: string;
   base: PageBase;
   /** Drape the map over the elevation model and tilt it; flat when absent. */
   terrain?: boolean;
@@ -66,12 +73,19 @@ export interface MapPaneProps {
   /** Every pointer move over the map: what is under it and where, as `[lng, lat]`. */
   onMove?: (found: PickedFeature | null, at: [number, number]) => void;
   onClick?: (feature: PickedFeature) => void;
+  /**
+   * A right-click on the map, with the feature under it or null. A feature takes the page's own
+   * menu, so the browser's is held back; anywhere else it is left alone.
+   */
+  onContextMenu?: (feature: PickedFeature | null) => void;
   /** A double click on an interactive feature, which opens its page instead of zooming. */
   onOpen?: (feature: PickedFeature) => void;
   /** Enter pressed while the map has focus. */
   onEnter?: () => void;
   /** A click on the map where no interactive feature lies, as `[lng, lat]`. */
   onPoint?: (at: [number, number]) => void;
+  /** A right click on the map: where it fell as `[lng, lat]`, or null when a feature lies there. */
+  onAsk?: (at: [number, number] | null) => void;
   /** The elements drawn over the map, which a fit keeps clear of. */
   overlays?: () => readonly Element[];
   /** The camera, after every move. */
@@ -91,9 +105,9 @@ export interface MapPaneProps {
 }
 
 function sourceDefinition(spec: MapSourceSpec): object {
-  if (spec.kind === 'raster') {
+  if (spec.kind === "raster") {
     const raster: Record<string, unknown> = {
-      type: 'raster',
+      type: "raster",
       tiles: spec.tiles,
       tileSize: spec.tileSize,
     };
@@ -101,11 +115,17 @@ function sourceDefinition(spec: MapSourceSpec): object {
     if (spec.maxzoom !== undefined) raster.maxzoom = spec.maxzoom;
     return raster;
   }
-  const geo: Record<string, unknown> = { type: 'geojson', data: spec.data, promoteId: 'id' };
+  const geo: Record<string, unknown> = {
+    type: "geojson",
+    data: spec.data,
+    promoteId: "id",
+  };
   if (spec.cluster) {
     geo.cluster = true;
-    if (spec.clusterRadius !== undefined) geo.clusterRadius = spec.clusterRadius;
-    if (spec.clusterMaxZoom !== undefined) geo.clusterMaxZoom = spec.clusterMaxZoom;
+    if (spec.clusterRadius !== undefined)
+      geo.clusterRadius = spec.clusterRadius;
+    if (spec.clusterMaxZoom !== undefined)
+      geo.clusterMaxZoom = spec.clusterMaxZoom;
     if (spec.clusterProperties) geo.clusterProperties = spec.clusterProperties;
   }
   if (spec.lineMetrics) geo.lineMetrics = true;
@@ -119,69 +139,98 @@ function layerDefinition(spec: MapLayerSpec): maplibregl.LayerDefinition {
     type: spec.type,
     source: spec.source,
     paint: spec.paint ?? {},
-    layout: { visibility: spec.visible === false ? 'none' : 'visible', ...spec.layout },
+    layout: {
+      visibility: spec.visible === false ? "none" : "visible",
+      ...spec.layout,
+    },
   };
   if (spec.filter) definition.filter = spec.filter;
   if (spec.minzoom !== undefined) definition.minzoom = spec.minzoom;
   return definition;
 }
 
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown) =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** A key the next spec drops reads as undefined and is cleared: paint with null, layout with undefined. */
-function updateLayer(map: maplibregl.Map, spec: MapLayerSpec, previous: MapLayerSpec) {
+function updateLayer(
+  map: maplibregl.Map,
+  spec: MapLayerSpec,
+  previous: MapLayerSpec,
+) {
   const paint = spec.paint ?? {};
   const oldPaint = previous.paint ?? {};
-  for (const key of new Set([...Object.keys(paint), ...Object.keys(oldPaint)])) {
-    if (!same(paint[key], oldPaint[key])) map.setPaintProperty(spec.id, key, paint[key] ?? null);
+  for (const key of new Set([
+    ...Object.keys(paint),
+    ...Object.keys(oldPaint),
+  ])) {
+    if (!same(paint[key], oldPaint[key]))
+      map.setPaintProperty(spec.id, key, paint[key] ?? null);
   }
   const layout = spec.layout ?? {};
   const oldLayout = previous.layout ?? {};
-  for (const key of new Set([...Object.keys(layout), ...Object.keys(oldLayout)])) {
-    if (!same(layout[key], oldLayout[key])) map.setLayoutProperty(spec.id, key, layout[key]);
+  for (const key of new Set([
+    ...Object.keys(layout),
+    ...Object.keys(oldLayout),
+  ])) {
+    if (!same(layout[key], oldLayout[key]))
+      map.setLayoutProperty(spec.id, key, layout[key]);
   }
   if (spec.visible !== previous.visible) {
-    map.setLayoutProperty(spec.id, 'visibility', spec.visible === false ? 'none' : 'visible');
+    map.setLayoutProperty(
+      spec.id,
+      "visibility",
+      spec.visible === false ? "none" : "visible",
+    );
   }
-  if (!same(spec.filter, previous.filter)) map.setFilter(spec.id, spec.filter ?? null);
-  if (spec.minzoom !== previous.minzoom) map.setLayerZoomRange(spec.id, spec.minzoom ?? 0, 24);
+  if (!same(spec.filter, previous.filter))
+    map.setFilter(spec.id, spec.filter ?? null);
+  if (spec.minzoom !== previous.minzoom)
+    map.setLayerZoomRange(spec.id, spec.minzoom ?? 0, 24);
 }
 
-function apply(map: maplibregl.Map, previous: MapSurfaceSpec | null, next: MapSurfaceSpec) {
+function apply(
+  map: maplibregl.Map,
+  previous: MapSurfaceSpec | null,
+  next: MapSurfaceSpec,
+) {
   for (const step of reconcile(previous, next)) {
     try {
       switch (step.do) {
-        case 'removeLayer':
+        case "removeLayer":
           if (map.getLayer(step.id)) map.removeLayer(step.id);
           break;
-        case 'removeSource':
+        case "removeSource":
           if (map.getSource(step.id)) map.removeSource(step.id);
           break;
-        case 'addSource':
+        case "addSource":
           map.addSource(step.id, sourceDefinition(step.spec));
           break;
-        case 'setData':
+        case "setData":
           map.getSource(step.id)?.setData(step.data);
           break;
-        case 'setTiles':
+        case "setTiles":
           map.getSource(step.id)?.setTiles(step.tiles);
           break;
-        case 'addLayer':
+        case "addLayer":
           map.addLayer(layerDefinition(step.spec), step.before);
           break;
-        case 'updateLayer':
+        case "updateLayer":
           updateLayer(map, step.spec, step.previous);
           break;
       }
     } catch (error) {
-      console.warn(`map: ${step.do} ${'id' in step ? step.id : step.spec.id}: ${String(error)}`);
+      console.warn(
+        `map: ${step.do} ${"id" in step ? step.id : step.spec.id}: ${String(error)}`,
+      );
     }
   }
   for (const image of next.images ?? []) {
     if (map.hasImage(image.id)) continue;
     const picture = new Image();
     picture.onload = () => {
-      if (!map.hasImage(image.id)) map.addImage(image.id, picture, { sdf: !!image.sdf });
+      if (!map.hasImage(image.id))
+        map.addImage(image.id, picture, { sdf: !!image.sdf });
     };
     picture.src = image.uri;
   }
@@ -189,7 +238,7 @@ function apply(map: maplibregl.Map, previous: MapSurfaceSpec | null, next: MapSu
 
 const geojsonSources = (spec: MapSurfaceSpec) =>
   Object.entries(spec.sources)
-    .filter(([, source]) => source.kind === 'geojson')
+    .filter(([, source]) => source.kind === "geojson")
     .map(([id]) => id);
 
 const toBounds = ([west, south, east, north]: maplibregl.Bounds): [
@@ -205,7 +254,11 @@ const toBounds = ([west, south, east, north]: maplibregl.Bounds): [
  * when the button comes up. A drag of under a few pixels is a click and
  * reports nothing. Returns the function that removes the listeners.
  */
-function trackBox(element: HTMLElement, map: maplibregl.Map, report: (box: Box) => void) {
+function trackBox(
+  element: HTMLElement,
+  map: maplibregl.Map,
+  report: (box: Box) => void,
+) {
   const MIN_DRAG_PX = 6;
   let start: { x: number; y: number } | null = null;
   let frame: HTMLDivElement | null = null;
@@ -217,8 +270,8 @@ function trackBox(element: HTMLElement, map: maplibregl.Map, report: (box: Box) 
     frame?.remove();
     frame = null;
     start = null;
-    window.removeEventListener('mousemove', move);
-    window.removeEventListener('mouseup', up);
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
   };
   function move(event: MouseEvent) {
     if (!start || !frame) return;
@@ -242,15 +295,15 @@ function trackBox(element: HTMLElement, map: maplibregl.Map, report: (box: Box) 
     event.preventDefault();
     event.stopPropagation();
     start = local(event);
-    frame = document.createElement('div');
-    frame.className = 'map-box';
+    frame = document.createElement("div");
+    frame.className = "map-box";
     element.appendChild(frame);
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
   };
-  element.addEventListener('mousedown', down, true);
+  element.addEventListener("mousedown", down, true);
   return () => {
-    element.removeEventListener('mousedown', down, true);
+    element.removeEventListener("mousedown", down, true);
     finish();
   };
 }
@@ -263,19 +316,19 @@ function makeGrip(
     move: (id: string, at: maplibregl.LngLat) => void;
     step: (id: string, d: number) => void;
     end: () => void;
-  }
+  },
 ) {
-  const element = document.createElement('button');
-  element.type = 'button';
-  element.className = 'map-handle';
+  const element = document.createElement("button");
+  element.type = "button";
+  element.className = "map-handle";
   element.dataset.handle = handle.id;
-  element.setAttribute('aria-label', handle.label);
+  element.setAttribute("aria-label", handle.label);
   element.title = handle.label;
-  element.addEventListener('keydown', (event) => {
+  element.addEventListener("keydown", (event) => {
     const delta =
-      event.key === 'ArrowLeft' || event.key === 'ArrowDown'
+      event.key === "ArrowLeft" || event.key === "ArrowDown"
         ? -1
-        : event.key === 'ArrowRight' || event.key === 'ArrowUp'
+        : event.key === "ArrowRight" || event.key === "ArrowUp"
           ? 1
           : 0;
     if (delta === 0) return;
@@ -290,8 +343,8 @@ function makeGrip(
     const at = marker.getLngLat();
     report.move(handle.id, [at.lng, at.lat]);
   };
-  marker.on('drag', dragged);
-  marker.on('dragend', () => {
+  marker.on("drag", dragged);
+  marker.on("dragend", () => {
     dragged();
     report.end();
   });
@@ -335,9 +388,13 @@ export function MapPane(props: MapPaneProps) {
     const padding =
       camera.padding ??
       (element
-        ? framePadding(box(element), (latest.current.overlays?.() ?? []).map(box))
+        ? framePadding(
+            box(element),
+            (latest.current.overlays?.() ?? []).map(box),
+          )
         : FIT_PADDING_PX);
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const reduced =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     state.map.fitBounds(toBounds(camera.bounds), {
       padding,
       maxZoom: MAX_FRAME_ZOOM,
@@ -350,8 +407,10 @@ export function MapPane(props: MapPaneProps) {
     if (!state?.ready) return;
     const { light: on, out } = highlightChange(state.lit, ids);
     for (const source of geojsonSources(spec)) {
-      for (const id of out) state.map.removeFeatureState({ source, id }, 'highlighted');
-      for (const id of on) state.map.setFeatureState({ source, id }, { highlighted: true });
+      for (const id of out)
+        state.map.removeFeatureState({ source, id }, "highlighted");
+      for (const id of on)
+        state.map.setFeatureState({ source, id }, { highlighted: true });
     }
     state.lit = ids;
   }
@@ -362,7 +421,7 @@ export function MapPane(props: MapPaneProps) {
     const { camera, base, minZoom } = latest.current;
     const terrain = latest.current.terrain ?? false;
     const release = installProtocol(maplibregl, (method, params) =>
-      latest.current.queries.ask(method, params)
+      latest.current.queries.ask(method, params),
     );
     const options: maplibregl.MapOptions = {
       container: element,
@@ -377,8 +436,9 @@ export function MapPane(props: MapPaneProps) {
     const map = new maplibregl.Map(options);
     // A request in flight when the link drops fails as not connected. The map keeps what it has
     // and asks again once the view moves, so that failure is not logged as an error.
-    map.on('error', (event) => {
-      if (event.error instanceof Error && event.error.message === NOT_CONNECTED) return;
+    map.on("error", (event) => {
+      if (event.error instanceof Error && event.error.message === NOT_CONNECTED)
+        return;
       console.error(event.error);
     });
     const state = {
@@ -400,7 +460,10 @@ export function MapPane(props: MapPaneProps) {
       const layers = interactive().filter((id) => map.getLayer(id));
       if (layers.length === 0) return null;
       try {
-        return pickFeature(map.queryRenderedFeatures(hitBox(point.x, point.y), { layers }), layers);
+        return pickFeature(
+          map.queryRenderedFeatures(hitBox(point.x, point.y), { layers }),
+          layers,
+        );
       } catch {
         return null;
       }
@@ -415,12 +478,12 @@ export function MapPane(props: MapPaneProps) {
       // The first paint is placed rather than eased into from the world view.
       if (latest.current.camera.bounds) fit(false);
     }
-    map.once('load', show);
+    map.once("load", show);
 
     let hovered: string | null = null;
     const move = (event: maplibregl.PointerEvent) => {
       const found = pick(event.point);
-      map.getCanvas().style.cursor = found ? 'pointer' : '';
+      map.getCanvas().style.cursor = found ? "pointer" : "";
       const id = found?.id ?? null;
       latest.current.onMove?.(found, [event.lngLat.lng, event.lngLat.lat]);
       if (id !== hovered) {
@@ -432,6 +495,15 @@ export function MapPane(props: MapPaneProps) {
       const found = pick(event.point);
       if (found) latest.current.onClick?.(found);
       else latest.current.onPoint?.([event.lngLat.lng, event.lngLat.lat]);
+    };
+    const ask = (event: maplibregl.PointerEvent) => {
+      latest.current.onAsk?.(
+        pick(event.point) ? null : [event.lngLat.lng, event.lngLat.lat],
+      );
+    };
+    const menu = (event: maplibregl.PointerEvent) => {
+      const found = pick(event.point);
+      latest.current.onContextMenu?.(found);
     };
     const open = (event: maplibregl.PointerEvent) => {
       const found = pick(event.point);
@@ -454,16 +526,21 @@ export function MapPane(props: MapPaneProps) {
     };
     const reportCamera = () => {
       const center = map.getCenter();
-      latest.current.onCamera?.({ center: [center.lng, center.lat], zoom: map.getZoom() });
+      latest.current.onCamera?.({
+        center: [center.lng, center.lat],
+        zoom: map.getZoom(),
+      });
     };
-    map.on('moveend', reportView);
-    map.on('moveend', reportCamera);
-    map.once('load', reportView);
+    map.on("moveend", reportView);
+    map.on("moveend", reportCamera);
+    map.once("load", reportView);
     const drag = trackBox(element, map, (box) => latest.current.onBox?.(box));
-    map.on('mousemove', move);
-    map.on('click', click);
-    map.on('dblclick', open);
-    map.getCanvas().addEventListener('mouseleave', leave);
+    map.on("mousemove", move);
+    map.on("click", click);
+    map.on("contextmenu", ask);
+    map.on("dblclick", open);
+    map.on("contextmenu", menu);
+    map.getCanvas().addEventListener("mouseleave", leave);
     // The renderer follows every size at once. The request in force is framed again for a size
     // once it has held still, or what was fitted to the old size is cut off in the new one.
     let settle: ReturnType<typeof setTimeout> | undefined;
@@ -471,7 +548,10 @@ export function MapPane(props: MapPaneProps) {
       map.resize();
       clearTimeout(settle);
       settle = setTimeout(() => {
-        const now = { width: element.clientWidth, height: element.clientHeight };
+        const now = {
+          width: element.clientWidth,
+          height: element.clientHeight,
+        };
         if (state.ready && shouldRefit(state.framedSize, now)) fit();
       }, RESIZE_SETTLE_MS);
     });
@@ -498,12 +578,15 @@ export function MapPane(props: MapPaneProps) {
       state.base = base;
       state.terrain = terrain;
       state.ready = false;
-      state.map.once('style.load', () => {
+      state.map.once("style.load", () => {
         state.ready = true;
         state.lit = new Set();
         apply(state.map, null, latest.current.spec);
         state.applied = latest.current.spec;
-        light(latest.current.spec, new Set(latest.current.highlightedIds ?? []));
+        light(
+          latest.current.spec,
+          new Set(latest.current.highlightedIds ?? []),
+        );
         if (tilt) state.map.easeTo({ pitch: terrain ? TERRAIN_PITCH : 0 });
       });
       // A swap to a style with other sources builds a new style that has no projection until it
@@ -542,7 +625,7 @@ export function MapPane(props: MapPaneProps) {
             move: (id, at) => latest.current.onHandleMove?.(id, at),
             step: (id, delta) => latest.current.onHandleStep?.(id, delta),
             end: () => setLetGo((n) => n + 1),
-          })
+          }),
         );
       }
     }
@@ -552,7 +635,7 @@ export function MapPane(props: MapPaneProps) {
       for (const marker of grips.current.values()) marker.remove();
       grips.current.clear();
     },
-    []
+    [],
   );
 
   const cameraKey = JSON.stringify(camera);
@@ -568,7 +651,11 @@ export function MapPane(props: MapPaneProps) {
     const { bounds, center, zoom } = latest.current.camera;
     // A map still loading frames the latest request once it has loaded.
     if (bounds) {
-      if (state.ready && shouldFrame(state.framed, frameToken(latest.current.camera))) fit();
+      if (
+        state.ready &&
+        shouldFrame(state.framed, frameToken(latest.current.camera))
+      )
+        fit();
     } else
       map.jumpTo({
         ...(center && { center }),
@@ -576,7 +663,7 @@ export function MapPane(props: MapPaneProps) {
       });
   }, [cameraKey]);
 
-  const lit = (highlightedIds ?? []).join('\n');
+  const lit = (highlightedIds ?? []).join("\n");
   useEffect(() => {
     light(latest.current.spec, new Set(latest.current.highlightedIds ?? []));
   }, [lit, spec]);
@@ -585,18 +672,26 @@ export function MapPane(props: MapPaneProps) {
     <div
       className="map-pane"
       role="region"
-      aria-label="Map"
+      aria-label={props.label}
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          latest.current.onEscape?.();
+        if (event.key === "Escape") {
+          if (latest.current.onEscape) {
+            event.preventDefault();
+            latest.current.onEscape();
+          }
           return;
         }
-        if (event.key === 'Enter') {
+        if (event.key === "Enter") {
           latest.current.onEnter?.();
           return;
         }
-        if (event.key === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (
+          event.key === "f" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
           event.preventDefault();
           fit();
         }

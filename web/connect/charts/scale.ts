@@ -138,16 +138,82 @@ export function plotBox(width: number, height: number, margins: Margins): Box {
 export type ValueAxis = { low: number; high: number; ticks: number[] };
 
 /**
- * A value axis over every finite value, rounded out to 1, 2 or 5 times a power
- * of ten. `zero` pins the low end at or below zero, which bars and areas need
- * for their length to mean something.
+ * What a value axis is written in. A linear unit multiplies the stored value
+ * by `factor` for display (3.6 turns m/s into km/h), and a duration is seconds.
  */
-export function valueAxis(values: readonly number[], zero: boolean, intervals = 4): ValueAxis {
+export type AxisUnit = { kind: 'linear'; factor: number } | { kind: 'duration'; signed?: boolean };
+
+/** The seconds steps a duration axis may use, whole seconds, minutes or hours. */
+const DURATION_STEPS = [
+  1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200, 86_400,
+];
+
+function durationAxis(low: number, high: number, intervals: number): ValueAxis {
+  const span = Math.max(high - low, 1);
+  const step =
+    DURATION_STEPS.find((candidate) => Math.ceil(span / candidate) <= intervals) ??
+    (DURATION_STEPS[DURATION_STEPS.length - 1] as number);
+  const first = Math.floor(low / step) * step;
+  const last = Math.max(Math.ceil(high / step) * step, first + step);
+  const ticks: number[] = [];
+  for (let t = first; t <= last; t += step) ticks.push(t);
+  return { low: first, high: last, ticks };
+}
+
+/**
+ * A value axis over every finite value, rounded out to round values of the
+ * unit the reader sees: 1, 2 or 5 times a power of ten for a plain or linear
+ * unit, whole seconds, minutes or hours for a duration. `zero` pins the low
+ * end at or below zero, which bars and areas need for their length to mean
+ * something.
+ */
+export function valueAxis(
+  values: readonly number[],
+  zero: boolean,
+  intervals = 4,
+  unit?: AxisUnit
+): ValueAxis {
   const extent = finiteExtent(values);
   const low = extent ? (zero ? Math.min(0, extent.min) : extent.min) : 0;
   const high = extent ? (zero ? Math.max(0, extent.max) : extent.max) : 1;
-  const scale = niceScale([low, high], intervals);
-  return { low: scale.domain[0], high: scale.domain[1], ticks: scale.ticks };
+  if (unit?.kind === 'duration') return durationAxis(low, high, intervals);
+  const factor = unit?.kind === 'linear' && unit.factor > 0 ? unit.factor : 1;
+  const scale = niceScale([low * factor, high * factor], intervals);
+  return {
+    low: scale.domain[0] / factor,
+    high: scale.domain[1] / factor,
+    ticks: scale.ticks.map((tick) => tick / factor),
+  };
+}
+
+/** The writer of an axis' tick labels: one duration form for the whole axis, else the caller's own. */
+export function tickWriter(
+  unit: AxisUnit | undefined,
+  ticks: readonly number[],
+  format: (value: number) => string
+): (value: number) => string {
+  return unit?.kind === 'duration' ? durationAxisFormat(ticks, unit.signed ?? false) : format;
+}
+
+/**
+ * Writes every tick of one duration axis in one form, chosen from the largest:
+ * `h:mm` once any tick reaches an hour, `m:ss` below. A signed axis writes
+ * `+` and `−` on its non-zero ticks.
+ */
+export function durationAxisFormat(
+  ticks: readonly number[],
+  signed = false
+): (seconds: number) => string {
+  const hours = Math.max(0, ...ticks.map((tick) => Math.abs(tick))) >= 3600;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (seconds) => {
+    const whole = Math.round(Math.abs(seconds));
+    const body = hours
+      ? `${Math.floor(whole / 3600)}:${pad(Math.floor((whole % 3600) / 60))}`
+      : `${Math.floor(whole / 60)}:${pad(whole % 60)}`;
+    if (!signed || whole === 0) return body;
+    return `${seconds < 0 ? '−' : '+'}${body}`;
+  };
 }
 
 /** Pixel y of `value` on `axis` inside the plot. */
@@ -344,10 +410,6 @@ export function timeTicks(domain: [number, number], max: number, locale: string)
   const format = new Intl.DateTimeFormat(locale, { ...FORMATS[chosen.step.unit], timeZone: 'UTC' });
   return chosen.ticks.map((value) => ({ value, label: format.format(value) }));
 }
-
-const DURATION_STEPS = [
-  1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200, 86_400,
-];
 
 /** At most `max` ticks over a span of seconds, on a step of whole seconds, minutes or hours. */
 export function durationTicks(domain: [number, number], max: number): number[] {

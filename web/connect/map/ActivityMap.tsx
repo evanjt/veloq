@@ -25,6 +25,8 @@ import {
   type Overlay,
   type TrackColour,
 } from './activityLayers';
+import { useTranslation } from 'react-i18next';
+
 import { MapPane, type MapHandle } from './MapPane';
 import { moved, snapIndex, type Handle } from '../sectionBounds';
 import type { PickedFeature } from './hit';
@@ -54,6 +56,7 @@ export function ActivityMap(props: {
     onRange: (range: { from: number; to: number }) => void;
   } | null;
 }) {
+  const { t } = useTranslation();
   const { id, queries, revision } = props;
   const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
   // What was read, with the ride and revision it was read for: another ride's
@@ -211,6 +214,7 @@ export function ActivityMap(props: {
 
   return (
     <MapPane
+      label={t('connectPage.activity.map')}
       base={base}
       spec={spec}
       camera={bounds}

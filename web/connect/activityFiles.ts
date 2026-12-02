@@ -3,6 +3,7 @@
 // page's header both read this, so each activity format is asked the same way wherever it is offered.
 
 import { fitToSave, gpxToSave, type ActivityFitAnswer, type ActivityGpxAnswer } from './activity';
+import { failedOutcome, type ExportOutcome } from './exportOutcome';
 import { saveBytes, saveText } from './download';
 import type { QueryClient } from './query';
 
@@ -21,21 +22,39 @@ export function activityFormatListed(
   return queries?.lists(METHODS[format]) ?? false;
 }
 
+/** The reason an answer that is not ready saves nothing, in the phone's own words. */
+function notReady(answer: { outcome: string } | null | undefined): ExportOutcome {
+  const outcome = answer?.outcome;
+  return outcome === 'noTrack' || outcome === 'noRows' || outcome === 'trimmedAway'
+    ? { outcome }
+    : { outcome: 'noFile' };
+}
+
 /**
  * Asks the phone for the activity in this format and saves the file it answers. An answer with no
- * file, such as a track the export privacy trim removed or an activity with no samples, saves nothing.
+ * file, such as a track the export privacy trim removed or an activity with no samples, saves
+ * nothing and says why in the outcome; a read that fails is an outcome too, never a throw.
  * A GPX is saved as the text the phone wrote; a FIT is saved as the bytes its base64 text holds.
  */
 export async function exportActivityFile(
   queries: QueryClient,
   format: ActivityFormat,
   id: string
-): Promise<void> {
-  if (format === 'gpx') {
-    const file = gpxToSave((await queries.fetch(METHODS.gpx, { id })) as ActivityGpxAnswer);
-    if (file) saveText(file.filename, MIME.gpx, file.content);
-    return;
+): Promise<ExportOutcome> {
+  try {
+    if (format === 'gpx') {
+      const answer = (await queries.fetch(METHODS.gpx, { id })) as ActivityGpxAnswer;
+      const file = gpxToSave(answer);
+      if (!file) return notReady(answer);
+      saveText(file.filename, MIME.gpx, file.content);
+      return { outcome: 'saved', filename: file.filename };
+    }
+    const answer = (await queries.fetch(METHODS.fit, { id })) as ActivityFitAnswer;
+    const file = fitToSave(answer);
+    if (!file) return notReady(answer);
+    saveBytes(file.filename, MIME.fit, file.bytes);
+    return { outcome: 'saved', filename: file.filename };
+  } catch (error) {
+    return failedOutcome(error);
   }
-  const file = fitToSave((await queries.fetch(METHODS.fit, { id })) as ActivityFitAnswer);
-  if (file) saveBytes(file.filename, MIME.fit, file.bytes);
 }

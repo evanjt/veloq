@@ -16,6 +16,9 @@ import type { DetailData } from '../../../web/connect/activity';
 import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { fakePhone } from '../__shared__/connectPhone';
+import { installHashWindow } from '../__shared__/connectHashWindow';
+
+installHashWindow();
 
 jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
@@ -319,10 +322,9 @@ describe('the activity page comparison with the last attempts on its route', () 
       (node) => node.type === 'th' && String(node.props.className ?? '').includes('compare-line-')
     );
     expect(tableColumns).toHaveLength(4);
-    const lines = all(
-      root,
-      (node) => node.type === 'path' && String(node.props.className).includes('compare-line')
-    );
-    expect(lines).toHaveLength(4);
+    const chart = all(root, (node) => node.props.id === 'compare-chart')[0];
+    expect(
+      chart?.findAll((node) => node.type === 'figure' && node.props.className === 'chart')
+    ).toHaveLength(1);
   });
 });

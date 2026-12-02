@@ -4,12 +4,13 @@
 // thing pointed at reads the same wherever it is pointed at. `compact` is the light card a hover
 // shows: the name and a few figures, with no actions.
 
-import { useState, type KeyboardEvent } from 'react';
+import { createContext, useContext, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Sparkline } from './charts/Sparkline';
 import { activityFormatListed, exportActivityFile } from './activityFiles';
 import { courseListed, exportCourse } from './courses';
+import { useSingleExport } from './useSingleExport';
 import { elapsed, km } from './format';
 import { isoDay } from './map/view';
 import { useSportName } from './names';
@@ -25,13 +26,16 @@ import type {
   FfiLinkSectionStanding,
 } from './schema';
 import { Reading } from './shell/StatePanes';
-import { Badge, Button, TextField } from './ui';
+import { Alert, Badge, Button, TextField } from './ui';
 import { useQueries, useRead, type Read } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
 
 export type { PreviewKind } from './previewReads';
 
 const PROFILE_HEIGHT = 56;
+
+/** True inside a card that pins its own Open link, so the preview does not repeat it. */
+export const OpenPinned = createContext(false);
 
 type PreviewProps = {
   kind: PreviewKind;
@@ -190,22 +194,34 @@ function ActivityActions({ data }: { data: FfiLinkActivityPreview }) {
   const { t } = useTranslation();
   const queries = useQueries();
   const { save, refusal } = useSavedWrite(['activity.preview', 'route.standing']);
+  const { busy, run } = useSingleExport();
   const gpx = activityFormatListed(queries, 'gpx');
   const fit = activityFormatListed(queries, 'fit');
   const route = data.route;
+  const pinned = useContext(OpenPinned);
   return (
     <>
       <p className="actions">
-        <a className="open-activity" href={`#/activity/${encodeURIComponent(data.id)}`}>
-          {t('connectPage.library.open')}
-        </a>
+        {pinned ? null : (
+          <a className="open-activity" href={`#/activity/${encodeURIComponent(data.id)}`}>
+            {t('connectPage.library.open')}
+          </a>
+        )}
         {gpx ? (
-          <Button size="sm" onClick={() => void exportActivityFile(queries, 'gpx', data.id)}>
+          <Button
+            size="sm"
+            busy={busy === 'gpx'}
+            onClick={() => void run('gpx', () => exportActivityFile(queries, 'gpx', data.id))}
+          >
             {t('connectPage.routes.exportGpx')}
           </Button>
         ) : null}
         {fit ? (
-          <Button size="sm" onClick={() => void exportActivityFile(queries, 'fit', data.id)}>
+          <Button
+            size="sm"
+            busy={busy === 'fit'}
+            onClick={() => void run('fit', () => exportActivityFile(queries, 'fit', data.id))}
+          >
             {t('connectPage.routes.exportFit')}
           </Button>
         ) : null}
@@ -228,11 +244,7 @@ function ActivityActions({ data }: { data: FfiLinkActivityPreview }) {
           </Button>
         ) : null}
       </p>
-      {refusal ? (
-        <p className="notice" role="alert">
-          {refusal}
-        </p>
-      ) : null}
+      {refusal ? <Alert tone="error">{refusal}</Alert> : null}
     </>
   );
 }
@@ -285,7 +297,7 @@ function StandingBody({
       <dl className="facts">
         <Fact label={t('connectPage.facts.distance')} value={km(data.distanceMeters)} />
         <Fact label={t('connectPage.facts.climbing')} value={whole(climb, 'm')} />
-        <Fact label={t('connectPage.preview.attempts')} value={String(count)} />
+        <Fact label={t('connectPage.preview.activities')} value={String(count)} />
         <BestTime label={t('connectPage.preview.bestTime')} best={data.best.forward} />
         <BestTime label={t('connectPage.preview.bestTimeReverse')} best={data.best.reverse} />
         {start !== null && end !== null ? (
@@ -349,7 +361,9 @@ function StandingActions({
   const { t } = useTranslation();
   const queries = useQueries();
   const { save, refusal } = useSavedWrite([`${kind}.standing`]);
+  const { busy, run } = useSingleExport();
   const [name, setName] = useState<string | null>(null);
+  const pinned = useContext(OpenPinned);
   const gpx = courseListed(queries, kind, 'gpx');
   const fit = courseListed(queries, kind, 'fit');
   const rename = async () => {
@@ -363,15 +377,20 @@ function StandingActions({
   return (
     <>
       <p className="actions">
-        <a className="open-activity" href={`#/${kind}/${encodeURIComponent(data.id)}`}>
-          {kind === 'route'
-            ? t('connectPage.preview.openRoute')
-            : t('connectPage.preview.openSection')}
-        </a>
+        {pinned ? null : (
+          <a className="open-activity" href={`#/${kind}/${encodeURIComponent(data.id)}`}>
+            {kind === 'route'
+              ? t('connectPage.preview.openRoute')
+              : t('connectPage.preview.openSection')}
+          </a>
+        )}
         {gpx ? (
           <Button
             size="sm"
-            onClick={() => void exportCourse(queries, kind, 'gpx', data.id, data.sportType)}
+            busy={busy === 'gpx'}
+            onClick={() =>
+              void run('gpx', () => exportCourse(queries, kind, 'gpx', data.id, data.sportType))
+            }
           >
             {t('connectPage.routes.exportGpx')}
           </Button>
@@ -379,7 +398,10 @@ function StandingActions({
         {fit ? (
           <Button
             size="sm"
-            onClick={() => void exportCourse(queries, kind, 'fit', data.id, data.sportType)}
+            busy={busy === 'fit'}
+            onClick={() =>
+              void run('fit', () => exportCourse(queries, kind, 'fit', data.id, data.sportType))
+            }
           >
             {t('connectPage.routes.exportFit')}
           </Button>
@@ -412,11 +434,7 @@ function StandingActions({
           </Button>
         </form>
       )}
-      {refusal ? (
-        <p className="notice" role="alert">
-          {refusal}
-        </p>
-      ) : null}
+      {refusal ? <Alert tone="error">{refusal}</Alert> : null}
     </>
   );
 }

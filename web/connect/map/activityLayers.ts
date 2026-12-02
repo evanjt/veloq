@@ -368,6 +368,35 @@ export function layerInput(input: ActivityMapInput): ActivityLayerInput {
   };
 }
 
+/**
+ * The compare map's spec: each compared track as one line layer in its colour class, read from the
+ * phone like the activity page's compared tracks. The lit id is drawn wider and the others fainter.
+ */
+export function compareMapSpec(
+  base: PageBase,
+  compare: readonly { id: string; colour: string }[],
+  lit: string | null
+): MapSurfaceSpec {
+  const sources: MapSurfaceSpec['sources'] = {};
+  const layers: MapSurfaceSpec['layers'] = [];
+  for (const { id, colour } of compare) {
+    const source = `compare-${id}`;
+    sources[source] = { kind: 'geojson', data: trackUrl(id, 0) };
+    layers.push({
+      id: source,
+      type: 'line',
+      source,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': compareColoursOn(base)[colour] ?? pagePalette(base).muted,
+        'line-width': lit === id ? 6 : 3,
+        'line-opacity': lit === null || lit === id ? 1 : 0.35,
+      },
+    });
+  }
+  return { sources, layers, interactiveLayers: layers.map((layer) => layer.id) };
+}
+
 /** The spec the slot draws: the phone's sources and layers, then the compared tracks over them. */
 export function activityMapSpec(input: ActivityMapInput): MapSurfaceSpec {
   const specs = activityMapSpecs({

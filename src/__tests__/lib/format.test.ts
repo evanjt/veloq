@@ -38,6 +38,8 @@ import { ABSENT } from '@/shared/format/absent';
 import { formatWeight } from '@/shared/format/weight';
 import { initialiseI18n } from '@/i18n';
 
+import { attemptGap, attemptTime } from '../../../web/connect/format';
+
 describe('formatDistance', () => {
   it('shows meters below 1km, kilometers above', () => {
     expect(formatDistance(500, true)).toBe('500 m');
@@ -538,5 +540,18 @@ describe('shared date formatter', () => {
   vaultIt('formats in the locale it is given, whatever the app language', () => {
     expect(formatShortDateIn('2026-03-14', 'de-DE')).toBe('14. März');
     expect(formatShortDateIn('2026-03-14', 'en-AU')).toBe('14 Mar');
+  });
+});
+
+describe('attempt times keep their seconds', () => {
+  it('writes two attempts a half minute apart differently', () => {
+    expect(attemptTime(3840)).toBe('1:04:00');
+    expect(attemptTime(3870)).toBe('1:04:30');
+    expect(attemptTime(324)).toBe('5:24');
+  });
+
+  it('writes a gap as signed minutes and seconds', () => {
+    expect(attemptGap(30)).toBe('+0:30');
+    expect(attemptGap(190)).toBe('+3:10');
   });
 });

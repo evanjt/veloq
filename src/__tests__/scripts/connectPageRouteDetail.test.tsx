@@ -18,7 +18,7 @@ import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
 import type { Route } from '../../../web/connect/router';
 import { saveBytes, saveText } from '../../../web/connect/download';
-import { ContextMenu, ToastProvider } from '../../../web/connect/ui';
+import { DataTable, ToastProvider } from '../../../web/connect/ui';
 import { textContent } from '../__shared__/connectKit';
 import { demoScript } from '../__shared__/connectDemoLibrary';
 import { answerAsk } from '../__shared__/connectPhoneShim';
@@ -31,21 +31,55 @@ jest.mock('@mantine/notifications', () => ({
   ...require('../__shared__/connectNotificationsStandIn'),
 }));
 
-jest.mock('../../../web/connect/download', () => ({ saveText: jest.fn(), saveBytes: jest.fn() }));
+jest.mock('../../../web/connect/download', () => ({
+  saveText: jest.fn(),
+  saveBytes: jest.fn(),
+}));
 
 const DAY = 86_400;
 
-const SCRIPT = demoScript({ browserFingerprint: 'a', phoneProof: 'b', phoneFingerprint: 'c' });
+const SCRIPT = demoScript({
+  browserFingerprint: 'a',
+  phoneProof: 'b',
+  phoneFingerprint: 'c',
+});
 
 const ATTEMPTS = {
   best: { activityId: 'p2' },
   performances: [
-    { activityId: 'p1', name: 'Mon', date: 1_700_000_000, speed: 4, movingTime: 700 },
-    { activityId: 'p2', name: 'Tue', date: 1_700_000_000 + DAY, speed: 5, movingTime: 600 },
-    { activityId: 'p3', name: 'Wed', date: 1_700_000_000 + 2 * DAY, speed: 4.5, movingTime: 650 },
-    { activityId: 'p4', name: 'Thu', date: 1_700_000_000 + 3 * DAY, speed: 4.2, movingTime: 680 },
+    {
+      activityId: 'p1',
+      name: 'Mon',
+      date: 1_700_000_000,
+      speed: 4,
+      movingTime: 700,
+    },
+    {
+      activityId: 'p2',
+      name: 'Tue',
+      date: 1_700_000_000 + DAY,
+      speed: 5,
+      movingTime: 600,
+    },
+    {
+      activityId: 'p3',
+      name: 'Wed',
+      date: 1_700_000_000 + 2 * DAY,
+      speed: 4.5,
+      movingTime: 650,
+    },
+    {
+      activityId: 'p4',
+      name: 'Thu',
+      date: 1_700_000_000 + 3 * DAY,
+      speed: 4.2,
+      movingTime: 680,
+    },
   ],
-  histograms: { forward: { startSecs: 600, binWidthSecs: 30, counts: [1, 1, 2] }, reverse: null },
+  histograms: {
+    forward: { startSecs: 600, binWidthSecs: 30, counts: [1, 1, 2] },
+    reverse: null,
+  },
 };
 
 const PERFORMANCE = {
@@ -141,7 +175,10 @@ const route: Route = { screen: 'route', id: 'r1', query: [] };
 
 beforeAll(() => {
   // The page writes the address when the selection changes.
-  Object.defineProperty(globalThis, 'location', { value: { hash: '' }, configurable: true });
+  Object.defineProperty(globalThis, 'location', {
+    value: { hash: '' },
+    configurable: true,
+  });
 });
 
 const page = (session: ReturnType<typeof fakeSession>) =>
@@ -228,7 +265,9 @@ describe('excluding attempts from a route', () => {
     const root = await mount(page(session));
     await selectTwoAndExclude(root);
     const alerts = root.root.findAll((node) => node.props.role === 'alert');
-    expect(alerts.map((node) => node.children)).toContainEqual(['that attempt is the reference']);
+    expect(alerts.map((node) => node.children.slice(-1))).toContainEqual([
+      'that attempt is the reference',
+    ]);
     expect(toasts(root)).toHaveLength(0);
     root.unmount();
   });
@@ -277,7 +316,9 @@ describe('the over-time chart and the map', () => {
   it('draws each selected attempt as its own series, at its own date only', async () => {
     const root = await mount(page(fakeSession()));
     const series = () =>
-      root.root.findAllByType(Chart)[0]!.props.series as { values: (number | null)[] }[];
+      root.root.findAllByType(Chart)[0]!.props.series as {
+        values: (number | null)[];
+      }[];
     expect(series()).toHaveLength(1);
     await click(rowOf(root, 'p2'), 'none');
     await click(rowOf(root, 'p4'), 'ctrl');
@@ -352,30 +393,49 @@ describe('the attempts table', () => {
   });
 });
 
-describe('the attempts table context menu', () => {
-  const wrapper = (root: ReactTestRenderer) =>
-    root.root.findAll((node) => node.props.onContextMenuCapture !== undefined)[0] as never as {
-      props: { onContextMenuCapture: (event: unknown) => void };
-    };
-  const menuItems = (root: ReactTestRenderer) =>
-    (
-      root.root.findByType(ContextMenu).props as {
-        items: { id: string; disabled?: boolean; onSelect: () => void }[];
-      }
-    ).items;
-  const openOn = (root: ReactTestRenderer, row: string | null) =>
-    act(async () => {
-      wrapper(root).props.onContextMenuCapture({
-        target: { closest: () => (row === null ? null : { getAttribute: () => row }) },
-      });
-    });
-
-  it('sets the reference to the attempt under the pointer', async () => {
+describe('the attempts bulk bar', () => {
+  it("leads with a Compare link whose address carries each attempt's elapsed time", async () => {
     const session = fakeSession();
     const root = await mount(page(session));
-    await openOn(root, 'p3');
+    const table = root.root.findByProps({ tableId: 'route-attempts' });
+    const actions = table.props.bulkActions as {
+      key: string;
+      min?: number;
+      href?: (rows: unknown[]) => string | null;
+    }[];
+    expect(actions[0]?.key).toBe('compare');
+    expect(actions[0]?.min).toBe(2);
+    const rows = (table.props.rows as { activityId: string }[]).filter((row) =>
+      ['p1', 'p3'].includes(row.activityId)
+    );
+    expect(actions[0]?.href?.(rows)).toBe('#/compare?ids=p3,p1&elapsed=650,700');
+    root.unmount();
+  });
+});
+
+describe('the attempts table row menu', () => {
+  const attempts = (root: ReactTestRenderer) =>
+    root.root.findAll(
+      (node) => node.type === DataTable && node.props.tableId === 'route-attempts'
+    )[0].props as {
+      rowActions: (row: { activityId: string; date: number }) => {
+        id: string;
+        disabled?: boolean;
+        href?: string;
+        onSelect: () => void;
+      }[];
+      rows: { activityId: string; date: number }[];
+    };
+  const itemsFor = (root: ReactTestRenderer, activityId: string) => {
+    const table = attempts(root);
+    return table.rowActions(table.rows.find((row) => row.activityId === activityId) as never);
+  };
+
+  it('sets the reference to the attempt of the row', async () => {
+    const session = fakeSession();
+    const root = await mount(page(session));
     await act(async () => {
-      menuItems(root)
+      itemsFor(root, 'p3')
         .find((item) => item.id === 'setReference')
         ?.onSelect();
     });
@@ -384,49 +444,30 @@ describe('the attempts table context menu', () => {
     root.unmount();
   });
 
-  it('compares the attempt under the pointer with the three before it, and leaves later ones out', async () => {
+  it('compares the attempt with the three before it, and leaves later ones out', async () => {
     const session = fakeSession();
     const root = await mount(page(session));
-    await openOn(root, 'p3');
-    const item = menuItems(root).find((entry) => entry.id === 'compareLast');
+    const item = itemsFor(root, 'p3').find((entry) => entry.id === 'compareLast');
     expect(item?.disabled).toBeFalsy();
-    await act(async () => {
-      item?.onSelect();
-    });
-    expect(globalThis.location.hash).toBe('#/compare?ids=p3,p2,p1');
+    expect(item?.href).toBe('#/compare?ids=p3,p2,p1&elapsed=650,600,700');
     root.unmount();
   });
 
   it('opens the newest attempt first with the three before it', async () => {
     const session = fakeSession();
     const root = await mount(page(session));
-    await openOn(root, 'p4');
-    await act(async () => {
-      menuItems(root)
-        .find((entry) => entry.id === 'compareLast')
-        ?.onSelect();
-    });
-    expect(globalThis.location.hash).toBe('#/compare?ids=p4,p3,p2,p1');
+    expect(itemsFor(root, 'p4').find((entry) => entry.id === 'compareLast')?.href).toBe(
+      '#/compare?ids=p4,p3,p2,p1&elapsed=680,650,600,700'
+    );
     root.unmount();
   });
 
-  it('offers no comparison for the oldest attempt or with no row under the pointer', async () => {
+  it('offers no comparison for the oldest attempt, and hands the reference back', async () => {
     const session = fakeSession();
     const root = await mount(page(session));
-    await openOn(root, 'p1');
-    expect(menuItems(root).find((entry) => entry.id === 'compareLast')?.disabled).toBe(true);
-    await openOn(root, null);
-    expect(menuItems(root).find((entry) => entry.id === 'compareLast')?.disabled).toBe(true);
-    root.unmount();
-  });
-
-  it('offers no attempt to set when the pointer is off the rows, and still hands the reference back', async () => {
-    const session = fakeSession();
-    const root = await mount(page(session));
-    await openOn(root, null);
-    expect(menuItems(root).find((item) => item.id === 'setReference')?.disabled).toBe(true);
+    expect(itemsFor(root, 'p1').find((entry) => entry.id === 'compareLast')?.disabled).toBe(true);
     await act(async () => {
-      menuItems(root)
+      itemsFor(root, 'p1')
         .find((item) => item.id === 'resetReference')
         ?.onSelect();
     });
@@ -443,6 +484,27 @@ const WITHOUT_ROUTE_COURSES = {
 
 /** A route of the demo library, whose course exports the demo answers by its id. */
 const DEMO_ROUTE: Route = { screen: 'route', id: 'route-0', query: [] };
+
+describe('the Manage panel without a reference attempt', () => {
+  it('keeps Set as reference focusable and gives the reason it cannot act', async () => {
+    const root = await mount(page(fakeSession()));
+    const header = root.root.find(
+      (node) => (node.props as { menu?: { items: unknown[] } }).menu !== undefined
+    );
+    const items = (
+      header.props as {
+        menu: { items: { id: string; onSelect: () => void }[] };
+      }
+    ).menu.items;
+    await act(async () => items.find((item) => item.id === 'manage')?.onSelect());
+    await settle();
+    const reasons = root.root
+      .findAll((node) => typeof node.props.disabledReason === 'string')
+      .map((node) => node.props.disabledReason);
+    expect(reasons).toEqual(['connectPage.routes.setReferenceNeedsAttempt']);
+    root.unmount();
+  });
+});
 
 describe('the route header course exports', () => {
   beforeEach(() => {
@@ -486,6 +548,31 @@ describe('the route header course exports', () => {
     ).not.toHaveLength(0);
     expect(session.phone.callsOf('export.routeGpx')).toHaveLength(0);
     expect(rowOf(root, 'p2')).toBeDefined();
+    root.unmount();
+  });
+});
+
+describe('the words on the route header', () => {
+  const session = () => fakeSession();
+  const demoPage = (s: ReturnType<typeof fakeSession>) =>
+    s.phone.wrap(
+      <ToastProvider dismissLabel="dismiss">
+        <RoutesPage route={DEMO_ROUTE} />
+      </ToastProvider>
+    );
+  const headerOf = (root: ReactTestRenderer) =>
+    root.root.findAllByProps({ id: 'route-header' })[0]!;
+
+  it('counts the route in activities and names the menu for a route', async () => {
+    const root = await mount(demoPage(session()));
+    const header = headerOf(root);
+    expect(textContent(header)).toContain('maps.activitiesCount');
+    expect(textContent(header)).not.toContain('connectPage.routes.sortActivities');
+    const labels = header
+      .findAll((node) => node.props['aria-label'] !== undefined)
+      .map((node) => node.props['aria-label']);
+    expect(labels).toContain('connectPage.routes.actions');
+    expect(labels).not.toContain('connectPage.activity.actions');
     root.unmount();
   });
 });

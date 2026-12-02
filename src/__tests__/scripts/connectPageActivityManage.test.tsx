@@ -285,7 +285,7 @@ describe('the Manage panel', () => {
     await openManage(root);
     await flip(root, 'Hill', false);
     expect(root.root.findAll((n) => n.props.role === 'alert').map((n) => textOf(n))).toContain(
-      'not now'
+      '✕not now'
     );
     expect(switchOf(root, 'Hill').props.checked).toBe(true);
   });

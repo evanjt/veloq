@@ -136,6 +136,25 @@ export function recordedLanes(
   return paced ? lanesFor(cadenceUnit).filter((lane) => seriesRange(paced, lane.key)) : [];
 }
 
+/** The order lanes earn a place in the first four: elevation, power, heart rate, then pace or speed, pace first for a run. */
+const FIRST_VIEW = ['altitude', 'watts', 'heartrate', 'pace', 'velocity', 'gap', 'cadence'];
+
+/** How many lanes open switched on; the rest wait on their chips. */
+const FIRST_VIEW_LANES = 4;
+
+/**
+ * The lanes a first view leaves off: all but the first four the activity has,
+ * in the order the spec ranks them, so a missing lane makes room for the next.
+ */
+export function defaultOffLanes(present: readonly string[]): ReadonlySet<string> {
+  const rank = (key: string) => {
+    const at = FIRST_VIEW.indexOf(key);
+    return at === -1 ? FIRST_VIEW.length : at;
+  };
+  const ranked = [...present].sort((a, b) => rank(a) - rank(b));
+  return new Set(ranked.slice(FIRST_VIEW_LANES));
+}
+
 type XAxisChoice = 'distance' | 'time';
 
 export function ActivityLanes(props: {
@@ -153,10 +172,14 @@ export function ActivityLanes(props: {
   const { t } = useTranslation();
   const lanesOf = useMemo(() => lanesFor(props.cadenceUnit), [props.cadenceUnit]);
   const [axis, setAxis] = useState<XAxisChoice>('distance');
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const recorded = useMemo(
     () => recordedLanes(data, undefined, props.cadenceUnit),
     [data, props.cadenceUnit]
+  );
+  const [chosen, setOff] = useState<ReadonlySet<string> | null>(null);
+  const off = useMemo(
+    () => chosen ?? defaultOffLanes(recorded.map((lane) => lane.key)),
+    [chosen, recorded]
   );
   const lanes = useMemo<LaneSeries[]>(
     () =>
@@ -207,12 +230,11 @@ export function ActivityLanes(props: {
   const reading = props.position
     ? `${km(props.position.distance)} · ${clock(props.position.time)}`
     : null;
-  const toggle = (key: string) =>
-    setOff((held) => {
-      const next = new Set(held);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const toggle = (key: string) => {
+    const next = new Set(off);
+    if (!next.delete(key)) next.add(key);
+    setOff(next);
+  };
   return (
     <Card label={t('connectPage.activity.charts')}>
       <CardHeader

@@ -30,13 +30,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  #activity-side {
-    position: sticky;
-    top: var(--space-md);
-    max-height: calc(100vh - 2 * var(--space-md));
-    overflow-y: auto;
-  }
-
   #activity-map {
     aspect-ratio: 4 / 5;
     min-height: 0;
@@ -201,38 +194,6 @@
 
 .swatch.line-9 { background: var(--colour-zone-3); }
 
-#compare-overlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.compare-track {
-  stroke-width: 3;
-}
-
-.compare-track.line-0 { stroke: var(--colour-chart-series); }
-
-.compare-track.line-1 { stroke: var(--colour-stream-speed); }
-
-.compare-track.line-2 { stroke: var(--colour-sport-foot); }
-
-.compare-track.line-3 { stroke: var(--colour-sport-ride); }
-
-.compare-track.line-4 { stroke: var(--colour-fatigue-atl); }
-
-.compare-track.line-5 { stroke: var(--colour-stream-power); }
-
-.compare-track.line-6 { stroke: var(--colour-sport-run); }
-
-.compare-track.line-7 { stroke: var(--colour-sport-strength); }
-
-.compare-track.line-8 { stroke: var(--colour-stream-heartrate); }
-
-.compare-track.line-9 { stroke: var(--colour-zone-3); }
-
 
 #activity-lanes {
   display: grid;
@@ -348,35 +309,9 @@
   aspect-ratio: 1;
 }
 
-.compare-line {
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
+#compare-swatches li[data-lit] {
+  font-weight: 600;
 }
-
-#compare-chart {
-  width: 100%;
-  height: auto;
-}
-
-.compare-line.line-0 { stroke: var(--colour-chart-series); }
-
-.compare-line.line-1 { stroke: var(--colour-stream-speed); }
-
-.compare-line.line-2 { stroke: var(--colour-sport-foot); }
-
-.compare-line.line-3 { stroke: var(--colour-sport-ride); }
-
-.compare-line.line-4 { stroke: var(--colour-fatigue-atl); }
-
-.compare-line.line-5 { stroke: var(--colour-stream-power); }
-
-.compare-line.line-6 { stroke: var(--colour-sport-run); }
-
-.compare-line.line-7 { stroke: var(--colour-sport-strength); }
-
-.compare-line.line-8 { stroke: var(--colour-stream-heartrate); }
-
-.compare-line.line-9 { stroke: var(--colour-zone-3); }
 
 #section-compare-tiles {
   display: grid;
@@ -393,11 +328,33 @@
   width: 100%;
 }
 
-.section-compare-chart path {
-  stroke: currentColor;
-  stroke-width: 2;
-}
-
 #section-compare-figures td[data-best] {
   font-weight: 600;
+}
+
+/* Only the map is held in view; the page keeps its one scroll. */
+@media (min-width: 1440px) {
+  #activity-columns:not([data-map='none']) #activity-map {
+    position: sticky;
+    top: var(--space-md);
+  }
+}
+
+.activity-notes {
+  margin: 0;
+}
+
+.activity-notes > div {
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+}
+
+.activity-notes dt {
+  min-width: 8em;
+  color: var(--colour-text-secondary);
+}
+
+.activity-notes dd {
+  margin: 0;
 }

@@ -11,7 +11,7 @@ import {
   sectionCompareHref,
   readSectionIds,
   sectionFigureRows,
-  sectionChartPaths,
+  sectionChartPoints,
   type SectionFacts,
 } from '../../../web/connect/sectionCompare';
 
@@ -63,35 +63,21 @@ describe('sectionFigureRows', () => {
   });
 });
 
-describe('sectionChartPaths', () => {
-  it('draws every section against one range, so the same speed sits at the same height', () => {
-    const answer = sectionChartPaths(
-      [
-        {
-          id: 'a',
-          points: [
-            { date: 0, speed: 2 },
-            { date: 10, speed: 4 },
-          ],
-        },
-        {
-          id: 'b',
-          points: [
-            { date: 0, speed: 4 },
-            { date: 10, speed: 8 },
-          ],
-        },
-      ],
-      100,
-      50
-    );
-    expect(answer.range).toEqual({ low: 2, high: 8 });
-    expect(answer.paths.find((path) => path.id === 'a')?.d).toBe('M0.0 50.0L100.0 33.3');
-    expect(answer.paths.find((path) => path.id === 'b')?.d).toBe('M0.0 33.3L100.0 0.0');
+describe('sectionChartPoints', () => {
+  it('keeps the finite points, oldest first', () => {
+    expect(
+      sectionChartPoints([
+        { date: 10, speed: 4 },
+        { date: Number.NaN, speed: 3 },
+        { date: 0, speed: 2 },
+        { date: 5, speed: Number.POSITIVE_INFINITY },
+      ])
+    ).toEqual([
+      { date: 0, speed: 2 },
+      { date: 10, speed: 4 },
+    ]);
   });
-  it('draws nothing for a section without points and has no range when none has', () => {
-    const answer = sectionChartPaths([{ id: 'a', points: [] }], 100, 50);
-    expect(answer.range).toBeNull();
-    expect(answer.paths).toEqual([]);
+  it('is empty for a section without points', () => {
+    expect(sectionChartPoints([])).toEqual([]);
   });
 });

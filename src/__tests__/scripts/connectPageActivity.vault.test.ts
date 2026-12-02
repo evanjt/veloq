@@ -272,3 +272,62 @@ describe('the activity page data', () => {
     expect(portionHolds(undefined, 12)).toBe(false);
   });
 });
+
+describe('interval figures', () => {
+  const lap = (over: Record<string, unknown>) =>
+    ({
+      kind: 'work',
+      movingTime: 60,
+      distance: 300,
+      label: null,
+      averageWatts: null,
+      averageHeartrate: null,
+      averageSpeed: null,
+      averageSpeedMetricText: null,
+      averageSpeedImperialText: null,
+      startIndex: 0,
+      endIndex: 1,
+      ...over,
+    }) as const;
+  const rows = (laps: unknown[], imperial?: boolean) =>
+    factsOfDetail(
+      { intervals: { intervals: laps } } as unknown as Laps,
+      undefined,
+      undefined,
+      undefined,
+      imperial
+    ).intervals;
+
+  it('carries mean power, heart rate and the pace text the engine wrote', () => {
+    const [row] = rows([
+      lap({
+        averageWatts: 250,
+        averageHeartrate: 150,
+        averageSpeed: 3.7,
+        averageSpeedMetricText: '4:30',
+        averageSpeedImperialText: '7:15',
+      }),
+    ])!;
+    expect(row).toMatchObject({ power: '250', heartRate: '150', pace: '4:30' });
+  });
+
+  it('reads the imperial pace text when the athlete uses miles', () => {
+    const [row] = rows(
+      [lap({ averageSpeedMetricText: '4:30', averageSpeedImperialText: '7:15' })],
+      true
+    )!;
+    expect(row?.pace).toBe('7:15');
+  });
+
+  it('writes a speed when the sport has no pace text', () => {
+    const [row] = rows([lap({ averageSpeed: 10 })])!;
+    expect(row?.pace).toBe('36 km/h');
+  });
+
+  it('leaves a figure out when the lap has none, never writing 0', () => {
+    const [row] = rows([lap({})])!;
+    expect(row).not.toHaveProperty('power');
+    expect(row).not.toHaveProperty('heartRate');
+    expect(row).not.toHaveProperty('pace');
+  });
+});

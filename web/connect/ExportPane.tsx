@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { ExportOptions } from './exportArchive';
 import type { LibraryExport } from './session';
-import { Button, Switch, TextField } from './ui';
+import { Alert, Button, Switch, TextField } from './ui';
 
 const PHASE_KEY = {
   building: 'connectPage.export.building',
@@ -87,9 +87,9 @@ export function ExportPane({
             />
           ) : null}
           {libraryExport.phase === 'failed' && libraryExport.error ? (
-            <p id="export-error" className="notice" role="alert">
+            <Alert tone="error" id="export-error">
               {libraryExport.error}
-            </p>
+            </Alert>
           ) : null}
         </div>
       ) : null}

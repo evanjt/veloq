@@ -10,6 +10,7 @@
 
 import {
   TABS,
+  escapeTarget,
   keyAction,
   parse,
   queryValue,
@@ -18,6 +19,9 @@ import {
   tabOf,
   write,
 } from '../../../web/connect/router';
+import { controlKeyLabel, sheetEntries } from '../../../web/connect/keySheet';
+import { NAV } from '../../../web/connect/pages';
+import { digitOf } from '../../../web/connect/palette';
 
 const HASHES = [
   '#/activities',
@@ -157,5 +161,83 @@ describe('router keys', () => {
   vaultIt('does nothing in an editable region or with a modifier held', () => {
     expect(keyAction({ key: '1', target: { tagName: 'DIV', isContentEditable: true } })).toBeNull();
     expect(keyAction({ key: '1', ctrlKey: true, target: { tagName: 'BODY' } })).toBeNull();
+  });
+});
+
+describe('escapeTarget', () => {
+  const after = (hash: string, defaultPrevented = false) => {
+    const target = escapeTarget(parse(hash), defaultPrevented);
+    return target ? write(target) : null;
+  };
+
+  it('does nothing when an inner handler already took the key', () => {
+    for (const hash of ['#/activities?id=a1', '#/routes?selected=r1', '#/sections?ids=a,b']) {
+      expect(after(hash, true)).toBeNull();
+    }
+  });
+
+  it('never leaves a full detail page', () => {
+    for (const hash of [
+      '#/activity/x',
+      '#/route/x',
+      '#/section/x',
+      '#/exercise/x',
+      '#/workout/x',
+      '#/recording/x',
+    ]) {
+      expect(after(hash)).toBeNull();
+    }
+  });
+
+  it('clears the preview of a list and keeps its filters', () => {
+    expect(after('#/activities?id=a1&search=run')).toBe('#/activities?search=run');
+    expect(after('#/routes?selected=r1')).toBe('#/routes');
+    expect(after('#/sections?selected=s1')).toBe('#/sections');
+  });
+
+  it('clears the compare selection before the preview, then the preview', () => {
+    const first = escapeTarget(parse('#/activities?id=a1&ids=a,b'), false);
+    expect(first && write(first)).toBe('#/activities?id=a1');
+    expect(first && escapeTarget(first, false)).toEqual(
+      expect.objectContaining({ screen: 'activities', query: [] })
+    );
+  });
+
+  it('does nothing on a list with nothing open', () => {
+    expect(after('#/activities?search=run')).toBeNull();
+    expect(after('#/recordings')).toBeNull();
+  });
+});
+
+describe('the keys sheet', () => {
+  const registered = [
+    { keys: ['Ctrl', 'K'], label: 'connectPage.keys.palette', group: 'shell' },
+    { keys: ['/'], label: 'connectPage.keys.search', group: 'shell' },
+    { keys: ['?'], label: 'connectPage.keys.list', group: 'shell' },
+    { keys: ['j', 'k'], label: 'connectPage.keys.step', group: 'page' },
+    { keys: ['↑', '↓'], label: 'connectPage.keys.step', group: 'page' },
+    { keys: ['Enter'], label: 'connectPage.keys.open', group: 'page' },
+    { keys: ['Esc'], label: 'connectPage.keys.close', group: 'page' },
+  ] as const;
+  const listed = (on: boolean) =>
+    sheetEntries(NAV, registered, on, digitOf).flatMap((entry) => [
+      ...entry.keys,
+      ...(entry.chord ?? []),
+    ]);
+
+  it('lists no character key with the single-key shortcuts off', () => {
+    const keys = listed(false);
+    for (const gone of ['j', 'k', '/', '?', 'g', '1']) expect(keys).not.toContain(gone);
+    for (const kept of ['Esc', '↑', '↓', 'Enter', 'Ctrl']) expect(keys).toContain(kept);
+  });
+
+  it('lists the digits, chords and character keys with them on', () => {
+    const keys = listed(true);
+    for (const shown of ['j', 'k', '/', '?', 'g', '1']) expect(keys).toContain(shown);
+  });
+
+  it('names the Command key on an Apple platform and Ctrl elsewhere', () => {
+    expect(controlKeyLabel('MacIntel')).not.toBe(controlKeyLabel('Win32'));
+    expect(controlKeyLabel('Win32')).toBe('Ctrl');
   });
 });

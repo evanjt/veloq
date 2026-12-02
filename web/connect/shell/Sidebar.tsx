@@ -1,5 +1,5 @@
-// The sidebar: the pages in three groups, collapsing to icons. The choice is
-// kept in this browser.
+// The sidebar: the pages in their groups, collapsing to icons. Settings sits
+// apart at the foot. The choice is kept in this browser.
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -77,10 +77,17 @@ export function Sidebar({
         </Button>
       </div>
       {NAV.map((group) => (
-        <div key={group.title} className="group" role="group" aria-labelledby={group.title}>
-          <h2 className="group-title" id={group.title}>
-            {t(group.title)}
-          </h2>
+        <div
+          key={group.title ?? 'foot'}
+          className={group.title === null ? 'group group-foot' : 'group'}
+          role={group.title === null ? undefined : 'group'}
+          aria-labelledby={group.title ?? undefined}
+        >
+          {group.title === null ? null : (
+            <h2 className="group-title" id={group.title}>
+              {t(group.title)}
+            </h2>
+          )}
           <ul>
             {group.entries.map((entry) => {
               const selected = entry.key === current;

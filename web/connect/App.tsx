@@ -9,22 +9,27 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseE
 
 import { flipTheme, systemPrefersDark, useTheme } from './appearance';
 import { setUnitSystem } from './format';
+import { rememberList } from './listMemory';
 import { pageFor } from './pages';
 import { PAGES } from './pages/index';
-import { FEED, go, keyAction, parse, withQuery } from './router';
+import { controlKeyLabel } from './keySheet';
+import { driveListKey } from './listHandle';
+import { closeDetailRoute, escapeTarget, go, keyAction, parse } from './router';
 import type { Session } from './session';
 import { unitSystem } from './settings';
 import { useSettingsReads } from './settingsReads';
+import { useLiveNow } from './useLiveSession';
 import { PAIRING, isLinking } from './connection';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
 import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
 import { CommandPalette } from './shell/CommandPalette';
+import { documentTitle } from './shell/documentTitle';
 import { KeysPane } from './shell/KeysPane';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
 import { LinkBanner, PairPane, UpdatePane } from './shell/StatePanes';
 import { TopBar } from './shell/TopBar';
-import { ShellFrame, ToastProvider } from './ui';
+import { ShellFrame } from './ui';
 import { useTranslation } from 'react-i18next';
 
 function subscribeToHash(listener: () => void) {
@@ -38,26 +43,17 @@ function skipToContent(event: MouseEvent<HTMLAnchorElement>) {
   document.getElementById('content')?.focus();
 }
 
-/** The shell under the toasts every page can raise. */
+/** The shell every page is drawn in. Its toasts come from the one host WriteToasts mounts above it. */
 export function App(props: { session: Session; onLanguage: (tag: string) => void }) {
-  const { t } = useTranslation();
-  return (
-    <ToastProvider dismissLabel={t('connectPage.toast.dismiss')}>
-      <Shell {...props} />
-    </ToastProvider>
-  );
+  return <Shell {...props} />;
 }
 
-function Shell({
-  session,
-  onLanguage,
-}: {
-  session: Session;
-  onLanguage: (tag: string) => void;
-}) {
+function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: string) => void }) {
   const { t } = useTranslation();
   const snapshot = useSyncExternalStore(session.subscribe, session.get);
   const hash = useSyncExternalStore(subscribeToHash, () => location.hash);
+  // A list opened by the address bar or Back is remembered for the crumb of the pages above it.
+  useEffect(() => rememberList(hash), [hash]);
   const [keysOpen, setKeysOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [singleKeys, setSingleKeys] = useSingleKeyShortcuts();
@@ -68,6 +64,8 @@ function Shell({
   const [mapRailOpen, setMapRailOpen] = useState(false);
   const [named, setNamed] = useState<{ route: string; name: string | null } | null>(null);
   const [theme, chooseTheme] = useTheme();
+  // The palette offers the live session only while the phone is recording one.
+  const liveRunning = useLiveNow() !== null;
 
   const { state } = snapshot;
   const connected = state.name === 'connected';
@@ -138,26 +136,30 @@ function Shell({
         event.preventDefault();
         setPaletteOpen(true);
       } else if (action.do === 'closeDetail') {
-        const current = parse(location.hash);
-        if (current.screen === 'activity') go(FEED);
-        else if (current.query.some(([key]) => key === 'ids'))
-          go(withQuery(current, { ids: null }));
-        else go(withQuery(current, { id: null }));
+        const route = parse(location.hash);
+        const openCard = route.screen === 'insights' && route.query.some(([key]) => key === 'card');
+        const next = openCard
+          ? event.defaultPrevented
+            ? null
+            : closeDetailRoute(route)
+          : escapeTarget(route, event.defaultPrevented);
+        if (next) go(next);
       } else if (action.do === 'help') {
         setKeysOpen((open) => !open);
+      } else if (!event.defaultPrevented && driveListKey(action, event.target as HTMLElement)) {
+        event.preventDefault();
       }
     }
     document.addEventListener('keydown', onKey);
     const unregister = registerShortcuts([
       {
-        keys: [t('connectPage.keys.control'), 'K'],
+        keys: [controlKeyLabel(navigator.platform, t('connectPage.keys.control')), 'K'],
         label: 'connectPage.keys.palette',
         group: 'shell',
       },
       ...(singleKeys
         ? [{ keys: ['/'], label: 'connectPage.keys.search' as const, group: 'shell' as const }]
         : []),
-      { keys: ['Esc'], label: 'connectPage.keys.close', group: 'shell' },
       ...(singleKeys
         ? [{ keys: ['?'], label: 'connectPage.keys.list' as const, group: 'shell' as const }]
         : []),
@@ -176,6 +178,15 @@ function Shell({
 
   const paletteActions = useMemo(
     () => [
+      ...(liveRunning
+        ? [
+            {
+              id: 'live',
+              label: t('connectPage.live.heading'),
+              run: () => go(parse('#/live')),
+            },
+          ]
+        : []),
       {
         id: 'sidebar',
         label: t('connectPage.palette.toggleSidebar'),
@@ -188,7 +199,7 @@ function Shell({
       },
       { id: 'keys', label: t('connectPage.palette.showKeys'), run: () => setKeysOpen(true) },
     ],
-    [t, theme, chooseTheme]
+    [t, theme, chooseTheme, liveRunning]
   );
 
   // A name belongs to the address that gave it, so one page's is never read under another's title.
@@ -198,6 +209,22 @@ function Shell({
     [address]
   );
   const name = named?.route === address ? named.name : null;
+
+  const title = documentTitle(page, name, state, t);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+
+  // A page change moves focus to the top bar's heading, so a keyboard or screen reader user
+  // hears the page change. The address decides it: a filter or selection written into the hash
+  // on the same page keeps focus where it is.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const addressShown = useRef(address);
+  useEffect(() => {
+    if (addressShown.current === address) return;
+    addressShown.current = address;
+    titleRef.current?.focus();
+  }, [address]);
 
   return (
     <ShellFrame
@@ -215,6 +242,7 @@ function Shell({
           since={snapshot.connectedSince}
           page={page}
           name={name}
+          titleRef={titleRef}
           connected={connected}
           pairing={pairing}
           onLanguage={onLanguage}
@@ -254,7 +282,9 @@ function Shell({
             </PageNameContext.Provider>
           </div>
         ) : null}
-        {connected ? <KeysPane open={keysOpen} onClose={() => setKeysOpen(false)} /> : null}
+        {connected ? (
+          <KeysPane singleKeys={singleKeys} open={keysOpen} onClose={() => setKeysOpen(false)} />
+        ) : null}
         {connected ? (
           <CommandPalette
             open={paletteOpen}

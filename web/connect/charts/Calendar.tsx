@@ -127,11 +127,14 @@ export function Calendar(props: CalendarProps) {
         onPointerLeave={() => setAt(null)}
       >
         <g className="axis">
-          {labelled.map((cell) => (
-            <text key={cell.date} x={WEEKDAY_ROOM + cell.column * pitch} y={top - 6} textAnchor="start">
-              {fitText(month.format(Date.parse(cell.date)), drawingWidth, measure)}
-            </text>
-          ))}
+          {labelled.map((cell) => {
+            const left = WEEKDAY_ROOM + cell.column * pitch;
+            return (
+              <text key={cell.date} x={left} y={top - 6} textAnchor="start">
+                {fitText(month.format(Date.parse(cell.date)), drawingWidth - left, measure)}
+              </text>
+            );
+          })}
           {WEEKDAYS.map((row) => (
             <text key={row} x={0} y={top + row * pitch + size - 1} textAnchor="start">
               {weekday.format(Date.UTC(2024, 0, 1 + row))}

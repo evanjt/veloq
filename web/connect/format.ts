@@ -8,6 +8,9 @@ export function setUnitSystem(system: 'metric' | 'imperial') {
   units = system;
 }
 
+/** The unit system distances and speeds are written in now. */
+export const unitSystemNow = () => units;
+
 const METRES_PER_MILE = 1609.344;
 
 /** The tag numbers are written in; set once the page has chosen its language. */
@@ -73,11 +76,29 @@ export function clock(seconds: number | null | undefined) {
   return h > 0 ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
 }
 
+/** An attempt's time with its seconds: `5:24`, or `1:04:30` from an hour up. */
+export function attemptTime(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const h = Math.floor(total / 3600);
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const s = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${m}:${s}` : `${Math.floor(total / 60)}:${s}`;
+}
+
+/** An attempt's gap behind the best, with its seconds: `+3:10`. */
+export const attemptGap = (seconds: number): string => `+${attemptTime(seconds)}`;
+
 /** A pace in decimal minutes per kilometre as minutes and seconds, `5:24`. */
 export function paceText(minutes: number): string {
   const total = Math.round(minutes * 60);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
+
+/** The axis unit that ticks a stored m/s speed on round km/h or mph, as `kmh` writes it. */
+export const speedAxisUnit = (): { kind: 'linear'; factor: number } => ({
+  kind: 'linear',
+  factor: units === 'imperial' ? 3600 / METRES_PER_MILE : 3.6,
+});
 
 export const kmh = (speed: number | null | undefined) =>
   speed == null

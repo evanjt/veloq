@@ -392,6 +392,22 @@ function standingOf(
   }));
 }
 
+type LapOf = NonNullable<NonNullable<Laps['intervals']>['intervals']>[number];
+
+/**
+ * A lap's pace as the engine wrote it, per kilometre or mile (per 100 m or
+ * 100 yd for a swim); a sport read as a speed has no pace text, so its mean
+ * speed is written instead. Undefined when the lap has neither.
+ */
+function paceOf(lap: LapOf, imperial: boolean): string | undefined {
+  const text = imperial ? lap.averageSpeedImperialText : lap.averageSpeedMetricText;
+  if (text) return text;
+  if (lap.averageSpeed == null || !(lap.averageSpeed > 0)) return undefined;
+  return imperial
+    ? `${Math.round(lap.averageSpeed * 2.236936)} mph`
+    : `${Math.round(lap.averageSpeed * 3.6)} km/h`;
+}
+
 /**
  * The right column's rows: laps, the sections this ride rode with the stretch
  * of it each covers, its route, the time in each zone, its fitness impact,
@@ -401,7 +417,8 @@ export function factsOfDetail(
   laps: Laps | undefined,
   detail: DetailData | undefined,
   activityId?: string,
-  movingTime?: number | null
+  movingTime?: number | null,
+  imperial = false
 ): Facts {
   const sections = new Map<string, NonNullable<Facts['sections']>[number]>();
   for (const section of detail?.matchedSections ?? []) {
@@ -477,12 +494,18 @@ export function factsOfDetail(
     intervals: (laps?.intervals?.intervals ?? []).map((lap) => {
       // The mean power places a lap when the ride has power zones to place it in,
       // and the mean heart rate places it otherwise.
+      const pace = paceOf(lap, imperial);
       const band = bandOf(lap.averageWatts, powerBands) ?? bandOf(lap.averageHeartrate, heartBands);
       return {
         name: lap.label ?? KIND[lap.kind] ?? 'Interval',
         time: clock(lap.movingTime) ?? '',
         distance: km(lap.distance) ?? '',
         portion: { from: lap.startIndex, to: lap.endIndex },
+        ...(lap.averageWatts == null ? {} : { power: String(Math.round(lap.averageWatts)) }),
+        ...(lap.averageHeartrate == null
+          ? {}
+          : { heartRate: String(Math.round(lap.averageHeartrate)) }),
+        ...(pace === undefined ? {} : { pace }),
         ...(band === undefined ? {} : { band }),
       };
     }),

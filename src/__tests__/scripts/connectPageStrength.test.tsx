@@ -9,7 +9,7 @@
  * rename write and not a full save.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { pageFor } from '../../../web/connect/pages';
 import type { PageProps } from '../../../web/connect/pages/types';
@@ -24,6 +24,7 @@ import {
   withExercise,
 } from '../../../web/connect/workoutBuilder';
 import { createInstance } from 'i18next';
+import { saveText } from '../../../web/connect/download';
 
 import { mostWorkedMuscle, muscleSplit, splitText } from '../../../web/connect/strengthView';
 import en from '../../i18n/locales/en-GB.json';
@@ -32,6 +33,7 @@ import { demoResults } from '../__shared__/connectDemoLibrary';
 import { fakePhone } from '../__shared__/connectPhone';
 
 jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
+jest.mock('../../../web/connect/download', () => ({ saveText: jest.fn(), saveBytes: jest.fn() }));
 
 const results = demoResults() as unknown as Record<string, unknown>;
 
@@ -287,5 +289,88 @@ describe('the split of a chosen muscle in words', () => {
     expect(splitText(i18n.t, { primary: 3, secondary: 0 })).toBe(
       '3 exercises target it first, 0 assist it'
     );
+  });
+});
+
+/** Reads CSV as RFC 4180 writes it: quoted fields may hold commas, doubled quotes and line breaks. */
+function parseCsv(text: string): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = '';
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const ch = text[at];
+    if (quoted) {
+      if (ch === '"' && text[at + 1] === '"') {
+        field += '"';
+        at += 1;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ',') {
+      record.push(field);
+      field = '';
+    } else if (ch === '\r' && text[at + 1] === '\n') {
+      record.push(field);
+      records.push(record);
+      record = [];
+      field = '';
+      at += 1;
+    } else {
+      field += ch;
+    }
+  }
+  return records;
+}
+
+const textOf = (node: ReactTestInstance | string): string =>
+  typeof node === 'string' ? node : node.children.map(textOf).join('');
+
+describe('saving the exercise table', () => {
+  it('saves the rows the table shows, in the order shown, as CSV named for the table and period', async () => {
+    jest.mocked(saveText).mockClear();
+    const phone = demoPhone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<StrengthPage {...strengthProps('#/strength?period=3m')} />));
+    });
+    await settle();
+    const shown = root.root
+      .findAll(
+        (node) => node.type === 'tr' && String(node.props.id).startsWith('strength-exercises-row-')
+      )
+      .map((row) =>
+        row
+          .findAll((cell) => cell.type === 'td' && cell.props['data-box'] === undefined)
+          .map(textOf)
+      );
+    expect(shown.length).toBeGreaterThan(1);
+
+    const save = root.root
+      .findAllByType(Button)
+      .find((button) => button.props.children === 'connectPage.table.saveCsv');
+    await act(async () => {
+      save?.props.onClick();
+    });
+
+    expect(saveText).toHaveBeenCalledTimes(1);
+    const [name, mime, text] = jest.mocked(saveText).mock.calls[0]!;
+    expect(name).toBe('strength-exercises-3m.csv');
+    expect(mime).toBe('text/csv');
+    expect(parseCsv(text)).toEqual([
+      [
+        'connectPage.strength.exercise',
+        'connectPage.strength.muscles',
+        'connectPage.strength.colSets',
+        'connectPage.strength.colReps',
+        'connectPage.strength.colVolume',
+      ],
+      ...shown,
+    ]);
+    root.unmount();
   });
 });

@@ -5,17 +5,22 @@
 import { useTranslation } from 'react-i18next';
 
 import { CompareFigures, useCompareReads } from '../CompareFigures';
-import { CompareOverlay } from '../CompareOverlay';
 import {
   compareOverflow,
   compareSet,
-  compareTracks,
+  compareViewQuery,
+  COMPARE_SERIES,
+  readCompareView,
+  type CompareView,
   readElapsed,
   readIds,
   type Pass,
 } from '../compare';
 import { clock } from '../format';
-import { queryValue } from '../router';
+import { CompareMap } from '../map/CompareMap';
+import { queryValue, replaceRoute, withQuery } from '../router';
+import { useQueries } from '../useRead';
+import { useState } from 'react';
 import { ReadNotice } from '../shell/StatePanes';
 import { Card, CardHeader, EmptyState } from '../ui';
 import { ExerciseComparePage } from './ExerciseComparePage';
@@ -41,6 +46,13 @@ function ActivityComparePage({ route }: PageProps) {
   const elapsed = readElapsed(queryValue(route, 'elapsed'), wanted.length);
 
   const reads = useCompareReads(wanted);
+  const queries = useQueries();
+  const [lit, setLit] = useState<string | null>(null);
+  const held = COMPARE_SERIES.filter((key) =>
+    Object.values(reads.streams).some((data) => data?.series[key])
+  );
+  const view = readCompareView(queryValue(route, 'axis'), queryValue(route, 'series'), held);
+  const chooseView = (next: CompareView) => replaceRoute(withQuery(route, compareViewQuery(next)));
   const passes: Record<string, Pass> = {};
   wanted.forEach((id, at) => {
     const seconds = elapsed[at];
@@ -64,7 +76,13 @@ function ActivityComparePage({ route }: PageProps) {
       ) : null}
       <ul id="compare-swatches" aria-label={t('connectPage.compare.legend')}>
         {set.map((entry, at) => (
-          <li key={entry.id} data-compared={entry.id}>
+          <li
+            key={entry.id}
+            data-compared={entry.id}
+            data-lit={lit === entry.id ? 'true' : undefined}
+            onMouseEnter={() => setLit(entry.id)}
+            onMouseLeave={() => setLit(null)}
+          >
             <span className={`swatch ${entry.colour}`} aria-hidden="true" />
             {reads.cards.find((card) => card.id === entry.id)?.name ?? entry.id}
             {elapsed[at] != null ? ` · ${clock(elapsed[at])}` : ''}
@@ -76,10 +94,24 @@ function ActivityComparePage({ route }: PageProps) {
         <Card label={t('connectPage.compare.map')}>
           <CardHeader title={t('connectPage.compare.map')} />
           <div id="compare-map">
-            <CompareOverlay tracks={compareTracks(set, reads.tracks)} />
+            <CompareMap
+              queries={queries}
+              compare={set}
+              tracks={reads.tracks}
+              lit={lit}
+              onLit={setLit}
+            />
           </div>
         </Card>
-        <CompareFigures set={set} reads={reads} passes={passes} />
+        <CompareFigures
+          set={set}
+          reads={reads}
+          passes={passes}
+          view={view}
+          onView={chooseView}
+          lit={lit}
+          onLit={setLit}
+        />
       </div>
     </section>
   );

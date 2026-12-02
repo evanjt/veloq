@@ -4,6 +4,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import { useTranslation } from 'react-i18next';
+
 import { MapPane, type MapHandle } from './MapPane';
 import type { BoundsEditor } from './SectionMap';
 import { boundsOf } from './activityLayers';
@@ -26,7 +28,12 @@ export type RoutesMapTarget =
   { kind: 'routes' | 'sections' } | { kind: 'route' | 'section'; id: string };
 
 /** The method and ask whose text the camera fits to. */
-function fitRead(target: RoutesMapTarget): [string, object] {
+function fitRead(target: RoutesMapTarget, focused: string | null): [string, object] {
+  if (focused) {
+    return target.kind === 'routes'
+      ? ['geo.route', { groupId: focused }]
+      : ['geo.section', { sectionId: focused, maxPoints: 0 }];
+  }
   switch (target.kind) {
     case 'routes':
       return ['geo.routeLines', {}];
@@ -71,6 +78,9 @@ function drawnSpec(
   }
 }
 
+/** The selection cards over the map, which a fit to a picked line keeps clear of. */
+const cardsOver = () => Array.from(document.querySelectorAll('.selection-card'));
+
 export function RoutesMap(props: {
   queries: QueryClient;
   target: RoutesMapTarget;
@@ -96,19 +106,25 @@ export function RoutesMap(props: {
   onPickPass: (id: string) => void;
   /** Present while the open section's ends are being edited. */
   editor?: BoundsEditor | null;
+  /** On a list page, the picked line: the camera frames it, and the other lines are dimmed. */
+  focused?: string | null;
   /** The base map and terrain the page chose; without them the map follows the colour scheme. */
   base?: PageBase;
   terrain?: boolean;
 }) {
+  const { t } = useTranslation();
   const { queries, target } = props;
   const [schemeBase] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
   const base = props.base ?? schemeBase;
-  const key = target.kind + ('id' in target ? `:${target.id}` : '');
+  const lists = target.kind === 'routes' || target.kind === 'sections';
+  const focused = lists ? (props.focused ?? null) : null;
+  const key =
+    target.kind + ('id' in target ? `:${target.id}` : '') + (focused ? `@${focused}` : '');
   const [fit, setFit] = useState<{ key: string; bounds: maplibregl.Bounds } | null>(null);
 
   useEffect(() => {
     let current = true;
-    const [method, params] = fitRead(target);
+    const [method, params] = fitRead(target, focused);
     queries.fetch(method, params).then(
       (answer) => {
         const text = (answer as { text?: unknown } | null)?.text;
@@ -124,21 +140,32 @@ export function RoutesMap(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queries, key]);
 
-  const lists = target.kind === 'routes' || target.kind === 'sections';
+  // A picked line is lit when the pointer is on no other row.
+  const lit = props.hoveredRow ?? focused;
   const selectedKey = props.selected.join('\n');
   const brushedKey = (props.brushed ?? []).join('\n');
   const pickedKey = props.picked ? `${props.picked.id}:${props.picked.side}` : '';
   const editorView = props.editor?.view ?? null;
   const spec = useMemo(
     () => {
-      const drawn = drawnSpec(base, target, props);
+      const drawn = drawnSpec(base, target, { ...props, hoveredRow: lit });
       return editorView && target.kind === 'section'
         ? boundsEditorSpec(drawn, editorView, base)
         : drawn;
     },
     // `target`, `selected` and `picked` are rebuilt each render; their keys say what they hold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [base, key, props.withOther, props.askedTracks, props.hoveredRow, selectedKey, pickedKey, brushedKey, editorView]
+    [
+      base,
+      key,
+      props.withOther,
+      props.askedTracks,
+      lit,
+      selectedKey,
+      pickedKey,
+      brushedKey,
+      editorView,
+    ]
   );
   const editor = target.kind === 'section' ? (props.editor ?? null) : null;
   const handles: MapHandle[] = editor
@@ -160,12 +187,14 @@ export function RoutesMap(props: {
 
   return (
     <MapPane
+      label={t('connectPage.screens.map')}
       base={base}
       terrain={props.terrain ?? false}
       spec={spec}
       camera={framed ? { bounds: framed } : fit?.key === key ? { bounds: fit.bounds } : {}}
       queries={queries}
-      highlightedIds={lists && props.hoveredRow ? [props.hoveredRow] : []}
+      highlightedIds={lists && lit ? [lit] : []}
+      {...(focused ? { overlays: cardsOver } : {})}
       handles={handles}
       onHandleMove={(handle, at) => editor?.onMove(handle as Handle, at)}
       onHandleStep={(handle, delta) => editor?.onStep(handle as Handle, delta)}

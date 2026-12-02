@@ -33,6 +33,9 @@ import {
 import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { createWithKit as create } from '../__shared__/connectKit';
+import { installHashWindow } from '../__shared__/connectHashWindow';
+
+installHashWindow();
 
 const RECORD = {
   id: 'ride-3',

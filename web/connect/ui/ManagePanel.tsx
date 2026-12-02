@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 import { Group, Paper, Stack } from '@mantine/core';
 
+import { Alert } from './Alert';
 import { Button } from './Button';
 import { CARD_SURFACE } from './Card';
 import { Switch, TextField } from './Controls';
@@ -79,11 +80,7 @@ export function ManagePanel(props: {
             {props.actions}
           </Group>
         ) : null}
-        {props.refusal ? (
-          <p data-kit="manage-refusal" role="alert">
-            {props.refusal}
-          </p>
-        ) : null}
+        {props.refusal ? <Alert tone="error">{props.refusal}</Alert> : null}
       </Stack>
     </Paper>
   );

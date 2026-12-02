@@ -1411,7 +1411,8 @@
     "underPointCount_other": "{{count}} unter dem Tipp",
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Route {{name}} öffnen",
-    "underPointOpenSection": "Abschnitt {{name}} öffnen"
+    "underPointOpenSection": "Abschnitt {{name}} öffnen",
+    "whatIsHere": "Unter diesem Punkt"
   },
   "metrics": {
     "activityCount": "Aktivitäten",
@@ -3286,7 +3287,7 @@
     "nav": {
       "training": "Trainig",
       "analysis": "Analyse",
-      "library": "Bibliothek",
+      "strength": "Chraft",
       "collapse": "Siitelischte iiklappe",
       "expand": "Siitelischte usklappe",
       "breadcrumb": "Aktuelle Pfad",
@@ -3298,6 +3299,13 @@
     "laterScreen": "Die Aasicht git es im Browser no nöd. Öffne si uf dim Handy.",
     "footer": "Dini Date gönd diräkt vo dim Handy a die Siite und bliibed nume gspeicheret, solang si offe isch.",
     "unlink": "Dä Browser trenne",
+    "unlinkConfirm": {
+      "title": "Dä Browser vo {{phone}} trenne?",
+      "untitled": "Dä Browser trenne?",
+      "body": "Die Siite brucht e neue Scan us Veloq uf dim Handy, für wieder z’verbinde. Uf em Handy wird nüt glöscht.",
+      "confirm": "Trenne",
+      "cancel": "Abbräche"
+    },
     "link": {
       "retry": "Nomal probiere"
     },
@@ -3330,7 +3338,7 @@
       "heading": "Tastechürzel",
       "pages": "Zu ere Siite wächsle",
       "search": "D Suechi öffne",
-      "close": "Aktivität schliesse",
+      "close": "Vorschau schliesse",
       "list": "Die Liste",
       "control": "Strg",
       "shell": "Überall",
@@ -3389,7 +3397,7 @@
       "run": "Laufe",
       "winter": "Wintersport",
       "water": "Wassersport",
-      "foot": "Zu Fuess",
+      "foot": "Gah und wandere",
       "strength": "Chraft",
       "other": "Anderi"
     },
@@ -3427,7 +3435,7 @@
       "reverse": "andersrum",
       "record": "Rekord",
       "unnamed": "Ohni Name",
-      "attempts": "Versuech",
+      "activities": "Aktivitäte",
       "bestTime": "Bestziit",
       "bestTimeReverse": "Bestziit, andersrum",
       "trend": "Verlauf",
@@ -3500,7 +3508,8 @@
         "zones": "Zone",
         "route": "Route",
         "exercises": "Übige",
-        "lengths": "Bahne"
+        "lengths": "Bahne",
+        "figures": "Alle Werte"
       },
       "rank": "Platz",
       "record": "Rekord",
@@ -3814,11 +3823,11 @@
           "Run": "Laufe"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "Schwelleherzfrequänz (bpm)",
-          "maxHr": "Maximali Herzfrequänz (bpm)",
-          "restingHr": "Ruehpuls (bpm)",
-          "weightKg": "Gwicht (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "Schwelleherzfrequänz",
+          "maxHr": "Maximali Herzfrequänz",
+          "restingHr": "Ruehpuls",
+          "weightKg": "Gwicht"
         },
         "source": {
           "athlete": "Da gsetzt",
@@ -3843,6 +3852,8 @@
     "compare": {
       "heading_one": "Vergleich vo {{count}} Aktivität",
       "heading_other": "Vergleich vo {{count}} Aktivitäte",
+      "needTwoHint": "Wähle 2 zum Vergleichen aus",
+      "firstN": "Die ersten {{count}} vergleichen",
       "deltaToBest": "Differänz zur Bestziit",
       "fact": "Messwert",
       "title": "Vergliiche",
@@ -3884,7 +3895,15 @@
       "selectAll": "Alli uswähle",
       "columns": "Spalte",
       "resizeColumn": "Breite von {{column}} ändern",
-      "rowMenu": "Zeilenaktionen"
+      "selectRow": "{{name}} auswähle",
+      "detail": "Detail",
+      "preview": "Routenvorschau",
+      "colour": "Farbe",
+      "rowMenu": "Zeilenaktionen",
+      "rowOpen": "Öffnen",
+      "rowCopyLink": "Link kopieren",
+      "rowMore": "Weitere Aktionen für {{name}}",
+      "saveCsv": "Als CSV speichern"
     },
     "selectionExport": {
       "saved_one": "In ZIP-Datei gespeicherte Dateien: {{count}}.",
@@ -3922,7 +3941,7 @@
       "sectionFailed": "S Handy het dä Abschnitt nöd beantwortet.",
       "reading": "Wird gläse",
       "excluded": "Usgschlosse",
-      "passes": "Durchfahrte",
+      "traversals": "Durchfahrte",
       "type": "Typ",
       "bestTime": "Bestziit",
       "shown_one": "{{count}} aazeigt",
@@ -3941,7 +3960,7 @@
       "attemptsIncluded_other": "{{count}} Versuech wieder iibezoge",
       "attemptsTable": "Versuech",
       "axisDate": "Datum",
-      "axisDelta": "Sekunde hinder (+) oder vor (−) dr Referänz",
+      "axisDelta": "Zyt hinder (+) oder vor (−) dr Referänz",
       "axisDistance": "Strecke entlang vo dr Route",
       "axisTime": "Benötigti Ziit",
       "deltaChart": "Ziit vor oder hinder dr Referänz entlang vo dr Route",
@@ -3972,8 +3991,8 @@
       "viewTime": "Über d Ziit",
       "views": "Leischtigsaasichte",
       "axisBin": "Benötigti Ziit, ab em Start vo jedem Bereich",
-      "attemptsMenu": "Aktione für Versuech",
-      "compareLast": "Mit de letschte drei Versuech uf dere Route vergliiche"
+      "compareLast": "Mit de letschte drei Versuech uf dere Route vergliiche",
+      "actions": "Routeaktione"
     },
     "columns": {
       "date": "Datum",
@@ -4003,11 +4022,10 @@
       "aheadBehind": "Vor oder hinder",
       "alongSection": "Entlang vom Abschnitt ({{unit}})",
       "average": "Durchschnitt",
-      "behindReference": "Sekunde hinder dr Referänz",
+      "behindReference": "Zyt hinder dr Referänz",
       "best": "Bescht",
       "cancel": "Abbräche",
       "changed": "Gänderet",
-      "close": "Schliesse",
       "curvesPending": "S Handy rächnet die Kurve no uus.",
       "deltaChart": "Sekunde vor oder hinder dr Referänz entlang vom Abschnitt, e Linie für jedi aktuelli Runde",
       "direction": "Richtig",
@@ -4058,7 +4076,6 @@
       "range_90d": "90 Täg",
       "range_1y": "1 Jahr",
       "range_all": "Gsamte Zytruum",
-      "removed": "Dr Abschnitt isch us dr Liste entfernt worde",
       "renamed": "Umbenännt i {{name}}",
       "restore": "Wiederherstelle",
       "restored": "{{name}} wiederhergstellt",
@@ -4110,7 +4127,6 @@
       "boundsStart": "Afang vom Abschnitt",
       "boundsTooShort": "En Abschnitt behaltet mindestens füf Punkt.",
       "editBounds": "Grenze bearbeite",
-      "lapMenu": "Aktione für Runde",
       "referenceReset": "Referänz a d Erkennig zrüggeh",
       "referenceSet": "Referänz uf {{name}} gsetzt",
       "resetReference": "Referänz a d Erkennig zrüggeh",
@@ -4119,7 +4135,26 @@
       "mergeKept_one": "Behalte: {{name}}, {{length}}, {{count}} Durchfahrt",
       "mergeKept_other": "Behalte: {{name}}, {{length}}, {{count}} Durchfahrte",
       "mergeLaps_one": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
-      "mergeLaps_other": "Uf dr behaltene Linie gmässeni Runde: {{count}}."
+      "mergeLaps_other": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
+      "actions": "Abschnittsaktione",
+      "hidden": "Abschnitt versteckt",
+      "deleted": "Abschnitt für immer glöscht"
+    },
+    "period": {
+      "label": "Zeitraum",
+      "custom": "Eigener Zeitraum",
+      "apply": "Anwenden",
+      "cancel": "Abbrechen",
+      "last7Days": "Letzte 7 Tage",
+      "last30Days": "Letzte 30 Tage",
+      "last42Days": "Letzte 42 Tage",
+      "last90Days": "Letzte 90 Tage",
+      "last6Months": "Letzte 6 Monate",
+      "last12Months": "Letzte 12 Monate",
+      "thisYear": "Dieses Jahr",
+      "lastYear": "Letztes Jahr",
+      "allTime": "Gesamte Zeit",
+      "span": "{{from}} bis {{to}}"
     },
     "ranges": {
       "last90Days": "Letschti 90 Täg",
@@ -4131,6 +4166,7 @@
       "failed": "Us de Date vom Handy het me kei Iischichte chöne erstelle.",
       "empty": "No nüt z zeige.",
       "method": "Methode",
+      "openSubject": "Ufmache",
       "planned": "Planeti Termin, nächschti 14 Täg",
       "nothingPlannedAhead": "Für die nächschte 14 Täg sind kei Termin planet.",
       "colDay": "Tag",
@@ -4155,7 +4191,12 @@
     "workouts": {
       "open": "Es Trainig erstelle",
       "heading": "Trainigs",
-      "blank": "Läärs Trainig",
+      "blank": "Neus Trainig",
+      "startFrom": "Vo da us starte",
+      "addExercise": "Hinzuefüege",
+      "replaceTitle": "Das Trainig ersetze?",
+      "replaceUnsaved": "Dini nöd gspeicherete Änderige gönd verlore.",
+      "replace": "Ersetze",
       "saved": "Gspeicherti Trainigs",
       "noneSaved": "Kei gspeicherti Trainigs",
       "failed": "S Handy het nöd gantwortet",
@@ -4173,6 +4214,7 @@
       "kg": "Gwicht (kg)",
       "secs": "Duur (s)",
       "removeSet": "Satz entferne",
+      "removeSetOf": "Satz {{set}} vo {{exercise}} entferne",
       "addSet": "Satz hinzuefüege",
       "copyFrom": "Sätz kopiere vo",
       "chooseSession": "En Iiheit wähle",
@@ -4195,10 +4237,11 @@
       "heading": "Live-Iiheit",
       "failed": "S Handy het nöd gantwortet",
       "none": "Es wird kei Krafteinheit ufzeichnet",
+      "noneDetail": "Eine Krafteinheit startet auf dem Telefon, und ihre Sätze erscheinen hier, sobald sie erfasst werden.",
       "now": "Jetzt",
       "setOf": "Satz {{set}} vo {{of}}",
       "tick": "Gmacht",
-      "reopen": "Rückgängig",
+      "doneSet": "{{exercise}}, Satz {{set}}, erledigt",
       "finished": "Alli Sätz sind gmacht",
       "rest": "Pause {{time}}",
       "startRest": "Pause starte",
@@ -4236,9 +4279,6 @@
       "waiting": "Verbindung wiederhergestellt, weiter bei {{done}} von {{size}} MB",
       "finished": "Export gespeichert",
       "failed": "Export fehlgeschlagen"
-    },
-    "toast": {
-      "dismiss": "Schliesse"
     }
   }
 }

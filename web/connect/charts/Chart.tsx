@@ -22,7 +22,9 @@ import {
   nearestIndex,
   drawingHeight,
   plotBox,
+  tickWriter,
   valueAxis,
+  type AxisUnit,
   xAxisTicks,
   xOfIndex,
   yOf,
@@ -65,6 +67,8 @@ export type ChartProps = {
   series: Series[];
   /** Writes a value for an axis tick and the readout. */
   format: (value: number) => string;
+  /** The unit the y axis ticks in; unset, ticks fall on round stored values. */
+  unit?: AxisUnit;
   x?: XValues;
   /** Shaded value ranges behind the marks, clipped to the axis. */
   bands?: { name: string; colour: string; from: number; to: number }[];
@@ -79,7 +83,7 @@ export type ChartProps = {
   empty: string;
   /** Written in the readout for a category with no value. */
   none: string;
-  /** Called when a scatter dot or a bar is clicked. */
+  /** Called when a scatter dot or a bar is clicked, or a line chart is clicked at a point. */
   onPick?: (index: number) => void;
   /** The category drawn as picked. */
   picked?: number | null;
@@ -181,9 +185,10 @@ export function Chart(props: ChartProps) {
     ...axisValues(kind, series, visible),
     ...curvePoints.flatMap((p) => [p.lower, p.upper]),
   ];
-  const axis = valueAxis(values, kind !== 'line' && kind !== 'scatter');
+  const axis = valueAxis(values, kind !== 'line' && kind !== 'scatter', 4, props.unit);
+  const tickFormat = tickWriter(props.unit, axis.ticks, format);
   const margins = chartMargins({
-    yLabels: axis.ticks.map(format),
+    yLabels: axis.ticks.map(tickFormat),
     measure,
     xTitle: Boolean(props.xTitle),
     yTitle: Boolean(props.yTitle),
@@ -206,7 +211,15 @@ export function Chart(props: ChartProps) {
     event.clientX - event.currentTarget.getBoundingClientRect().left;
   const key = (event: KeyboardEvent<SVGSVGElement>) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (event.key === 'Escape') setAt(null);
+    if (event.key === 'Escape' && at !== null) {
+      event.preventDefault();
+      setAt(null);
+    }
+    if (event.key === 'Enter' && at !== null) {
+      event.preventDefault();
+      props.onPick?.(at);
+      return;
+    }
     if (step === 0) return;
     event.preventDefault();
     setAt(Math.min(count - 1, Math.max(0, (at ?? (step > 0 ? -1 : count)) + step)));
@@ -293,8 +306,12 @@ export function Chart(props: ChartProps) {
           if (brush.drag) brush.move(px);
           else setAt(indexAt(px));
         }}
-        onPointerUp={() => {
-          brush.end();
+        onPointerUp={(event) => {
+          const brushed = brush.end();
+          if (!brushed && kind === 'line' && props.onPick) {
+            const picked = indexAt(pixelOf(event));
+            if (picked !== null) props.onPick(picked);
+          }
         }}
         onPointerCancel={brush.cancel}
         onPointerLeave={() => {
@@ -317,7 +334,7 @@ export function Chart(props: ChartProps) {
         <ValueGrid
           axis={axis}
           box={box}
-          format={format}
+          format={tickFormat}
           title={props.yTitle}
           width={width}
           measure={measure}
@@ -445,6 +462,7 @@ export function Chart(props: ChartProps) {
                       width={bandWidth}
                       height={yOf(below, axis, box) - yOf(below + v, axis, box)}
                       fill={s.colour}
+                      onClick={() => props.onPick?.(i)}
                     />
                   );
                 })
@@ -507,7 +525,14 @@ export function Chart(props: ChartProps) {
           ))}
         </ul>
       ) : null}
-      <Tooltip lines={tipLines} x={tipX} left={box.left} right={box.right} top={box.top} measure={measure} />
+      <Tooltip
+        lines={tipLines}
+        x={tipX}
+        left={box.left}
+        right={box.right}
+        top={box.top}
+        measure={measure}
+      />
       <Readout text={readout} />
       {zoom ? (
         <Button size="sm" variant="ghost" onClick={reset}>

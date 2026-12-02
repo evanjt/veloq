@@ -1,5 +1,3 @@
-
-
 [data-kit='card-header'] h2 {
   margin: 0;
   font-size: var(--web-type-title-size);
@@ -85,9 +83,33 @@
   gap: var(--space-sm);
 }
 
-[data-kit='manage-refusal'] {
+[data-kit='alert'] {
+  display: flex;
+  gap: var(--space-xs);
   margin: 0;
+}
+
+[data-kit='alert'][data-tone='error'] {
   color: var(--colour-error-text);
+}
+
+[data-kit='alert'][data-tone='warning'] {
+  color: var(--colour-warning-text);
+}
+
+[data-kit='alert'][data-tone='info'] {
+  color: var(--colour-text-secondary);
+}
+
+[data-kit='button-reason'] {
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+}
+
+[data-kit='button'][aria-disabled='true'] {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
 }
 
 /* The page grid: tracks of at least 480 px share the width, so the last card of a row ends at
@@ -270,21 +292,4 @@
   flex-direction: column;
   gap: var(--space-md);
   min-width: 0;
-}
-
-/* The link to the comparison of the selected attempts, over the corner of the hero's map. */
-[data-kit='detail-map'] {
-  position: relative;
-}
-
-[data-kit='detail-map'] .open-compare {
-  position: absolute;
-  top: var(--space-sm);
-  right: var(--space-sm);
-  z-index: var(--layer-raised);
-  padding: var(--space-xs) var(--space-sm-plus);
-  border-radius: var(--web-radius-md);
-  background: var(--colour-action-primary);
-  color: var(--colour-text-on-fill);
-  text-decoration: none;
 }

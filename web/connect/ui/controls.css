@@ -25,6 +25,22 @@
   grid-column: 2;
 }
 
+/* A figure field keeps a text area of about five rems, however narrow its cell. The unit strip
+   sits inside the field's end, so the field is wider than the text area by that strip. */
+[data-kit='field'][data-width='figure'] {
+  width: 9rem;
+}
+
+/* A unit sits inside the field's end, in a strip wide enough for "bpm". */
+[data-kit='field'][data-unit] {
+  --input-right-section-width: 3rem;
+}
+
+[data-kit='field-unit'] {
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-kit='skeleton'] > * {
     animation: none;

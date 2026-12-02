@@ -1,12 +1,13 @@
 /**
  * Scenario: the activity page cuts a section from the ride on screen.
  *
- * Expected behaviour: Create section opens a panel whose range is the whole ride until the
- * charts are brushed; a brush on the charts, the two grips on the map and the distances typed
+ * Expected behaviour: Create section opens a panel with no range, and Create stays disabled until
+ * the charts are brushed; a brush on the charts, the two grips on the map and the distances typed
  * into the fields all set the same range; Create sends one `section.create` with that index
  * range, the ride's sport and the name, and the toast's undo takes the new section out with
  * `section.disable`. Five points are the least a section keeps, so a range tighter than that
- * cannot be created, and Escape closes the panel and sends nothing.
+ * cannot be created. Escape closes an unchanged panel; once a name or range is set it asks
+ * first, and Escape inside a text field leaves the panel as it is.
  */
 
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -15,13 +16,20 @@ import { ActivityPage } from '../../../web/connect/pages/ActivityPage';
 import type { DetailData } from '../../../web/connect/activity';
 import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
-import { ToastProvider } from '../../../web/connect/ui';
+import { ConfirmDialog, ToastProvider } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
 
 jest.mock('@mantine/notifications', () => ({
   ...jest.requireActual('@mantine/notifications'),
   ...require('../__shared__/connectNotificationsStandIn'),
+}));
+
+// The dialog's own modal needs a browser window, which this suite replaces with a stub; the test
+// reads the props the panel gives it.
+jest.mock('../../../web/connect/ui/Dialog', () => ({
+  ...jest.requireActual('../../../web/connect/ui/Dialog'),
+  ConfirmDialog: () => null,
 }));
 
 type MapProps = {
@@ -148,27 +156,36 @@ const typeInto = async (root: ReactTestRenderer, label: string, text: string) =>
   );
 };
 
-const keys: ((event: { key: string }) => void)[] = [];
+const keys: ((event: { key: string; preventDefault: () => void }) => void)[] = [];
 
 beforeEach(() => {
   keys.length = 0;
   (globalThis as { window?: unknown }).window = {
-    addEventListener: (type: string, listener: (event: { key: string }) => void) => {
+    addEventListener: (
+      type: string,
+      listener: (event: { key: string; preventDefault: () => void }) => void
+    ) => {
       if (type === 'keydown') keys.push(listener);
     },
-    removeEventListener: () => undefined,
+    removeEventListener: (type: string, listener: (event: never) => void) => {
+      const at = keys.indexOf(listener as never);
+      if (type === 'keydown' && at >= 0) keys.splice(at, 1);
+    },
   };
 });
 afterEach(() => delete (globalThis as { window?: unknown }).window);
 
 describe('cutting a section from the activity page', () => {
-  it('opens on the whole ride and hands the map two grips over that range', async () => {
+  it('opens with no range chosen and Create disabled, and hands the map the two grips', async () => {
     const root = await mount();
     expect(byId(root, 'create-section')).toHaveLength(0);
     expect(mapProps?.create ?? null).toBeNull();
     await press(root, 'connectPage.activity.createSection');
     expect(byId(root, 'create-section').length).toBeGreaterThan(0);
-    expect(mapProps?.range).toEqual({ from: 0, to: SAMPLES - 1 });
+    expect(mapProps?.range ?? null).toBeNull();
+    expect(buttonOf(root, 'connectPage.activity.createSave').props.disabled).toBe(true);
+    await press(root, 'connectPage.activity.createSave');
+    expect(writes).toEqual([]);
     expect(mapProps?.create?.labels.start).toBe('connectPage.activity.createStartHandle');
   });
 
@@ -236,16 +253,54 @@ describe('cutting a section from the activity page', () => {
     expect(writes).toEqual([]);
   });
 
-  it('closes on Escape and on Cancel and sends nothing', async () => {
+  const escape = async (target?: { tagName: string }) =>
+    act(async () => {
+      for (const listener of keys) {
+        (listener as (event: unknown) => void)({
+          key: 'Escape',
+          target,
+          preventDefault: () => undefined,
+        });
+      }
+    });
+  const asking = (root: ReactTestRenderer) =>
+    root.root.findAllByType(ConfirmDialog).some((dialog) => dialog.props.open);
+
+  it('closes an unchanged panel on Escape and on Cancel and sends nothing', async () => {
     const root = await mount();
     await press(root, 'connectPage.activity.createSection');
     expect(keys.length).toBeGreaterThan(0);
-    await act(async () => {
-      for (const listener of keys) listener({ key: 'Escape' });
-    });
+    await escape();
     expect(byId(root, 'create-section')).toHaveLength(0);
     await press(root, 'connectPage.activity.createSection');
     await press(root, 'connectPage.sections.cancel');
+    expect(byId(root, 'create-section')).toHaveLength(0);
+    expect(writes).toEqual([]);
+  });
+
+  it('keeps the panel when Escape is pressed in the Name field', async () => {
+    const root = await mount();
+    await press(root, 'connectPage.activity.createSection');
+    await act(async () =>
+      field(root, 'connectPage.routes.name').props.onChange({ currentTarget: { value: 'Climb' } })
+    );
+    await escape({ tagName: 'INPUT' });
+    expect(byId(root, 'create-section').length).toBeGreaterThan(0);
+    expect(asking(root)).toBe(false);
+  });
+
+  it('asks before Escape or Cancel drops a name or a range, and keeps the panel until confirmed', async () => {
+    const root = await mount();
+    await press(root, 'connectPage.activity.createSection');
+    await act(async () => mapProps!.create!.onRange({ from: 120, to: 340 }));
+    await escape({ tagName: 'DIV' });
+    expect(byId(root, 'create-section').length).toBeGreaterThan(0);
+    expect(asking(root)).toBe(true);
+    await act(async () => root.root.findAllByType(ConfirmDialog)[0]!.props.onClose());
+    expect(asking(root)).toBe(false);
+    await press(root, 'connectPage.sections.cancel');
+    expect(asking(root)).toBe(true);
+    await act(async () => root.root.findAllByType(ConfirmDialog)[0]!.props.onConfirm());
     expect(byId(root, 'create-section')).toHaveLength(0);
     expect(writes).toEqual([]);
   });

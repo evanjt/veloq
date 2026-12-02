@@ -1,17 +1,18 @@
 // The account menu: the language, the colour scheme, the text size, whether single keys act
 // as shortcuts, the phone this browser is linked to, and unlinking it. Language,
 // scheme and shortcuts are offered while pairing too; the phone and unlink only
-// once there is a link.
+// once there is a link. Unlinking asks first, in a confirm of its own.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useTextSize, type TextSizeChoice, type ThemeChoice } from '../appearance';
 import { LanguageMenu } from '../LanguageMenu';
-import { Button, PopoverFrame, SegmentedControl, Switch } from '../ui';
+import { Button, ConfirmDialog, PopoverFrame, SegmentedControl, Switch } from '../ui';
 
 export function AccountMenu({
   phone,
+  device,
   onLanguage,
   theme,
   onTheme,
@@ -22,6 +23,8 @@ export function AccountMenu({
 }: {
   /** The linked phone's name; null while there is no link to name. */
   phone: string | null;
+  /** The phone's own name once it has answered, for the unlink confirm; null until then. */
+  device: string | null;
   onLanguage: (tag: string) => void;
   theme: ThemeChoice;
   onTheme: (choice: ThemeChoice) => void;
@@ -36,6 +39,15 @@ export function AccountMenu({
   const { t } = useTranslation();
   const [textSize, onTextSize] = useTextSize();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  // The Unlink control leaves with the menu, so focus returns to the account button instead.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!confirming && returnFocus.current) {
+      returnFocus.current = false;
+      document.getElementById('account-button')?.focus();
+    }
+  }, [confirming]);
 
   return (
     <div id="account" className="account">
@@ -72,7 +84,9 @@ export function AccountMenu({
           <LanguageMenu onChange={onLanguage} />
           <SegmentedControl
             id="theme"
-            label={t('connectPage.settings.values.theme')}
+            label={t('connectPage.settings.scope.computer', {
+              setting: t('connectPage.settings.values.theme'),
+            })}
             value={theme}
             options={[
               { value: 'system', label: t('connectPage.settings.options.system') },
@@ -105,12 +119,39 @@ export function AccountMenu({
             </Button>
           ) : null}
           {onUnlink ? (
-            <Button id="forget" variant="destructive" size="sm" onClick={onUnlink}>
-              {t('connectPage.unlink')}
-            </Button>
+            <>
+              <hr />
+              <Button
+                id="forget"
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  returnFocus.current = true;
+                  setOpen(false);
+                  setConfirming(true);
+                }}
+              >
+                {t('connectPage.unlink')}
+              </Button>
+            </>
           ) : null}
         </div>
       </PopoverFrame>
+      {onUnlink ? (
+        <ConfirmDialog
+          open={confirming}
+          title={
+            device
+              ? t('connectPage.unlinkConfirm.title', { phone: device })
+              : t('connectPage.unlinkConfirm.untitled')
+          }
+          description={t('connectPage.unlinkConfirm.body')}
+          confirmLabel={t('connectPage.unlinkConfirm.confirm')}
+          cancelLabel={t('connectPage.unlinkConfirm.cancel')}
+          onConfirm={onUnlink}
+          onClose={() => setConfirming(false)}
+        />
+      ) : null}
     </div>
   );
 }

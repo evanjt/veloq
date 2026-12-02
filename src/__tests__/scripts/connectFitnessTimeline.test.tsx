@@ -10,8 +10,9 @@
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Calendar } from '../../../web/connect/charts/Calendar';
+import { Chart } from '../../../web/connect/charts/Chart';
 import { Lanes } from '../../../web/connect/charts/Lanes';
-import { ThresholdsPanel, Tiles } from '../../../web/connect/pages/FitnessPane';
+import { FitnessPane, ThresholdsPanel, Tiles } from '../../../web/connect/pages/FitnessPane';
 import { createWithKit as create } from '../__shared__/connectKit';
 
 class FakeResizeObserver {
@@ -125,5 +126,106 @@ describe('tiles', () => {
       hosts(root, 'span').map(textOf).join('|') + hosts(root, 'div').map(textOf).join('|');
     expect(text).toContain('+7.0');
     expect(text).toContain('+14.0');
+  });
+});
+
+describe('picking a day', () => {
+  const dot = (activityId: string, startDateLocal: string, name: string) => ({
+    activityId,
+    startDateLocal,
+    name,
+    sportType: 'Ride',
+    family: 'ride',
+    load: 50,
+    movingTime: 3600,
+    distance: 30000,
+  });
+  const screen = {
+    heatmap: [{ date: '2026-05-02', activityCount: 2, intensity: 2 }],
+    loadDots: [
+      dot('a1', '2026-05-02T07:00:00', 'Morning ride'),
+      dot('a2', '2026-05-02T17:00:00', 'Evening ride'),
+    ],
+    loadTrend: null,
+    months: [],
+    weeklyHours: [],
+  };
+  const panels = {
+    screen: { data: screen, loading: false, refreshing: false, error: null },
+  } as never;
+  const choices = { range: 90, sport: 'Ride', best: 0, open: null } as never;
+
+  it('lists every activity of the day on the calendar tab, each linked to its page', async () => {
+    (globalThis as { window?: unknown }).window = {
+      location: { hash: '#/fitness?tab=calendar', assign: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setTimeout,
+      clearTimeout,
+    };
+    let chosen: { open: string | null } | null = null;
+    const route = { path: ['fitness'], query: [['tab', 'calendar']] } as never;
+    const root = await mount(
+      <FitnessPane
+        panels={panels}
+        bestEffortDays={0}
+        route={route}
+        choices={choices}
+        onChoose={(next) => {
+          chosen = next as never;
+        }}
+        onBestPeriod={() => {}}
+      />
+    );
+    const cell = hosts(root, 'rect').find((r) => String(r.props.className).startsWith('day'));
+    expect(cell).toBeDefined();
+    await act(async () => {
+      const target = hosts(root, 'rect').find(
+        (r) =>
+          r.props.onClick &&
+          r.props.className?.startsWith?.('day') &&
+          /2026-05-02/.test(JSON.stringify(r.props))
+      );
+      (target ?? cell)!.props.onClick();
+    });
+    expect(chosen).toMatchObject({ open: 'a1,a2' });
+    const opened = await mount(
+      <FitnessPane
+        panels={panels}
+        bestEffortDays={0}
+        route={route}
+        choices={{ ...(choices as object), open: 'a1,a2' } as never}
+        onChoose={() => {}}
+        onBestPeriod={() => {}}
+      />
+    );
+    const links = hosts(opened, 'a').map((a) => String(a.props.href));
+    expect(links).toEqual(expect.arrayContaining(['#/activity/a1', '#/activity/a2']));
+  });
+});
+
+describe('the chart keyboard', () => {
+  it('picks the crosshair index on Enter', async () => {
+    const picked: number[] = [];
+    const root = await mount(
+      <Chart
+        kind="bar"
+        categories={['a', 'b', 'c']}
+        series={[{ name: 's', colour: 'red', values: [1, 2, 3] }]}
+        format={String}
+        label="Bars"
+        empty="none"
+        none="none"
+        onPick={(i) => picked.push(i)}
+      />
+    );
+    const svg = hosts(root, 'svg')[0]!;
+    await act(async () => {
+      svg.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} });
+    });
+    await act(async () => {
+      hosts(root, 'svg')[0]!.props.onKeyDown({ key: 'Enter', preventDefault() {} });
+    });
+    expect(picked).toEqual([0]);
   });
 });

@@ -17,7 +17,9 @@ import {
   linearX,
   nearestIndex,
   stackLayout,
+  tickWriter,
   valueAxis,
+  type AxisUnit,
   visibleIndexes,
   xAxisTicks,
   yOf,
@@ -41,6 +43,8 @@ export type LaneSeries = {
   fill?: boolean;
   /** Pin the low end of the scale at or below zero. */
   zero?: boolean;
+  /** The unit the lane ticks in; unset, ticks fall on round stored values. */
+  axisUnit?: AxisUnit;
   /** Writes a value for the tick labels and the readout. */
   format?: (value: number) => string;
 };
@@ -144,11 +148,14 @@ export function Lanes(props: LanesProps) {
   const picks = visibleIndexes(xs, domain[0], domain[1], props.maxPoints ?? DEFAULT_MAX_POINTS);
 
   const axes: ValueAxis[] = lanes.map((lane) =>
-    valueAxis(finiteIn(lane.values, picks), lane.zero ?? false, 3)
+    valueAxis(finiteIn(lane.values, picks), lane.zero ?? false, 3, lane.axisUnit)
   );
   const formats = lanes.map((lane) => lane.format ?? plain);
+  const tickFormats = lanes.map((lane, n) =>
+    tickWriter(lane.axisUnit, axes[n]?.ticks ?? [], lane.format ?? plain)
+  );
   const margins = chartMargins({
-    yLabels: axes.flatMap((axis, n) => axis.ticks.map(formats[n] ?? plain)),
+    yLabels: axes.flatMap((axis, n) => axis.ticks.map(tickFormats[n] ?? plain)),
     measure,
     xTitle: true,
     yTitle: false,
@@ -175,7 +182,10 @@ export function Lanes(props: LanesProps) {
     event.clientX - event.currentTarget.getBoundingClientRect().left;
   const key = (event: KeyboardEvent<SVGSVGElement>) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (event.key === 'Escape') setAt(null);
+    if (event.key === 'Escape' && at !== null) {
+      event.preventDefault();
+      setAt(null);
+    }
     if (step === 0) return;
     event.preventDefault();
     const from = at ?? (step > 0 ? -1 : xs.length);
@@ -269,7 +279,7 @@ export function Lanes(props: LanesProps) {
               <ValueGrid
                 axis={axis}
                 box={box}
-                format={formats[n] ?? plain}
+                format={tickFormats[n] ?? plain}
                 title={`${lane.name} (${lane.unit})`}
                 inline
                 width={width}

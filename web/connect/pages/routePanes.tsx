@@ -8,7 +8,7 @@ import type { ReadError } from '../query';
 import type { Edit } from '../routesEdits';
 import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
-import { Button, ErrorState, TextField } from '../ui';
+import { Alert, Button, ErrorState, TextField } from '../ui';
 import type { Editor } from '../useEdit';
 import { useRead as useQueryRead } from '../useRead';
 
@@ -72,11 +72,7 @@ export function RenameField({
       <Button type="submit" disabled={text.trim() === value}>
         {t('connectPage.routes.actionRename')}
       </Button>
-      {editor.refusal ? (
-        <p className="notice" role="alert">
-          {editor.refusal}
-        </p>
-      ) : null}
+      {editor.refusal ? <Alert tone="error">{editor.refusal}</Alert> : null}
     </form>
   );
 }

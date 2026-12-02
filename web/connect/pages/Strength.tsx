@@ -11,7 +11,8 @@ import { BodyFigure } from '../BodyFigure';
 import { groupedNumber } from '../format';
 import { Chart } from '../charts/Chart';
 import { Sparkline } from '../charts/Sparkline';
-import { exerciseCompareHref } from '../exerciseCompare';
+import { compareAction } from '../compareAction';
+import { exerciseCompareHref, MAX_EXERCISES } from '../exerciseCompare';
 import { settledNow, wallSeconds } from '../fitness';
 import { strengthPeriodDays } from '../link';
 import { go, queryValue, replaceRoute, withQuery, write, type Route } from '../router';
@@ -29,8 +30,10 @@ import {
   type ExerciseRow,
 } from '../strengthView';
 import { Button, Card, CardHeader, DataTable, SegmentedControl, type Column } from '../ui';
+import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
+import { useLiveNow } from '../useLiveSession';
 import { useRead } from '../useRead';
 import type { PageProps } from './types';
 
@@ -154,6 +157,7 @@ function StrengthPane({
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
+  const live = useLiveNow();
   const base = pageRoute(route);
   const days = strengthPeriodDays(queryValue(route, 'period'));
   const period =
@@ -357,9 +361,11 @@ function StrengthPane({
           <a id="strength-workouts" href={write({ screen: 'workouts', id: null, query: [] })}>
             {t('connectPage.workouts.open')}
           </a>
-          <a id="strength-live" href="#/live">
-            {t('connectPage.live.open')}
-          </a>
+          {live === null ? null : (
+            <a id="strength-live" href="#/live">
+              {t('connectPage.live.open')}
+            </a>
+          )}
         </div>
       </div>
       {owed > 0 ? (
@@ -448,6 +454,7 @@ function StrengthPane({
           <DataTable
             label={t('connectPage.strength.exercises')}
             tableId="strength-exercises"
+            exportName={tableFileName('strength-exercises', period)}
             labels={labels}
             filter={{
               id: 'strength-exercises-search',
@@ -464,14 +471,10 @@ function StrengthPane({
             href={(row) => write({ screen: 'exercise', id: String(row.category), query: [] })}
             selectable
             bulkActions={[
-              {
-                key: 'compare',
-                label: t('connectPage.compare.open'),
-                run: (chosen) => {
-                  const href = exerciseCompareHref(chosen.map((row) => String(row.category)));
-                  if (href) window.location.hash = href;
-                },
-              },
+              compareAction<ExerciseRow>(t, {
+                max: MAX_EXERCISES,
+                href: (chosen) => exerciseCompareHref(chosen.map((row) => String(row.category))),
+              }),
             ]}
             {...sorted('strength-exercises', exerciseOrder, EXERCISE_ORDER, [
               'sets',
@@ -485,6 +488,7 @@ function StrengthPane({
           <DataTable
             label={t('connectPage.strength.muscles')}
             tableId="strength-muscles"
+            exportName={tableFileName('strength-muscles', period)}
             labels={labels}
             columns={muscleColumns}
             rows={muscleRows}
@@ -497,6 +501,7 @@ function StrengthPane({
           <DataTable
             label={t('connectPage.strength.weeks')}
             tableId="strength-weeks"
+            exportName={tableFileName('strength-weeks', period)}
             labels={labels}
             columns={weekColumns}
             rows={weekRows}

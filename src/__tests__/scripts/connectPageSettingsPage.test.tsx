@@ -251,7 +251,9 @@ describe('the settings page', () => {
       });
       await settle();
       expect(phone.callsOf('settings.setThreshold')).toHaveLength(0);
-      expect(root.root.findByProps({ id: 'threshold-notice' }).props.role).toBe('alert');
+      expect(
+        root.root.findAllByProps({ id: 'threshold-notice' }).some((n) => n.props.role === 'alert')
+      ).toBe(true);
       root.unmount();
     });
 

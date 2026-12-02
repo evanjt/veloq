@@ -8,16 +8,17 @@ import { Button, Card, PageGrid, Skeleton, TitleButton } from '../ui';
 import type { ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
 import { DataTable } from '../ui/DataTable';
-import { useMemo } from 'react';
+import { tableFileName } from '../ui/tableCsv';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { InsightHistory } from '@/features/insights/types';
 
 import { LineChart, clock } from './FitnessPane';
-import { write } from '../router';
+import { go, write } from '../router';
 import { recentRecordsRoute } from '../sectionsList';
 import { useTableLabels } from '../tableLabels';
-import { groupByCategory, hasHistory, type PlannedEvent } from '../insightsPage';
+import { hasHistory, insightHref, type PlannedEvent } from '../insightsPage';
 import { insightsOf, insightsSettings, type Insight, type InsightsParts } from '../insights';
 
 const dayLabel = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
@@ -49,6 +50,10 @@ function CardSeries({ insight }: { insight: Insight }) {
       }))}
       names={series.map((each) => each.label)}
       format={printed}
+      onPick={(at) => {
+        const activityId = longest.points[at]?.activityId;
+        if (activityId) go({ screen: 'activity', id: activityId, query: [] });
+      }}
     />
   );
 }
@@ -57,6 +62,8 @@ function CardSeries({ insight }: { insight: Insight }) {
  * One card in the grid. Its title is the control that opens the card, and the
  * control's overlay covers the card, so a click anywhere on the card opens it.
  */
+const titleId = (cardId: string) => `insight-title-${cardId}`;
+
 function CardTile({
   insight,
   open,
@@ -66,6 +73,7 @@ function CardTile({
   open: boolean;
   onOpenCard: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <li data-category={insight.category} data-priority={insight.priority}>
       <Card
@@ -73,8 +81,16 @@ function CardTile({
         className="panel card"
         data={{ history: hasHistory(insight) || undefined, open: open || undefined }}
       >
+        <p className="category" data-role="category">
+          {t(`connectPage.insights.category.${insight.category}` as never)}
+        </p>
         <h3>
-          <TitleButton stretched aria-expanded={open} onClick={() => onOpenCard(insight.id)}>
+          <TitleButton
+            stretched
+            id={titleId(insight.id)}
+            aria-expanded={open}
+            onClick={() => onOpenCard(insight.id)}
+          >
             {insight.title}
           </TitleButton>
         </h3>
@@ -85,7 +101,7 @@ function CardTile({
   );
 }
 
-/** The cards, one group per category, each group under its heading. */
+/** The cards in the engine's order, one grid for every category, each card labelled with its own. */
 export function Cards({
   insights,
   openCard,
@@ -95,26 +111,18 @@ export function Cards({
   openCard: string | null;
   onOpenCard: (id: string) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <PageGrid id="insight-cards" className="insight-cards">
-      {groupByCategory(insights).map((group) => (
-        <section key={group.category} data-group={group.category}>
-          <h3 className="panel-title">
-            {t(`connectPage.insights.category.${group.category}` as never)}
-          </h3>
-          <ul>
-            {group.insights.map((insight) => (
-              <CardTile
-                key={insight.id}
-                insight={insight}
-                open={insight.id === openCard}
-                onOpenCard={onOpenCard}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      <ul>
+        {insights.map((insight) => (
+          <CardTile
+            key={insight.id}
+            insight={insight}
+            open={insight.id === openCard}
+            onOpenCard={onOpenCard}
+          />
+        ))}
+      </ul>
     </PageGrid>
   );
 }
@@ -126,10 +134,22 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
   const points = [support?.hero, ...(support?.dataPoints ?? [])].filter(
     (point): point is NonNullable<typeof point> => point !== undefined
   );
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [insight.id]);
+  const href = insightHref(insight.navigationTarget);
   return (
     <aside id="insight-drawer" aria-label={insight.title}>
       <header>
-        <h3>{insight.title}</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {insight.title}
+        </h3>
+        {href ? (
+          <a data-action="open-subject" href={href}>
+            {t('connectPage.insights.openSubject')}
+          </a>
+        ) : null}
         <Button data-action="close" onClick={onClose}>
           {t('connectPage.fitness.close')}
         </Button>
@@ -200,6 +220,7 @@ function PlannedEvents({ events }: { events: PlannedEvent[] }) {
           tableClassName="plain-table"
           label={t('connectPage.insights.planned')}
           tableId="planned-events"
+          exportName={tableFileName('planned-events')}
           labels={labels}
           columns={[
             {
@@ -286,6 +307,12 @@ export function InsightsPane({
   );
   const data = parts?.data;
   const openInsight = insights.find((each) => each.id === openCard);
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = openInsight?.id ?? null;
+    if (was && !openInsight) document.getElementById(titleId(was))?.focus();
+  }, [openInsight]);
   return (
     <section id="insights-page">
       {data === undefined ? (

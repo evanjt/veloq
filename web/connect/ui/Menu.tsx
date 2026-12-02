@@ -7,13 +7,27 @@ import { useState, type ReactNode } from 'react';
 
 import { Button, type ButtonSize } from './Button';
 
-export type MenuItem = { id: string; label: string; onSelect: () => void; disabled?: boolean };
+export type MenuItem = {
+  id: string;
+  label: string;
+  /** Runs on a choice; an item with an `href` is also a link the browser follows. */
+  onSelect: () => void;
+  /** Makes the item a link to this address, which the browser can open in a new tab. */
+  href?: string;
+  disabled?: boolean;
+  /** Why the item cannot be chosen, shown as its title. */
+  hint?: string;
+};
 
 function Items(props: { items: readonly MenuItem[] }) {
   return props.items.map((item) => (
     <KitMenu.Item
       key={item.id}
       {...(item.disabled === undefined ? {} : { disabled: item.disabled })}
+      {...(item.href === undefined || item.disabled
+        ? {}
+        : { component: 'a' as const, href: item.href })}
+      {...(item.hint === undefined ? {} : { title: item.hint })}
       onClick={() => item.onSelect()}
     >
       {item.label}

@@ -2,14 +2,18 @@
 // page's colour variables, each with a readout that follows the pointer.
 
 import type { ParseKeys } from 'i18next';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   FITNESS_SPORTS,
   fitnessControls,
   fitnessTabFor,
-  dotsOnDay,
+  dotsOnDays,
+  OPEN_SEPARATOR,
+  openedIds,
+  monthLabel,
+  weekDays,
   decouplingRows,
   formText,
   formZoneBands,
@@ -36,6 +40,7 @@ import { Curve } from '../charts/Curve';
 import { Lanes } from '../charts/Lanes';
 import { DISTANCE_TICKS, DURATION_TICKS } from '../charts/scale';
 import { go, type Route } from '../router';
+import { tableFileName } from '../ui/tableCsv';
 import {
   nextOrder,
   orderRows,
@@ -47,6 +52,7 @@ import {
 import { useTableLabels } from '../tableLabels';
 import {
   Button,
+  LinkButton,
   Card,
   CardHeader,
   DataTable,
@@ -100,6 +106,7 @@ export function LineChart({
   bands,
   at,
   onAt,
+  onPick,
 }: {
   labels: string[];
   lines: Line[];
@@ -116,13 +123,17 @@ export function LineChart({
   /** The crosshair's day, shared with the charts stacked with this one. */
   at?: number | null;
   onAt?: (index: number | null) => void;
+  /** Told the point a click or Enter on the crosshair picks. */
+  onPick?: (index: number) => void;
 }) {
   const { t } = useTranslation();
   return (
     <Chart
       kind="line"
+      {...(onPick ? { onPick } : {})}
       {...(at !== undefined ? { at } : {})}
       {...(onAt ? { onAt } : {})}
+      {...(onPick ? { onPick } : {})}
       categories={labels}
       series={lines.map((line, n) => ({
         name: names[n] ?? '',
@@ -163,8 +174,14 @@ const COVERAGE_NOTES: Record<Wellness['coverage'], ParseKeys | null> = {
 };
 
 type Crosshair = { at: number | null; onAt: (index: number | null) => void };
+type PickDay = { onPickDay?: (date: string) => void };
 
-export function WellnessPanel({ data, at, onAt }: { data: Wellness } & Crosshair) {
+export function WellnessPanel({
+  data,
+  at,
+  onAt,
+  onPickDay,
+}: { data: Wellness } & Crosshair & PickDay) {
   const { t } = useTranslation();
   const bands = formZoneBands(data.formZoneEdges, -1000, 1000).map((band) => ({
     name: t(`formZones.${band.zone}`),
@@ -178,6 +195,14 @@ export function WellnessPanel({ data, at, onAt }: { data: Wellness } & Crosshair
       <LineChart
         at={at}
         onAt={onAt}
+        {...(onPickDay
+          ? {
+              onPick: (i: number) => {
+                const date = data.days[i]?.date;
+                if (date) onPickDay(date);
+              },
+            }
+          : {})}
         labels={data.days.map((day) => day.date)}
         lines={[
           { className: 'line-a', values: data.days.map((day) => day.ctl) },
@@ -240,7 +265,7 @@ function WellnessLanes({ data, at, onAt }: { data: Wellness } & Crosshair) {
   );
 }
 
-export function LoadsPanel({ data }: { data: Loads }) {
+export function LoadsPanel({ data, onPickDay }: { data: Loads } & PickDay) {
   const { t, i18n } = useTranslation();
   const dates = data.days.map((day) => day.date);
   return (
@@ -262,6 +287,14 @@ export function LoadsPanel({ data }: { data: Loads }) {
         yTitle={t('connectPage.fitness.loadUnit')}
         empty={t('connectPage.fitness.noActivities')}
         none={t('connectPage.fitness.none')}
+        {...(onPickDay
+          ? {
+              onPick: (i: number) => {
+                const date = dates[i];
+                if (date) onPickDay(date);
+              },
+            }
+          : {})}
       />
       <p className="readout">
         {t('connectPage.fitness.totalLoad', {
@@ -347,6 +380,7 @@ function PaceCurvePanel({ data }: { data: PaceCurve }) {
       xTicks={DISTANCE_TICKS}
       xFormat={distanceText}
       yFormat={clock}
+      yUnit={{ kind: 'duration' }}
       xTitle={`${t('connectPage.facts.distance')} (m)`}
       yTitle={t('connectPage.facts.time')}
       colour={streamColour('pace')}
@@ -416,10 +450,12 @@ export function effortRows(data: BestEfforts, missingText: string): EffortRow[] 
 
 function BestEffortsPanel({
   data,
+  days,
   route,
   onRoute,
 }: {
   data: BestEfforts;
+  days: number;
   route: Route;
   onRoute: (route: Route) => void;
 }) {
@@ -450,7 +486,12 @@ function BestEffortsPanel({
     sortable: true,
     numeric: column === 'best',
     clip: column === 'activity',
-    ...(column === 'activity' ? { cellProps: (row: EffortRow) => ({ title: row.activity }) } : {}),
+    ...(column === 'activity'
+      ? {
+          cellProps: (row: EffortRow) => ({ title: row.activity }),
+          text: (row: EffortRow) => row.activity,
+        }
+      : {}),
     cell: (row) =>
       column === 'sport' ? (
         row.sport
@@ -469,6 +510,7 @@ function BestEffortsPanel({
       tableClassName="plain-table"
       label={t('connectPage.fitness.bestEfforts')}
       tableId="efforts"
+      exportName={tableFileName('best-efforts', days === 0 ? 'all-time' : `${days}-days`)}
       labels={labels}
       columns={columns}
       rows={rows}
@@ -620,7 +662,14 @@ export function FormNow({ data }: { data: Wellness }) {
 }
 
 /** Moving hours per week, stacked by the engine's sport families over the weeks the read holds. */
-export function WeeklyHours({ weeks }: { weeks: Screen['weeklyHours'] }) {
+export function WeeklyHours({
+  weeks,
+  onPickWeek,
+}: {
+  weeks: Screen['weeklyHours'];
+  /** The seven days from the picked week's start. */
+  onPickWeek?: (days: string[]) => void;
+}) {
   const { t, i18n } = useTranslation();
   const used = [...new Set(weeks.flatMap((week) => week.hours.map((entry) => entry.family)))];
   const hoursOf = (week: Screen['weeklyHours'][number], family: string) =>
@@ -644,6 +693,14 @@ export function WeeklyHours({ weeks }: { weeks: Screen['weeklyHours'] }) {
       yTitle="h"
       empty={t('connectPage.fitness.noActivitiesSpan')}
       none={t('connectPage.fitness.none')}
+      {...(onPickWeek
+        ? {
+            onPick: (i: number) => {
+              const start = weeks[i]?.weekStart;
+              if (start) onPickWeek(weekDays(start));
+            },
+          }
+        : {})}
     />
   );
 }
@@ -747,15 +804,13 @@ export function LoadDots({
   );
 }
 
-/** The heatmap days as week columns per year; a click opens that day's activity. */
+/** The heatmap days as week columns per year; a click lists that day's activities. */
 function Calendar({
   days,
-  dots,
-  onOpen,
+  onPickDay,
 }: {
   days: Screen['heatmap'];
-  dots: Dot[];
-  onOpen: (id: string) => void;
+  onPickDay: (date: string) => void;
 }) {
   const { t } = useTranslation();
   const counts = new Map(days.map((day) => [day.date, day.activityCount]));
@@ -765,10 +820,7 @@ function Calendar({
       dayText={(date) =>
         t('connectPage.fitness.dayActivities', { date, count: counts.get(date) ?? 0 })
       }
-      onPick={(date) => {
-        const [first] = dotsOnDay(dots, date);
-        if (first) onOpen(first);
-      }}
+      onPick={onPickDay}
       legend={{
         less: t('connectPage.fitness.calendarLess'),
         more: t('connectPage.fitness.calendarMore'),
@@ -793,7 +845,7 @@ export function MonthsTable({
   route: Route;
   onRoute: (route: Route) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const labels = useTableLabels();
   const order = readTableOrder(route, 'months', MONTH_COLUMNS, MONTH_DEFAULT);
   const rows = sortMonths(monthRows(months), order.column, order.descending ? 'desc' : 'asc');
@@ -811,7 +863,7 @@ export function MonthsTable({
     numeric: column !== 'month',
     cell: (row) =>
       column === 'month'
-        ? row.key
+        ? monthLabel(row.key, i18n.language)
         : column === 'count'
           ? (row.count ?? '')
           : column === 'duration'
@@ -831,6 +883,7 @@ export function MonthsTable({
       tableClassName="plain-table"
       label={t('connectPage.fitness.months')}
       tableId="months"
+      exportName={tableFileName('fitness-months')}
       labels={labels}
       columns={columns}
       rows={rows}
@@ -903,6 +956,7 @@ function Comparisons({ data }: { data: Screen }) {
       tableClassName="plain-table"
       label={t('connectPage.fitness.weekAndSeason')}
       tableId="comparisons"
+      exportName={tableFileName('fitness-comparisons')}
       labels={labels}
       columns={columns}
       rows={[
@@ -914,35 +968,59 @@ function Comparisons({ data }: { data: Screen }) {
   );
 }
 
-/** The activity a click opened, read from what the screen already holds. */
-function OpenedDetail({ dot, onClose }: { dot: Dot | undefined; onClose: () => void }) {
+/** The activities behind a picked day or week, read from what the screen already holds. */
+export function DayPreview({ dots, onClose }: { dots: Dot[]; onClose: () => void }) {
   const { t } = useTranslation();
-  if (!dot) return null;
+  if (dots.length === 0) return null;
   return (
     <section
       id="detail-pane"
       className="panel"
       aria-label={t('connectPage.fitness.openedActivity')}
     >
-      <h3>{dot.name}</h3>
-      <dl>
-        <dt>{t('connectPage.fitness.sport')}</dt>
-        <dd>{dot.sportType}</dd>
-        <dt>{t('connectPage.fitness.started')}</dt>
-        <dd>{dot.startDateLocal.replace('T', ' ')}</dd>
-        <dt>{t('connectPage.facts.time')}</dt>
-        <dd>{clock(dot.movingTime)}</dd>
-        <dt>{t('connectPage.facts.distance')}</dt>
-        <dd>{km(dot.distance)}</dd>
-        <dt>{t('connectPage.fitness.colLoad')}</dt>
-        <dd>{Math.round(dot.load)}</dd>
-      </dl>
-      <a href={`#/activity/${encodeURIComponent(dot.activityId)}`}>
-        {t('connectPage.fitness.openActivityPage')}
-      </a>{' '}
-      <Button onClick={onClose}>{t('connectPage.fitness.close')}</Button>
+      {dots.map((dot) => (
+        <article key={dot.activityId}>
+          <h3>{dot.name}</h3>
+          <dl>
+            <dt>{t('connectPage.fitness.sport')}</dt>
+            <dd>{dot.sportType}</dd>
+            <dt>{t('connectPage.fitness.started')}</dt>
+            <dd>{dot.startDateLocal.replace('T', ' ')}</dd>
+            <dt>{t('connectPage.facts.time')}</dt>
+            <dd>{clock(dot.movingTime)}</dd>
+            <dt>{t('connectPage.facts.distance')}</dt>
+            <dd>{km(dot.distance)}</dd>
+            <dt>{t('connectPage.fitness.colLoad')}</dt>
+            <dd>{Math.round(dot.load)}</dd>
+          </dl>
+          <LinkButton
+            variant="primary"
+            sameTab
+            href={`#/activity/${encodeURIComponent(dot.activityId)}`}
+          >
+            {t('connectPage.fitness.openActivityPage')}
+          </LinkButton>
+        </article>
+      ))}
+      <Button variant="ghost" onClick={onClose}>
+        {t('connectPage.fitness.close')}
+      </Button>
     </section>
   );
+}
+
+/** The activities of the opened pick, each with its page one link away. */
+function OpenedPane({
+  dots,
+  open,
+  onClose,
+}: {
+  dots: readonly Dot[];
+  open: string | null;
+  onClose: () => void;
+}) {
+  const opened = openedIds(open).flatMap((id) => dots.filter((dot) => dot.activityId === id));
+  return <DayPreview dots={opened} onClose={onClose} />;
 }
 
 export function FitnessPane({
@@ -963,10 +1041,24 @@ export function FitnessPane({
   const { t } = useTranslation();
   const [wellnessAt, setWellnessAt] = useState<number | null>(null);
   const held = panels.screen?.data as Screen | undefined;
-  const open = held?.loadDots.find((dot) => dot.activityId === choices.open);
+  const opened = openedIds(choices.open).length > 0;
+  const pickDays = (days: string[]) => {
+    const ids = dotsOnDays(held?.loadDots ?? [], days);
+    if (ids.length > 0) onChoose({ ...choices, open: ids.join(OPEN_SEPARATOR) });
+  };
+  const pickDay = (date: string) => pickDays([date]);
   const power = choices.sport === 'Ride';
   const controls = fitnessControls(fitnessTabFor(route));
   const openActivity = (id: string) => onChoose({ ...choices, open: id });
+  const closeOpened = () => onChoose({ ...choices, open: null });
+  useEffect(() => {
+    if (!opened) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onChoose({ ...choices, open: null });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const card = (title: ReactNode, body: ReactNode, wide = false) => (
     <GridCell span={wide ? 2 : 1}>
       <Card>
@@ -996,7 +1088,7 @@ export function FitnessPane({
               slot="wellness"
               part="chart"
               panels={panels}
-              draw={(data) => <WellnessPanel data={data} at={wellnessAt} onAt={setWellnessAt} />}
+              draw={(data) => <WellnessPanel data={data} at={wellnessAt} onAt={setWellnessAt} onPickDay={pickDay} />}
             />
           )}
           {card(
@@ -1048,11 +1140,6 @@ export function FitnessPane({
               draw={(data) => <Comparisons data={data} />}
             />
           )}
-          {open ? (
-            <GridCell>
-              <OpenedDetail dot={open} onClose={() => onChoose({ ...choices, open: null })} />
-            </GridCell>
-          ) : null}
         </aside>
       </div>
     </>
@@ -1066,7 +1153,7 @@ export function FitnessPane({
           part="calendar"
           panels={panels}
           draw={(data) => (
-            <Calendar days={data.heatmap} dots={data.loadDots} onOpen={openActivity} />
+            <Calendar days={data.heatmap} onPickDay={pickDay} />
           )}
         />,
         true
@@ -1124,7 +1211,9 @@ export function FitnessPane({
           <Slot<BestEfforts>
             slot="bestEfforts"
             panels={panels}
-            draw={(data) => <BestEffortsPanel data={data} route={route} onRoute={go} />}
+            draw={(data) => (
+              <BestEffortsPanel data={data} days={bestEffortDays} route={route} onRoute={go} />
+            )}
           />
         </Card>
       </GridCell>
@@ -1169,12 +1258,16 @@ export function FitnessPane({
           slot="screen"
           part="hours"
           panels={panels}
-          draw={(data) => <WeeklyHours weeks={data.weeklyHours} />}
+          draw={(data) => <WeeklyHours weeks={data.weeklyHours} onPickWeek={pickDays} />}
         />
       )}
       {card(
         t('connectPage.fitness.dailyLoad'),
-        <Slot<Loads> slot="loads" panels={panels} draw={(data) => <LoadsPanel data={data} />} />
+        <Slot<Loads>
+          slot="loads"
+          panels={panels}
+          draw={(data) => <LoadsPanel data={data} onPickDay={pickDay} />}
+        />
       )}
     </PageGrid>
   );
@@ -1202,15 +1295,37 @@ export function FitnessPane({
           />
         ) : null}
       </div>
-      <Tabs
-        label={t('connectPage.screens.fitness')}
-        items={[
-          { id: 'overview', label: t('connectPage.fitness.tabOverview'), panel: overview },
-          { id: 'calendar', label: t('connectPage.fitness.tabCalendar'), panel: calendar },
-          { id: 'performance', label: t('connectPage.fitness.tabPerformance'), panel: performance },
-          { id: 'trends', label: t('connectPage.fitness.tabTrends'), panel: trends },
-        ]}
-      />
+      <div className="fitness-layout" data-opened={opened || undefined}>
+        <Tabs
+          label={t('connectPage.screens.fitness')}
+          items={[
+            { id: 'overview', label: t('connectPage.fitness.tabOverview'), panel: overview },
+            { id: 'calendar', label: t('connectPage.fitness.tabCalendar'), panel: calendar },
+            {
+              id: 'performance',
+              label: t('connectPage.fitness.tabPerformance'),
+              panel: performance,
+            },
+            { id: 'trends', label: t('connectPage.fitness.tabTrends'), panel: trends },
+          ]}
+        />
+        {opened ? (
+          <aside className="fitness-opened" aria-label={t('connectPage.fitness.openedActivity')}>
+            <Slot<Screen>
+              slot="screen"
+              part="opened"
+              panels={panels}
+              draw={(data) => (
+                <OpenedPane
+                  dots={data.loadDots}
+                  open={choices.open}
+                  onClose={closeOpened}
+                />
+              )}
+            />
+          </aside>
+        ) : null}
+      </div>
     </section>
   );
 }

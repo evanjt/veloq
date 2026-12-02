@@ -11,7 +11,9 @@ appId: ${APP_ID}
     when:
       visible: "Open"
     commands:
-      - tapOn: "Open"
+      - tapOn:
+          text: "Open"
+          optional: true
 - repeat:
     while:
       notVisible:
@@ -22,4 +24,6 @@ appId: ${APP_ID}
           when:
             visible: "Open"
           commands:
-            - tapOn: "Open"
+            - tapOn:
+                text: "Open"
+                optional: true

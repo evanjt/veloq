@@ -12,6 +12,7 @@ import {
   FITNESS_TABS,
   calendarYears,
   dotsOnDay,
+  monthLabel,
   fitnessChoices,
   fitnessControls,
   fitnessQuery,
@@ -324,5 +325,12 @@ describe('loadTrendOnDateAxis', () => {
 
   it('draws nothing when the engine sent no line', () => {
     expect(loadTrendOnDateAxis(null)).toBeNull();
+  });
+});
+
+describe('monthLabel', () => {
+  it('names the month in the page language, not the sort key', () => {
+    expect(monthLabel('2026-11', 'en-AU')).toMatch(/November/);
+    expect(monthLabel('2026-11', 'en-AU')).not.toContain('2026-11');
   });
 });

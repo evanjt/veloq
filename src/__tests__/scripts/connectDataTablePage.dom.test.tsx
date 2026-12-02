@@ -34,6 +34,9 @@ const labels: TableLabels = {
   columns: 'Columns',
   resizeColumn: (name) => `Resize ${name}`,
   rowMenu: 'Row actions',
+  rowOpen: 'Open',
+  rowCopyLink: 'Copy link',
+  rowMore: (name) => `More actions for ${name}`,
 };
 
 const memory = (): TableStorage & { data: Map<string, string> } => {
@@ -185,6 +188,59 @@ describe('the row menu', () => {
   });
 });
 
+describe('the row menu on rows with a link', () => {
+  const linked = (extra: Partial<Parameters<typeof DataTable<Item>>[0]> = {}) =>
+    table({
+      rowActions: (row) => [
+        { id: 'rename', label: `Rename ${row.name}`, onSelect: () => undefined },
+      ],
+      href: (row) => `#/item/${row.id}`,
+      onNavigate: extra.onNavigate ?? (() => undefined),
+      ...extra,
+    });
+
+  it('leaves a right-click on the link to the browser', () => {
+    renderConnect(linked());
+    const link = screen.getByText('Row 2').closest('a') as HTMLElement;
+    expect(fireEvent.contextMenu(link)).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(fireEvent.contextMenu(screen.getByText('Name'))).toBe(true);
+  });
+
+  it('opens on any other cell with Open and Copy link before the row actions', () => {
+    const navigate = jest.fn();
+    renderConnect(linked({ onNavigate: navigate }));
+    fireEvent.contextMenu(screen.getByText('20'), { clientX: 5, clientY: 5 });
+    const menu = screen.getByRole('menu', { name: 'Row actions' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual(['Open', 'Copy link', 'Rename Row 2']);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open' }));
+    expect(navigate).toHaveBeenCalledWith('#/item/r2');
+  });
+
+  it('gives each row a More actions button that opens the same menu', () => {
+    renderConnect(linked());
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Row 3' }));
+    const menu = screen.getByRole('menu', { name: 'Row actions' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual(['Open', 'Copy link', 'Rename Row 3']);
+  });
+
+  it('opens on the focused row from Shift+F10 and the context-menu key', () => {
+    renderConnect(linked());
+    const grid = screen.getByRole('grid');
+    fireEvent.keyDown(grid, { key: 'j' });
+    fireEvent.keyDown(grid, { key: 'F10', shiftKey: true });
+    expect(screen.getByRole('menuitem', { name: 'Rename Row 0' })).toBeTruthy();
+  });
+});
+
 describe('resizable columns', () => {
   // jsdom has no PointerEvent, so a pointer event would reach the handler without its position.
   const Original = window.PointerEvent;
@@ -284,5 +340,102 @@ describe('resizable columns', () => {
       />
     );
     expect(screen.queryByRole('separator')).toBeNull();
+  });
+});
+
+describe('one row model in every table', () => {
+  const href = (row: Item) => `#/item/${row.id}`;
+
+  it('pins the clicked row for the pane, and Enter or a double-click opens it', () => {
+    const pinned: string[] = [];
+    const opened: string[] = [];
+    renderConnect(
+      table({
+        rowAction: 'preview',
+        selectable: true,
+        href,
+        onNavigate: (to) => opened.push(to),
+        onActiveChange: (row) => pinned.push(row.id),
+      })
+    );
+    fireEvent.click(screen.getByText('30'));
+    expect(pinned).toEqual(['r3']);
+    expect(opened).toEqual([]);
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'Enter' });
+    expect(opened).toEqual(['#/item/r3']);
+    fireEvent.doubleClick(screen.getByText('50'));
+    expect(opened).toEqual(['#/item/r3', '#/item/r5']);
+  });
+
+  it('shows a checkbox per row wherever rows are selectable, and Enter opens a row', () => {
+    const opened: string[] = [];
+    renderConnect(
+      table({
+        rowAction: 'select',
+        selectable: true,
+        href,
+        onNavigate: (to) => opened.push(to),
+      })
+    );
+    expect(document.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(10);
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('grid'), { key: 'Enter' });
+    expect(opened).toEqual(['#/item/r0']);
+  });
+
+  it('keeps the name link out of the tab order in every interactive table', () => {
+    renderConnect(table({ rowAction: 'select', selectable: true, href }));
+    expect(screen.getByText('Row 2').closest('a')?.getAttribute('tabindex')).toBe('-1');
+  });
+});
+
+describe('a bulk action that navigates', () => {
+  const compare = {
+    key: 'compare',
+    label: 'Compare',
+    min: 2,
+    max: 4,
+    belowMinHint: 'Select 2 to compare',
+    pastMaxLabel: (shown: number) => `Compare the first ${shown}`,
+    href: (rows: readonly Item[]) => `#/compare?ids=${rows.map((row) => row.id).join(',')}`,
+  };
+  const select = (names: string[]) => {
+    fireEvent.click(screen.getByText(names[0] ?? ''));
+    for (const name of names.slice(1)) fireEvent.click(screen.getByText(name), { ctrlKey: true });
+  };
+  const bar = () => screen.getByRole('toolbar');
+
+  it('is a disabled link with a hint below the minimum', () => {
+    renderConnect(table({ selectable: true, bulkActions: [compare] }));
+    select(['Row 1']);
+    const link = within(bar()).getByText('Compare').closest('a');
+    expect(link?.getAttribute('aria-disabled')).toBe('true');
+    expect(link?.hasAttribute('href')).toBe(false);
+    expect(link?.getAttribute('title')).toBe('Select 2 to compare');
+  });
+
+  it('is a link to the address its rows give at the minimum', () => {
+    renderConnect(table({ selectable: true, bulkActions: [compare] }));
+    select(['Row 1', 'Row 3']);
+    const link = within(bar()).getByText('Compare').closest('a');
+    expect(link?.getAttribute('href')).toBe('#/compare?ids=r1,r3');
+    expect(link?.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('names how many it takes past the maximum and addresses only that many', () => {
+    renderConnect(table({ selectable: true, bulkActions: [compare] }));
+    select(['Row 0', 'Row 1', 'Row 2', 'Row 3', 'Row 4']);
+    const link = within(bar()).getByText('Compare the first 4').closest('a');
+    expect(link?.getAttribute('href')).toBe('#/compare?ids=r0,r1,r2,r3');
+  });
+
+  it('is a link in the right-click menu too', () => {
+    renderConnect(table({ selectable: true, rowActions: () => [], bulkActions: [compare] }));
+    select(['Row 1', 'Row 2']);
+    fireEvent.contextMenu(screen.getByText('Row 2'), { clientX: 1, clientY: 1 });
+    const item = within(screen.getByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+      name: 'Compare',
+    });
+    expect(item.getAttribute('href')).toBe('#/compare?ids=r1,r2');
   });
 });

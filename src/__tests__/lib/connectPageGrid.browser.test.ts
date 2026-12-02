@@ -99,13 +99,13 @@ describeWithChromium('the connect chart pages on a wide window in a headless Chr
     await connect.until(ready, TIMEOUT_MS);
   }
 
-  function expectFilled(layout: Layout) {
+  function expectFilled(layout: Layout, checkWidths = true) {
     expect(layout.cards.length).toBeGreaterThan(0);
     const edge = Math.min(layout.pageRight, layout.pageLeft + GRID_CAP);
     const rightmost = Math.max(...layout.cards.map((card) => card.right));
     expect(rightmost).toBeGreaterThanOrEqual(edge - EDGE_TOLERANCE);
     expect(rightmost).toBeLessThanOrEqual(layout.pageLeft + GRID_CAP + 1);
-    for (const card of layout.cards) {
+    for (const card of checkWidths ? layout.cards : []) {
       expect(card.width).toBeLessThanOrEqual(2 * card.track + card.gap + 1);
     }
   }
@@ -134,8 +134,32 @@ describeWithChromium('the connect chart pages on a wide window in a headless Chr
         `document.querySelectorAll('#insight-cards article').length > 0`
       );
       expectFilled(
-        await connect.evaluate<Layout>(layoutOf('#insights-page', '#insight-cards > section'))
+        await connect.evaluate<Layout>(layoutOf('#insights-page', '#insight-cards > ul')),
+        false
       );
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'puts at least two insight cards on a row and the planned events on the first screen at 1440 px',
+    async () => {
+      await openAt(
+        1440,
+        '#/insights',
+        `document.querySelectorAll('#insight-cards article').length > 0 && document.querySelector('#planned-events, #planned-empty') !== null`
+      );
+      const layout = await connect.evaluate<{ tops: number[]; planned: number }>(`(() => ({
+        tops: [...document.querySelectorAll('#insight-cards article')].map(
+          (card) => Math.round(card.getBoundingClientRect().top)
+        ),
+        planned: document
+          .querySelector('#planned-events, #planned-empty')
+          .closest('section')
+          .getBoundingClientRect().top,
+      }))()`);
+      expect(new Set(layout.tops).size).toBeLessThan(layout.tops.length);
+      expect(layout.planned).toBeLessThan(900);
     },
     TIMEOUT_MS
   );

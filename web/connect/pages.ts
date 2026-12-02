@@ -7,6 +7,7 @@
 
 import type { ParseKeys } from 'i18next';
 
+import { listHref } from './listMemory';
 import { queryValue, type Route } from './router';
 import type { RailIcon } from './RailGlyph';
 
@@ -58,6 +59,10 @@ export type PageInfo = {
 const ACTIVITIES: Crumb = { title: 'connectPage.library.activities', href: '#/activities' };
 const ROUTES: Crumb = { title: 'connectPage.routes.routes', href: '#/routes' };
 const SECTIONS: Crumb = { title: 'connectPage.routes.sections', href: '#/sections' };
+// A crumb above a detail page returns to the list as this tab last showed it.
+const ACTIVITIES_UP = (): Crumb => ({ ...ACTIVITIES, href: listHref('activities') });
+const ROUTES_UP = (): Crumb => ({ ...ROUTES, href: listHref('routes') });
+const SECTIONS_UP = (): Crumb => ({ ...SECTIONS, href: listHref('sections') });
 const STRENGTH: Crumb = { title: 'connectPage.strength.heading', href: '#/strength' };
 const WORKOUTS: Crumb = { title: 'connectPage.workouts.heading', href: '#/workouts' };
 const RECORDINGS: Crumb = { title: 'connectPage.recordings.heading', href: '#/recordings' };
@@ -75,25 +80,25 @@ export function pageFor(route: Route): PageInfo {
   switch (route.screen) {
     case 'activity':
       return page('activity', 'connectPage.activity.untitled', 'feed', {
-        parents: [ACTIVITIES],
+        parents: [ACTIVITIES_UP()],
         named: true,
       });
     case 'compare':
-      return page('compare', 'connectPage.compare.title', 'feed', { parents: [ACTIVITIES] });
+      return page('compare', 'connectPage.compare.title', 'feed', { parents: [ACTIVITIES_UP()] });
     case 'map':
       return page('map', 'connectPage.screens.map', 'map');
     case 'routes':
       return page('routes', ROUTES.title, 'routes');
     case 'route':
       return page('routes', 'connectPage.routes.unnamedRoute', 'routes', {
-        parents: [ROUTES],
+        parents: [ROUTES_UP()],
         named: true,
       });
     case 'sections':
       return page('sections', SECTIONS.title, 'sections');
     case 'section':
       return page('sections', 'connectPage.routes.unnamedSection', 'sections', {
-        parents: [SECTIONS],
+        parents: [SECTIONS_UP()],
         named: true,
       });
     case 'fitness':
@@ -149,9 +154,10 @@ export type NavEntry = {
   chord: string;
 };
 
-export type NavGroup = { title: ParseKeys; entries: NavEntry[] };
+/** A group of sidebar entries. A group with no title is set apart at the foot. */
+export type NavGroup = { title: ParseKeys | null; entries: NavEntry[] };
 
-/** The sidebar: Training, Analysis and Library, each entry opening one page. */
+/** The sidebar: the athlete's data, its analysis, the strength pages, then settings at the foot. */
 export const NAV: NavGroup[] = [
   {
     title: 'connectPage.nav.training',
@@ -160,6 +166,13 @@ export const NAV: NavGroup[] = [
       { key: 'map', href: '#/map', title: 'connectPage.screens.map', icon: 'map', chord: 'm' },
       { key: 'routes', href: '#/routes', title: ROUTES.title, icon: 'routes', chord: 'r' },
       { key: 'sections', href: '#/sections', title: SECTIONS.title, icon: 'sections', chord: 's' },
+      {
+        key: 'recordings',
+        href: '#/recordings',
+        title: RECORDINGS.title,
+        icon: 'recordings',
+        chord: 'd',
+      },
     ],
   },
   {
@@ -179,20 +192,18 @@ export const NAV: NavGroup[] = [
         icon: 'insights',
         chord: 'i',
       },
+    ],
+  },
+  {
+    title: 'connectPage.nav.strength',
+    entries: [
       { key: 'strength', href: STRENGTH.href, title: STRENGTH.title, icon: 'strength', chord: 'x' },
       { key: 'workouts', href: '#/workouts', title: WORKOUTS.title, icon: 'workouts', chord: 'w' },
     ],
   },
   {
-    title: 'connectPage.nav.library',
+    title: null,
     entries: [
-      {
-        key: 'recordings',
-        href: '#/recordings',
-        title: RECORDINGS.title,
-        icon: 'recordings',
-        chord: 'd',
-      },
       { key: 'settings', href: '#/settings', title: SETTINGS.title, icon: 'settings', chord: 'c' },
     ],
   },

@@ -1382,7 +1382,6 @@
     "emptyNoGpsHint": "室内、トレーナー、プールのセッションには描くルートがありません。",
     "loadingHeatmap": "ヒートマップを読み込んでいます…",
     "panelFold": "パネルを折りたたむ",
-    "panelBack": "一覧に戻る",
     "timelineFrom": "開始",
     "timelineTo": "終了"
   },
@@ -1457,7 +1456,8 @@
     "underPointCount_other": "タップ位置に{{count}}件",
     "underPointFilterAll": "すべて",
     "underPointOpenRoute": "ルート{{name}}を開く",
-    "underPointOpenSection": "セクション{{name}}を開く"
+    "underPointOpenSection": "セクション{{name}}を開く",
+    "whatIsHere": "この地点の下"
   },
   "metrics": {
     "activityCount": "アクティビティ",
@@ -3571,7 +3571,7 @@
     "nav": {
       "training": "トレーニング",
       "analysis": "分析",
-      "library": "ライブラリ",
+      "strength": "筋トレ",
       "collapse": "サイドバーを閉じる",
       "expand": "サイドバーを開く",
       "breadcrumb": "現在の位置",
@@ -3583,6 +3583,13 @@
     "laterScreen": "この画面はまだブラウザーにありません。スマートフォンで開いてください。",
     "footer": "データはスマートフォンからこのページへ直接送られ、ページを開いている間だけ保持されます。",
     "unlink": "このブラウザーのリンクを解除",
+    "unlinkConfirm": {
+      "title": "{{phone}} とこのブラウザーのリンクを解除しますか？",
+      "untitled": "このブラウザーのリンクを解除しますか？",
+      "body": "再び接続するには、スマートフォンの Veloq で新しくスキャンする必要があります。スマートフォンのデータは削除されません。",
+      "confirm": "リンクを解除",
+      "cancel": "キャンセル"
+    },
     "link": {
       "retry": "再試行"
     },
@@ -3608,7 +3615,7 @@
     "keys": {
       "heading": "キーボードショートカット",
       "search": "検索を開く",
-      "close": "アクティビティを閉じる",
+      "close": "プレビューを閉じる",
       "list": "この一覧",
       "control": "Ctrl",
       "shell": "すべての画面",
@@ -3647,7 +3654,7 @@
       "run": "ランニング",
       "winter": "ウィンタースポーツ",
       "water": "ウォータースポーツ",
-      "foot": "徒歩",
+      "foot": "ウォーキングとハイク",
       "strength": "筋力",
       "other": "その他"
     },
@@ -3685,7 +3692,7 @@
       "reverse": "逆方向",
       "record": "記録",
       "unnamed": "名前なし",
-      "attempts": "試行回数",
+      "activities": "アクティビティ数",
       "bestTime": "ベストタイム",
       "bestTimeReverse": "ベストタイム（逆方向）",
       "trend": "傾向",
@@ -3749,7 +3756,8 @@
         "zones": "ゾーン",
         "route": "ルート",
         "exercises": "種目",
-        "lengths": "レーン"
+        "lengths": "レーン",
+        "figures": "すべての数値"
       },
       "rank": "順位",
       "record": "記録",
@@ -4095,11 +4103,11 @@
           "Run": "ランニング"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "閾値心拍数 (bpm)",
-          "maxHr": "最大心拍数 (bpm)",
-          "restingHr": "安静時心拍数 (bpm)",
-          "weightKg": "体重 (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "閾値心拍数",
+          "maxHr": "最大心拍数",
+          "restingHr": "安静時心拍数",
+          "weightKg": "体重"
         },
         "source": {
           "athlete": "ここで設定",
@@ -4124,6 +4132,8 @@
     "compare": {
       "heading_one": "{{count}}件のアクティビティを比較",
       "heading_other": "{{count}}件のアクティビティを比較",
+      "needTwoHint": "比較するには2件を選択してください",
+      "firstN": "最初の{{count}}件を比較",
       "deltaToBest": "ベストとの差",
       "fact": "項目",
       "title": "比較",
@@ -4165,7 +4175,15 @@
       "selectAll": "すべて選択",
       "columns": "列",
       "resizeColumn": "{{column}}の幅を変更",
-      "rowMenu": "行の操作"
+      "selectRow": "{{name}}を選択",
+      "detail": "詳細",
+      "preview": "ルートのプレビュー",
+      "colour": "色",
+      "rowMenu": "行の操作",
+      "rowOpen": "開く",
+      "rowCopyLink": "リンクをコピー",
+      "rowMore": "{{name}} のその他の操作",
+      "saveCsv": "CSVとして保存"
     },
     "selectionExport": {
       "saved_one": "zip に保存したファイル: {{count}}。",
@@ -4201,7 +4219,7 @@
       "sectionFailed": "スマートフォンからこの区間の応答がありませんでした。",
       "reading": "読み込み中",
       "excluded": "除外",
-      "passes": "通過回数",
+      "traversals": "通過回数",
       "type": "種類",
       "bestTime": "ベストタイム",
       "shown_one": "{{count}} 件を表示",
@@ -4222,7 +4240,7 @@
       "attemptsIncluded_one": "{{count}} 件の試行を再び含めました",
       "attemptsTable": "試行",
       "axisDate": "日付",
-      "axisDelta": "基準より遅れた秒数 (+) または先行した秒数 (−)",
+      "axisDelta": "基準より遅れた時間 (+) または先行した時間 (−)",
       "axisDistance": "ルートに沿った距離",
       "axisTime": "所要時間",
       "deltaChart": "ルートに沿った基準との先行・遅れの時間",
@@ -4253,8 +4271,8 @@
       "viewTime": "時系列",
       "views": "パフォーマンス表示",
       "axisBin": "各範囲の開始からの所要時間",
-      "attemptsMenu": "試行の操作",
-      "compareLast": "このルートの直近3回と比較"
+      "compareLast": "このルートの直近3回と比較",
+      "actions": "ルートの操作"
     },
     "columns": {
       "date": "日付",
@@ -4267,6 +4285,22 @@
       "hr": "心拍",
       "power": "パワー"
     },
+    "period": {
+      "label": "期間",
+      "custom": "期間を指定",
+      "apply": "適用",
+      "cancel": "キャンセル",
+      "last7Days": "過去7日間",
+      "last30Days": "過去30日間",
+      "last42Days": "過去42日間",
+      "last90Days": "過去90日間",
+      "last6Months": "過去6か月",
+      "last12Months": "過去12か月",
+      "thisYear": "今年",
+      "lastYear": "昨年",
+      "allTime": "全期間",
+      "span": "{{from}}から{{to}}"
+    },
     "ranges": {
       "last90Days": "過去90日",
       "thisYear": "今年",
@@ -4277,6 +4311,7 @@
       "failed": "スマートフォンから送られたデータからインサイトを作成できませんでした。",
       "empty": "まだ表示するものはありません。",
       "method": "計算方法",
+      "openSubject": "開く",
       "planned": "予定されたイベント（今後14日間）",
       "nothingPlannedAhead": "今後14日間に予定されたイベントはありません。",
       "colDay": "日",
@@ -4369,11 +4404,10 @@
       "aheadBehind": "先行・遅れ",
       "alongSection": "区間に沿って ({{unit}})",
       "average": "平均",
-      "behindReference": "基準より遅れた秒数",
+      "behindReference": "基準より遅れた時間",
       "best": "ベスト",
       "cancel": "キャンセル",
       "changed": "変更あり",
-      "close": "閉じる",
       "curvesPending": "スマートフォンでこれらの曲線を計算しています。",
       "deltaChart": "区間に沿った基準との先行・遅れの秒数。直近のラップごとに1本の線",
       "direction": "方向",
@@ -4423,7 +4457,6 @@
       "range_90d": "90日",
       "range_1y": "1年",
       "range_all": "全期間",
-      "removed": "区間を一覧から削除しました",
       "renamed": "{{name}}に名前を変更しました",
       "restore": "復元",
       "restored": "{{name}}を復元しました",
@@ -4470,7 +4503,6 @@
       "boundsStart": "区間の開始",
       "boundsTooShort": "区間は少なくとも 5 点を保持します。",
       "editBounds": "境界を編集",
-      "lapMenu": "ラップの操作",
       "referenceReset": "基準を検出に戻しました",
       "referenceSet": "基準を {{name}} に設定しました",
       "resetReference": "基準を検出に戻す",
@@ -4485,12 +4517,20 @@
       "boundsLaps_one": "保存時に計測し直すラップ: {{count}}。",
       "boundsLaps_other": "保存時に計測し直すラップ: {{count}}。",
       "mergeLaps_one": "保持するラインで計測したラップ: {{count}}。",
-      "mergeLaps_other": "保持するラインで計測したラップ: {{count}}。"
+      "mergeLaps_other": "保持するラインで計測したラップ: {{count}}。",
+      "actions": "区間の操作",
+      "hidden": "区間を非表示にしました",
+      "deleted": "区間を完全に削除しました"
     },
     "workouts": {
       "open": "ワークアウトを作成",
       "heading": "ワークアウト",
-      "blank": "空のワークアウト",
+      "blank": "新しいワークアウト",
+      "startFrom": "これから始める",
+      "addExercise": "追加",
+      "replaceTitle": "このワークアウトを置き換えますか？",
+      "replaceUnsaved": "保存していない変更は失われます。",
+      "replace": "置き換える",
       "saved": "保存済みのワークアウト",
       "noneSaved": "保存済みのワークアウトはありません",
       "failed": "スマートフォンから応答がありませんでした",
@@ -4508,6 +4548,7 @@
       "kg": "重量 (kg)",
       "secs": "時間 (秒)",
       "removeSet": "セットを削除",
+      "removeSetOf": "{{exercise}}のセット{{set}}を削除",
       "addSet": "セットを追加",
       "copyFrom": "セットをコピー元",
       "chooseSession": "セッションを選択",
@@ -4530,10 +4571,11 @@
       "heading": "ライブセッション",
       "failed": "スマートフォンから応答がありませんでした",
       "none": "記録中の筋トレセッションはありません",
+      "noneDetail": "筋トレセッションは電話で始まり、記録されたセットがここに表示されます。",
       "now": "現在",
       "setOf": "{{of}}セット中{{set}}セット目",
       "tick": "完了",
-      "reopen": "元に戻す",
+      "doneSet": "{{exercise}}、{{set}}セット目、完了",
       "finished": "すべてのセットが完了しました",
       "rest": "休憩 {{time}}",
       "startRest": "休憩を開始",
@@ -4545,9 +4587,6 @@
       "set": "セット",
       "divider": "セッション表のサイズを変更",
       "weight": "重量 ({{unit}})"
-    },
-    "toast": {
-      "dismiss": "閉じる"
     }
   },
   "exerciseLabels": {

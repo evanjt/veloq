@@ -58,15 +58,39 @@ describe('exporting a course', () => {
     expect(saveText).not.toHaveBeenCalled();
   });
 
-  it('saves nothing when the phone answers with no file, as a line with too little to be a course', async () => {
+  it('reports the saved file name', async () => {
+    const { queries } = queriesOf({
+      'export.routeGpx': { file: { filename: 'r1.gpx', content: '<gpx/>' } },
+    });
+    expect(await exportCourse(queries, 'route', 'gpx', 'r1', null)).toEqual({
+      outcome: 'saved',
+      filename: 'r1.gpx',
+    });
+  });
+
+  it('saves nothing and reports noFile when the phone answers with no file', async () => {
     const { queries } = queriesOf({
       'export.routeGpx': { file: null },
       'export.sectionFit': { file: null },
     });
-    await exportCourse(queries, 'route', 'gpx', 'r1', null);
-    await exportCourse(queries, 'section', 'fit', 's1', null);
+    expect(await exportCourse(queries, 'route', 'gpx', 'r1', null)).toEqual({ outcome: 'noFile' });
+    expect(await exportCourse(queries, 'section', 'fit', 's1', null)).toEqual({
+      outcome: 'noFile',
+    });
     expect(saveText).not.toHaveBeenCalled();
     expect(saveBytes).not.toHaveBeenCalled();
+  });
+
+  it('reports a rejected read as failed without throwing', async () => {
+    const queries = {
+      fetch: async () => {
+        throw new Error('phone offline');
+      },
+    } as unknown as QueryClient;
+    expect(await exportCourse(queries, 'section', 'gpx', 's1', null)).toEqual({
+      outcome: 'failed',
+      error: 'phone offline',
+    });
   });
 });
 

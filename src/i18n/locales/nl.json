@@ -1382,7 +1382,6 @@
     "emptyNoGpsHint": "Indoor-, trainer- en zwembadsessies hebben geen route om te tekenen.",
     "loadingHeatmap": "Warmtekaart laden…",
     "panelFold": "Paneel inklappen",
-    "panelBack": "Terug naar de lijst",
     "timelineFrom": "Van",
     "timelineTo": "Tot"
   },
@@ -1457,7 +1456,8 @@
     "underPointCount_other": "{{count}} onder de tik",
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Route {{name}} openen",
-    "underPointOpenSection": "Sectie {{name}} openen"
+    "underPointOpenSection": "Sectie {{name}} openen",
+    "whatIsHere": "Onder dit punt"
   },
   "metrics": {
     "activityCount": "Activiteiten",
@@ -3571,7 +3571,7 @@
     "nav": {
       "training": "Training",
       "analysis": "Analyse",
-      "library": "Bibliotheek",
+      "strength": "Kracht",
       "collapse": "Zijbalk invouwen",
       "expand": "Zijbalk uitvouwen",
       "breadcrumb": "Kruimelpad",
@@ -3583,6 +3583,13 @@
     "laterScreen": "Dit scherm staat nog niet in de browser. Open het op je telefoon.",
     "footer": "Je gegevens gaan rechtstreeks van je telefoon naar deze pagina en blijven alleen bewaard zolang de pagina openstaat.",
     "unlink": "Deze browser ontkoppelen",
+    "unlinkConfirm": {
+      "title": "Deze browser ontkoppelen van {{phone}}?",
+      "untitled": "Deze browser ontkoppelen?",
+      "body": "Deze pagina heeft opnieuw een scan van Veloq op je telefoon nodig om weer verbinding te maken. Er wordt niets op de telefoon verwijderd.",
+      "confirm": "Ontkoppelen",
+      "cancel": "Annuleren"
+    },
     "link": {
       "retry": "Opnieuw proberen"
     },
@@ -3608,7 +3615,7 @@
     "keys": {
       "heading": "Sneltoetsen",
       "search": "Zoeken openen",
-      "close": "De activiteit sluiten",
+      "close": "Het voorbeeld sluiten",
       "list": "Deze lijst",
       "control": "Ctrl",
       "shell": "Overal",
@@ -3647,7 +3654,7 @@
       "run": "Hardlopen",
       "winter": "Wintersport",
       "water": "Watersport",
-      "foot": "Te voet",
+      "foot": "Wandelen en trekken",
       "strength": "Kracht",
       "other": "Overig"
     },
@@ -3685,7 +3692,7 @@
       "reverse": "omgekeerd",
       "record": "Persoonlijk record",
       "unnamed": "Zonder naam",
-      "attempts": "Pogingen",
+      "activities": "Activiteiten",
       "bestTime": "Beste tijd",
       "bestTimeReverse": "Beste tijd, omgekeerd",
       "trend": "Tendens",
@@ -3749,7 +3756,8 @@
         "zones": "Zones",
         "route": "Route",
         "exercises": "Oefeningen",
-        "lengths": "Banen"
+        "lengths": "Banen",
+        "figures": "Alle cijfers"
       },
       "rank": "Plaats",
       "record": "Record",
@@ -4095,11 +4103,11 @@
           "Run": "Hardlopen"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "Drempelhartslag (bpm)",
-          "maxHr": "Maximale hartslag (bpm)",
-          "restingHr": "Rusthartslag (bpm)",
-          "weightKg": "Gewicht (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "Drempelhartslag",
+          "maxHr": "Maximale hartslag",
+          "restingHr": "Rusthartslag",
+          "weightKg": "Gewicht"
         },
         "source": {
           "athlete": "Hier ingesteld",
@@ -4124,6 +4132,8 @@
     "compare": {
       "heading_one": "Vergelijking van {{count}} activiteit",
       "heading_other": "Vergelijking van {{count}} activiteiten",
+      "needTwoHint": "Selecteer er 2 om te vergelijken",
+      "firstN": "Vergelijk de eerste {{count}}",
       "deltaToBest": "Verschil met beste",
       "fact": "Meting",
       "title": "Vergelijken",
@@ -4165,7 +4175,15 @@
       "selectAll": "Alles selecteren",
       "columns": "Kolommen",
       "resizeColumn": "Breedte van {{column}} aanpassen",
-      "rowMenu": "Rijacties"
+      "selectRow": "{{name}} selecteren",
+      "detail": "Detail",
+      "preview": "Routevoorbeeld",
+      "colour": "Kleur",
+      "rowMenu": "Rijacties",
+      "rowOpen": "Openen",
+      "rowCopyLink": "Link kopiëren",
+      "rowMore": "Meer acties voor {{name}}",
+      "saveCsv": "Opslaan als CSV"
     },
     "selectionExport": {
       "saved_one": "Bestanden opgeslagen in een zip: {{count}}.",
@@ -4201,7 +4219,7 @@
       "sectionFailed": "Je telefoon gaf geen antwoord op deze sectie.",
       "reading": "Bezig met lezen",
       "excluded": "Uitgesloten",
-      "passes": "Doorkomsten",
+      "traversals": "Doorkomsten",
       "type": "Type",
       "bestTime": "Beste tijd",
       "shown_one": "{{count}} getoond",
@@ -4222,7 +4240,7 @@
       "attempts": "Pogingen",
       "attemptsTable": "Pogingen",
       "axisDate": "Datum",
-      "axisDelta": "Seconden achter (+) of voor (−) de referentie",
+      "axisDelta": "Tijd achter (+) of voor (−) de referentie",
       "axisDistance": "Afstand langs de route",
       "axisTime": "Benodigde tijd",
       "deltaChart": "Tijd voor of achter de referentie langs de route",
@@ -4253,8 +4271,8 @@
       "viewTime": "In de tijd",
       "views": "Prestatieweergaven",
       "axisBin": "Benodigde tijd, vanaf het begin van elk bereik",
-      "attemptsMenu": "Acties voor pogingen",
-      "compareLast": "Vergelijken met de laatste drie op deze route"
+      "compareLast": "Vergelijken met de laatste drie op deze route",
+      "actions": "Routeacties"
     },
     "columns": {
       "date": "Datum",
@@ -4267,6 +4285,22 @@
       "hr": "HS",
       "power": "Vermogen"
     },
+    "period": {
+      "label": "Periode",
+      "custom": "Eigen periode",
+      "apply": "Toepassen",
+      "cancel": "Annuleren",
+      "last7Days": "Laatste 7 dagen",
+      "last30Days": "Laatste 30 dagen",
+      "last42Days": "Laatste 42 dagen",
+      "last90Days": "Laatste 90 dagen",
+      "last6Months": "Laatste 6 maanden",
+      "last12Months": "Laatste 12 maanden",
+      "thisYear": "Dit jaar",
+      "lastYear": "Vorig jaar",
+      "allTime": "Alle tijd",
+      "span": "{{from}} tot {{to}}"
+    },
     "ranges": {
       "last90Days": "Laatste 90 dagen",
       "thisYear": "Dit jaar",
@@ -4277,6 +4311,7 @@
       "failed": "De inzichten konden niet worden gemaakt uit wat je telefoon stuurde.",
       "empty": "Nog niets om te tonen.",
       "method": "Methode",
+      "openSubject": "Openen",
       "planned": "Geplande gebeurtenissen, komende 14 dagen",
       "nothingPlannedAhead": "Voor de komende 14 dagen zijn geen gebeurtenissen gepland.",
       "colDay": "Dag",
@@ -4369,11 +4404,10 @@
       "aheadBehind": "Voor of achter",
       "alongSection": "Langs de sectie ({{unit}})",
       "average": "Gemiddeld",
-      "behindReference": "Seconden achter de referentie",
+      "behindReference": "Tijd achter de referentie",
       "best": "Beste",
       "cancel": "Annuleren",
       "changed": "Gewijzigd",
-      "close": "Sluiten",
       "curvesPending": "De telefoon is deze curven nog aan het berekenen.",
       "deltaChart": "Seconden voor of achter de referentie langs de sectie, één lijn per recente ronde",
       "direction": "Richting",
@@ -4423,7 +4457,6 @@
       "range_90d": "90 dagen",
       "range_1y": "1 jaar",
       "range_all": "Alle tijd",
-      "removed": "De sectie is uit de lijst verwijderd",
       "renamed": "Hernoemd naar {{name}}",
       "restore": "Herstellen",
       "restored": "{{name}} hersteld",
@@ -4470,7 +4503,6 @@
       "boundsStart": "Begin van de sectie",
       "boundsTooShort": "Een sectie behoudt minstens vijf punten.",
       "editBounds": "Grenzen bewerken",
-      "lapMenu": "Acties voor ronden",
       "referenceReset": "Referentie teruggegeven aan de detectie",
       "referenceSet": "Referentie ingesteld op {{name}}",
       "resetReference": "Referentie teruggeven aan de detectie",
@@ -4485,12 +4517,20 @@
       "boundsLaps_one": "Rondes opnieuw gemeten bij opslaan: {{count}}.",
       "boundsLaps_other": "Rondes opnieuw gemeten bij opslaan: {{count}}.",
       "mergeLaps_one": "Rondes gemeten op de behouden lijn: {{count}}.",
-      "mergeLaps_other": "Rondes gemeten op de behouden lijn: {{count}}."
+      "mergeLaps_other": "Rondes gemeten op de behouden lijn: {{count}}.",
+      "actions": "Sectieacties",
+      "hidden": "Sectie verborgen",
+      "deleted": "Sectie definitief verwijderd"
     },
     "workouts": {
       "open": "Een training maken",
       "heading": "Trainingen",
-      "blank": "Lege training",
+      "blank": "Nieuwe training",
+      "startFrom": "Hiermee beginnen",
+      "addExercise": "Toevoegen",
+      "replaceTitle": "Deze training vervangen?",
+      "replaceUnsaved": "Je niet-opgeslagen wijzigingen gaan verloren.",
+      "replace": "Vervangen",
       "saved": "Opgeslagen trainingen",
       "noneSaved": "Geen opgeslagen trainingen",
       "failed": "De telefoon reageerde niet",
@@ -4508,6 +4548,7 @@
       "kg": "Gewicht (kg)",
       "secs": "Duur (s)",
       "removeSet": "Set verwijderen",
+      "removeSetOf": "Set {{set}} van {{exercise}} verwijderen",
       "addSet": "Set toevoegen",
       "copyFrom": "Sets kopiëren van",
       "chooseSession": "Kies een sessie",
@@ -4530,10 +4571,11 @@
       "heading": "Live-sessie",
       "failed": "De telefoon reageerde niet",
       "none": "Er wordt geen krachttraining opgenomen",
+      "noneDetail": "Een krachttraining begint op de telefoon, en de sets verschijnen hier zodra ze worden opgenomen.",
       "now": "Nu",
       "setOf": "Set {{set}} van {{of}}",
       "tick": "Klaar",
-      "reopen": "Ongedaan maken",
+      "doneSet": "{{exercise}}, set {{set}}, klaar",
       "finished": "Alle sets zijn klaar",
       "rest": "Rust {{time}}",
       "startRest": "Rust starten",
@@ -4545,9 +4587,6 @@
       "set": "Set",
       "divider": "De sessietabel formaat geven",
       "weight": "Gewicht ({{unit}})"
-    },
-    "toast": {
-      "dismiss": "Sluiten"
     }
   },
   "exerciseLabels": {

@@ -14,8 +14,24 @@ export type SelectionFormat = 'gpx' | 'fit';
 
 export type SelectionRow = { id: string; label: string };
 
-/** How many files went into the zip, and the labels of the rows that had none. */
-export type SelectionOutcome = { saved: number; skipped: string[] };
+/**
+ * How many files went into the zip, the labels of the rows the phone answered with no file, and
+ * the rows whose read failed (kept whole so they can be asked again). A cancelled run saved nothing.
+ */
+export type SelectionOutcome = {
+  saved: number;
+  noFile: string[];
+  failed: string[];
+  failedRows: SelectionRow[];
+  cancelled: boolean;
+};
+
+export type SelectionRun = {
+  /** Called after each row is settled, with the rows settled so far and the total. */
+  onProgress?: (done: number, total: number) => void;
+  /** Aborting stops before the next row and saves nothing. */
+  signal?: AbortSignal;
+};
 
 const METHODS = {
   activity: { gpx: 'export.activityGpx', fit: 'export.activityFit' },
@@ -73,30 +89,47 @@ function uniqueName(name: string, taken: Set<string>): string {
 
 /**
  * Asks the phone for each row in this format and saves one zip of the files it answers. A row the
- * phone answers with no file, or whose request fails, is skipped and named; with no file at all,
- * nothing is saved.
+ * phone answers with no file is named apart from a row whose request fails; with no file at all,
+ * nothing is saved, and an aborted run saves nothing.
  */
 export async function exportSelection(
   queries: QueryClient,
   kind: SelectionKind,
   format: SelectionFormat,
-  rows: readonly SelectionRow[]
+  rows: readonly SelectionRow[],
+  run: SelectionRun = {}
 ): Promise<SelectionOutcome> {
   const entries: ZipEntry[] = [];
-  const skipped: string[] = [];
+  const noFile: string[] = [];
+  const failedRows: SelectionRow[] = [];
   const taken = new Set<string>();
-  for (const row of rows) {
-    let file: ZipEntry | null = null;
+  const stopped = () => ({
+    saved: 0,
+    noFile,
+    failed: failedRows.map((row) => row.label),
+    failedRows,
+    cancelled: true,
+  });
+  for (const [index, row] of rows.entries()) {
+    if (run.signal?.aborted) return stopped();
     try {
-      file = await fileOf(queries, kind, format, row.id);
+      const file = await fileOf(queries, kind, format, row.id);
+      if (file) entries.push({ name: uniqueName(file.name, taken), bytes: file.bytes });
+      else noFile.push(row.label);
     } catch {
-      file = null;
+      failedRows.push(row);
     }
-    if (file) entries.push({ name: uniqueName(file.name, taken), bytes: file.bytes });
-    else skipped.push(row.label);
+    run.onProgress?.(index + 1, rows.length);
   }
+  if (run.signal?.aborted) return stopped();
   if (entries.length > 0) {
     saveBytes(`veloq-${ARCHIVE_NAMES[kind]}-${format}.zip`, 'application/zip', zipOf(entries));
   }
-  return { saved: entries.length, skipped };
+  return {
+    saved: entries.length,
+    noFile,
+    failed: failedRows.map((row) => row.label),
+    failedRows,
+    cancelled: false,
+  };
 }

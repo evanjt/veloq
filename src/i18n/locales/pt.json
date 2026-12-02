@@ -1415,7 +1415,6 @@
     "emptyNoGpsHint": "Sessões em interior, no rolo e na piscina não têm percurso para desenhar.",
     "loadingHeatmap": "A carregar o mapa de calor…",
     "panelFold": "Recolher o painel",
-    "panelBack": "Voltar à lista",
     "timelineFrom": "De",
     "timelineTo": "Até"
   },
@@ -1492,7 +1491,8 @@
     "underPointCount_other": "{{count}} sob o toque",
     "underPointFilterAll": "Todas",
     "underPointOpenRoute": "Abrir a rota {{name}}",
-    "underPointOpenSection": "Abrir a secção {{name}}"
+    "underPointOpenSection": "Abrir a secção {{name}}",
+    "whatIsHere": "Sob este ponto"
   },
   "metrics": {
     "activityCount": "Atividades",
@@ -3648,7 +3648,7 @@
     "nav": {
       "training": "Treino",
       "analysis": "Análise",
-      "library": "Biblioteca",
+      "strength": "Força",
       "collapse": "Recolher a barra lateral",
       "expand": "Expandir a barra lateral",
       "breadcrumb": "Caminho de navegação",
@@ -3660,6 +3660,13 @@
     "laterScreen": "Este ecrã ainda não está no navegador. Abra-o no telemóvel.",
     "footer": "Os seus dados vão diretamente do telemóvel para esta página e só são guardados enquanto ela estiver aberta.",
     "unlink": "Desassociar este navegador",
+    "unlinkConfirm": {
+      "title": "Desassociar este navegador de {{phone}}?",
+      "untitled": "Desassociar este navegador?",
+      "body": "Esta página precisa de uma nova leitura do Veloq no seu telefone para voltar a ligar-se. Nada no telefone é apagado.",
+      "confirm": "Desassociar",
+      "cancel": "Cancelar"
+    },
     "link": {
       "retry": "Tentar novamente"
     },
@@ -3685,7 +3692,7 @@
     "keys": {
       "heading": "Atalhos de teclado",
       "search": "Abrir a pesquisa",
-      "close": "Fechar a atividade",
+      "close": "Fechar a pré-visualização",
       "list": "Esta lista",
       "control": "Ctrl",
       "shell": "Em toda a parte",
@@ -3724,7 +3731,7 @@
       "run": "Corrida",
       "winter": "Desportos de inverno",
       "water": "Desportos aquáticos",
-      "foot": "A pé",
+      "foot": "Caminhada e trilha",
       "strength": "Força",
       "other": "Outro"
     },
@@ -3762,7 +3769,7 @@
       "reverse": "inverso",
       "record": "Recorde",
       "unnamed": "Sem nome",
-      "attempts": "Tentativas",
+      "activities": "Atividades",
       "bestTime": "Melhor tempo",
       "bestTimeReverse": "Melhor tempo, inverso",
       "trend": "Tendência",
@@ -3826,7 +3833,8 @@
         "zones": "Zonas",
         "route": "Rota",
         "exercises": "Exercícios",
-        "lengths": "Piscinas"
+        "lengths": "Piscinas",
+        "figures": "Todos os valores"
       },
       "rank": "Posição",
       "record": "Recorde",
@@ -4172,11 +4180,11 @@
           "Run": "Corrida"
         },
         "fields": {
-          "ftp": "FTP (W)",
-          "thresholdHr": "Frequência cardíaca de limiar (bpm)",
-          "maxHr": "Frequência cardíaca máxima (bpm)",
-          "restingHr": "Frequência cardíaca em repouso (bpm)",
-          "weightKg": "Peso (kg)"
+          "ftp": "FTP",
+          "thresholdHr": "Frequência cardíaca de limiar",
+          "maxHr": "Frequência cardíaca máxima",
+          "restingHr": "Frequência cardíaca em repouso",
+          "weightKg": "Peso"
         },
         "source": {
           "athlete": "Introduzido aqui",
@@ -4201,6 +4209,8 @@
     "compare": {
       "heading_one": "A comparar {{count}} atividade",
       "heading_other": "A comparar {{count}} atividades",
+      "needTwoHint": "Seleciona 2 para comparar",
+      "firstN": "Comparar os primeiros {{count}}",
       "deltaToBest": "Diferença para o melhor",
       "fact": "Medida",
       "title": "Comparar",
@@ -4242,7 +4252,15 @@
       "selectAll": "Selecionar tudo",
       "columns": "Colunas",
       "resizeColumn": "Redimensionar {{column}}",
-      "rowMenu": "Ações da linha"
+      "selectRow": "Selecionar {{name}}",
+      "detail": "Detalhe",
+      "preview": "Pré-visualização do percurso",
+      "colour": "Cor",
+      "rowMenu": "Ações da linha",
+      "rowOpen": "Abrir",
+      "rowCopyLink": "Copiar ligação",
+      "rowMore": "Mais ações para {{name}}",
+      "saveCsv": "Guardar como CSV"
     },
     "selectionExport": {
       "saved_one": "Ficheiros guardados num zip: {{count}}.",
@@ -4280,7 +4298,7 @@
       "sectionFailed": "O telemóvel não respondeu a este troço.",
       "reading": "A ler",
       "excluded": "Excluídas",
-      "passes": "Passagens",
+      "traversals": "Passagens",
       "type": "Tipo",
       "bestTime": "Melhor tempo",
       "shown_one": "{{count}} mostrado",
@@ -4301,7 +4319,7 @@
       "attempts": "Tentativas",
       "attemptsTable": "Tentativas",
       "axisDate": "Data",
-      "axisDelta": "Segundos atrás (+) ou à frente (−) da referência",
+      "axisDelta": "Tempo atrás (+) ou à frente (−) da referência",
       "axisDistance": "Distância ao longo da rota",
       "axisTime": "Tempo",
       "deltaChart": "Tempo à frente ou atrás da referência ao longo da rota",
@@ -4332,8 +4350,8 @@
       "viewTime": "Ao longo do tempo",
       "views": "Vistas de desempenho",
       "axisBin": "Tempo, a partir do início de cada intervalo",
-      "attemptsMenu": "Ações da tentativa",
-      "compareLast": "Comparar com as últimas três desta rota"
+      "compareLast": "Comparar com as últimas três desta rota",
+      "actions": "Ações da rota"
     },
     "columns": {
       "date": "Data",
@@ -4346,6 +4364,22 @@
       "hr": "FC",
       "power": "Potência"
     },
+    "period": {
+      "label": "Período",
+      "custom": "Intervalo personalizado",
+      "apply": "Aplicar",
+      "cancel": "Cancelar",
+      "last7Days": "Últimos 7 dias",
+      "last30Days": "Últimos 30 dias",
+      "last42Days": "Últimos 42 dias",
+      "last90Days": "Últimos 90 dias",
+      "last6Months": "Últimos 6 meses",
+      "last12Months": "Últimos 12 meses",
+      "thisYear": "Este ano",
+      "lastYear": "Ano passado",
+      "allTime": "Todo o período",
+      "span": "{{from}} a {{to}}"
+    },
     "ranges": {
       "last90Days": "Últimos 90 dias",
       "thisYear": "Este ano",
@@ -4356,6 +4390,7 @@
       "failed": "Não foi possível criar as análises com o que o telemóvel enviou.",
       "empty": "Ainda nada para mostrar.",
       "method": "Método",
+      "openSubject": "Abrir",
       "planned": "Eventos planeados, próximos 14 dias",
       "nothingPlannedAhead": "Não há eventos planeados para os próximos 14 dias.",
       "colDay": "Dia",
@@ -4453,11 +4488,10 @@
       "aheadBehind": "À frente ou atrás",
       "alongSection": "Ao longo da secção ({{unit}})",
       "average": "Média",
-      "behindReference": "Segundos atrás da referência",
+      "behindReference": "Tempo atrás da referência",
       "best": "Melhor",
       "cancel": "Cancelar",
       "changed": "Alterada",
-      "close": "Fechar",
       "curvesPending": "O telemóvel ainda está a calcular estas curvas.",
       "deltaChart": "Segundos à frente ou atrás da referência ao longo da secção, uma linha por cada volta recente",
       "direction": "Sentido",
@@ -4511,7 +4545,6 @@
       "range_90d": "90 dias",
       "range_1y": "1 ano",
       "range_all": "Todo o período",
-      "removed": "A secção foi removida da lista",
       "renamed": "Renomeada para {{name}}",
       "restore": "Restaurar",
       "restored": "{{name}} restaurada",
@@ -4558,7 +4591,6 @@
       "boundsStart": "Início da secção",
       "boundsTooShort": "Uma secção mantém pelo menos cinco pontos.",
       "editBounds": "Editar limites",
-      "lapMenu": "Ações da volta",
       "referenceReset": "Referência devolvida à deteção",
       "referenceSet": "Referência definida como {{name}}",
       "resetReference": "Devolver a referência à deteção",
@@ -4576,12 +4608,20 @@
       "boundsLaps_other": "Voltas medidas de novo ao guardar: {{count}}.",
       "mergeLaps_one": "Voltas medidas na linha mantida: {{count}}.",
       "mergeLaps_many": "Voltas medidas na linha mantida: {{count}}.",
-      "mergeLaps_other": "Voltas medidas na linha mantida: {{count}}."
+      "mergeLaps_other": "Voltas medidas na linha mantida: {{count}}.",
+      "actions": "Ações do trecho",
+      "hidden": "Trecho oculto",
+      "deleted": "Trecho eliminado para sempre"
     },
     "workouts": {
       "open": "Criar um treino",
       "heading": "Treinos",
-      "blank": "Treino em branco",
+      "blank": "Novo treino",
+      "startFrom": "Começar a partir desta",
+      "addExercise": "Adicionar",
+      "replaceTitle": "Substituir este treino?",
+      "replaceUnsaved": "As suas alterações não guardadas serão perdidas.",
+      "replace": "Substituir",
       "saved": "Treinos guardados",
       "noneSaved": "Não há treinos guardados",
       "failed": "O telemóvel não respondeu",
@@ -4600,6 +4640,7 @@
       "kg": "Peso (kg)",
       "secs": "Duração (s)",
       "removeSet": "Remover série",
+      "removeSetOf": "Remover a série {{set}} de {{exercise}}",
       "addSet": "Adicionar série",
       "copyFrom": "Copiar séries de",
       "chooseSession": "Escolha uma sessão",
@@ -4622,10 +4663,11 @@
       "heading": "Sessão em direto",
       "failed": "O telemóvel não respondeu",
       "none": "Não está a ser registada nenhuma sessão de força",
+      "noneDetail": "A sessão de força começa no telefone, e as séries aparecem aqui à medida que são registadas.",
       "now": "Agora",
       "setOf": "Série {{set}} de {{of}}",
       "tick": "Feita",
-      "reopen": "Anular",
+      "doneSet": "{{exercise}}, série {{set}}, feita",
       "finished": "Todas as séries estão feitas",
       "rest": "Descanso {{time}}",
       "startRest": "Iniciar descanso",
@@ -4637,9 +4679,6 @@
       "set": "Série",
       "divider": "Redimensionar a tabela da sessão",
       "weight": "Peso ({{unit}})"
-    },
-    "toast": {
-      "dismiss": "Fechar"
     }
   },
   "exerciseLabels": {

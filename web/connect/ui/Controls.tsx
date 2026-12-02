@@ -24,16 +24,27 @@ export function TextField(
     hideLabel?: boolean;
     /** The label in a column to the left of the input, for a settings form. */
     beside?: boolean;
+    /** `figure` takes the width of a whole value of a few digits, in any cell it sits in. */
+    width?: 'figure';
+    /** A unit shown at the end of the input, such as W or bpm. */
+    unit?: string | undefined;
     inputRef?: Ref<HTMLInputElement>;
     onChange?: (value: string) => void;
   }
 ) {
-  const { label, hideLabel, beside, inputRef, onChange, ...rest } = props;
+  const { label, hideLabel, beside, width, unit, inputRef, onChange, ...rest } = props;
   return (
     <TextInput
       {...(rest as TextInputProps)}
       ref={inputRef}
-      wrapperProps={{ 'data-kit': 'field', 'data-beside': beside || undefined }}
+      wrapperProps={{
+        'data-kit': 'field',
+        'data-beside': beside || undefined,
+        'data-width': width,
+        'data-unit': unit === undefined ? undefined : '',
+      }}
+      rightSection={unit === undefined ? undefined : <span data-kit="field-unit">{unit}</span>}
+      rightSectionPointerEvents="none"
       label={hideLabel ? undefined : label}
       aria-label={hideLabel ? label : undefined}
       onChange={onChange ? (event) => onChange(event.currentTarget.value) : undefined}

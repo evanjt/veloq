@@ -112,3 +112,9 @@ export function demoScript(
     stats: [],
   };
 }
+
+/** The three newest rides, which have tracks and streams, and which the compare view opens. */
+export const COMPARED_RIDES: string[] = newestFirst
+  .filter((a) => a.sport.type === 'Ride')
+  .slice(0, 3)
+  .map((a) => a.id);

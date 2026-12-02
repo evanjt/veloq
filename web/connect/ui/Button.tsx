@@ -4,7 +4,8 @@
 // an outline.
 
 import { Button as KitButton } from '@mantine/core';
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { useId } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
 export type ButtonSize = 'sm' | 'md';
@@ -16,6 +17,8 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'classNa
   variant?: ButtonVariant;
   size?: ButtonSize;
   busy?: boolean;
+  /** Why the button cannot act now. It stays focusable and does nothing, and the reason is read with it. */
+  disabledReason?: string | undefined;
   children: ReactNode;
 };
 
@@ -46,23 +49,45 @@ export function Button({
   className,
   type = 'button',
   disabled,
+  disabledReason,
+  onClick,
   children,
   ...rest
 }: ButtonProps) {
+  const reasonId = useId();
+  const refused = disabledReason !== undefined && disabledReason !== '' && !disabled;
+  const refuse = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
   return (
-    <KitButton
-      {...rest}
-      {...look(variant, size)}
-      type={type}
-      className={className}
-      data-kit="button"
-      aria-busy={busy || undefined}
-      loading={busy}
-      {...(disabled === undefined ? {} : { disabled })}
-      data-variant={variant}
-    >
-      {children}
-    </KitButton>
+    <>
+      <KitButton
+        {...rest}
+        {...(refused
+          ? {
+              'aria-disabled': true,
+              'aria-describedby': reasonId,
+              'data-reason': 'true',
+              onClick: refuse,
+            }
+          : onClick === undefined
+            ? {}
+            : { onClick })}
+        {...look(variant, size)}
+        type={type}
+        className={className}
+        data-kit="button"
+        aria-busy={busy || undefined}
+        loading={busy}
+        {...(disabled === undefined ? {} : { disabled })}
+        data-variant={variant}
+      >
+        {children}
+      </KitButton>
+      {refused ? (
+        <span id={reasonId} data-kit="button-reason">
+          {disabledReason}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -71,11 +96,14 @@ export function LinkButton({
   variant = 'secondary',
   size = 'md',
   href,
+  sameTab = false,
   children,
 }: {
   variant?: ButtonVariant;
   size?: ButtonSize;
   href: string;
+  /** A route of this page, so it opens where the person is. */
+  sameTab?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -85,8 +113,38 @@ export function LinkButton({
       data-kit="button"
       data-variant={variant}
       href={href}
-      target="_blank"
-      rel="noopener noreferrer"
+      {...(sameTab ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+    >
+      {children}
+    </KitButton>
+  );
+}
+
+/**
+ * A link drawn as a button, for an action that moves within the app. Without an `href` it is
+ * disabled: `aria-disabled`, no address, and the `hint` as its title says why.
+ */
+export function ActionLink({
+  variant = 'secondary',
+  size = 'md',
+  href,
+  hint,
+  children,
+}: {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  href: string | null;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <KitButton
+      {...look(variant, size)}
+      component="a"
+      data-kit="button"
+      data-variant={variant}
+      {...(href === null ? { 'aria-disabled': true, 'data-disabled': true } : { href })}
+      {...(hint === undefined ? {} : { title: hint })}
     >
       {children}
     </KitButton>

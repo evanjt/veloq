@@ -30,6 +30,7 @@ import {
   writeWidths,
   type TableStorage,
 } from '../../../web/connect/ui/tableModel';
+import { tableCsv, tableFileName } from '../../../web/connect/ui/tableCsv';
 
 type Item = { id: string; name: string; metres: number };
 
@@ -177,6 +178,15 @@ describe('what a row click asks for', () => {
     expect(rowIntent(click({ metaKey: true }), false, 'open')).toBe('browser');
     expect(rowIntent(click({ button: 1 }), false, 'open')).toBe('browser');
     expect(rowIntent(click({ shiftKey: true }), false, 'open')).toBe('range');
+  });
+
+  it('selects and pins on a plain click when the table has a preview, and keeps the modifiers', () => {
+    expect(rowIntent(click(), false, 'preview')).toBe('single');
+    expect(rowIntent(click({ shiftKey: true }), false, 'preview')).toBe('range');
+    expect(rowIntent(click({ ctrlKey: true }), false, 'preview')).toBe('toggle');
+    expect(rowIntent(click({ metaKey: true }), false, 'preview')).toBe('toggle');
+    expect(rowIntent(click({ button: 1 }), false, 'preview')).toBe('browser');
+    expect(rowIntent(click(), true, 'preview')).toBe('ignore');
   });
 
   it('leaves a click on a control inside the row to the control', () => {
@@ -545,5 +555,117 @@ describe('the resize handles under a renderer with no DOM', () => {
       expect(now).toBeGreaterThanOrEqual(MIN_COLUMN_WIDTH);
       expect(now).toBeLessThanOrEqual(MAX_COLUMN_WIDTH);
     }
+  });
+});
+
+describe('accessible names in the table', () => {
+  const named: TableLabels = {
+    ...labels,
+    selectRow: (name) => `Select ${name}`,
+  };
+
+  it('names each row checkbox for its own row', () => {
+    const root = mount({ selectable: true, labels: named, rowName: (row) => row.name });
+    const boxes = root.root.findAll(
+      (node) => node.type === 'input' && node.props['data-row-box'] !== undefined
+    );
+    const names = boxes.map((box) => box.props['aria-label']);
+    expect(names).toHaveLength(10);
+    expect(names.slice(0, 2)).toEqual(['Select Row 0', 'Select Row 1']);
+    expect(new Set(names).size).toBe(10);
+  });
+
+  it('falls back to the first text cell for a row name', () => {
+    const root = mount({ selectable: true, labels: named });
+    const box = root.root.findAll(
+      (node) => node.type === 'input' && node.props['data-row-box'] !== undefined
+    )[3];
+    expect(box?.props['aria-label']).toBe('Select Row 3');
+  });
+
+  it('gives a column with no visible header a hidden name', () => {
+    const root = mount({
+      columns: [{ key: 'thumb', header: '', label: 'Thumbnail', cell: () => 'x' }, ...columns],
+    });
+    const heads = root.root.findAll((node) => node.type === 'th');
+    const text = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === 'string' ? child : text(child))).join('');
+    expect(heads.map(text)).toEqual(['Thumbnail', 'Name', 'Metres']);
+  });
+
+  it('gives a marker column with no visible header a hidden name', () => {
+    const root = mount({
+      marker: { header: null, label: 'Best', cell: () => 'x' },
+    });
+    const head = root.root.findAll((node) => node.type === 'th')[0] as ReactTestInstance;
+    const text = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === 'string' ? child : text(child))).join('');
+    expect(text(head)).toBe('Best');
+  });
+
+  it('names its filter landmark, and drops it when the page has its own', () => {
+    const filter = {
+      label: 'Filter things',
+      clearLabel: 'Clear',
+      value: '',
+      onChange: () => undefined,
+      count: null,
+      countText: () => '',
+    };
+    const own = mount({ labels, filter });
+    expect(own.root.findByProps({ role: 'search' }).props['aria-label']).toBe('Filter things');
+    const shared = mount({ labels, filter: { ...filter, landmark: false } });
+    expect(shared.root.findAllByProps({ role: 'search' })).toHaveLength(0);
+  });
+});
+
+describe('saving a table as CSV', () => {
+  type Pair = { name: string; note: string | null; metres: number };
+  const pairs: Pair[] = [
+    { name: 'Tempo', note: null, metres: 1200 },
+    { name: 'Hills, short', note: 'say "hard"', metres: 300 },
+    { name: 'Easy', note: 'two\nlines', metres: 0 },
+  ];
+  const csvColumns: Column<Pair>[] = [
+    { key: 'name', header: 'Name', cell: (row) => row.name },
+    {
+      key: 'note',
+      header: 'Note',
+      cell: (row) => (row.note === null ? null : <span>{row.note}</span>),
+      text: (row) => row.note ?? '',
+    },
+    { key: 'metres', header: 'Metres', numeric: true, cell: (row) => row.metres },
+    { key: 'badge', header: 'Badge', cell: (row) => <b>{row.name.length}</b> },
+    { key: 'secret', header: 'Secret', cell: (row) => row.name, defaultHidden: true },
+  ];
+
+  it('writes the visible columns, the rows in the order given, and quotes what needs it', () => {
+    const text = tableCsv(csvColumns, pairs, ['secret']);
+    expect(text).toBe(
+      [
+        'Name,Note,Metres,Badge',
+        'Tempo,,1200,',
+        '"Hills, short","say ""hard""",300,',
+        'Easy,"two\nlines",0,',
+        '',
+      ].join('\r\n')
+    );
+  });
+
+  it('leaves out the columns the browser hid, and a node cell with no text is written empty', () => {
+    const text = tableCsv(csvColumns, pairs.slice(0, 1), ['note', 'metres']);
+    expect(text).toBe(['Name,Badge,Secret', 'Tempo,,Tempo', ''].join('\r\n'));
+  });
+
+  it('writes the header alone for a table with no rows', () => {
+    expect(tableCsv(csvColumns, [], [])).toBe(['Name,Note,Metres,Badge,Secret', ''].join('\r\n'));
+  });
+
+  it('names the file from its table and period, in lower case, without empty parts', () => {
+    expect(tableFileName('Strength exercises', '3m')).toBe('strength-exercises-3m.csv');
+    expect(tableFileName('exercise-sessions', 'Bench / press ')).toBe(
+      'exercise-sessions-bench-press.csv'
+    );
+    expect(tableFileName('planned-events', null, '')).toBe('planned-events.csv');
   });
 });

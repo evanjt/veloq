@@ -4,22 +4,25 @@
 
 import { useTranslation } from 'react-i18next';
 
+import { Chart } from '../charts/Chart';
+import { compareLineColour } from '../charts/colours';
+import { compareColour } from '../compare';
 import { SectionMap } from '../map/SectionMap';
 import { queryValue } from '../router';
 import { ReadNotice } from '../shell/StatePanes';
 import { askOf, pointsOf, type Performance } from '../sectionDetail';
 import {
   readSectionIds,
-  sectionChartPaths,
+  sectionChartPoints,
   sectionFactsOf,
   sectionFigureRows,
 } from '../sectionCompare';
 import { Card, CardHeader, EmptyState } from '../ui';
 import { useQueries, useReads } from '../useRead';
 import type { Methods } from '../schema';
+import { dayOf } from './Strength';
 import type { PageProps } from './types';
 
-const CHART = { width: 400, height: 160 };
 const NO_NAME = 'connectPage.routes.unnamedSection' as const;
 
 export function SectionComparePage({ route }: PageProps) {
@@ -45,13 +48,8 @@ export function SectionComparePage({ route }: PageProps) {
     performance: performances[at]?.data as Performance | undefined,
   }));
   const facts = answers.map((a) => sectionFactsOf(a.id, a.detail?.section, a.performance));
-  const chart = sectionChartPaths(
-    answers.map((a) => ({
-      id: a.id,
-      points: a.performance ? pointsOf(a.performance, 'forward') : [],
-    })),
-    CHART.width,
-    CHART.height
+  const charted = answers.map((a) =>
+    sectionChartPoints(a.performance ? pointsOf(a.performance, 'forward') : [])
   );
   const failed = [...details, ...performances].find((read) => read?.error);
   const rows = sectionFigureRows(facts);
@@ -60,8 +58,8 @@ export function SectionComparePage({ route }: PageProps) {
     <section id="compare-page" data-compare-kind="sections">
       {failed?.error ? <ReadNotice error={failed.error} /> : null}
       <div id="section-compare-tiles">
-        {facts.map((section) => {
-          const path = chart.paths.find((p) => p.id === section.id);
+        {facts.map((section, at) => {
+          const points = charted[at] ?? [];
           return (
             <Card key={section.id} label={section.name ?? section.id}>
               <CardHeader title={section.name ?? t(NO_NAME)} />
@@ -79,16 +77,25 @@ export function SectionComparePage({ route }: PageProps) {
                   onPickCandidate={() => undefined}
                 />
               </div>
-              <svg
-                className="section-compare-chart"
-                data-section={section.id}
-                data-range={chart.range ? `${chart.range.low},${chart.range.high}` : undefined}
-                viewBox={`0 0 ${CHART.width} ${CHART.height}`}
-                role="img"
-                aria-label={t('connectPage.compare.chart')}
-              >
-                {path ? <path d={path.d} fill="none" strokeLinecap="round" /> : null}
-              </svg>
+              <div className="section-compare-chart" data-section={section.id}>
+                <Chart
+                  kind="line"
+                  categories={points.map((p) => dayOf(p.date))}
+                  x={{ values: points.map((p) => p.date * 1000), kind: 'time' }}
+                  series={[
+                    {
+                      name: section.name ?? t(NO_NAME),
+                      colour: compareLineColour(compareColour(at)),
+                      values: points.map((p) => p.speed * 3.6),
+                    },
+                  ]}
+                  format={(value) => `${Math.round(value * 10) / 10} km/h`}
+                  yTitle="km/h"
+                  label={t('connectPage.compare.chart')}
+                  empty={t('connectPage.compare.noSeries')}
+                  none="–"
+                />
+              </div>
             </Card>
           );
         })}
@@ -97,7 +104,9 @@ export function SectionComparePage({ route }: PageProps) {
         <table id="section-compare-figures">
           <thead>
             <tr>
-              <th scope="col" />
+              <th scope="col">
+                <span className="visually-hidden">{t('connectPage.compare.fact')}</span>
+              </th>
               {facts.map((section) => (
                 <th key={section.id} scope="col">
                   {section.name ?? t(NO_NAME)}

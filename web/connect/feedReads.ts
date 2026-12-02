@@ -68,11 +68,30 @@ export type FeedReads = {
   previews: Readonly<Record<string, string>>;
 };
 
-/** The feed under `filter`, growing a page at a time. */
-export function useFeed(filter: FeedFilter): FeedReads {
+/** The pages the feed must hold for the row at `index` to be among them; one with no place. */
+export function pagesHolding(index: number | null): number {
+  return index === null ? 1 : Math.max(1, Math.ceil((index + 1) / FEED_PAGE_SIZE));
+}
+
+// Where each row the page pointed at sat in the list under each filter, so a remount (Back from
+// a detail page) asks for the pages that hold it at once.
+const places = new Map<string, number>();
+const placeKey = (filterKey: string, id: string) => `${filterKey}\n${id}`;
+
+/**
+ * The feed under `filter`, growing a page at a time. With `focusId` it starts at the pages that
+ * held that row when it was last seen, and keeps growing until the row is loaded or the phone
+ * has no more.
+ */
+export function useFeed(filter: FeedFilter, focusId: string | null = null): FeedReads {
   const client = useQueries();
   const filterKey = JSON.stringify(filter);
-  const [grown, setGrown] = useState({ key: filterKey, pages: 1 });
+  const [grown, setGrown] = useState(() => ({
+    key: filterKey,
+    pages: pagesHolding(
+      focusId === null ? null : (places.get(placeKey(filterKey, focusId)) ?? null)
+    ),
+  }));
   const pages = grown.key === filterKey ? grown.pages : 1;
 
   const nowWallSeconds = useMemo(() => wallSeconds(settledNow()), []);
@@ -148,6 +167,13 @@ export function useFeed(filter: FeedFilter): FeedReads {
     if (!more || last?.loading || last?.refreshing) return;
     setGrown({ key: filterKey, pages: pages + 1 });
   };
+  const focusAt = focusId === null ? -1 : cards.findIndex((card) => card.id === focusId);
+  useEffect(() => {
+    if (focusAt >= 0 && focusId !== null) places.set(placeKey(filterKey, focusId), focusAt);
+  }, [filterKey, focusId, focusAt]);
+  const growForFocus =
+    focusId !== null && focusAt < 0 && more && !last?.loading && !last?.refreshing;
+  if (growForFocus) setGrown({ key: filterKey, pages: pages + 1 });
   return {
     cards,
     more,

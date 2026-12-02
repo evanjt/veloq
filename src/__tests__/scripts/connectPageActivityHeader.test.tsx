@@ -14,6 +14,9 @@ import type { FfiActivityRecord } from '../../../web/connect/schema';
 import type { Detail } from '../../../web/connect/feedReads';
 import { PageNameContext } from '../../../web/connect/shell/pageName';
 import { createWithKit as create } from '../__shared__/connectKit';
+import { installHashWindow } from '../__shared__/connectHashWindow';
+
+installHashWindow();
 
 const RECORD = {
   id: 'run-9',

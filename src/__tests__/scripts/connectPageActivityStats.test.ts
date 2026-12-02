@@ -10,6 +10,7 @@
  * holds the first and last position; the grade line is the phone's own banding.
  */
 
+import { setUnitSystem, unitSystemNow } from '../../../web/connect/format';
 import {
   rangeReadout,
   statGroups,
@@ -444,3 +445,13 @@ describe('the ends of the line and its colour', () => {
 function empty(): GeoJSON.FeatureCollection {
   return { type: 'FeatureCollection', features: [] };
 }
+
+describe('the unit system the activity page passes to the interval facts', () => {
+  afterEach(() => setUnitSystem('metric'));
+
+  it('follows the phone’s choice as it changes', () => {
+    expect(unitSystemNow()).toBe('metric');
+    setUnitSystem('imperial');
+    expect(unitSystemNow()).toBe('imperial');
+  });
+});

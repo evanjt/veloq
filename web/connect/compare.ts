@@ -5,7 +5,7 @@
 import type { ParseKeys } from 'i18next';
 
 import type { ChartData } from './chart';
-import { fitLines, type Box, type LatLng } from './fit';
+import type { LatLng } from './fit';
 import { clock, km, kmh } from './format';
 import type { Card, Detail } from './feedReads';
 
@@ -49,6 +49,11 @@ export function select(
 /** The `ids` query value, or null with fewer than two to compare. */
 export function writeIds(ids: readonly string[]): string | null {
   return ids.length < 2 ? null : ids.map(encodeURIComponent).join(',');
+}
+
+/** The `ids` query value of a selection of any size, or null when nothing is selected. */
+export function writeSelection(ids: readonly string[]): string | null {
+  return ids.length === 0 ? null : ids.map(encodeURIComponent).join(',');
 }
 
 /** The ids a query value names: no repeats, none empty, at most ten. */
@@ -149,28 +154,6 @@ export function compareTracks(
     if (own && own.length > 0) tracks.push({ ...entry, points: own });
   }
   return tracks;
-}
-
-/** One compared track as an SVG path in the box it was fitted to. */
-export type OverlayPath = { id: string; colour: string; d: string };
-
-/**
- * The compared tracks drawn into one box, all fitted at one scale so they sit
- * against each other as they do on the map. A track with fewer than two
- * vertices, or none to fit against, draws nothing.
- */
-export function compareOverlay(tracks: readonly Track[], box: Box): OverlayPath[] {
-  const drawn = tracks.filter((track) => track.points.length >= 2);
-  const fitted = fitLines(
-    drawn.map((track) => track.points),
-    box
-  );
-  if (!fitted) return [];
-  return drawn.map((track, at) => ({
-    id: track.id,
-    colour: track.colour,
-    d: (fitted[at] ?? []).map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x} ${y}`).join(''),
-  }));
 }
 
 /** What a pass or an attempt adds to a card: its elapsed seconds. */
@@ -347,63 +330,74 @@ export function cardOfRecord(record: RecordFacts): Card {
   };
 }
 
-/** One compared line of the shared chart as an SVG path in a `width` by `height` plot. */
-export type ComparePath = { id: string; colour: string; d: string };
+/** The grid `compareGrid` resamples the lines onto. */
+export const COMPARE_GRID_POINTS = 240;
+
+/** The compared lines of one series on one grid of x values: a line is null where it has no sample. */
+export type CompareGrid = {
+  xs: number[];
+  lines: { id: string; colour: string; values: (number | null)[] }[];
+};
 
 /**
- * The compared lines of one series drawn on one pair of axes: the x range runs
- * from the smallest start to the largest end of the compared activities and the
- * y range spans every finite value of every line, so a line's height and length
- * mean the same thing against another's. A gap breaks the line.
+ * The compared lines of one series resampled onto one evenly spaced x grid, which runs from the
+ * smallest start to the largest end of the compared activities. A line is interpolated between its
+ * own finite samples and is null outside its own range and across a gap, so a height and a length
+ * mean the same thing against another's.
  */
-export function compareLinePaths(
+export function compareGrid(
   lines: readonly (Compared & { data: ChartData })[],
   axis: 'distance' | 'time',
   key: string,
-  width: number,
-  height: number
-): ComparePath[] {
-  let xLow = Infinity;
-  let xHigh = -Infinity;
-  let yLow = Infinity;
-  let yHigh = -Infinity;
-  for (const line of lines) {
+  points = COMPARE_GRID_POINTS
+): CompareGrid {
+  const own = lines.map((line) => {
     const xs = line.data[axis];
-    const first = xs[0];
-    const last = xs[xs.length - 1];
-    if (first !== undefined && Number.isFinite(first)) xLow = Math.min(xLow, first);
-    if (last !== undefined && Number.isFinite(last)) xHigh = Math.max(xHigh, last);
-    for (const value of line.data.series[key] ?? []) {
-      if (!Number.isFinite(value)) continue;
-      yLow = Math.min(yLow, value);
-      yHigh = Math.max(yHigh, value);
-    }
-  }
-  if (!(xLow <= xHigh) || !(yLow <= yHigh)) return [];
-  const xSpan = xHigh - xLow || 1;
-  const ySpan = yHigh - yLow || 1;
-  const at = (x: number, y: number) =>
-    `${(((x - xLow) / xSpan) * width).toFixed(1)} ${(height - ((y - yLow) / ySpan) * height).toFixed(1)}`;
-  return lines.map((line) => {
     const values = line.data.series[key] ?? [];
-    const xs = line.data[axis];
-    const parts: string[] = [];
-    let drawing = false;
-    values.forEach((value, index) => {
-      const x = xs[index];
+    const segments: [number, number][][] = [];
+    let open: [number, number][] | null = null;
+    values.forEach((value, at) => {
+      const x = xs[at];
       if (!Number.isFinite(value) || x === undefined || !Number.isFinite(x)) {
-        drawing = false;
+        open = null;
         return;
       }
-      const point = at(x, value);
-      const next = values[index + 1];
-      const alone = !drawing && !(next !== undefined && Number.isFinite(next));
-      parts.push(`${drawing ? 'L' : 'M'}${point}`);
-      if (alone) parts.push(`L${point}`);
-      drawing = true;
+      if (!open) {
+        open = [];
+        segments.push(open);
+      }
+      open.push([x, value]);
     });
-    return { id: line.id, colour: line.colour, d: parts.join('') };
+    return { line, segments };
   });
+  const samples = own.flatMap((entry) => entry.segments.flat());
+  if (samples.length === 0) return { xs: [], lines: [] };
+  const low = Math.min(...samples.map(([x]) => x));
+  const high = Math.max(...samples.map(([x]) => x));
+  const count = high > low ? Math.max(2, points) : 1;
+  const xs = Array.from({ length: count }, (_, at) =>
+    count === 1 ? low : low + ((high - low) * at) / (count - 1)
+  );
+  return {
+    xs,
+    lines: own.map(({ line, segments }) => ({
+      id: line.id,
+      colour: line.colour,
+      values: xs.map((x) => {
+        const segment = segments.find((run) => {
+          const start = run[0];
+          const end = run[run.length - 1];
+          return start !== undefined && end !== undefined && x >= start[0] && x <= end[0];
+        });
+        const after = segment?.findIndex(([at]) => at >= x) ?? -1;
+        const to = segment?.[after];
+        if (!segment || !to) return null;
+        const from = segment[after - 1];
+        if (!from || to[0] === x) return to[1];
+        return from[1] + ((to[1] - from[1]) * (x - from[0])) / (to[0] - from[0]);
+      }),
+    })),
+  };
 }
 
 /** The series the shared chart can draw, in the order its picker lists them. */
@@ -416,4 +410,28 @@ export function firstSeries(
   return (
     COMPARE_SERIES.find((key) => Object.values(streams).some((data) => data?.series[key])) ?? null
   );
+}
+
+export type CompareAxis = 'distance' | 'time';
+
+/** What the compare chart draws: its x axis and its series, which the address holds. */
+export type CompareView = { axis: CompareAxis; series: string | null };
+
+/**
+ * The view an address names. A missing or unknown axis is distance, and a series that is missing,
+ * unknown or not held by any compared activity is the first of `held` in the picker's order.
+ */
+export function readCompareView(
+  axis: string | null,
+  series: string | null,
+  held: readonly string[]
+): CompareView {
+  const first = COMPARE_SERIES.find((key) => held.includes(key)) ?? null;
+  const chosen = COMPARE_SERIES.find((key) => key === series && held.includes(key)) ?? first;
+  return { axis: axis === 'time' ? 'time' : 'distance', series: chosen };
+}
+
+/** The query values a view writes, null where the default needs none, for `withQuery`. */
+export function compareViewQuery(view: CompareView): Record<'axis' | 'series', string | null> {
+  return { axis: view.axis === 'distance' ? null : view.axis, series: view.series };
 }

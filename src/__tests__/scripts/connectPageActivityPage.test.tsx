@@ -19,6 +19,9 @@ import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { km, paceText } from '../../../web/connect/format';
 import { fakePhone } from '../__shared__/connectPhone';
+import { installHashWindow } from '../__shared__/connectHashWindow';
+
+installHashWindow();
 
 jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
@@ -329,7 +332,11 @@ describe('the pace lane', () => {
   it('is listed for a run beside speed, and for a ride not at all', async () => {
     const run = lanesOf(await mount({ record: RUN, data: withSpeed }));
     expect(run).toContain('pace');
-    expect(run).toContain('velocity');
+    expect(run).not.toContain('velocity');
+    const speedChip = hosts(await mount({ record: RUN, data: withSpeed }), 'button').find(
+      (b) => b.props['aria-pressed'] !== undefined && textOf(b).includes('connectPage.chart.speed')
+    );
+    expect(speedChip?.props['aria-pressed']).toBe(false);
     expect(lanesOf(await mount({ data: withSpeed }))).not.toContain('pace');
   });
 
@@ -341,12 +348,18 @@ describe('the pace lane', () => {
 });
 
 describe('an activity with no GPS', () => {
-  it('shows an empty state in the map’s place and draws no map', async () => {
+  it('says so in one line of the header and draws no map and no placeholder box', async () => {
     const root = await mount({
       detailData: { ...DETAIL, hasGpsTrack: false } as DetailData,
     });
     expect(mapProps).toBeNull();
-    expect(textOf(byId(root, 'map-empty')[0]!)).toContain('connectPage.activity.noTrack');
+    expect(byId(root, 'map-empty')).toHaveLength(0);
+    const note = byId(root, 'activity-no-track');
+    expect(note).toHaveLength(1);
+    expect(textOf(note[0]!)).toBe('connectPage.activity.noTrack');
+    expect(hosts(byId(root, 'activity-header')[0]!, 'p').map((p) => p.props.id)).toContain(
+      'activity-no-track'
+    );
     expect(byId(root, 'activity-columns')[0]!.props['data-map']).toBe('none');
     expect(lanesOf(root).length).toBeGreaterThan(0);
   });
@@ -355,11 +368,12 @@ describe('an activity with no GPS', () => {
     const root = await mount({ detailData: undefined });
     expect(mapProps).not.toBeNull();
     expect(byId(root, 'map-empty')).toHaveLength(0);
+    expect(byId(root, 'activity-no-track')).toHaveLength(0);
   });
 });
 
 describe('the figures', () => {
-  it('stand in labelled groups beside the map, each figure a term and its value', async () => {
+  it('stand in the All figures tab, not the left column, each figure a term and its value', async () => {
     const root = await mount({
       detail: {
         id: 'ride-3',
@@ -369,6 +383,8 @@ describe('the figures', () => {
         maxSpeed: 12,
       },
     });
+    expect(hosts(byId(root, 'activity-side')[0]!, 'section')).toHaveLength(0);
+    expect(byId(root, 'activity-tiles').length).toBeGreaterThan(0);
     const groups = byId(root, 'activity-summary')[0]!;
     const sections = hosts(groups, 'section').filter((s) => s.props['data-group']);
     expect(sections.map((s) => s.props['data-group'])).toEqual([
@@ -405,17 +421,6 @@ describe('the tabs under the charts', () => {
     { id: 'ford', name: 'Ford', lapTime: '0:50', rank: null, pr: false, history: [50], current: 0 },
   ];
 
-  beforeEach(() => {
-    (globalThis as { window?: unknown }).window = {
-      location: { hash: '#/activity/ride-3', assign: () => undefined },
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    };
-  });
-  afterEach(() => {
-    delete (globalThis as { window?: unknown }).window;
-  });
-
   const tabsOf = (root: ReactTestRenderer) =>
     hosts(root, 'button')
       .filter((button) => button.props.role === 'tab')
@@ -432,9 +437,9 @@ describe('the tabs under the charts', () => {
     root.root.findAll((node) => node.type === 'tr' && node.props['data-row'] !== undefined);
 
   it('offers only the tabs whose data the activity has', async () => {
-    expect(tabsOf(await mount())).toEqual([]);
+    expect(tabsOf(await mount())).toEqual(['tab-figures']);
     const root = await mount({ facts: { intervals: INTERVALS, passes: PASSES } });
-    expect(tabsOf(root)).toEqual(['tab-intervals', 'tab-sections']);
+    expect(tabsOf(root)).toEqual(['tab-intervals', 'tab-sections', 'tab-figures']);
   });
 
   it('lists one row per pass in track order under Sections', async () => {
@@ -460,8 +465,10 @@ describe('the tabs under the charts', () => {
     ]);
 
     const alone = await mount({ facts: { memberships } });
-    expect(tabsOf(alone)).toEqual(['tab-sections']);
-    expect(tabsOf(await mount({ facts: { memberships: [memberships[2]!] } }))).toEqual([]);
+    expect(tabsOf(alone)).toEqual(['tab-sections', 'tab-figures']);
+    expect(tabsOf(await mount({ facts: { memberships: [memberships[2]!] } }))).toEqual([
+      'tab-figures',
+    ]);
   });
 
   it('colours each interval row by the zone band it carries, and leaves a row with none uncoloured', async () => {
