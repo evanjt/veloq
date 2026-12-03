@@ -14,11 +14,9 @@
 import type {
   PersistentEngineStats,
   EngineObserver,
-  FfiBulkExportResult,
   VeloqEngineLike,
   DownloadProgressResult,
   DerivedClearCounts,
-  BulkExportFormat,
   FfiQuarantineReport,
   FfiDashboardData,
   FfiRecordCheck,
@@ -864,41 +862,6 @@ class EngineClient implements DelegateHost {
     if (!this.ready) return {};
     const raw = this.timed('getBackupMetadata', () => this.engine.getBackupMetadata());
     return JSON.parse(raw) as Record<string, unknown>;
-  }
-
-  /**
-   * Write every GPS activity to one file on a Rust thread, resolving with what
-   * it wrote.
-   *
-   * The file is written from a connection of its own, so neither this thread
-   * nor the engine's write lock waits for it. The ceiling is the caller's, and
-   * `bulkExportProgress` is what a progress bar reads while it runs.
-   */
-  async runBulkExport(
-    format: BulkExportFormat,
-    destPath: string
-  ): Promise<{
-    exported: number;
-    noTrack: number;
-    trimmed: number;
-    failed: number;
-    totalBytes: number;
-  }> {
-    if (!this.ready) throw new Error('Engine not initialised');
-    const result: FfiBulkExportResult = await this.engine.runBulkExport(format, destPath);
-    return {
-      exported: result.exported,
-      noTrack: result.noTrack,
-      trimmed: result.trimmed,
-      failed: result.failed,
-      totalBytes: Number(result.totalBytes),
-    };
-  }
-
-  /** How far the running export has got, and its id for `cancelRun`, or nothing running. */
-  bulkExportProgress(): { running: boolean; run?: number; visited: number; total: number } {
-    if (!this.ready) return { running: false, visited: 0, total: 0 };
-    return this.timed('bulkExportProgress', () => this.engine.bulkExportProgress());
   }
 
   // ==========================================================================

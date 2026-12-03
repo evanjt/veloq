@@ -77,7 +77,6 @@ function RecordingSettingsScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
@@ -150,10 +149,7 @@ function RecordingSettingsScreenContent() {
   });
 
   return (
-    <ScreenSafeAreaView
-      testID="recording-settings-screen"
-      style={[styles.container, { backgroundColor: bg }]}
-    >
+    <ScreenSafeAreaView testID="recording-settings-screen">
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
         <ListSectionHeader testID="recording-group-gps">
           {t('recording.settingsGps')}
@@ -339,7 +335,6 @@ function RecordingSettingsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   scrollContent: { paddingTop: spacing.sm },
   section: { paddingHorizontal: spacing.md, marginBottom: spacing.lg },
   rowLabel: { ...typography.body, flex: 1 },

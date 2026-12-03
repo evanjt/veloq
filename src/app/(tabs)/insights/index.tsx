@@ -556,10 +556,7 @@ function InsightsScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView
-      style={[styles.container, isDark && styles.containerDark]}
-      testID="routes-screen"
-    >
+    <ScreenSafeAreaView testID="routes-screen">
       <Stack.Screen options={headerOptions} />
       <SwipeableTabs
         tabs={tabs}
@@ -575,13 +572,6 @@ function InsightsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',

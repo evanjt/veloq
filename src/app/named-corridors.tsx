@@ -77,7 +77,7 @@ function NamedCorridorsScreenContent() {
   };
 
   return (
-    <ScreenSafeAreaView style={[styles.container, isDark && styles.containerDark]}>
+    <ScreenSafeAreaView>
       <ScreenScrollView
         contentContainerStyle={[styles.content, { paddingBottom: layout.screenPadding }]}
         testID="named-corridors-list"
@@ -163,8 +163,6 @@ function NamedCorridorsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surfacePage },
-  containerDark: { backgroundColor: darkColors.surfacePage },
   content: { padding: layout.screenPadding, gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   body: { flex: 1, gap: spacing.xs, minHeight: layout.minTapTarget },

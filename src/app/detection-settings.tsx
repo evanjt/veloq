@@ -32,7 +32,6 @@ function DetectionSettingsScreenContent() {
   const setRouteMatchingEnabled = useRouteSettings((s) => s.setEnabled);
   const retiredCount = useRetiredSectionCount();
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const danger = isDark ? darkColors.errorText : colors.errorText;
 
   const {
@@ -61,10 +60,7 @@ function DetectionSettingsScreenContent() {
   }, [t, forceRescan]);
 
   return (
-    <ScreenSafeAreaView
-      testID="detection-settings-screen"
-      style={[styles.container, { backgroundColor: bg }]}
-    >
+    <ScreenSafeAreaView testID="detection-settings-screen">
       <ScreenScrollView showsVerticalScrollIndicator={false}>
         <View style={styles.body}>
           <View style={styles.toggleFrame}>
@@ -180,7 +176,6 @@ function DetectionSettingsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   toggleFrame: {
     marginBottom: spacing.lg,
   },

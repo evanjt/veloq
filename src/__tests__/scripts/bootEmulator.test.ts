@@ -182,3 +182,152 @@ describe('booting an emulator on a shared host', () => {
     expect(next.stdout).toBe(SERIAL);
   });
 });
+
+/**
+ * Scenario: a host with memory for several emulators sets
+ * VELOQ_EMULATORS_PER_HOST, so device passes need not queue on one serial.
+ *
+ * Expected behaviour: a boot reuses a running emulator of the image whose
+ * device lock is free, else launches a read-only instance of the image on the
+ * first free port, and refuses once the limit is reached, naming the emulators
+ * and the image each runs. With the setting unset a host runs one, as before.
+ */
+describe('booting several emulators on one host', () => {
+  /** Stub `adb` and `emulator` keeping one file per running serial under `running/`. */
+  function multiRig(running: Record<string, string>, limit?: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-emulator-multi-'));
+    fs.mkdirSync(path.join(dir, 'running'));
+    for (const [serial, image] of Object.entries(running)) {
+      fs.writeFileSync(path.join(dir, 'running', serial), image);
+    }
+    fs.writeFileSync(
+      path.join(dir, 'adb'),
+      [
+        '#!/bin/sh',
+        `state="${dir}/running"`,
+        'if [ "$1" = "devices" ]; then',
+        '  echo "List of devices attached"',
+        '  for f in "$state"/*; do [ -f "$f" ] && printf "%s\\tdevice\\n" "$(basename "$f")"; done',
+        '  exit 0',
+        'fi',
+        '[ "$1" = "-s" ] && [ -f "$state/$2" ] || exit 1',
+        'serial=$2',
+        'shift 2',
+        'case "$*" in',
+        '  "emu avd name") cat "$state/$serial"; echo; echo OK ;;',
+        '  "shell getprop sys.boot_completed") echo 1 ;;',
+        '  *) exit 1 ;;',
+        'esac',
+        '',
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(
+      path.join(dir, 'emulator'),
+      [
+        '#!/bin/sh',
+        `printf '%s\\n' "$*" >> "${dir}/launches.log"`,
+        'while [ $# -gt 0 ]; do',
+        '  case "$1" in -avd) avd=$2 ;; -port) port=$2 ;; esac',
+        '  shift',
+        'done',
+        `printf '%s' "$avd" > "${dir}/running/emulator-\${port:-5554}"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      VELOQ_DEVICE_LOCK_DIR: dir,
+      VELOQ_EMULATOR_POLL: '0.1',
+      VELOQ_EMULATOR_BOOT_TIMEOUT: '20',
+    };
+    if (limit) env.VELOQ_EMULATORS_PER_HOST = limit;
+    else delete env.VELOQ_EMULATORS_PER_HOST;
+    for (const name of [
+      'ANDROID_SERIAL',
+      'VELOQ_DEVICE_SERIAL',
+      'VELOQ_DEVICE_LOCK',
+      'VELOQ_DEVICE_LOCK_PATH',
+      'VELOQ_DEVICE_LOCK_HELD',
+      'VELOQ_EMULATOR_LOCK',
+      'VELOQ_EMULATOR_LOCK_PATH',
+      'VELOQ_EMULATOR_LOCK_HELD',
+    ]) {
+      delete env[name];
+    }
+    return { dir, env };
+  }
+
+  /** Hold the device lock of a serial, as a job driving it does. */
+  function hold(dir: string, serial: string) {
+    return spawn('flock', [path.join(dir, `veloq-device-${serial}.lock`), 'sleep', '60']);
+  }
+
+  async function withHeld(dir: string, serials: string[], run: () => Promise<void>) {
+    const holders = serials.map((s) => hold(dir, s));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    try {
+      await run();
+    } finally {
+      holders.forEach((h) => h.kill());
+    }
+  }
+
+  it('boots a third emulator on a free port while two are held', async () => {
+    const { dir, env } = multiRig({ 'emulator-5554': IMAGE, 'emulator-5556': IMAGE }, '3');
+
+    await withHeld(dir, ['emulator-5554', 'emulator-5556'], async () => {
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('emulator-5558');
+      expect(launches(dir)).toHaveLength(1);
+      expect(launches(dir)[0]).toContain(`-avd ${IMAGE}`);
+      expect(launches(dir)[0]).toContain('-port 5558');
+      expect(launches(dir)[0]).toContain('-read-only');
+    });
+  });
+
+  it('reuses an idle emulator of the image before booting another', async () => {
+    const { dir, env } = multiRig({ 'emulator-5554': IMAGE, 'emulator-5556': IMAGE }, '3');
+
+    await withHeld(dir, ['emulator-5554'], async () => {
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('emulator-5556');
+      expect(launches(dir)).toEqual([]);
+    });
+  });
+
+  it('refuses at the limit, naming the emulators that run', async () => {
+    const { dir, env } = multiRig(
+      { 'emulator-5554': IMAGE, 'emulator-5556': IMAGE, 'emulator-5558': IMAGE },
+      '3'
+    );
+
+    await withHeld(dir, ['emulator-5554', 'emulator-5556', 'emulator-5558'], async () => {
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain(`emulator-5554 is running ${IMAGE}`);
+      expect(result.stderr).toContain(`emulator-5558 is running ${IMAGE}`);
+      expect(launches(dir)).toEqual([]);
+    });
+  });
+
+  it('keeps one emulator per host when the limit is unset', async () => {
+    const { dir, env } = multiRig({ 'emulator-5554': IMAGE });
+
+    await withHeld(dir, ['emulator-5554'], async () => {
+      const result = await boot(dir, env, IMAGE);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('emulator-5554');
+      expect(launches(dir)).toEqual([]);
+    });
+  });
+});

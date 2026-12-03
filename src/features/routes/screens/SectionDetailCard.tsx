@@ -229,6 +229,16 @@ function SectionDetailCardContent({
   const effectiveSportType = performance?.sportType ?? selectedSportType;
   const sportCounts = performance?.sportCounts ?? EMPTY_SPORT_COUNTS;
   const sportOptions = useMemo(() => sportMenuOptions(sportCounts), [sportCounts]);
+  // The laps, opened at one activity when the athlete came from its attempt.
+  const openLaps = useCallback(
+    (activityId?: string) =>
+      openDetail({
+        kind: 'section-laps',
+        id,
+        params: { range: sectionTimeRange, sport: effectiveSportType ?? '', activityId },
+      }),
+    [openDetail, id, sectionTimeRange, effectiveSportType]
+  );
 
   // The sport on screen styles the map as well as the card.
   useEffect(() => {
@@ -240,8 +250,21 @@ function SectionDetailCardContent({
     [performance]
   );
 
+  // Every lap of the sport, the excluded ones flagged, for the lap list and
+  // its undo.
+  const lapRecords = useMemo(
+    () => (performance ? performance.lapRecords.map(toPerformanceRecord) : []),
+    [performance]
+  );
+  // The laps each activity crossed the section with, which its attempt offers to open.
+  const lapCounts = useMemo(
+    () => new Map(lapRecords.map((record) => [record.activityId, record.laps.length])),
+    [lapRecords]
+  );
+
   const { chartData, firstActivityDate, lastActivityDate } = useSectionChartData({
     preComputedChart: performance?.chartData ?? null,
+    lapCounts,
   });
 
   const excludedPoints = performance?.excludedPoints ?? EMPTY_EXCLUDED_POINTS;
@@ -261,12 +284,6 @@ function SectionDetailCardContent({
     ? (sportCountFor(sportCounts, effectiveSportType) ?? chartData.length)
     : undefined;
 
-  // Every lap of the sport, the excluded ones flagged, for the lap list and
-  // its undo.
-  const lapRecords = useMemo(
-    () => (performance ? performance.lapRecords.map(toPerformanceRecord) : []),
-    [performance]
-  );
   const partlyExcluded = useMemo(() => hasPartialExclusion(lapRecords), [lapRecords]);
 
   // An activity still missing its stream could hold a faster effort, so a best
@@ -463,6 +480,7 @@ function SectionDetailCardContent({
           onActivitySelect={card.selectAttempt}
           onExcludeActivity={handleExcludeActivity}
           onIncludeActivity={handleIncludeActivity}
+          onOpenLaps={openLaps}
           onSetAsReference={handleSetAsReference}
           onToggleShowExcluded={handleToggleShowExcluded}
           onTimeRangeChange={setSectionTimeRange}
@@ -485,14 +503,7 @@ function SectionDetailCardContent({
               })
             }
             onOpenLaps={
-              lapRecords.some((record) => record.laps.length > 1)
-                ? () =>
-                    openDetail({
-                      kind: 'section-laps',
-                      id,
-                      params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
-                    })
-                : undefined
+              lapRecords.some((record) => record.laps.length > 1) ? () => openLaps() : undefined
             }
             onOpenHistory={() => openDetail({ kind: 'section-history', id })}
             historyCount={ledger.history.length}

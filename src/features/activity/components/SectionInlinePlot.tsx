@@ -44,6 +44,7 @@ import {
   composeAccessibilityLabel,
   IconButton,
   PressTarget,
+  Txt,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RankRing } from '@/shared/charts/RankRing';
@@ -466,17 +467,15 @@ export const SectionInlinePlot = memo(
                 widestWord,
               });
               const meta = (
-                <Text
+                <Txt
                   testID={`section-inline-meta-${suffix}`}
-                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                  style={[
-                    styles.meta,
-                    isDark && styles.textSecondary,
-                    metaStacked && styles.metaOwnLine,
-                  ]}
+                  role="caption"
+                  tone="secondary"
+                  dense
+                  style={metaStacked ? styles.metaOwnLine : undefined}
                 >
                   {metaLine}
-                </Text>
+                </Txt>
               );
               return (
                 <View
@@ -576,17 +575,18 @@ export const SectionInlinePlot = memo(
                     importantForAccessibility="no-hide-descendants"
                   >
                     {metaWords.map((word, j) => (
-                      <Text
+                      <Txt
                         key={j}
                         testID={`section-inline-measure-${suffix}-${j}`}
-                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                        style={styles.meta}
+                        role="caption"
+                        tone="secondary"
+                        dense
                         onLayout={(e) =>
                           measure(`word:${dirIndex}:${j}`, e.nativeEvent.layout.width)
                         }
                       >
                         {word}
-                      </Text>
+                      </Txt>
                     ))}
                   </View>
                 </View>
@@ -739,10 +739,6 @@ const styles = StyleSheet.create({
   pace: {
     ...PACE_TYPE,
     color: colors.textPrimary,
-  },
-  meta: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
   metaOwnLine: {
     flexBasis: '100%',

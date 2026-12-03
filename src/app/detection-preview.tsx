@@ -163,8 +163,6 @@ function DetectionPreviewScreenContent() {
   );
   const [showCurrent, setShowCurrent] = useState(true);
   const [showRemoved, setShowRemoved] = useState(true);
-
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const surface = isDark ? darkColors.surface : colors.surface;
   const border = isDark ? darkColors.border : colors.border;
@@ -433,10 +431,7 @@ function DetectionPreviewScreenContent() {
 
   if (openedOnRetired) {
     return (
-      <ScreenSafeAreaView
-        testID="detection-preview-screen"
-        style={[styles.container, { backgroundColor: bg }]}
-      >
+      <ScreenSafeAreaView testID="detection-preview-screen">
         <View style={styles.mapFill} testID="preview-map">
           {map}
         </View>
@@ -556,10 +551,7 @@ function DetectionPreviewScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView
-      testID="detection-preview-screen"
-      style={[styles.container, { backgroundColor: bg }]}
-    >
+    <ScreenSafeAreaView testID="detection-preview-screen">
       <View style={StyleSheet.absoluteFill} testID="preview-map">
         {map}
       </View>
@@ -586,7 +578,6 @@ function DetectionPreviewScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',

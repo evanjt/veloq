@@ -16,6 +16,8 @@ import { gitFreeEnv } from '../__shared__/gitFixture';
 
 const ROOT = resolve(__dirname, '../../..');
 const RUNNER = join(ROOT, 'scripts/run-guards.mjs');
+// The bound a guard without its own `bound` runs under, `DEFAULT_BOUND` in the runner.
+const RUNNER_DEFAULT_BOUND_SECONDS = 120;
 const dirs: string[] = [];
 const children: number[] = [];
 
@@ -115,6 +117,18 @@ describe('guard runner bounds each guard', () => {
     expect(output).not.toMatch(/timed out/);
     expect(linesOf(log)).toHaveLength(2);
   }, 120_000);
+
+  it('gives the unchecked-index guard a bound above the runner default', () => {
+    const run = spawnSync('node', [RUNNER, '--set', 'all', '--json'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(0);
+    const guards: { name: string; bound?: number }[] = JSON.parse(run.stdout);
+    const guard = guards.find((g) => g.name === 'lint:unchecked-index');
+    expect(guard).toBeDefined();
+    expect(guard?.bound).toBeGreaterThan(RUNNER_DEFAULT_BOUND_SECONDS);
+  });
 
   it('does not retry a guard that fails its rule, and reports it as a failure', () => {
     const dir = mkdtempSync(join(tmpdir(), 'run-guards-rule-'));

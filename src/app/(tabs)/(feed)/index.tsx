@@ -71,7 +71,6 @@ import {
 } from '@/features/maps';
 import { colors, darkColors, iconSize, spacing, themePalette, typography } from '@/theme';
 import { Icon } from '@/shared/ui/Icon';
-import { createSharedStyles } from '@/styles';
 import {
   CARD_MARGIN,
   FeedFilterPanel,
@@ -134,7 +133,6 @@ function FeedScreenContent() {
     () => ({ paddingBottom: spacing.xl + scrollEndInset }),
     [scrollEndInset]
   );
-  const shared = useMemo(() => createSharedStyles(isDark), [isDark]);
   const [searchQuery, setSearchQuery] = useState('');
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [selectedTypeGroups, setSelectedTypeGroups] = useState<Set<FeedGroup>>(new Set());
@@ -727,7 +725,7 @@ function FeedScreenContent() {
 
   // Single layout path - no separate loading tree to avoid component tree swap and layout bounce
   return (
-    <ScreenSafeAreaView style={shared.container} testID="home-screen">
+    <ScreenSafeAreaView testID="home-screen">
       <Stack.Screen options={headerOptions} />
       <FeedFilterPanel
         filter={filter}

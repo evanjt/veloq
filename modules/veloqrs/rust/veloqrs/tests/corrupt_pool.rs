@@ -8,16 +8,12 @@
 //! Run: `cargo test --test persistence -p veloqrs -- corrupt_pool::`
 
 use rusqlite::{Connection, OptionalExtension, params};
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::persistent_engine_ffi::TILE_GENERATION_HANDLE;
-
-mod export_support;
-use export_support::BulkExport;
 
 /// Not framed postcard, not unframed postcard, not an rmp array header: no
 /// container claims it, so every decode path must report it as unreadable.
@@ -420,70 +416,5 @@ fn a_readable_library_redraws_nothing() {
         s.generate_tiles(),
         0,
         "an unchanged readable library must not redraw a single tile"
-    );
-}
-
-// ------------------------------------------------------------ exports
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_gpx_archive_names_the_activity_it_could_not_read() {
-    let _serial_state = crate::serial_state();
-    let s = setup(4);
-    s.corrupt("a2");
-
-    let dest = s.dir.path().join("export.zip");
-    let result = s
-        .engine
-        .bulk_export_gpx(dest.to_str().unwrap())
-        .expect("gpx export");
-    assert_eq!(result.exported, 3);
-    assert_eq!(result.failed, 1);
-
-    let file = std::fs::File::open(&dest).expect("open zip");
-    let mut archive = zip::ZipArchive::new(file).expect("read zip");
-    let mut body = String::new();
-    archive
-        .by_name("skipped.json")
-        .expect("skipped.json present")
-        .read_to_string(&mut body)
-        .expect("read skipped.json");
-
-    let entries: serde_json::Value = serde_json::from_str(&body).expect("skip json");
-    assert_eq!(entries[0]["id"], "a2");
-    assert!(
-        entries[0]["reason"]
-            .as_str()
-            .expect("reason")
-            .starts_with("unreadable track:"),
-        "the skip must say why, got {}",
-        entries[0]["reason"]
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_geojson_export_carries_its_omissions() {
-    let _serial_state = crate::serial_state();
-    let s = setup(4);
-    s.corrupt("a2");
-
-    let dest = s.dir.path().join("export.geojson");
-    let result = s
-        .engine
-        .bulk_export_geojson(dest.to_str().unwrap())
-        .expect("geojson export");
-    assert_eq!(result.exported, 3);
-    assert_eq!(result.failed, 1);
-
-    let body = std::fs::read_to_string(&dest).expect("read geojson");
-    let doc: serde_json::Value = serde_json::from_str(&body).expect("geojson parses");
-    assert_eq!(doc["features"].as_array().expect("features").len(), 3);
-    assert_eq!(doc["skipped"][0]["id"], "a2");
-    assert!(
-        doc["skipped"][0]["reason"]
-            .as_str()
-            .expect("reason")
-            .starts_with("unreadable track:"),
     );
 }

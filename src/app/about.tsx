@@ -32,7 +32,7 @@ function AboutScreenContent() {
   const shared = createSharedStyles(isDark);
 
   return (
-    <ScreenSafeAreaView testID="about-screen" style={shared.container}>
+    <ScreenSafeAreaView testID="about-screen">
       <ScreenScrollView contentContainerStyle={styles.content}>
         {/* App Info */}
         <View

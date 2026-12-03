@@ -3,7 +3,7 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { View, Text, StyleSheet, Platform, type ViewInstance } from 'react-native';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import Constants from 'expo-constants';
-import { Button, ScreenScrollView, PressTarget } from '@/shared/ui';
+import { Button, ScreenScrollView, PressTarget, Stack } from '@/shared/ui';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { Icon } from '@/shared/ui/Icon';
 import { shareText } from '@/features/settings/light';
@@ -660,12 +660,8 @@ function DebugScreenContent() {
   };
 
   return (
-    <View
-      testID="debug-screen"
-      style={{ flex: 1, backgroundColor: isDark ? darkColors.surfacePage : colors.surfacePage }}
-    >
+    <Stack fill testID="debug-screen">
       <ScreenScrollView
-        style={[styles.container, isDark && styles.containerDark]}
         contentContainerStyle={[styles.content, { paddingBottom: spacing.md }]}
         refreshControl={<ScreenRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
@@ -976,18 +972,11 @@ function DebugScreenContent() {
 
         <View style={{ height: spacing.xl }} />
       </ScreenScrollView>
-    </View>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-  },
   content: {
     padding: spacing.md,
   },

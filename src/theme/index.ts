@@ -56,7 +56,8 @@ export {
   type SatelliteMapPalette,
 } from './palette';
 export { spacing, controlHeight, MIN_TAP_TARGET } from './spacing';
-export { layout } from './layout';
+export { layout, SHEET_CORNER_RADIUS } from './layout';
+export { surface, type SurfaceLevel, type SurfaceStyle } from './surface';
 export { iconSize, type IconSize } from './iconSize';
 export { stroke } from './stroke';
 export { floatingLayers, layers } from './layers';

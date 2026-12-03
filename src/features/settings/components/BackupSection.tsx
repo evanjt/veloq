@@ -28,7 +28,7 @@ import {
   isAutoBackupEnabled,
   setAutoBackupEnabled,
   turnOnAutoBackup,
-  getDestinationLastBackup,
+  pruneStaleDestinationStamps,
   getUnplacedBackupRecords,
   getBackupFailures,
   failureMessageKey,
@@ -43,7 +43,6 @@ import {
   isIcloudBackupOn,
   isIcloudSupported,
   setIcloudBackupOn,
-  type BackupDestination,
   type BackupFailure,
   type BackupRunResult,
   type IcloudBackupState,
@@ -219,10 +218,14 @@ export function BackupSection() {
   const [carrierGeneration, setCarrierGeneration] = useState(0);
   const [runResult, setRunResult] = useState<BackupRunResult | null>(null);
   const restoreRunning = useRef(false);
-  // A backup on this screen, or a sign-in that clears a failure or pays an owed
-  // copy, is the only thing that moves either value, so those are the keys
-  // both reads are taken on.
-  const readBackupState = useEngineRead([], [backingUp, carrierGeneration]);
+  // A backup on this screen, a sign-in that clears a failure or pays an owed
+  // copy, or a carrier set up or removed (which changes which stamps apply) is
+  // the only thing that moves either value, so those are the keys both reads
+  // are taken on.
+  const readBackupState = useEngineRead(
+    [],
+    [backingUp, carrierGeneration, webdavSet, folderName, driveAccount, icloudOn]
+  );
   const unplacedGeneration = useEngineSubscription(['sections', 'detectionApplied']);
   const [restoreGeneration, setRestoreGeneration] = useState(0);
   const [unplacedRecords, setUnplacedRecords] = useState<FfiUnplacedRecord[]>([]);
@@ -254,17 +257,6 @@ export function BackupSection() {
       ? syncStatus.stepItemsTotal
       : 0;
   const fetchDone = Math.min(syncStatus?.stepItemsDone ?? 0, fetchTotal);
-  const destinationStamps = useMemo<Record<Exclude<BackupDestination, 'device'>, number | null>>(
-    () =>
-      readBackupState(() => ({
-        webdav: webdavSet ? getDestinationLastBackup('webdav') : null,
-        folder: folderName ? getDestinationLastBackup('folder') : null,
-        googleDrive: driveAccount ? getDestinationLastBackup('googleDrive') : null,
-        icloud: icloudOn ? getDestinationLastBackup('icloud') : null,
-      })) ?? { webdav: null, folder: null, googleDrive: null, icloud: null },
-    // A carrier set up or removed changes which stamp applies.
-    [readBackupState, webdavSet, folderName, driveAccount, icloudOn]
-  );
   // A failure the user has to act on survives leaving the screen, so an
   // unattended backup that was rejected is not invisible.
   const carrierFailures = useMemo<Record<string, BackupFailure>>(
@@ -542,10 +534,27 @@ export function BackupSection() {
     setRestoreGeneration((generation) => generation + 1);
   }, [importDatabaseBackup]);
 
+  // The engine lists the destinations that took a backup. The target each was
+  // written to is held here, so a stamp for a server, folder or account no
+  // longer set up is dropped before the read. A carrier set up or removed
+  // changes which stamps apply.
   const backupStatus = useMemo(
-    () => readBackupState(() => settings.getBackupScreenData()),
+    () =>
+      readBackupState(() => {
+        pruneStaleDestinationStamps();
+        return settings.getBackupScreenData();
+      }),
     [readBackupState]
   );
+  const destinationStamps = useMemo(() => {
+    const at = (id: string) => backupStatus?.destinations?.find((d) => d.id === id)?.lastAt ?? null;
+    return {
+      webdav: webdavSet ? at('webdav') : null,
+      folder: folderName ? at('folder') : null,
+      googleDrive: driveAccount ? at('googleDrive') : null,
+      icloud: icloudOn ? at('icloud') : null,
+    };
+  }, [backupStatus, webdavSet, folderName, driveAccount, icloudOn]);
 
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
   const labelStyle = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];

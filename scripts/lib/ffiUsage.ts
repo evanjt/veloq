@@ -445,11 +445,6 @@ export const CLIENT_UNREACHED_ALLOWED: Record<string, string> = {
   notify: 'a DelegateHost member, called by the write delegates to announce a change',
   notifyAll: 'a DelegateHost member, called by the write delegates to announce several changes',
 
-  // The whole-library ride export has no screen now; the engine writer is removed with its exports.
-  runBulkExport: 'no production caller since the backup screen dropped the whole-library export',
-  bulkExportProgress:
-    'no production caller since the backup screen dropped the whole-library export',
-
   // Read by tests, which are not callers, and by nothing in the app.
   isInitialized: 'no production caller; the engine tests read it to see that an open landed',
   getBackupMetadata: 'no production caller; the backup tests read it',

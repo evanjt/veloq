@@ -8751,144 +8751,6 @@ const FfiConverterTypeFfiBoundaryReason = (() => {
   return new FFIConverter();
 })();
 
-/**
- * How far an export has got. Read on a timer while one runs, which is
- * what a progress bar is: an event per activity would park the writing thread
- * on the JS thread once per file.
- */
-export type FfiBulkExportProgress = {
-  /**
-   * Whether an export is running at all.
-   */
-  running: boolean;
-  /**
-   * The running export's id, for `cancel_run`.
-   */
-  run?: number;
-  /**
-   * Stored tracks visited so far, written or skipped, and how many there
-   * are, so the count reaches the total on a run with skips.
-   */
-  visited: number;
-  total: number;
-};
-
-/**
- * Generated factory for {@link FfiBulkExportProgress} record objects.
- */
-export const FfiBulkExportProgress = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<
-      FfiBulkExportProgress,
-      ReturnType<typeof defaults>
-    >(defaults);
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiBulkExportProgress>,
-  });
-})();
-
-const FfiConverterTypeFfiBulkExportProgress = (() => {
-  type TypeName = FfiBulkExportProgress;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        running: FfiConverterBool.readFromCursor(c),
-        run: FfiConverterOptionalFloat64.readFromCursor(c),
-        visited: FfiConverterUInt32.readFromCursor(c),
-        total: FfiConverterUInt32.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterBool.writeIntoCursor(value.running, c);
-      FfiConverterOptionalFloat64.writeIntoCursor(value.run, c);
-      FfiConverterUInt32.writeIntoCursor(value.visited, c);
-      FfiConverterUInt32.writeIntoCursor(value.total, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterBool.allocationSize(value.running) +
-        FfiConverterOptionalFloat64.allocationSize(value.run) +
-        FfiConverterUInt32.allocationSize(value.visited) +
-        FfiConverterUInt32.allocationSize(value.total)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * What a finished bulk export wrote, and what it left out under each reason.
- */
-export type FfiBulkExportResult = {
-  exported: number;
-  /**
-   * Activities with no stored track, such as trainer rides.
-   */
-  noTrack: number;
-  /**
-   * Tracks the privacy trim left too short to export.
-   */
-  trimmed: number;
-  /**
-   * Tracks that could not be read or written.
-   */
-  failed: number;
-  totalBytes: number;
-};
-
-/**
- * Generated factory for {@link FfiBulkExportResult} record objects.
- */
-export const FfiBulkExportResult = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiBulkExportResult, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiBulkExportResult>,
-  });
-})();
-
-const FfiConverterTypeFfiBulkExportResult = (() => {
-  type TypeName = FfiBulkExportResult;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        exported: FfiConverterUInt32.readFromCursor(c),
-        noTrack: FfiConverterUInt32.readFromCursor(c),
-        trimmed: FfiConverterUInt32.readFromCursor(c),
-        failed: FfiConverterUInt32.readFromCursor(c),
-        totalBytes: FfiConverterFloat64.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterUInt32.writeIntoCursor(value.exported, c);
-      FfiConverterUInt32.writeIntoCursor(value.noTrack, c);
-      FfiConverterUInt32.writeIntoCursor(value.trimmed, c);
-      FfiConverterUInt32.writeIntoCursor(value.failed, c);
-      FfiConverterFloat64.writeIntoCursor(value.totalBytes, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterUInt32.allocationSize(value.exported) +
-        FfiConverterUInt32.allocationSize(value.noTrack) +
-        FfiConverterUInt32.allocationSize(value.trimmed) +
-        FfiConverterUInt32.allocationSize(value.failed) +
-        FfiConverterFloat64.allocationSize(value.totalBytes)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
 export type FfiYearCount = {
   /**
    * Unit: year.
@@ -44061,52 +43923,6 @@ const FfiConverterTypeTileListenerAddress = (() => {
 })();
 
 /**
- * Which file a bulk export writes.
- *
- * The wire carries the variant's position, so the order here is the contract:
- * append, never reorder. The discriminants start at one so no member is
- * falsy.
- */
-export enum BulkExportFormat {
-  /**
-   * A ZIP of one GPX file per activity, plus its metadata and skip list.
-   */
-  Gpx = 1,
-  /**
-   * One GeoJSON FeatureCollection holding every track.
-   */
-  GeoJson = 2,
-}
-
-const FfiConverterTypeBulkExportFormat = (() => {
-  type TypeName = BulkExportFormat;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      switch (c.readI32()) {
-        case 1:
-          return BulkExportFormat.Gpx;
-        case 2:
-          return BulkExportFormat.GeoJson;
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      switch (value) {
-        case BulkExportFormat.Gpx:
-          return c.writeI32(1);
-        case BulkExportFormat.GeoJson:
-          return c.writeI32(2);
-      }
-    }
-    allocationSize(value: TypeName): number {
-      return 4;
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
  * Why the phone ends a connection, which it tells the browser before it
  * hangs up so the page can say so at once. The farewell line carries it in
  * camelCase.
@@ -58100,12 +57916,6 @@ const FfiConverterTypeSyncManager = new FfiConverterObject(
 export interface VeloqEngineLike {
   activities(): ActivityManagerLike;
   /**
-   * How far the running export has got, or nothing running.
-   *
-   * One mutex and two atomic loads, which is what a progress bar may cost.
-   */
-  bulkExportProgress(): FfiBulkExportProgress;
-  /**
    * Run the checks a restore of the record would run, the version, row
    * content and both athlete checks, and write nothing. Off the JS thread,
    * since it inflates an archive. Returns when the record was written,
@@ -58298,19 +58108,6 @@ export interface VeloqEngineLike {
   ) /*throws*/ : Promise<FfiRecordRestoreResult>;
   routes(): RouteManagerLike;
   /**
-   * Write every activity to one file, resolving with what it wrote.
-   *
-   * The export is minutes of work on a whole library and runs on its own
-   * thread and connection. The ceiling is the caller's: a screen that stops
-   * waiting says the export is still running, and `bulk_export_progress`
-   * is what its progress bar reads in the meantime.
-   */
-  runBulkExport(
-    format: BulkExportFormat,
-    destPath: string,
-    asyncOpts_?: { signal: AbortSignal },
-  ) /*throws*/ : Promise<FfiBulkExportResult>;
-  /**
    * Wipe the whole database, resolving once it has ended.
    *
    * The caller re-opens the engine after this, so the promise is what keeps
@@ -58345,9 +58142,8 @@ export interface VeloqEngineLike {
    * Encrypted, it holds the sealed objects a backup carrier holds, sealed
    * under `seal`; without `seal` it is refused before anything is written.
    *
-   * It runs on its own thread and connection like `run_bulk_export`, takes
-   * the same slot, and reports through the same `bulk_export_progress`:
-   * `visited` counts rides and `total` is how many the export lists.
+   * It runs on its own thread and connection, and a stop reaches it through
+   * `cancel_run` by the id its slot holds.
    */
   runLibraryExport(
     destPath: string,
@@ -58497,28 +58293,6 @@ export class VeloqEngine
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       ),
     );
-  }
-
-  /**
-   * How far the running export has got, or nothing running.
-   *
-   * One mutex and two atomic loads, which is what a progress bar may cost.
-   */
-  bulkExportProgress(): FfiBulkExportProgress {
-    const __rb: Uint8Array = uniffiCaller.rustCall(
-      /*caller:*/ (callStatus) => {
-        return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_bulk_export_progress(
-          uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
-    try {
-      return FfiConverterTypeFfiBulkExportProgress.lift(__rb);
-    } finally {
-      nativeModule().rustbuffer_free(__rb);
-    }
   }
 
   /**
@@ -59524,70 +59298,6 @@ export class VeloqEngine
   }
 
   /**
-   * Write every activity to one file, resolving with what it wrote.
-   *
-   * The export is minutes of work on a whole library and runs on its own
-   * thread and connection. The ceiling is the caller's: a screen that stops
-   * waiting says the export is still running, and `bulk_export_progress`
-   * is what its progress bar reads in the meantime.
-   */
-  async runBulkExport(
-    format: BulkExportFormat,
-    destPath: string,
-    asyncOpts_?: { signal: AbortSignal },
-  ): Promise<FfiBulkExportResult> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_run_bulk_export(
-            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
-            FfiConverterTypeBulkExportFormat.lower(
-              format,
-              nativeModule().rustbuffer_alloc,
-            ),
-            FfiConverterString.lower(destPath, nativeModule().rustbuffer_alloc),
-          );
-        },
-        /*pollFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
-        /*freeFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
-        // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
-        // Borrowed view over foreign memory: the call site owns the free,
-        // as on the sync paths. Unconditional, a no-op where buffers are
-        // already JS-owned.
-        /*liftFunc:*/ (__rb) => {
-          try {
-            return FfiConverterTypeFfiBulkExportResult.lift(__rb);
-          } finally {
-            nativeModule().rustbuffer_free(__rb);
-          }
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
-          FfiConverterTypeVeloqError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  /**
    * Wipe the whole database, resolving once it has ended.
    *
    * The caller re-opens the engine after this, so the promise is what keeps
@@ -59701,9 +59411,8 @@ export class VeloqEngine
    * Encrypted, it holds the sealed objects a backup carrier holds, sealed
    * under `seal`; without `seal` it is refused before anything is written.
    *
-   * It runs on its own thread and connection like `run_bulk_export`, takes
-   * the same slot, and reports through the same `bulk_export_progress`:
-   * `visited` counts rides and `total` is how many the export lists.
+   * It runs on its own thread and connection, and a stop reaches it through
+   * `cancel_run` by the id its slot holds.
    */
   async runLibraryExport(
     destPath: string,
@@ -64340,14 +64049,6 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
-    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_bulk_export_progress() !==
-    64182
-  ) {
-    throw new UniffiInternalError.ApiChecksumMismatch(
-      "uniffi_veloqrs_checksum_method_veloqengine_bulk_export_progress",
-    );
-  }
-  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record() !==
     2380
   ) {
@@ -64588,14 +64289,6 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
-    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_bulk_export() !==
-    19114
-  ) {
-    throw new UniffiInternalError.ApiChecksumMismatch(
-      "uniffi_veloqrs_checksum_method_veloqengine_run_bulk_export",
-    );
-  }
-  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_all() !==
     33485
   ) {
@@ -64613,7 +64306,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_library_export() !==
-    10188
+    44476
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_run_library_export",
@@ -64728,7 +64421,6 @@ export default Object.freeze({
     FfiConverterTypeBackgroundJob,
     FfiConverterTypeBasemapManager,
     FfiConverterTypeBlankTile,
-    FfiConverterTypeBulkExportFormat,
     FfiConverterTypeCacheSizeRun,
     FfiConverterTypeCompositeMember,
     FfiConverterTypeCutoverProgress,
@@ -64782,8 +64474,6 @@ export default Object.freeze({
     FfiConverterTypeFfiBestEffortsSport,
     FfiConverterTypeFfiBoundaryReason,
     FfiConverterTypeFfiBounds,
-    FfiConverterTypeFfiBulkExportProgress,
-    FfiConverterTypeFfiBulkExportResult,
     FfiConverterTypeFfiCacheScreenData,
     FfiConverterTypeFfiCadenceUnit,
     FfiConverterTypeFfiCalendarDirectionBest,

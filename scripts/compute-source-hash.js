@@ -60,6 +60,83 @@ const nativeWorkflows = new Set([
 const gateScript = /^scripts\/(lint-[^/]*|run-guards\.mjs)$/;
 const gateData = /^scripts\/([^/]+-(baseline|allowlist)|feature-lazy-requires)\.json$/;
 
+// What a debug build's JavaScript half reads and its native half does not: the
+// app's TypeScript and the root files only Metro and the type checker read. A
+// debug app loads that half from Metro, so two trees that differ only here can
+// share one native build. Under `src/` the config plugins, the translations
+// the native strings are written from and the colours the native theme takes
+// are read by generation and Gradle, so they stay native.
+const nativeUnderSrc = /^src\/(plugins\/|i18n\/locales\/|theme\/appColours\.json$)/;
+const javascriptRoot = /^(appEntry\.ts|babel\.config\.js|metro\.config\.js|tsconfig[^/]*\.json)$/;
+
+/** Whether `file`, a repository path, is read only by the JavaScript half. */
+function isJavaScriptOnly(file) {
+  if (file.startsWith('src/')) return !nativeUnderSrc.test(file);
+  return javascriptRoot.test(file);
+}
+
+// A package carries native code, or changes what native generation writes,
+// when it has an Android project, an Expo module, a config plugin or a React
+// Native configuration, or belongs to the toolchains that generate or compile
+// the native project. A package not installed counts as native, so a tree
+// with no installation never shares a build it cannot judge.
+const nativeMarkers = [
+  'android',
+  'expo-module.config.json',
+  'app.plugin.js',
+  'react-native.config.js',
+];
+const nativeToolchain = /^(@expo\/|@react-native\/|expo$|react-native$|uniffi-)/;
+
+function isNativePackage(cwd, installedAt, name) {
+  if (nativeToolchain.test(name)) return true;
+  const dir = path.join(cwd, installedAt);
+  if (!existsSync(dir)) return true;
+  return nativeMarkers.some((marker) => existsSync(path.join(dir, marker)));
+}
+
+/**
+ * The part of the lockfile a native build reads: every installed package that
+ * is native, at its version and integrity. The root entry repeats
+ * `package.json`, which is read on its own.
+ */
+function nativeLockContent(cwd, bytes) {
+  let lock;
+  try {
+    lock = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return bytes;
+  }
+  const kept = [];
+  for (const key of Object.keys(lock.packages ?? {}).sort()) {
+    if (key === '') continue;
+    const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    if (!isNativePackage(cwd, key, name)) continue;
+    const { version, resolved, integrity, link } = lock.packages[key];
+    kept.push([key, version ?? null, resolved ?? null, integrity ?? null, link ?? null]);
+  }
+  return Buffer.from(JSON.stringify(kept));
+}
+
+/** `package.json` with the dependencies that carry no native code taken out. */
+function nativeManifestContent(cwd, bytes) {
+  let manifest;
+  try {
+    manifest = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return bytes;
+  }
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+    if (!manifest[field]) continue;
+    manifest[field] = Object.fromEntries(
+      Object.entries(manifest[field]).filter(([name]) =>
+        isNativePackage(cwd, path.join('node_modules', name), name)
+      )
+    );
+  }
+  return Buffer.from(JSON.stringify(manifest));
+}
+
 /**
  * `process.env` without the pointers git exports to everything a hook runs.
  * They beat `cwd`, so without this the hash would be of whatever tree the hook
@@ -155,7 +232,11 @@ function submoduleContent(dir, recorded) {
  * build products and scratch files at the root do not, and a submodule with
  * edits is read from its working tree.
  */
-function computeSourceHash(cwd = process.cwd(), profile = 'android', { local = false } = {}) {
+function computeSourceHash(
+  cwd = process.cwd(),
+  profile = 'android',
+  { local = false, native = false } = {}
+) {
   if (!['android', 'ios', 'all'].includes(profile)) {
     throw new Error(`Unknown source profile: ${profile}`);
   }
@@ -172,9 +253,12 @@ function computeSourceHash(cwd = process.cwd(), profile = 'android', { local = f
     }
   }
   entries.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  const hash = createHash('sha256').update(`build-inputs-v2:${profile}\0`);
+  const hash = createHash('sha256').update(
+    native ? `native-inputs-v1:${profile}\0` : `build-inputs-v2:${profile}\0`
+  );
   for (const { file, mode, object, stage } of entries) {
     if (!isBuildInput(file, profile)) continue;
+    if (native && isJavaScriptOnly(file)) continue;
     if (stage !== '0') throw new Error(`Unmerged build input: ${file}`);
     hash.update(`${mode}\0${file}\0`);
     const full = path.join(cwd, file);
@@ -182,10 +266,35 @@ function computeSourceHash(cwd = process.cwd(), profile = 'android', { local = f
     if (mode === '160000') content = local ? submoduleContent(full, object) : object;
     else if (local || mode === '120000') content = workingContent(full);
     else content = readFileSync(full);
+    if (native && file === 'package-lock.json') content = nativeLockContent(cwd, content);
+    if (native && file === 'package.json') content = nativeManifestContent(cwd, content);
     hash.update(createHash('sha256').update(content).digest());
   }
   return hash.digest('hex').slice(0, 12);
 }
 
-module.exports = { buildDirectories, computeSourceHash, excludedDirectories, isBuildInput };
+/**
+ * What a debug build's native half is made from: the tree's native inputs as
+ * the working tree holds them (`native` above), and the identity and Rust
+ * selection the build was asked for. Two trees with one fingerprint package
+ * the same native half, whatever their TypeScript. The ABIs are left out: a
+ * stored build says which it carries, and the installer checks the handset's.
+ */
+function computeNativeFingerprint(cwd, { applicationId, profile, features = [] }) {
+  const inputs = computeSourceHash(cwd, 'android', { local: true, native: true });
+  const selection = JSON.stringify([applicationId, profile, [...new Set(features)].sort()]);
+  return createHash('sha256')
+    .update(`native-build-v1\0${inputs}\0${selection}`)
+    .digest('hex')
+    .slice(0, 24);
+}
+
+module.exports = {
+  buildDirectories,
+  computeNativeFingerprint,
+  computeSourceHash,
+  excludedDirectories,
+  isBuildInput,
+  isJavaScriptOnly,
+};
 if (require.main === module) console.log(computeSourceHash(process.cwd(), process.argv[2]));

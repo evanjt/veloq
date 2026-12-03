@@ -192,7 +192,6 @@ function SensorSettingsScreenContent() {
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const accentText = isDark ? darkColors.actionLink : colors.actionLink;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
 
   const handleScan = useCallback(() => {
     if (scanning) {
@@ -303,10 +302,7 @@ function SensorSettingsScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView
-      testID="sensor-settings-screen"
-      style={[styles.container, { backgroundColor: bg }]}
-    >
+    <ScreenSafeAreaView testID="sensor-settings-screen">
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
         {/* Paired sensors */}
         <View style={styles.section}>
@@ -490,9 +486,6 @@ function SensorSettingsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   scrollContent: {
     paddingTop: spacing.sm,
   },

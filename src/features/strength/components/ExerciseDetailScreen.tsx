@@ -78,10 +78,7 @@ function ExerciseDetailScreen() {
   const trendColor = sportMarkColour('WeightTraining', isDark);
 
   return (
-    <ScreenScrollView
-      style={[styles.screen, isDark && styles.screenDark]}
-      contentContainerStyle={styles.content}
-    >
+    <ScreenScrollView contentContainerStyle={styles.content}>
       <Stack.Screen options={{ title: data?.exerciseName || t('strength.history') }} />
       {isLoading ? <Spinner label={t('common.loading')} /> : null}
       {isError ? (
@@ -166,8 +163,6 @@ function ExerciseDetailScreen() {
 export default withScreenBoundary(ExerciseDetailScreen, 'ExerciseDetail');
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.surfacePage },
-  screenDark: { backgroundColor: darkColors.surfacePage },
   content: { padding: spacing.md, gap: spacing.sm },
   method: { color: colors.textSecondary },
   secondaryDark: { color: darkColors.textSecondary },

@@ -41,7 +41,14 @@ function SectionHistory({ id }: MapSheetCardProps) {
 }
 
 function SectionLaps({ id, params }: MapSheetCardProps) {
-  return <SectionLapsCard id={id} range={params.range} sport={params.sport} />;
+  return (
+    <SectionLapsCard
+      id={id}
+      range={params.range}
+      sport={params.sport}
+      activityId={params.activityId}
+    />
+  );
 }
 
 function SectionCalendar({ id, params }: MapSheetCardProps) {

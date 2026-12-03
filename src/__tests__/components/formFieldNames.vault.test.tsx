@@ -72,10 +72,8 @@ describe('manual entry', () => {
   it('names every field and finishes a number pad with Done', async () => {
     await render(<ManualEntryForm activityType="Yoga" bottomPadding={0} />);
 
-    expect(screen.getByLabelText('recording.activityName')).toBeTruthy();
     for (const key of ['recording.duration', 'recording.distance', 'recording.avgHr']) {
       expect(screen.getByLabelText(key).props.returnKeyType).toBe('done');
     }
-    expect(screen.getByLabelText('recording.notes').props.multiline).toBe(true);
   });
 });

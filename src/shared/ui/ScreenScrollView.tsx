@@ -16,6 +16,9 @@
  * A prop the caller passes wins over the default.
  *
  * Its content is one readable column, `readableColumn`, centred in a window wider than that.
+ *
+ * It draws the page surface of the active theme, and a scroll view already grows to fill its
+ * parent, so a screen whose root it is restates neither. A caller's style wins.
  */
 
 import React, { forwardRef } from 'react';
@@ -27,10 +30,11 @@ import {
   type ViewStyle,
   type ScrollViewInstance,
 } from 'react-native';
-import { layout } from '@/theme';
+import { layout, surface } from '@/theme';
 import { flattenStyle } from './flattenStyle';
 import { KeyboardClearance, padsForKeyboard } from './KeyboardClearance';
 import { useScrollEndInset } from './tabBarClearance';
+import { useTheme } from '@/shared/app';
 
 type ScreenScrollDefaults = Pick<
   ScrollViewProps,
@@ -82,7 +86,8 @@ export function withEndPadding(style: StyleProp<ViewStyle>, extra: number): Styl
 }
 
 export const ScreenScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(
-  function ScreenScrollView({ contentContainerStyle, ...props }, ref) {
+  function ScreenScrollView({ contentContainerStyle, style, ...props }, ref) {
+    const { isDark } = useTheme();
     const endInset = useScrollEndInset();
     const column = props.horizontal
       ? contentContainerStyle
@@ -94,6 +99,7 @@ export const ScreenScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(
           focusable={false}
           {...screenListInsets}
           {...props}
+          style={[surface('page', isDark), style]}
           contentContainerStyle={withEndPadding(column, endInset)}
         />
       </KeyboardClearance>

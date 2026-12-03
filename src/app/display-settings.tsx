@@ -1,7 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { useTheme } from '@/shared/app';
 import { useSportPreference, type PrimarySport } from '@/features/fitness';
 import { useLanguageStore } from '@/shared/app/LanguageStore';
 import {
@@ -10,12 +8,11 @@ import {
   type ThemePreference,
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
-import { colors, darkColors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { DisplaySettings } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function DisplaySettingsScreenContent() {
-  const { isDark } = useTheme();
   const themePreference = useThemePreferenceStore((s) => s.preference);
   const primarySport = useSportPreference((s) => s.primarySport);
   const setPrimarySport = useSportPreference((s) => s.setPrimarySport);
@@ -26,10 +23,7 @@ function DisplaySettingsScreenContent() {
   const intervalsPreferences = useUnitPreference((s) => s.intervalsPreferences);
 
   return (
-    <ScreenSafeAreaView
-      testID="display-settings-screen"
-      style={[styles.container, isDark && styles.containerDark]}
-    >
+    <ScreenSafeAreaView testID="display-settings-screen">
       <ScreenScrollView
         contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
       >
@@ -48,15 +42,5 @@ function DisplaySettingsScreenContent() {
     </ScreenSafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-  },
-});
 
 export default withScreenBoundary(DisplaySettingsScreenContent, 'DisplaySettings');

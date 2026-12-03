@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { StyleSheet, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
@@ -25,6 +25,8 @@ export interface SectionLapsCardProps {
   range?: string | undefined;
   /** The sport the section's card was on, the engine's choice when empty. */
   sport?: string | undefined;
+  /** The activity the laps were opened for, scrolled to and marked. */
+  activityId?: string | undefined;
   /** The scroll the body sits in: the sheet's, unless the route passes its screen's. */
   Scroll?: React.ComponentType<CardScrollProps>;
 }
@@ -34,6 +36,7 @@ export function SectionLapsCard({
   id,
   range,
   sport,
+  activityId,
   Scroll = SheetCardScroll,
 }: SectionLapsCardProps) {
   const { t } = useTranslation();
@@ -75,6 +78,21 @@ export function SectionLapsCard({
   );
   const laps = useSectionLaps(id);
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // Once only, so a re-read after an exclusion leaves the athlete where they scrolled to.
+  const scrolledToFocus = useRef(false);
+  const scrollToFocus = useCallback((target: ViewInstance) => {
+    const scroll = scrollRef.current;
+    const content = scroll?.getInnerViewRef?.();
+    if (scrolledToFocus.current || !scroll || !content) return;
+    scrolledToFocus.current = true;
+    // The scroll learns its new content size a frame after the layout that reports the target.
+    target.measureLayout(content, (_x: number, y: number) => {
+      requestAnimationFrame(() =>
+        scroll.scrollTo({ y: Math.max(0, y - spacing.sm), animated: false })
+      );
+    });
+  }, []);
   const excludeLap = useCallback(
     (activityId: string, startIndex: number) => {
       laps.excludeLap(activityId, startIndex);
@@ -102,7 +120,7 @@ export function SectionLapsCard({
   }
 
   return (
-    <Scroll>
+    <Scroll scrollRef={scrollRef}>
       {scope.length > 0 ? (
         <Text
           testID="section-laps-scope"
@@ -133,9 +151,10 @@ export function SectionLapsCard({
       )}
       <SectionLapList
         isDark={isDark}
-        initiallyExpanded
         showTitle={false}
         records={records}
+        focusActivityId={activityId}
+        onFocusLayout={activityId ? scrollToFocus : undefined}
         onExcludeLap={excludeLap}
         onIncludeLap={includeLap}
       />

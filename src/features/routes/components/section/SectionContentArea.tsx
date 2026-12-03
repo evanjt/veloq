@@ -72,6 +72,8 @@ interface SectionContentAreaProps {
   onActivitySelect: (activityId: string | null, activityPoints?: RoutePoint[], date?: Date) => void;
   onExcludeActivity: (activityId: string) => void;
   onIncludeActivity: (activityId: string) => void;
+  /** Opens the section's laps at an activity that lapped it. */
+  onOpenLaps?: ((activityId: string) => void) | undefined;
   onSetAsReference: (activityId: string) => void;
   onToggleShowExcluded: () => void;
   onTimeRangeChange: (range: SectionTimeRange) => void;
@@ -117,6 +119,7 @@ export function SectionContentArea({
   onActivitySelect,
   onExcludeActivity,
   onIncludeActivity,
+  onOpenLaps,
   onSetAsReference,
   onToggleShowExcluded,
   onTimeRangeChange,
@@ -183,6 +186,7 @@ export function SectionContentArea({
         onActivitySelect={onActivitySelect}
         onExcludeActivity={onExcludeActivity}
         onIncludeActivity={onIncludeActivity}
+        onOpenLaps={onOpenLaps}
         onSetAsReference={onSetAsReference}
         referenceActivityId={effectiveReferenceId}
         showExcluded={showExcluded}

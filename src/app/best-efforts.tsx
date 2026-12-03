@@ -12,6 +12,7 @@ import {
   PeriodPicker,
   ScreenSafeAreaView,
   useScrollEndInset,
+  Txt,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import type { Period } from '@/shared/app/period';
@@ -93,12 +94,9 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
             color={sportColor}
             style={styles.cardHeaderIcon}
           />
-          <Text
-            accessibilityRole="header"
-            style={[styles.cardTitle, isDark && styles.cardTitleDark]}
-          >
+          <Txt role="bodyBold" accessibilityRole="header">
             {sectionTitle}
-          </Text>
+          </Txt>
         </View>
 
         {isLoading || (notFetched && curve.status === 'waiting') ? (
@@ -142,9 +140,9 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
                 }
               >
                 {effort.value !== null ? (
-                  <Text style={[styles.activityMissing, isDark && styles.activityMissingDark]}>
+                  <Txt role="caption" tone="secondary">
                     {t('activitySummary.notDownloaded')}
-                  </Text>
+                  </Txt>
                 ) : null}
               </BestEffortRow>
             );
@@ -178,12 +176,9 @@ function ClimbingSection({ sport, bests, status, isLoading, isDark }: ClimbingSe
             color={sportMarkColour(PRIMARY_SPORT_FAMILY[sport], isDark)}
             style={styles.cardHeaderIcon}
           />
-          <Text
-            accessibilityRole="header"
-            style={[styles.cardTitle, isDark && styles.cardTitleDark]}
-          >
+          <Txt role="bodyBold" accessibilityRole="header">
             {t('bestEffortsScreen.climbingBests')}
-          </Text>
+          </Txt>
         </View>
 
         {isLoading ? (
@@ -228,10 +223,7 @@ function BestEffortsScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView
-      style={[styles.container, isDark && styles.containerDark]}
-      testID="best-efforts-screen"
-    >
+    <ScreenSafeAreaView testID="best-efforts-screen">
       <View style={styles.rangeToggleContainer} testID="best-efforts-range-toggle">
         <PeriodPicker
           testID="best-efforts-range"
@@ -293,13 +285,6 @@ function BestEffortsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-  },
   rangeToggleContainer: {
     marginHorizontal: layout.screenPadding,
     marginBottom: spacing.md,
@@ -326,13 +311,6 @@ const styles = StyleSheet.create({
   cardHeaderIcon: {
     marginRight: spacing.sm,
   },
-  cardTitle: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  cardTitleDark: {
-    color: darkColors.textPrimary,
-  },
   notDownloaded: {
     padding: spacing.md,
     alignItems: 'center',
@@ -342,13 +320,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   notDownloadedTextDark: {
-    color: darkColors.textSecondary,
-  },
-  activityMissing: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  activityMissingDark: {
     color: darkColors.textSecondary,
   },
 });

@@ -1,4 +1,4 @@
-import { opacity, stroke } from '@/theme';
+import { opacity, stroke, layout } from '@/theme';
 
 import type { XY } from './svgPath';
 
@@ -42,8 +42,8 @@ export function dotDisks(): { ring: number; fill: number } {
 export const BAR_MAX_WIDTH = 24;
 /** The surface gap left between neighbouring bars. */
 export const BAR_GAP = stroke.two;
-/** The radius of a bar's rounded ends. */
-const BAR_RADIUS = 4;
+/** The radius of a bar's rounded ends, on every bar chart. */
+export const BAR_RADIUS = layout.borderRadiusXs;
 const BAR_MIN_WIDTH = stroke.one;
 
 /**

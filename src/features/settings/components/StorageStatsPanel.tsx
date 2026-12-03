@@ -20,7 +20,14 @@ import {
   typography,
 } from '@/theme';
 
-import { Button, composeAccessibilityLabel, ProgressBar, StatTile, PressTarget } from '@/shared/ui';
+import {
+  Button,
+  composeAccessibilityLabel,
+  ProgressBar,
+  StatTile,
+  PressTarget,
+  Dot,
+} from '@/shared/ui';
 import { ABSENT } from '@/shared/format/absent';
 
 /** Segment names are keys, never literals: this is the only chart on the screen
@@ -86,10 +93,7 @@ function StorageBreakdownBar({
       <View style={styles.storageLegend}>
         {segments.map((seg) => (
           <View key={seg.labelKey} style={styles.storageLegendItem}>
-            <View
-              testID="storage-legend-dot"
-              style={[styles.storageLegendDot, { backgroundColor: stepColour(seg.step) }]}
-            />
+            <Dot testID="storage-legend-dot" color={stepColour(seg.step)} />
             <Text
               testID="storage-legend-label"
               style={[styles.storageLegendText, isDark && styles.textSecondary]}
@@ -485,11 +489,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  storageLegendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: layout.borderRadiusFull,
   },
   storageLegendText: {
     fontSize: typography.label.fontSize,

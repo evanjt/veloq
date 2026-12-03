@@ -317,7 +317,7 @@ function FitnessScreenContent() {
   // Only show full loading on initial load (no data yet)
   if (isLoading && !wellness) {
     return (
-      <ScreenSafeAreaView style={shared.container}>
+      <ScreenSafeAreaView>
         <Stack.Screen options={headerOptions} />
         <View style={styles.skeletonContainer}>
           <ChartSkeleton height={180} />
@@ -567,7 +567,7 @@ function FitnessScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView style={shared.container} testID="fitness-screen">
+    <ScreenSafeAreaView testID="fitness-screen">
       <Stack.Screen options={headerOptions} />
       <SwipeableTabs
         tabs={tabs}

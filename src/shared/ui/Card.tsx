@@ -16,7 +16,7 @@ import React from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, raised, spacing } from '@/theme';
+import { layout, spacing, surface } from '@/theme';
 import { CardHeader } from './CardHeader';
 import { PressTarget } from './PressTarget';
 import { accessibleActions, type AccessibleAction } from './accessibleActions';
@@ -90,11 +90,11 @@ export function Card({
 }: CardProps) {
   const { isDark } = useTheme();
 
-  const ground: ViewStyle = {
-    backgroundColor: isDark ? darkColors.surfaceRaised : colors.surface,
-    borderRadius: layout.borderRadius,
-    ...(variant === 'raised' ? raised('card', isDark) : null),
-  };
+  const card = surface('card', isDark);
+  const ground: ViewStyle =
+    variant === 'raised'
+      ? card
+      : { backgroundColor: card.backgroundColor, borderRadius: card.borderRadius };
 
   const bodyStyle: ViewStyle =
     padding === 'none'

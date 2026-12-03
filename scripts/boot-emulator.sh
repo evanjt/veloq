@@ -21,6 +21,12 @@
 # `with-maestro.sh`. The emulator outlives this script and is left running for
 # the next session, so stopping it is `adb -s <serial> emu kill`.
 #
+# A host with memory for more sets VELOQ_EMULATORS_PER_HOST=N (default 1, the
+# rule above). A boot then reuses a running emulator of the image whose device
+# lock is free, else launches a read-only instance of the image on the first
+# free port pair (5554, 5556, ...), so no second image is copied, and refuses
+# once N emulators run, naming them. The host lock still covers each boot.
+#
 # It launches headless, as CI does. Options after the image are passed to the
 # emulator as they are.
 
@@ -33,6 +39,13 @@ avd=${1:-}
 lock=$VELOQ_EMULATOR_LOCK_PATH
 poll=${VELOQ_EMULATOR_POLL:-2}
 boot_timeout=${VELOQ_EMULATOR_BOOT_TIMEOUT:-600}
+limit=${VELOQ_EMULATORS_PER_HOST:-1}
+case $limit in
+  '' | *[!0-9]* | 0)
+    echo "boot-emulator: VELOQ_EMULATORS_PER_HOST must be a positive number, not '$limit'." >&2
+    exit 2
+    ;;
+esac
 
 if ! command -v adb >/dev/null 2>&1; then
   echo "boot-emulator: no adb on PATH, so it cannot see what this host runs." >&2
@@ -80,7 +93,48 @@ past_deadline() {
   [ "$(date +%s)" -ge "$deadline" ]
 }
 
+# Whether no job holds the device lock of a serial.
+idle() {
+  (
+    ANDROID_SERIAL=$1
+    export ANDROID_SERIAL
+    . "$(dirname "$0")/device-lock-path.sh"
+    flock -n "$VELOQ_DEVICE_LOCK_PATH" true 2>/dev/null
+  )
+}
+
+port=""
+extra=""
 running=$(emulators)
+if [ "$limit" -gt 1 ]; then
+  for serial in $running; do
+    until booted "$serial" || past_deadline; do sleep "$poll"; done
+  done
+  count=0
+  for serial in $running; do
+    count=$((count + 1))
+    image=$(image_of "$serial")
+    if { [ -z "$avd" ] || [ "$image" = "$avd" ]; } && idle "$serial"; then
+      echo "$serial"
+      exit 0
+    fi
+  done
+  if [ "$count" -ge "$limit" ]; then
+    echo "boot-emulator: this host runs $limit emulators, and all are in use:" >&2
+    for serial in $running; do
+      echo "boot-emulator:   $serial is running $(image_of "$serial")" >&2
+    done
+    if [ -s "$lock" ]; then
+      echo "boot-emulator: the last boot through this script: $(cat "$lock")" >&2
+    fi
+    echo "boot-emulator: wait for one to be released, or raise VELOQ_EMULATORS_PER_HOST." >&2
+    exit 3
+  fi
+  port=5554
+  while printf '%s\n' "$running" | grep -qx "emulator-$port"; do port=$((port + 2)); done
+  extra="-read-only -port $port"
+  running=""
+fi
 if [ -n "$running" ]; then
   # One booted by hand may still be coming up, and its image is unknown until
   # it answers.
@@ -126,18 +180,27 @@ rm -f "$exited"
 detach=""
 command -v setsid >/dev/null 2>&1 && detach=setsid
 nohup $detach sh -c 'emulator "$@"; echo "$?" >"$0"' "$exited" \
-  -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot-save "$@" \
+  -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot-save $extra "$@" \
   </dev/null >"$log" 2>&1 &
 pid=$!
 
+# The serial this boot launched: its own port when several run, else the only one.
+mine() {
+  if [ -n "$port" ]; then
+    emulators | grep -x "emulator-$port" || true
+  else
+    emulators | head -1
+  fi
+}
+
 while :; do
-  serial=$(emulators | head -1)
+  serial=$(mine)
   if [ -n "$serial" ] && booted "$serial"; then
     echo "$serial"
     exit 0
   fi
   # Read again once it has gone: it may have booted between the two reads.
-  if [ -f "$exited" ] && ! { serial=$(emulators | head -1) && [ -n "$serial" ] && booted "$serial"; }; then
+  if [ -f "$exited" ] && ! { serial=$(mine) && [ -n "$serial" ] && booted "$serial"; }; then
     : >"$lock"
     echo "boot-emulator: the emulator exited before it booted. The end of $log:" >&2
     tail -n 20 "$log" >&2 || true

@@ -280,7 +280,14 @@ describe('the dense text cap', () => {
   it('reaches exactly the named dense surfaces, and no prose one', () => {
     const users = execFileSync(
       'grep',
-      ['-rlE', '--include=*.tsx', '--include=*.ts', 'DenseText|DENSE_TEXT_SCALE', 'src'],
+      [
+        '-rlE',
+        '--include=*.tsx',
+        '--include=*.ts',
+        // `Txt`'s `dense` prop, written on its own line or inline in the tag.
+        'DenseText|DENSE_TEXT_SCALE|^\\s*dense\\s*$|<Txt[^>]*\\sdense\\b',
+        'src',
+      ],
       { encoding: 'utf8' }
     )
       .split('\n')
@@ -292,6 +299,7 @@ describe('the dense text cap', () => {
         (f) =>
           ![
             'src/shared/ui/DenseText.tsx',
+            'src/shared/ui/Txt.tsx',
             'src/shared/ui/index.ts',
             'src/shared/ui/useLargeText.ts',
           ].includes(f)

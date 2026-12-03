@@ -209,7 +209,6 @@ function RecordScreenContent() {
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const surface = isDark ? darkColors.surface : colors.surface;
   const border = isDark ? darkColors.border : colors.border;
 
@@ -227,7 +226,7 @@ function RecordScreenContent() {
   const warnedPastScope = reason === 'no_permission' && ridingWithoutScope;
   if (!canRecord && reason !== 'ok' && !warnedPastScope) {
     return (
-      <ScreenSafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+      <ScreenSafeAreaView>
         <RecordingGate
           reason={reason === 'checking' ? 'no_permission' : reason}
           onGrantAccess={upgradePermissions}
@@ -249,7 +248,7 @@ function RecordScreenContent() {
       gps.state === 'servicesOff');
 
   return (
-    <ScreenSafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+    <ScreenSafeAreaView>
       <Stack.Screen
         options={{
           headerRight: () => (
@@ -579,9 +578,6 @@ function GpsWarningLine({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',

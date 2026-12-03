@@ -1,7 +1,8 @@
 # Section lap exclusion
 # Tests: the demo run that laps a shared loop three times lists its laps on the
-# section's lap screen, one lap can be excluded, the section screen then says
-# it is partly excluded, and undoing the exclusion clears that again.
+# section's lap screen, Edit offers an exclude on each lap, one lap excluded and
+# Done makes the section screen say it is partly excluded, and including the lap
+# again clears that.
 
 appId: ${APP_ID}
 tags:
@@ -59,23 +60,42 @@ tags:
       id: "section-lap-list"
     timeout: 15000
 
-# The laps open as a card over the section's in the same sheet. Every lapped
-# activity on the section is listed oldest first, so the recent lapped run sits
-# below a hundred others.
+# The laps open as a card over the section's in the same sheet, read only:
+# Edit at the top offers the excludes.
+- tapOn:
+    id: "section-lap-edit"
+
+# Every lapped activity on the section is listed oldest first, so the recent
+# lapped run sits below a hundred others.
 - runFlow:
     file: helpers/sheet-scroll-to.yaml
     env:
-      TARGET: "section-lap-exclude-demo-test-8-.*"
+      TARGET: "section-lap-exclude-demo-test-8-[0-9]+"
       DIRECTION: DOWN
 
 - tapOn:
-    id: "section-lap-exclude-demo-test-8-.*"
+    id: "section-lap-exclude-demo-test-8-[0-9]+"
     index: 0
 
 - extendedWaitUntil:
     visible:
-      id: "section-lap-undo-demo-test-8-.*"
+      id: "section-lap-include-demo-test-8-[0-9]+"
     timeout: 10000
+
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-lap-done"
+      DIRECTION: UP
+
+- tapOn:
+    id: "section-lap-done"
+
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-lap-excluded-demo-test-8-[0-9]+"
+      DIRECTION: DOWN
 
 - takeScreenshot: "screenshots/section-lap-excluded"
 
@@ -107,19 +127,31 @@ tags:
       id: "section-lap-list"
     timeout: 15000
 
+- tapOn:
+    id: "section-lap-edit"
+
 - runFlow:
     file: helpers/sheet-scroll-to.yaml
     env:
-      TARGET: "section-lap-undo-demo-test-8-.*"
+      TARGET: "section-lap-include-demo-test-8-[0-9]+"
       DIRECTION: DOWN
 
 - tapOn:
-    id: "section-lap-undo-demo-test-8-.*"
+    id: "section-lap-include-demo-test-8-[0-9]+"
     index: 0
 
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-lap-done"
+      DIRECTION: UP
+
+- tapOn:
+    id: "section-lap-done"
+
 - extendedWaitUntil:
-    notVisible:
-      id: "section-lap-undo-demo-test-8-.*"
+    visible:
+      id: "section-lap-edit"
     timeout: 10000
 
 - runFlow:

@@ -65,6 +65,7 @@ export { usePreviewDetect } from './hooks/usePreviewDetect';
 export { DetailCardStack } from './screens/DetailCardStack';
 export { SectionHistoryCard } from './screens/SectionHistoryCard';
 export { SectionLapsCard } from './screens/SectionLapsCard';
+export { type CardScrollProps } from './screens/SheetCardScroll';
 export { useRouteReoptimisation } from './hooks/useRouteReoptimisation';
 export { useRouteSettingsFollowsEngine } from './hooks/useRouteSettingsFollowsEngine';
 export { useSectionDisplayNames } from './hooks/useSectionDisplayNames';

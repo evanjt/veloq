@@ -14,12 +14,8 @@
 import { useCallback, useEffect } from 'react';
 import { create } from 'zustand';
 
-import {
-  SHEET_CORNER_RADIUS,
-  mapSheetPanelWidth,
-  sheetStops,
-  type SheetWindow,
-} from './screenHeaders';
+import { mapSheetPanelWidth, sheetStops, type SheetWindow } from './screenHeaders';
+import { SHEET_CORNER_RADIUS } from '@/theme';
 
 export const MAP_SHEET_PEEK_STOP = 0;
 export const MAP_SHEET_HALF_STOP = 1;

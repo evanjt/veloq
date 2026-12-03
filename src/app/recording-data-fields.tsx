@@ -33,7 +33,6 @@ function RecordingDataFieldsScreenContent() {
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
 
   const handleToggleField = useCallback(
     (mode: string, sport: ActivityType | null, field: DataFieldType) => {
@@ -70,10 +69,7 @@ function RecordingDataFieldsScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView
-      testID="recording-data-fields-screen"
-      style={[styles.container, { backgroundColor: bg }]}
-    >
+    <ScreenSafeAreaView testID="recording-data-fields-screen">
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.section}>
           {FIELD_MODES.map((mode) => {
@@ -153,7 +149,6 @@ function RecordingDataFieldsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   scrollContent: { paddingTop: spacing.sm },
   section: { paddingHorizontal: spacing.md, marginBottom: spacing.lg },
   modeFrame: { marginBottom: spacing.sm },

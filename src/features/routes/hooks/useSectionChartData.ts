@@ -20,6 +20,8 @@ import type { PerformanceDataPoint } from '@/types';
 interface UseSectionChartDataParams {
   /** The chart payload the screen read returned for the range and sport. */
   preComputedChart: FfiSectionChartData | null;
+  /** The laps each activity crossed the section with, from the same read; one each when absent. */
+  lapCounts?: ReadonlyMap<string, number> | undefined;
 }
 
 export interface UseSectionChartDataResult {
@@ -36,6 +38,7 @@ export interface UseSectionChartDataResult {
 
 export function useSectionChartData({
   preComputedChart,
+  lapCounts,
 }: UseSectionChartDataParams): UseSectionChartDataResult {
   const rustChart = preComputedChart;
 
@@ -60,7 +63,7 @@ export function useSectionChartData({
       direction: castDirection(p.direction),
       sectionTime: ensureFinite(p.sectionTime, 0),
       sectionDistance: ensureFinite(p.sectionDistance, 0),
-      lapCount: 1,
+      lapCount: lapCounts?.get(p.activityId) ?? 1,
       isBest: p.isBest,
       avgPower: p.avgPower ?? undefined,
       // A route attempt's band and match; false and absent on a section.
@@ -77,7 +80,7 @@ export function useSectionChartData({
       chartData,
       hasReverseRuns: rustChart.hasReverseRuns,
     };
-  }, [rustChart]);
+  }, [rustChart, lapCounts]);
 
   const { bestTimeValue, firstActivityDate, lastActivityDate } = useMemo(() => {
     if (!rustChart) {

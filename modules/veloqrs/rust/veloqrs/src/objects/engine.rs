@@ -545,22 +545,6 @@ fn finish_partial_clear(interrupted: Option<crate::objects::sync::Interrupted>) 
     crate::persistence::tiles::request_tile_pass_if_dirty(crate::persistence::engine_install());
 }
 
-/// How far an export has got. Read on a timer while one runs, which is
-/// what a progress bar is: an event per activity would park the writing thread
-/// on the JS thread once per file.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiBulkExportProgress {
-    /// Whether an export is running at all.
-    pub running: bool,
-    /// The running export's id, for `cancel_run`.
-    pub run: Option<f64>,
-    /// Stored tracks visited so far, written or skipped, and how many there
-    /// are, so the count reaches the total on a run with skips.
-    pub visited: u32,
-    pub total: u32,
-}
-
 #[derive(uniffi::Object)]
 pub struct VeloqEngine;
 
@@ -1206,57 +1190,14 @@ impl VeloqEngine {
         })?
     }
 
-    /// Write every activity to one file, resolving with what it wrote.
-    ///
-    /// The export is minutes of work on a whole library and runs on its own
-    /// thread and connection. The ceiling is the caller's: a screen that stops
-    /// waiting says the export is still running, and `bulk_export_progress`
-    /// is what its progress bar reads in the meantime.
-    async fn run_bulk_export(
-        &self,
-        format: crate::persistence::export::BulkExportFormat,
-        dest_path: String,
-    ) -> Result<crate::persistence::export::BulkExportResult, VeloqError> {
-        let slot = InFlight::claim(&BULK_EXPORT_IN_FLIGHT, "An export is already running")?;
-        let progress =
-            std::sync::Arc::new(crate::persistence::export::BulkExportProgress::default());
-        let run = RunSlot::open(&BULK_EXPORT_RUN, std::sync::Arc::clone(&progress));
-        let (install, handle) = with_engine(|e| {
-            e.bulk_export_background(format, &dest_path, progress)
-                .map(|handle| (crate::persistence::engine_install(), handle))
-        })?
-        .map_err(job_error)?;
-
-        crate::runtime::ASYNC_RUNTIME
-            .spawn_blocking(move || {
-                let outcome = handle
-                    .recv_blocking()
-                    .unwrap_or_else(|| Err("Export thread died without a result".to_string()));
-                drop(run);
-                drop(slot);
-                // A library wiped while the worker ran is not the one the
-                // caller asked about: its counts and file are not owed on.
-                settle_bulk_export(
-                    install,
-                    crate::persistence::engine_install(),
-                    &dest_path,
-                    outcome,
-                )
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Export thread died without a result: {e}")))
-            .map_err(job_error)
-    }
-
     /// Write the whole library to one zip, from a start date on when one is
     /// given. Decrypted, it holds the record as JSON, the library tables and
     /// every ride as a FIT file beside its rows and any kept original.
     /// Encrypted, it holds the sealed objects a backup carrier holds, sealed
     /// under `seal`; without `seal` it is refused before anything is written.
     ///
-    /// It runs on its own thread and connection like `run_bulk_export`, takes
-    /// the same slot, and reports through the same `bulk_export_progress`:
-    /// `visited` counts rides and `total` is how many the export lists.
+    /// It runs on its own thread and connection, and a stop reaches it through
+    /// `cancel_run` by the id its slot holds.
     async fn run_library_export(
         &self,
         dest_path: String,
@@ -1295,29 +1236,6 @@ impl VeloqEngine {
             .await
             .unwrap_or_else(|e| Err(format!("Export thread died without a result: {e}")))
             .map_err(job_error)
-    }
-
-    /// How far the running export has got, or nothing running.
-    ///
-    /// One mutex and two atomic loads, which is what a progress bar may cost.
-    fn bulk_export_progress(&self) -> FfiBulkExportProgress {
-        match running(&BULK_EXPORT_RUN) {
-            Some((run, progress)) => {
-                let (visited, total) = progress.read();
-                FfiBulkExportProgress {
-                    running: true,
-                    run: Some(run as f64),
-                    visited,
-                    total,
-                }
-            }
-            None => FfiBulkExportProgress {
-                running: false,
-                run: None,
-                visited: 0,
-                total: 0,
-            },
-        }
     }
 }
 
@@ -1401,7 +1319,6 @@ mod record_restore_without_runtime;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::persistence::export::BulkExportFormat;
     use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
     use crate::poison::Recover;
     use crate::test_globals::{
@@ -1425,6 +1342,12 @@ mod tests {
                 Some(600),
             )
             .expect("metadata");
+            e.db.execute(
+                "INSERT OR IGNORE INTO activity_bodies (activity_id, date, raw)
+                 VALUES (?1, 1700000000, '{}')",
+                [id],
+            )
+            .expect("body");
         })
         .expect("engine");
     }
@@ -2351,37 +2274,34 @@ mod tests {
         assert!(metadata["athlete_id"].is_null());
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn bulk_exports_write_a_file_per_format() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        seed_activity("a1");
+    fn export_options() -> crate::persistence::library_export::LibraryExportOptions {
+        crate::persistence::library_export::LibraryExportOptions {
+            since: None,
+            form: crate::persistence::library_export::LibraryExportForm::Decrypted,
+        }
+    }
 
-        let gpx = tmp.path().join("all.zip").to_string_lossy().into_owned();
-        let result = crate::runtime::block_on(
-            VeloqEngine.run_bulk_export(BulkExportFormat::Gpx, gpx.clone()),
-        )
-        .expect("gpx export");
-        assert_eq!(result.exported, 1);
-        assert!(std::path::Path::new(&gpx).exists());
-
-        let geojson = tmp
-            .path()
-            .join("all.geojson")
-            .to_string_lossy()
-            .into_owned();
-        let result = crate::runtime::block_on(
-            VeloqEngine.run_bulk_export(BulkExportFormat::GeoJson, geojson.clone()),
-        )
-        .expect("geojson export");
-        assert_eq!(result.exported, 1);
+    /// Hold every export at its first read, by suspending the engine as the app
+    /// going to the background does. Undone by `resume_exports`.
+    fn hold_exports() {
+        crate::persistence::suspension::entered_background();
         assert!(
-            std::fs::read_to_string(&geojson)
-                .unwrap()
-                .contains("FeatureCollection")
+            crate::persistence::suspension::prepare_for_suspension(std::time::Duration::from_secs(
+                5
+            )),
+            "the engine did not quiesce"
         );
     }
+
+    fn resume_exports() {
+        crate::persistence::suspension::resume_after_suspension();
+    }
+
+    /// The running export's id, or nothing running.
+    fn export_run() -> Option<f64> {
+        running(&BULK_EXPORT_RUN).map(|(run, _)| run as f64)
+    }
+
     /// Scenario: an export of a whole library runs while a sync holds the
     /// engine's write lock.
     /// Expected behaviour: it finishes anyway, because it reads from a
@@ -2391,19 +2311,15 @@ mod tests {
     fn an_export_finishes_while_the_engine_write_lock_is_held() {
         let _guard = serial_global_state();
         let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
         seed_activity("a1");
-        assert!(
-            !engine.bulk_export_progress().running,
-            "nothing running yet"
-        );
+        assert!(export_run().is_none(), "nothing running yet");
 
         let dest = tmp.path().join("all.zip").to_string_lossy().into_owned();
         let running = {
             let dest = dest.clone();
             crate::runtime::ASYNC_RUNTIME.spawn(async move {
                 VeloqEngine
-                    .run_bulk_export(BulkExportFormat::Gpx, dest)
+                    .run_library_export(dest, export_options(), None)
                     .await
             })
         };
@@ -2412,7 +2328,7 @@ mod tests {
         // Past that point it is on that connection, which is what the lock held
         // below has to leave alone.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !engine.bulk_export_progress().running && !running.is_finished() {
+        while export_run().is_none() && !running.is_finished() {
             assert!(
                 std::time::Instant::now() < deadline,
                 "the export never opened its connection"
@@ -2436,13 +2352,10 @@ mod tests {
         .unwrap()
         .expect("the export");
 
-        assert_eq!(result.exported, 1);
+        assert_eq!(result.rides, 1);
         assert!(result.total_bytes > 0.0);
         assert!(std::path::Path::new(&dest).exists());
-        assert!(
-            !engine.bulk_export_progress().running,
-            "a finished export frees its slot"
-        );
+        assert!(export_run().is_none(), "a finished export frees its slot");
     }
 
     #[test]
@@ -2453,25 +2366,16 @@ mod tests {
         let engine = VeloqEngine;
         seed_activity("a1");
 
-        // The write lock holds the first export at its one lock take, so the
-        // second call meets a run that is certainly still going.
-        let (holding, held) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel::<()>();
-        let writer = std::thread::spawn(move || {
-            with_persistent_engine(|_| {
-                holding.send(()).ok();
-                released.recv().ok();
-            })
-            .expect("engine");
-        });
-        held.recv().expect("the writer took the lock");
+        // Suspended, the first export waits at its first read, so the second
+        // call meets a run that is certainly still going.
+        hold_exports();
 
         let dest = tmp.path().join("all.zip").to_string_lossy().into_owned();
         let running = {
             let dest = dest.clone();
             crate::runtime::ASYNC_RUNTIME.spawn(async move {
                 VeloqEngine
-                    .run_bulk_export(BulkExportFormat::Gpx, dest)
+                    .run_library_export(dest, export_options(), None)
                     .await
             })
         };
@@ -2484,19 +2388,14 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
 
-        let second = crate::runtime::block_on(
-            engine.run_bulk_export(
-                BulkExportFormat::GeoJson,
-                tmp.path()
-                    .join("all.geojson")
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
-        );
+        let second = crate::runtime::block_on(engine.run_library_export(
+            tmp.path().join("second.zip").to_string_lossy().into_owned(),
+            export_options(),
+            None,
+        ));
         assert!(second.is_err(), "a second export ran beside the first");
 
-        release.send(()).ok();
-        writer.join().expect("writer thread");
+        resume_exports();
         crate::runtime::block_on(running)
             .expect("the export task")
             .expect("the export");
@@ -2513,20 +2412,20 @@ mod tests {
         let tmp = init_global_engine("engine.db");
         let engine = VeloqEngine;
         seed_activity("a1");
-        let (release, writer) = hold_engine_lock();
+        hold_exports();
 
         let dest = tmp.path().join("all.zip").to_string_lossy().into_owned();
         let running = {
             let dest = dest.clone();
             crate::runtime::ASYNC_RUNTIME.spawn(async move {
                 VeloqEngine
-                    .run_bulk_export(BulkExportFormat::Gpx, dest)
+                    .run_library_export(dest, export_options(), None)
                     .await
             })
         };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         let run = loop {
-            if let Some(run) = engine.bulk_export_progress().run {
+            if let Some(run) = export_run() {
                 break run;
             }
             assert!(
@@ -2543,8 +2442,7 @@ mod tests {
             crate::ffi::cancel_run(run),
             "the running export was not found"
         );
-        release.send(()).ok();
-        writer.join().expect("writer thread");
+        resume_exports();
 
         let outcome = crate::runtime::block_on(running).expect("the export task");
         assert!(matches!(outcome, Err(VeloqError::Cancelled)), "{outcome:?}");
@@ -2552,10 +2450,10 @@ mod tests {
             !std::path::Path::new(&dest).exists(),
             "a partial file was left"
         );
-        assert!(!engine.bulk_export_progress().running, "the slot was kept");
+        assert!(export_run().is_none(), "the slot was kept");
         assert!(!crate::ffi::cancel_run(run), "a finished run was stopped");
 
-        crate::runtime::block_on(engine.run_bulk_export(BulkExportFormat::Gpx, dest.clone()))
+        crate::runtime::block_on(engine.run_library_export(dest.clone(), export_options(), None))
             .expect("the next export runs whole");
         assert!(std::path::Path::new(&dest).exists());
     }
@@ -2649,32 +2547,6 @@ mod tests {
         assert!(dest.exists());
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_geojson_export_reports_its_counts_and_writes_the_collection() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-        seed_activity("a1");
-
-        let dest = tmp
-            .path()
-            .join("all.geojson")
-            .to_string_lossy()
-            .into_owned();
-        let result = crate::runtime::block_on(
-            engine.run_bulk_export(BulkExportFormat::GeoJson, dest.clone()),
-        )
-        .expect("the export");
-
-        assert_eq!(result.exported, 1);
-        assert!(
-            std::fs::read_to_string(&dest)
-                .unwrap()
-                .contains("FeatureCollection")
-        );
-    }
-
     /// An export of an empty library still terminates and still writes a file.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -2684,11 +2556,14 @@ mod tests {
         let engine = VeloqEngine;
 
         let dest = tmp.path().join("empty.zip").to_string_lossy().into_owned();
-        let result =
-            crate::runtime::block_on(engine.run_bulk_export(BulkExportFormat::Gpx, dest.clone()))
-                .expect("the export");
+        let result = crate::runtime::block_on(engine.run_library_export(
+            dest.clone(),
+            export_options(),
+            None,
+        ))
+        .expect("the export");
 
-        assert_eq!(result.exported, 0);
+        assert_eq!(result.rides, 0);
         assert!(std::path::Path::new(&dest).exists());
     }
 
@@ -2710,12 +2585,10 @@ mod tests {
             .into_owned();
 
         assert!(
-            crate::runtime::block_on(engine.run_bulk_export(BulkExportFormat::Gpx, dest)).is_err(),
+            crate::runtime::block_on(engine.run_library_export(dest, export_options(), None))
+                .is_err(),
             "an export that cannot write its file must fail"
         );
-        assert!(
-            !engine.bulk_export_progress().running,
-            "a failed export frees its slot"
-        );
+        assert!(export_run().is_none(), "a failed export frees its slot");
     }
 }

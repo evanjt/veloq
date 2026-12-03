@@ -17,6 +17,7 @@ import {
   tourZoneShares,
   type TourDay,
 } from './fitnessTourPreview';
+import { Dot } from '@/shared/ui';
 
 const BLOCK = tourTrainingBlock();
 const LATEST_FORM = BLOCK.at(-1)?.form ?? 0;
@@ -198,7 +199,7 @@ export function FitnessHeroSlide() {
       <View style={styles.explanations}>
         {explanations.map((line) => (
           <View key={line.key} style={styles.explanationRow}>
-            <View style={[styles.dot, { backgroundColor: line.dot }]} />
+            <Dot color={line.dot} style={styles.dot} />
             <Text style={[styles.explanation, { color: mutedColor }]}>
               <Text style={[styles.explanationName, { color: titleColor }]}>
                 {t(line.name as never)}
@@ -276,16 +277,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   dot: {
-    width: 8,
-    height: 8,
     marginTop: spacing.xs,
-    borderRadius: layout.borderRadiusFull,
   },
   explanation: {
     ...typography.caption,
     flex: 1,
   },
   explanationName: {
-    fontWeight: typography.captionBold.fontWeight,
+    ...typography.captionBold,
   },
 });

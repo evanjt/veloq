@@ -26,6 +26,12 @@
 #   scripts/install-apk.sh release --identity production
 #   scripts/install-apk.sh release --stale            # install it anyway, knowingly
 #   scripts/install-apk.sh old/before.apk --stale     # a named file, same checks
+#   scripts/install-apk.sh <stored>.apk --native      # a build from the host's store
+#
+# A build from the host's store (`scripts/native-build-cache.js`) carries
+# another tree's JavaScript, which a debug app replaces with what this tree's
+# Metro serves. With --native its record is judged by its native fingerprint,
+# which must be this tree's, in place of the inputs.
 #
 # Through npm the arguments follow `--`, since npm refuses a flag it does not
 # know: `npm run install:android -- release --identity dev`.
@@ -56,6 +62,7 @@ shift || true
 while [ "$#" -gt 0 ]; do
   case "$1" in
   --stale) ALLOW_STALE=1 ;;
+  --native) EXPECT+=(--native) ;;
   --identity | --app-id | --profile | --features)
     if [ "$#" -lt 2 ]; then
       echo "install-apk: $1 needs a value" >&2

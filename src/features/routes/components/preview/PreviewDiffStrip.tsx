@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, spacing, layout, typography, stroke } from '@/theme';
 import type { PreviewResult } from 'veloqrs';
+import { Dot } from '@/shared/ui';
 
 interface PreviewDiffStripProps {
   counts: PreviewResult['counts'];
@@ -47,7 +48,7 @@ export function PreviewDiffStrip({ counts }: PreviewDiffStripProps) {
     >
       {cells.map((cell) => (
         <View key={cell.key} style={styles.cell}>
-          <View style={[styles.dot, { backgroundColor: cell.color }]} />
+          <Dot color={cell.color} />
           <Text style={[styles.cellText, { color: cell.color }]}>{cell.text}</Text>
         </View>
       ))}
@@ -70,11 +71,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: layout.borderRadiusFull,
   },
   cellText: {
     ...typography.captionBold,

@@ -10,6 +10,7 @@ import {
   performBackup,
   getDestinationLastBackup,
   forgetBackupCarrier,
+  pruneStaleDestinationStamps,
   type BackupBackend,
 } from '@/features/settings/lib/autobackup';
 import { BackupTransferError } from '@/features/settings/lib/autobackup/backends/errors';
@@ -174,4 +175,44 @@ it('forgets every stamp with the carriers', async () => {
   expect(getDestinationLastBackup('device')).toBeNull();
   expect(getDestinationLastBackup('webdav')).toBeNull();
   expect(getDestinationLastBackup('folder')).toBeNull();
+});
+
+describe('pruning the stamps of a target that changed', () => {
+  const stored = () =>
+    JSON.parse(mockSettings.get('__last_backup_by_destination') ?? '{}') as Record<string, unknown>;
+
+  it('removes the stamp of a server or folder other than the one written to', async () => {
+    await performBackup(true);
+    mockWebdavUrl = 'https://dav.example.net/files/other';
+    mockFolderUri = 'content://tree/primary%3AArchive';
+
+    pruneStaleDestinationStamps();
+
+    expect(Object.keys(stored())).toEqual(['device']);
+  });
+
+  it('removes the stamp of a carrier that is no longer set up', async () => {
+    await performBackup(true);
+    mockWebdavUrl = null;
+
+    pruneStaleDestinationStamps();
+
+    expect(Object.keys(stored()).sort()).toEqual(['device', 'folder']);
+  });
+
+  it('keeps every stamp whose target is unchanged, and a second prune changes nothing', async () => {
+    await performBackup(true);
+    const before = mockSettings.get('__last_backup_by_destination');
+
+    pruneStaleDestinationStamps();
+    pruneStaleDestinationStamps();
+
+    expect(mockSettings.get('__last_backup_by_destination')).toBe(before);
+  });
+
+  it('does nothing when no stamp was ever written', () => {
+    pruneStaleDestinationStamps();
+
+    expect(mockSettings.has('__last_backup_by_destination')).toBe(false);
+  });
 });

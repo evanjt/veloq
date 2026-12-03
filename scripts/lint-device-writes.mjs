@@ -45,7 +45,7 @@ const TYPESCRIPT = [
   /\bregisterTaskAsync\(/g,
   /\bFileSystem\.(?:writeAsStringAsync|copyAsync|moveAsync|downloadAsync|makeDirectoryAsync)\(/g,
   /\bnew File\([^)]*\)\.write\(/g,
-  /\b(?:runBackup|writeClearSnapshot|runRecordBackup|runBulkExport|convertLegacyDatabaseToRecordBackup)\(/g,
+  /\b(?:runBackup|writeClearSnapshot|runRecordBackup|convertLegacyDatabaseToRecordBackup)\(/g,
 ];
 const RUST = [
   /\btempfile::/g,

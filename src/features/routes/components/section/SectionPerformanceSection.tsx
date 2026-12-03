@@ -101,6 +101,8 @@ export interface SectionPerformanceSectionProps {
   onActivitySelect: (activityId: string | null, activityPoints?: RoutePoint[], date?: Date) => void;
   onExcludeActivity?: ((activityId: string) => void) | undefined;
   onIncludeActivity?: ((activityId: string) => void) | undefined;
+  /** Opens the section's laps at an activity that lapped it. */
+  onOpenLaps?: ((activityId: string) => void) | undefined;
   onSetAsReference?: ((activityId: string) => void) | undefined;
   referenceActivityId?: string | undefined;
   showExcluded?: boolean | undefined;
@@ -141,6 +143,7 @@ export function SectionPerformanceSection({
   onActivitySelect,
   onExcludeActivity,
   onIncludeActivity,
+  onOpenLaps,
   onSetAsReference,
   referenceActivityId,
   showExcluded,
@@ -232,6 +235,7 @@ export function SectionPerformanceSection({
           onActivitySelect={onActivitySelect}
           onExcludeActivity={onExcludeActivity}
           onIncludeActivity={onIncludeActivity}
+          onOpenLaps={onOpenLaps}
           onSetAsReference={onSetAsReference}
           referenceActivityId={referenceActivityId}
           showExcluded={showExcluded}

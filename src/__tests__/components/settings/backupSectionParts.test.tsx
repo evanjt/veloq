@@ -37,7 +37,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   isAutoBackupEnabled: () => false,
   setAutoBackupEnabled: jest.fn(),
   getLastBackupTimestamp: () => null,
-  getDestinationLastBackup: () => null,
+  pruneStaleDestinationStamps: jest.fn(),
   getUnplacedBackupRecords: async () => [],
   getBackupFailures: () => ({}),
   getBackupFolderName: () => null,

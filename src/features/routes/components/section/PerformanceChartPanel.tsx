@@ -69,6 +69,8 @@ interface PerformanceChartPanelProps extends Omit<
     ((activityId: string | null, activityPoints?: RoutePoint[], date?: Date) => void) | undefined;
   onExcludeActivity?: ((activityId: string) => void) | undefined;
   onIncludeActivity?: ((activityId: string) => void) | undefined;
+  /** Opens the section's laps at an activity that lapped it. */
+  onOpenLaps?: ((activityId: string) => void) | undefined;
   onSetAsReference?: ((activityId: string) => void) | undefined;
   referenceActivityId?: string | undefined;
   /** The excluded attempts the engine holds back for the range and sport on screen. */
@@ -105,6 +107,7 @@ export function PerformanceChartPanel({
   onActivitySelect,
   onExcludeActivity,
   onIncludeActivity,
+  onOpenLaps,
   onSetAsReference,
   referenceActivityId,
   excludedCount = 0,
@@ -381,6 +384,7 @@ export function PerformanceChartPanel({
             recordsSettled={recordsSettled}
             referenceActivityId={referenceActivityId}
             onSetAsReference={onSetAsReference}
+            onOpenLaps={onOpenLaps}
             onExcludeActivity={
               onExcludeActivity
                 ? (id) => {

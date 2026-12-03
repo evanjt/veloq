@@ -108,7 +108,6 @@ function RecordingsLibraryScreenContent() {
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const meta = useMemo(() => uploadStatusTone(isDark), [isDark]);
 
   const renderEntry = useCallback(
@@ -205,7 +204,7 @@ function RecordingsLibraryScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+    <ScreenSafeAreaView>
       {isLoading ? (
         <RecordingRowsSkeleton />
       ) : error != null ? (
@@ -251,9 +250,6 @@ function RecordingsLibraryScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   centred: {
     flex: 1,
     alignItems: 'center',

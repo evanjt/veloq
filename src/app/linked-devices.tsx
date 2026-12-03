@@ -1,23 +1,17 @@
 import React, { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
-import { colors, darkColors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { ExperimentalOnly, LinkedDevices } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function LinkedDevicesScreenContent() {
-  const { isDark } = useTheme();
   const { code } = useLocalSearchParams<{ code?: string }>();
 
   return (
     <ExperimentalOnly feature="remoteLink" fallback={<LeaveLinkedDevices />}>
-      <ScreenSafeAreaView
-        testID="linked-devices-screen"
-        style={[styles.container, isDark && styles.containerDark]}
-      >
+      <ScreenSafeAreaView testID="linked-devices-screen">
         <ScreenScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
           <LinkedDevices inviteCode={typeof code === 'string' ? code : undefined} />
         </ScreenScrollView>
@@ -33,15 +27,5 @@ function LeaveLinkedDevices() {
   }, []);
   return <Stack.Screen options={{ headerShown: false }} />;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-  },
-});
 
 export default withScreenBoundary(LinkedDevicesScreenContent, 'LinkedDevices');

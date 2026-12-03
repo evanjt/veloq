@@ -73,11 +73,7 @@ export function SupportSection() {
           </View>
 
           {/* A divider only ever separates two rows, never trails the card. */}
-          {offersTip || links ? (
-            <View style={styles.dividerGap}>
-              <RowDivider inset="none" />
-            </View>
-          ) : null}
+          {offersTip || links ? <RowDivider inset="none" space="sm" /> : null}
 
           {offersTip ? (
             <>
@@ -110,11 +106,7 @@ export function SupportSection() {
                   />
                 ))}
 
-              {links ? (
-                <View style={styles.dividerGap}>
-                  <RowDivider inset="none" />
-                </View>
-              ) : null}
+              {links ? <RowDivider inset="none" space="sm" /> : null}
             </>
           ) : null}
 
@@ -150,9 +142,6 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flexGrow: 1,
-  },
-  dividerGap: {
-    paddingVertical: spacing.sm,
   },
   row: {
     flexDirection: 'row',

@@ -191,9 +191,7 @@ export function MapsSection() {
           />
         </View>
 
-        <View style={styles.overrideDividerGap}>
-          <RowDivider inset="none" />
-        </View>
+        <RowDivider inset="none" space="xs" />
 
         {/* Per-activity-group rows */}
         {MAP_ACTIVITY_GROUPS.map(({ key, labelKey, types }) => {
@@ -330,9 +328,6 @@ const styles = StyleSheet.create({
   pillText: {
     ...typography.caption,
     fontSize: typography.caption.fontSize,
-  },
-  overrideDividerGap: {
-    paddingVertical: spacing.xs,
   },
   terrainHint: {
     ...typography.caption,

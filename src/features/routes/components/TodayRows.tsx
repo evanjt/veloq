@@ -22,7 +22,7 @@ import {
   verdictColor,
   stroke,
 } from '@/theme';
-import { PressTarget } from '@/shared/ui';
+import { PressTarget, Dot } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { navigateTo } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
@@ -93,7 +93,7 @@ const ReadinessRow = React.memo(function ReadinessRow({
 
   return (
     <View style={styles.readinessRow}>
-      <View style={[styles.formDot, { backgroundColor: formColor }]} />
+      <Dot color={formColor} style={styles.formDot} />
       <Text style={[styles.readinessLabel, isDark && styles.textLight]}>
         {isTomorrow
           ? t('routeIntelligence.tomorrow', 'Tomorrow')
@@ -252,9 +252,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   formDot: {
-    width: 8,
-    height: 8,
-    borderRadius: layout.borderRadiusFull,
     marginRight: spacing.xs,
   },
   readinessLabel: {
@@ -325,7 +322,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   sectionNamePR: {
-    fontWeight: typography.bodyCompactBold.fontWeight,
+    ...typography.bodyCompactBold,
   },
   sectionMeta: {
     flexDirection: 'row',

@@ -89,7 +89,7 @@ function SectionRetiredScreenContent() {
   if (failure) throw failure.error;
 
   return (
-    <ScreenSafeAreaView style={[styles.container, isDark && styles.containerDark]}>
+    <ScreenSafeAreaView>
       <ScreenScrollView
         contentContainerStyle={[styles.content, { paddingBottom: layout.screenPadding }]}
         testID="section-retired-list"
@@ -164,8 +164,6 @@ function SectionRetiredScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surfacePage },
-  containerDark: { backgroundColor: darkColors.surfacePage },
   content: {
     padding: layout.screenPadding,
     gap: spacing.sm,

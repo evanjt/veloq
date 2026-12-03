@@ -163,16 +163,16 @@ describe('the manual entry form', () => {
     return <ManualEntryForm activityType="Yoga" bottomPadding={0} />;
   }
 
-  it('asks before back drops typed notes, and keeps them on Keep editing', async () => {
+  it('asks before back drops a typed figure, and keeps it on Keep editing', async () => {
     const { view, ref } = await mountAndOpen(Form);
-    await fireEvent.changeText(view.getByTestId('manual-entry-notes'), 'Hip openers, slow flow');
+    await fireEvent.changeText(view.getByTestId('manual-entry-duration'), '55');
 
     await act(() => ref.current?.goBack());
 
     expect(routeName(ref)).toBe('form');
     expect(alertSpy).toHaveBeenCalledTimes(1);
     await press('common.keepEditing');
-    expect(view.getByTestId('manual-entry-notes').props.value).toBe('Hip openers, slow flow');
+    expect(view.getByTestId('manual-entry-duration').props.value).toBe('55');
 
     await act(() => ref.current?.goBack());
     await press('common.discard');
@@ -183,7 +183,7 @@ describe('the manual entry form', () => {
     const stack = testStack({ root: Root, form: Form, review: Root });
     const view = await render(stack.element);
     await act(() => stack.ref.current?.navigate('form'));
-    await fireEvent.changeText(view.getByTestId('manual-entry-notes'), 'Hip openers, slow flow');
+    await fireEvent.changeText(view.getByTestId('manual-entry-duration'), '55');
     await act(() => stack.ref.current?.navigate('review'));
 
     await act(() => stack.ref.current?.dispatch(StackActions.popTo('root')));

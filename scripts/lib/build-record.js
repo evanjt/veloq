@@ -23,6 +23,13 @@
 // record keeps the commit that produced the build, so a later commit with the
 // same inputs is reported as such and never relabelled.
 //
+// A record also carries the build's native fingerprint
+// (`computeNativeFingerprint`): what its native half was made from, with no
+// TypeScript in it. A debug build kept in the host's store
+// (`native-build-cache.js`) is installed into another tree with the same
+// fingerprint, its JavaScript served by that tree's Metro, and verifying it
+// with `native` compares that fingerprint where it would compare the inputs.
+//
 // Nothing here claims byte-identical APKs: signing and packaging differ
 // between builds, and the record speaks for the components only.
 
@@ -32,6 +39,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { sourceIdentity } = require('./build-stamp.js');
+const { computeNativeFingerprint } = require('../compute-source-hash.js');
 const { hashRustInputs } = require('../../modules/veloqrs/scripts/rust-inputs.js');
 
 const FORMAT = 1;
@@ -431,6 +439,12 @@ function writeRecord(root, apk, { variant, snapshot = null, identity = null }) {
   }
   if (problems.length) throw new BuildRecordError(problems.join('\n'));
 
+  const native = {
+    fingerprint: computeNativeFingerprint(
+      root,
+      nativeSelection({ application: { id: facts.applicationId }, rust })
+    ),
+  };
   const record = {
     format: FORMAT,
     platform: 'android',
@@ -444,11 +458,21 @@ function writeRecord(root, apk, { variant, snapshot = null, identity = null }) {
     application: { id: facts.applicationId, config: facts.config },
     javascript: { sha256: facts.bundle, inputs: bundle.inputs },
     rust,
+    native,
     bridge: { libraries: facts.bridges },
     generators: generators(root),
   };
   fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
   return record;
+}
+
+/** The identity and Rust selection a record's native fingerprint was taken under. */
+function nativeSelection(record) {
+  return {
+    applicationId: record.application?.id ?? null,
+    profile: record.rust?.profile ?? null,
+    features: record.rust?.features ?? [],
+  };
 }
 
 function short(hash) {
@@ -523,7 +547,18 @@ function verifyRecord(root, apk, expect) {
 
   const now = sourceIdentity(root);
   if (!now) problems.push('there is no checkout to compare the build against');
-  else if (now.inputs !== record.source.inputs) {
+  else if (expect.native) {
+    // A stored build carries another tree's JavaScript, which the app loads
+    // from this tree's Metro instead, so only its native half must be this tree's.
+    const tree = computeNativeFingerprint(root, nativeSelection(record));
+    if (!record.native?.fingerprint) {
+      problems.push('the build record carries no native fingerprint: rebuild it');
+    } else if (record.native.fingerprint !== tree) {
+      problems.push(
+        `the build's native fingerprint is ${record.native.fingerprint}, the tree's is ${tree}`
+      );
+    }
+  } else if (now.inputs !== record.source.inputs) {
     problems.push(
       `the build inputs were ${short(record.source.inputs)} (${record.source.stamp}), the tree's are ${short(now.inputs)} (${now.stamp})`
     );
@@ -552,7 +587,9 @@ function verifyRecord(root, apk, expect) {
     );
   }
   let summary = summarise(record);
-  if (now && now.commit !== record.source.commit && now.inputs === record.source.inputs) {
+  if (expect.native) {
+    summary += `; native ${short(record.native?.fingerprint)}, its JavaScript served by this tree's Metro`;
+  } else if (now && now.commit !== record.source.commit && now.inputs === record.source.inputs) {
     summary += `; HEAD ${now.commit} has the same inputs`;
   }
   return { problems, record, summary };
@@ -563,6 +600,7 @@ module.exports = {
   BUNDLE_RECORD,
   BuildRecordError,
   apkFacts,
+  nativeSelection,
   apkIdentity,
   identityProblems,
   loadImageHash,

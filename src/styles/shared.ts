@@ -9,9 +9,7 @@
  * const { isDark } = useTheme();
  * const shared = createSharedStyles(isDark);
  *
- * <View style={shared.container}>
- *   <Text style={shared.text}>Body</Text>
- * </View>
+ * <Text style={shared.text}>Body</Text>
  * ```
  */
 import { StyleSheet } from 'react-native';
@@ -40,12 +38,6 @@ const buildSharedStyles = (isDark: boolean) => {
     // =========================================================================
     // LAYOUT CONTAINERS
     // =========================================================================
-
-    /** Full-screen container with theme background */
-    container: {
-      flex: 1,
-      backgroundColor: isDark ? darkColors.surfacePage : colors.surfacePage,
-    },
 
     /**
      * The row a scroll pins at its top: the page's own background to its bottom edge,

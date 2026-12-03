@@ -54,11 +54,8 @@ onFlowComplete:
 # Wait for manual entry form to load, verify key form fields
 - extendedWaitUntil:
     visible:
-      id: "manual-entry-name"
+      id: "manual-entry-duration"
     timeout: 10000
-
-- assertVisible:
-    id: "manual-entry-duration"
 
 - assertVisible:
     id: "manual-entry-distance"

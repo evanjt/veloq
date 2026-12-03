@@ -1924,10 +1924,6 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
-  ubrn_uniffi_veloqrs_fn_method_veloqengine_bulk_export_progress(
-    uniffiSelf: bigint,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_check_record(
     uniffiSelf: bigint,
     source: Uint8Array,
@@ -2058,11 +2054,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_veloqengine_routes(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
-  ): bigint;
-  ubrn_uniffi_veloqrs_fn_method_veloqengine_run_bulk_export(
-    uniffiSelf: bigint,
-    format: Uint8Array,
-    destPath: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_run_clear_all(
     uniffiSelf: bigint,
@@ -2459,7 +2450,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_time_streams(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_veloqengine_create(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_activities(): number;
-  ubrn_uniffi_veloqrs_checksum_method_veloqengine_bulk_export_progress(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record_with_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_clear_observer(): number;
@@ -2490,7 +2480,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_routes(): number;
-  ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_bulk_export(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_all(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_derived(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_library_export(): number;

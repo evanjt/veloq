@@ -60,9 +60,6 @@ mod every_table_declares_an_owner;
 #[path = "../export_privacy_preview.rs"]
 mod export_privacy_preview;
 
-#[path = "../export_privacy_trim.rs"]
-mod export_privacy_trim;
-
 #[path = "../external_write_reload.rs"]
 mod external_write_reload;
 

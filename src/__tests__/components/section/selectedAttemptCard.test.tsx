@@ -203,4 +203,19 @@ describe('the selected-attempt card actions', () => {
     expect(screen.queryByText('sections.attemptOpen')).toBeNull();
     expect(screen.getByTestId('selected-attempt-this-activity')).toBeTruthy();
   });
+
+  vaultIt('opens the laps at this activity from a labelled lap count', async () => {
+    const onOpenLaps = jest.fn();
+    await card({ attempt: { ...ATTEMPT, lapCount: 3 }, onOpenLaps });
+
+    const laps = screen.getByTestId('selected-attempt-laps');
+    expect(laps).toHaveTextContent(/sections\.lapsCount.*3/);
+    await fireEvent.press(laps);
+    expect(onOpenLaps).toHaveBeenCalledWith('a1');
+  });
+
+  vaultIt('offers no laps for an attempt that crossed once', async () => {
+    await card({ attempt: { ...ATTEMPT, lapCount: 1 }, onOpenLaps: jest.fn() });
+    expect(screen.queryByTestId('selected-attempt-laps')).toBeNull();
+  });
 });

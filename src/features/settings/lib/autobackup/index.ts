@@ -9,6 +9,7 @@ export {
   turnOnAutoBackup,
   getLastBackupTimestamp,
   getDestinationLastBackup,
+  pruneStaleDestinationStamps,
   getUnplacedBackupRecords,
   isPlatformRecordAnswered,
   getLastBackupFailure,
@@ -41,9 +42,4 @@ export {
 } from './backends';
 export { failureMessageKey } from './backends/errors';
 export type { BackupBackend, BackupEntry } from './backends';
-export type {
-  BackupDestination,
-  BackupFailure,
-  BackupRunResult,
-  IcloudBackupState,
-} from './autoBackup';
+export type { BackupFailure, BackupRunResult, IcloudBackupState } from './autoBackup';

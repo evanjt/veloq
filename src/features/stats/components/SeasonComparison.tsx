@@ -52,6 +52,7 @@ import {
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { formatDecimalTrimmed } from '@/shared/format';
 import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
+import { BAR_RADIUS } from '@/shared/charts/chartMarks';
 
 interface SeasonComparisonProps {
   /** The card's part of the fitness screen read, which the screen makes once. */
@@ -123,7 +124,6 @@ function metricValue(
 
 const BAR_WIDTH = 8;
 const BAR_GAP = 2;
-const BAR_RADIUS = 4; // spacing.xs
 /** The strip under the bars the month letters sit in. */
 const MONTH_STRIP = 20;
 /** Room kept above the tallest bar for its tick label. */

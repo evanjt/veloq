@@ -1,6 +1,6 @@
 /**
- * Scenario: an athlete logs a session by hand and types into the notes, the last field, with the
- * Continue button under it.
+ * Scenario: an athlete logs a session by hand and types into the heart rate, the last field, with
+ * the Continue button under it.
  *
  * Expected behaviour: every field and the button sit on the screen scroll view that clears the
  * keyboard, and a tap on Continue with the keyboard up reaches the button. The form pads its own
@@ -22,9 +22,9 @@ it('keeps every field and Continue on the scroll view that clears the keyboard',
   const scroll = within(view.UNSAFE_getByType(ScreenScrollView));
 
   for (const id of [
-    'manual-entry-name',
     'manual-entry-duration',
-    'manual-entry-notes',
+    'manual-entry-distance',
+    'manual-entry-hr',
     'manual-entry-continue',
   ]) {
     expect(scroll.getByTestId(id)).toBeTruthy();

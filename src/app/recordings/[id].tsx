@@ -62,7 +62,6 @@ function RecordingDetailScreenContent() {
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const errorText = isDark ? darkColors.errorText : colors.errorText;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const border = isDark ? darkColors.border : colors.border;
 
   const handleUpload = useCallback(async () => {
@@ -111,7 +110,7 @@ function RecordingDetailScreenContent() {
 
   if (isLoading) {
     return (
-      <ScreenSafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+      <ScreenSafeAreaView>
         <SkeletonGroup testID="recording-detail-skeleton" style={styles.statsFrame}>
           <Card variant="flat" padding="none">
             <View style={styles.statsBody}>
@@ -138,7 +137,7 @@ function RecordingDetailScreenContent() {
 
   if (loadError != null) {
     return (
-      <ScreenSafeAreaView style={[styles.container, styles.center, { backgroundColor: bg }]}>
+      <ScreenSafeAreaView style={styles.center}>
         <ErrorState
           error={loadError}
           fallbackKey="engine.failure.database"
@@ -151,7 +150,7 @@ function RecordingDetailScreenContent() {
 
   if (!entry) {
     return (
-      <ScreenSafeAreaView style={[styles.container, styles.center, { backgroundColor: bg }]}>
+      <ScreenSafeAreaView style={styles.center}>
         <EmptyState
           icon="record-circle-outline"
           title={t('recording.library.notFound', 'Recording not found')}
@@ -191,7 +190,7 @@ function RecordingDetailScreenContent() {
   ];
 
   return (
-    <ScreenSafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+    <ScreenSafeAreaView>
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl + scrollEndInset }}>
         {coordinates.length >= 2 && (
           <View style={[styles.mapContainer, { height: mapHeight, borderColor: border }]}>
@@ -265,9 +264,6 @@ function RecordingDetailScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   center: {
     alignItems: 'center',
     justifyContent: 'center',

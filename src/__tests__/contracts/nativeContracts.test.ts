@@ -2136,7 +2136,6 @@ const SETS: SetContract[] = [
       ['FfiSyncErrorReason', stub.FfiSyncErrorReason],
       ['FfiSyncStep', stub.FfiSyncStep],
       ['FfiTrackStep', stub.FfiTrackStep],
-      ['BulkExportFormat', stub.BulkExportFormat],
       ['RecordScope', stub.RecordScope],
       ['FfiStartOutcome', stub.FfiStartOutcome],
       ['FfiInitOutcome', stub.FfiInitOutcome],

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { elevation, FfiHoldCause } from 'veloqrs';
-import { Button, Card, CollapsibleSection, RowGroup, Spinner } from '@/shared/ui';
+import { Button, Card, CollapsibleSection, RowGroup, Spinner, Dot } from '@/shared/ui';
 import { summariseBackgroundJobs } from '../lib/backgroundJobsSummary';
 import { Icon } from '@/shared/ui/Icon';
 import { getPhaseDisplayKey } from '@/features/routes';
@@ -245,7 +245,7 @@ function JobRow({ job }: { job: BackgroundJob }) {
       <View style={styles.rowText}>
         <Text style={[styles.title, { color: textPrimary }]}>{t(TITLE_KEYS[job.id])}</Text>
         <View style={styles.status} testID={`background-job-${job.id}-status`}>
-          <View style={[styles.dot, { backgroundColor: toneInk }]} />
+          <Dot color={toneInk} />
           <Text style={[styles.detail, { color: toneInk }]}>{t(TONE_LABEL_KEYS[tone])}</Text>
         </View>
         <Text
@@ -385,11 +385,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  dot: {
-    width: spacing.sm,
-    height: spacing.sm,
-    borderRadius: layout.borderRadiusFull,
   },
   rowText: {
     flex: 1,

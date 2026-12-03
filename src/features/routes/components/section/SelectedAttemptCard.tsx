@@ -6,7 +6,8 @@
  * On the left the name, with the reticle when it is this activity, then the
  * date and direction. On the right the attempt's figure in the basis the chart
  * plots on, with its standing against the record from the engine. Under them
- * one row of labelled actions: Open, Use as reference, Exclude or Include.
+ * one row of labelled actions: Open, its laps when it lapped the section, Use
+ * as reference, Exclude or Include.
  */
 
 import { useMetricSystem } from '@/shared/app';
@@ -26,7 +27,6 @@ import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
 import { Card } from '@/shared/ui';
 import { ButtonRow, type ButtonRowProps } from '@/shared/ui/ButtonRow';
-import { Badge } from '@/shared/ui/Badge';
 import { Icon } from '@/shared/ui/Icon';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -46,6 +46,8 @@ interface SelectedAttemptCardProps {
   onSetAsReference?: ((activityId: string) => void) | undefined;
   onExcludeActivity?: ((activityId: string) => void) | undefined;
   onIncludeActivity?: ((activityId: string) => void) | undefined;
+  /** Opens the section's laps at this attempt's activity, offered when it lapped the section. */
+  onOpenLaps?: ((activityId: string) => void) | undefined;
 }
 
 export function SelectedAttemptCard({
@@ -60,6 +62,7 @@ export function SelectedAttemptCard({
   onSetAsReference,
   onExcludeActivity,
   onIncludeActivity,
+  onOpenLaps,
 }: SelectedAttemptCardProps) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
@@ -67,6 +70,7 @@ export function SelectedAttemptCard({
   const styles = themedStyles(makeStyles, isDark);
 
   const activityId = attempt.activityId;
+  const lapCount = attempt.lapCount ?? 0;
   const direction = attempt.direction === 'reverse' ? 'reverse' : 'forward';
   const isThisActivity = thisActivityId !== undefined && activityId === thisActivityId;
   const isRecord = recordsSettled && attempt.isBest === true && attempt.isExcluded !== true;
@@ -119,6 +123,15 @@ export function SelectedAttemptCard({
       testID: 'selected-attempt-open',
     });
   }
+  if (lapCount > 1 && onOpenLaps) {
+    actions.push({
+      variant: 'secondary',
+      size: 'sm',
+      label: t('sections.lapsCount', { count: lapCount }),
+      onPress: () => onOpenLaps(activityId),
+      testID: 'selected-attempt-laps',
+    });
+  }
   if (onSetAsReference && attempt.isExcluded !== true) {
     actions.push({
       variant: 'secondary',
@@ -159,13 +172,6 @@ export function SelectedAttemptCard({
               <Icon name="trophy" size={iconSize.xs} color={styles.record.color} />
             ) : null}
             <NameText style={styles.name}>{attempt.activityName}</NameText>
-            {(attempt.lapCount ?? 0) > 1 ? (
-              <Badge
-                tone="neutral"
-                text={t('units.times', { value: attempt.lapCount })}
-                isDark={isDark}
-              />
-            ) : null}
           </View>
           <Text style={styles.meta}>{meta.join(' · ')}</Text>
         </View>

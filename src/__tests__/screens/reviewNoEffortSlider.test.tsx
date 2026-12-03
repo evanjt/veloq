@@ -1,10 +1,12 @@
 /**
  * Scenario: a GPS ride reaches the review screen, and a manual or strength entry reaches it
- * carrying the effort the athlete chose on the screen before.
+ * carrying the effort the athlete chose on the screen before. A manual entry is named and
+ * annotated on the review, not on the form before it.
  *
  * Expected behaviour: the screen offers no effort slider, an effort carried in hands its value
- * to the save rather than dropping it, and the name and notes fields are named by their labels
- * once the athlete has typed in them.
+ * to the save rather than dropping it, a manual entry saves with the name and notes typed on the
+ * review, and the name and notes fields are named by their labels once the athlete has typed in
+ * them.
  */
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
@@ -128,6 +130,19 @@ describe('review screen effort rating', () => {
 });
 
 describe('review screen fields', () => {
+  it('saves a manual entry with the name and notes typed on the review', async () => {
+    manualEntry();
+    mockParams = { manual: 'true', durationSeconds: '1800' };
+    const review = await render(inStack(<ReviewScreen />));
+    await fireEvent.changeText(review.getByTestId('review-activity-name'), 'Lunchtime erg');
+    await fireEvent.changeText(review.getByTestId('review-notes'), 'Steady rate 22');
+
+    const saved = mockSaveArgs.mock.calls.at(-1)?.[0];
+    expect(saved.isManual).toBe(true);
+    expect(saved.name).toBe('Lunchtime erg');
+    expect(saved.notes).toBe('Steady rate 22');
+  });
+
   vaultIt('names the activity name and the notes by their labels once typed in', async () => {
     stoppedRide();
     const review = await render(<ReviewScreen />);

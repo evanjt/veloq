@@ -19,7 +19,7 @@
 import type { ParseKeys } from 'i18next';
 
 import { colors, colorWithOpacity, darkColors } from '@/theme';
-import { layout } from '@/theme/spacing';
+import { SHEET_CORNER_RADIUS } from '@/theme/layout';
 
 export interface ScreenHeader {
   /** i18n key for the title. Resolved in the layout, so the screen stays pure. */
@@ -446,12 +446,6 @@ export function mapSheetScreenOptions(
     ...(android && { sheetShouldOverflowTopInset: true }),
   };
 }
-
-/**
- * The top corner radius of a sheet. Android is given it; iOS draws its own corners, which this
- * stands for where something has to keep clear of them.
- */
-export const SHEET_CORNER_RADIUS = layout.borderRadiusXxl;
 
 function sheetOptions(detents: number[] | 'fitToContents', os: string, osVersion: string | number) {
   return {

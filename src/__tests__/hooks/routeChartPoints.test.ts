@@ -160,3 +160,19 @@ describe('estimated section passes', () => {
     ]);
   });
 });
+
+describe('section attempts on the chart', () => {
+  it("carries each activity's lap count from the same read, and one for an activity it does not name", async () => {
+    const { result } = await renderHook(() =>
+      useSectionChartData({
+        preComputedChart: chart([attempt('harbour-laps'), attempt('harbour-once')]),
+        lapCounts: new Map([['harbour-laps', 3]]),
+      })
+    );
+
+    expect(result.current.chartData.map((p) => [p.activityId, p.lapCount])).toEqual([
+      ['harbour-laps', 3],
+      ['harbour-once', 1],
+    ]);
+  });
+});

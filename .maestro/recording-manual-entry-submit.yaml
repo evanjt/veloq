@@ -1,5 +1,5 @@
 # Recording Manual Entry Submit Test
-# Tests: fill manual entry form and submit to review screen
+# Tests: fill manual entry form, submit to review screen and name it there
 
 appId: ${APP_ID}
 tags:
@@ -53,12 +53,8 @@ onFlowComplete:
 
 - extendedWaitUntil:
     visible:
-      id: "manual-entry-name"
+      id: "manual-entry-duration"
     timeout: 10000
-
-- tapOn:
-    id: "manual-entry-name"
-- inputText: "Test Manual Entry"
 
 - tapOn:
     id: "manual-entry-duration"
@@ -90,6 +86,13 @@ onFlowComplete:
     visible:
       id: "review-save-button"
     timeout: 10000
+
+# The review names the entry: the form asks only for its figures.
+- tapOn:
+    id: "review-activity-name"
+- inputText: "Test Manual Entry"
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
 
 - takeScreenshot: "screenshots/manual-entry-review"
 

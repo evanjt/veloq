@@ -518,8 +518,14 @@ fn wait_for_visited(
 }
 
 #[test]
-fn suspension_pauses_a_bulk_export_with_no_read_left_open() {
-    use crate::persistence::export::{BulkExportForTests, BulkExportFormat};
+fn suspension_pauses_a_library_export_with_no_read_left_open() {
+    use crate::persistence::export::{BulkExportProgress, library_export_background};
+    use crate::persistence::library_export::{LibraryExportForm, LibraryExportOptions};
+
+    let options = LibraryExportOptions {
+        since: None,
+        form: LibraryExportForm::Decrypted,
+    };
 
     let _guard = serial_global_state();
     // The library is an engine of the test's own. The resume conditions the
@@ -531,6 +537,14 @@ fn suspension_pauses_a_bulk_export_with_no_read_left_open() {
     for i in 0..EXPORT_TRACKS {
         engine
             .add_activity(format!("trail-{i:03}"), export_track(i), "Hike".into())
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT OR IGNORE INTO activity_bodies (activity_id, date, raw)
+                 VALUES (?1, ?2, '{}')",
+                rusqlite::params![format!("trail-{i:03}"), 1_700_000_000 + i as i64],
+            )
             .unwrap();
     }
     // Leave a frame in the log, so the export reads through it and holds a
@@ -545,14 +559,14 @@ fn suspension_pauses_a_bulk_export_with_no_read_left_open() {
         .unwrap();
 
     let interrupted = tmp.path().join("interrupted.zip");
-    let handle = engine
-        .bulk_export_background(
-            BulkExportFormat::Gpx,
-            interrupted.to_str().unwrap(),
-            Default::default(),
-        )
-        .expect("export starts");
-    let progress = handle.progress_handle();
+    let progress = std::sync::Arc::new(BulkExportProgress::default());
+    let handle = library_export_background(
+        path.to_string_lossy().into_owned(),
+        options,
+        None,
+        interrupted.to_str().unwrap(),
+        std::sync::Arc::clone(&progress),
+    );
     wait_for_visited(&progress, 20);
 
     entered_background();
@@ -582,15 +596,36 @@ fn suspension_pauses_a_bulk_export_with_no_read_left_open() {
         .expect("the export answers")
         .expect("the export completes");
     assert_eq!(progress.read().0 as usize, EXPORT_TRACKS);
-    assert_eq!(result.exported as usize, EXPORT_TRACKS);
+    assert_eq!(result.rides as usize, EXPORT_TRACKS);
 
     let whole = tmp.path().join("whole.zip");
-    engine
-        .bulk_export_gpx(whole.to_str().unwrap())
-        .expect("an uninterrupted export");
+    library_export_background(
+        path.to_string_lossy().into_owned(),
+        options,
+        None,
+        whole.to_str().unwrap(),
+        std::sync::Arc::new(BulkExportProgress::default()),
+    )
+    .recv_blocking()
+    .expect("the uninterrupted export answers")
+    .expect("an uninterrupted export");
+    // The index and the record carry the time they were written, so they are
+    // compared without it and the other entries byte for byte.
+    let mut paused = archive_entries(&interrupted);
+    let mut straight = archive_entries(&whole);
+    let without_time = |entries: &mut std::collections::BTreeMap<String, Vec<u8>>| {
+        ["library.json", "record.json"].map(|name| {
+            let mut doc: serde_json::Value =
+                serde_json::from_slice(&entries.remove(name).expect(name)).unwrap();
+            let object = doc.as_object_mut().expect("an object");
+            object.remove("writtenAt");
+            object.remove("written_at");
+            doc
+        })
+    };
+    assert_eq!(without_time(&mut paused), without_time(&mut straight));
     assert_eq!(
-        archive_entries(&interrupted),
-        archive_entries(&whole),
+        paused, straight,
         "the paused export writes the archive an uninterrupted one does"
     );
 }

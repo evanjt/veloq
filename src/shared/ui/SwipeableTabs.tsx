@@ -591,7 +591,7 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
   },
   tabTextActive: {
-    fontWeight: typography.bodySmallBold.fontWeight,
+    ...typography.bodySmallBold,
   },
   indicator: {
     position: 'absolute',

@@ -14,6 +14,9 @@ import {
   SectionTitle,
   TextLink,
   TextSeparator,
+  Divider,
+  Stack,
+  Txt,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { openExternal } from '@/shared/app/openExternal';
@@ -22,7 +25,6 @@ import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { createSharedStyles } from '@/styles';
 import { clearAccountData } from '@/shared/storage';
 import { ExperimentalOnly, GARMIN_KEY_PAGE, RestoreChooser } from '@/features/settings';
 import {
@@ -48,7 +50,6 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 function LoginScreenContent() {
   const { t } = useTranslation();
   const { isDark, colors: themeColors } = useTheme();
-  const shared = createSharedStyles(isDark);
   const enterDemoMode = useAuthStore((state) => state.enterDemoMode);
   const enterFilesMode = useAuthStore((state) => state.enterFilesMode);
   const queryClient = useQueryClient();
@@ -150,7 +151,7 @@ function LoginScreenContent() {
   }, []);
 
   return (
-    <ScreenSafeAreaView style={shared.container} testID="login-screen">
+    <ScreenSafeAreaView testID="login-screen">
       <ScreenScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent}>
         <LanguagePicker />
 
@@ -200,13 +201,13 @@ function LoginScreenContent() {
             <OAuthLoginForm onLogin={handleOAuthLogin} isLoading={isLoading} />
 
             {/* Divider */}
-            <View style={styles.dividerContainer}>
-              <View style={[styles.divider, isDark && styles.dividerDark]} />
-              <Text style={[styles.dividerText, isDark && styles.textDark]}>
+            <Stack row gap="md" style={styles.orRow}>
+              <Divider style={styles.orRule} />
+              <Txt role="bodySmall" tone="secondary">
                 {t('common.or', { defaultValue: 'or' })}
-              </Text>
-              <View style={[styles.divider, isDark && styles.dividerDark]} />
-            </View>
+              </Txt>
+              <Divider style={styles.orRule} />
+            </Stack>
 
             {/* Demo Button */}
             <Button
@@ -382,23 +383,11 @@ const styles = StyleSheet.create({
   frame: {
     marginBottom: spacing.md,
   },
-  dividerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  orRow: {
     marginVertical: spacing.lg,
   },
-  divider: {
+  orRule: {
     flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerDark: {
-    backgroundColor: darkColors.border,
-  },
-  dividerText: {
-    ...typography.bodySmall,
-    marginHorizontal: spacing.md,
-    color: colors.textSecondary,
   },
   demoCaption: {
     ...typography.caption,

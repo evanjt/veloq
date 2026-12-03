@@ -222,21 +222,43 @@ function readDestinationStamps(): Record<string, DestinationStamp> {
   }
 }
 
+function writeDestinationStamps(stamps: Record<string, DestinationStamp>): void {
+  settings.setSetting(SETTING_DESTINATION_STAMPS, JSON.stringify(stamps));
+}
+
 function stampDestination(id: string, at: number): void {
   const to = destinationTarget(id);
   if (to === null) return;
-  settings.setSetting(
-    SETTING_DESTINATION_STAMPS,
-    JSON.stringify({ ...readDestinationStamps(), [id]: { at, to } })
+  writeDestinationStamps({ ...readDestinationStamps(), [id]: { at, to } });
+}
+
+function stampMatchesTarget(
+  id: string,
+  stamp: DestinationStamp | undefined
+): stamp is DestinationStamp {
+  const to = destinationTarget(id);
+  return !!stamp && to !== null && stamp.to === to && typeof stamp.at === 'number';
+}
+
+/**
+ * Removes the stamp of every destination whose server, folder or account is no
+ * longer the one set up, so the engine's backup screen read lists only
+ * destinations that still hold the date it shows. The targets live in the
+ * keychain and settings, which the engine cannot compare.
+ */
+export function pruneStaleDestinationStamps(): void {
+  const stamps = readDestinationStamps();
+  const kept = Object.fromEntries(
+    Object.entries(stamps).filter(([id, stamp]) => stampMatchesTarget(id, stamp))
   );
+  if (Object.keys(kept).length === Object.keys(stamps).length) return;
+  writeDestinationStamps(kept);
 }
 
 /** When this destination, as it is set up now, last took a backup, or null. */
 export function getDestinationLastBackup(id: BackupDestination): number | null {
   const stamp = readDestinationStamps()[id];
-  const to = destinationTarget(id);
-  if (!stamp || to === null || stamp.to !== to || typeof stamp.at !== 'number') return null;
-  return stamp.at;
+  return stampMatchesTarget(id, stamp) ? stamp.at : null;
 }
 
 /** Read records awaiting a matching activity or ground for the backup screen. */

@@ -25,7 +25,6 @@ import {
   typography,
   stroke,
 } from '@/theme';
-import { createSharedStyles } from '@/styles';
 import { useTheme } from '@/shared/app';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { mapDataLicenceEntries } from '@/features/maps';
@@ -645,10 +644,9 @@ function LicenseEntryRow({ entry, isDark, isLast, testID }: LicenseEntryRowProps
 function LicensesScreenContent() {
   const { t } = useTranslation();
   const { isDark, colors: themeColors } = useTheme();
-  const shared = createSharedStyles(isDark);
 
   return (
-    <ScreenSafeAreaView testID="licenses-screen" style={shared.container}>
+    <ScreenSafeAreaView testID="licenses-screen">
       <ScreenScrollView contentContainerStyle={styles.content}>
         {/* Intro text */}
         <View style={styles.introContainer}>

@@ -29,7 +29,7 @@ import { useMuscleGroups } from '../hooks/useExerciseSets';
 import { useMuscleDetail } from '../hooks/useMuscleDetail';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { BodyPairWithLoupe } from './BodyPairWithLoupe';
-import { IconButton, useHeroHeaderBottom } from '@/shared/ui';
+import { IconButton, useHeroHeaderBottom, Dot } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -132,11 +132,11 @@ export function MuscleGroupView({
           centerContent={
             <View style={styles.centerColumn}>
               <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: roleColours.primary }]} />
+                <Dot color={roleColours.primary} />
                 <Text style={styles.legendText}>{t('activityDetail.primary')}</Text>
               </View>
               <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: roleColours.secondary }]} />
+                <Dot color={roleColours.secondary} />
                 <Text style={styles.legendText}>{t('activityDetail.secondary')}</Text>
               </View>
 
@@ -151,9 +151,7 @@ export function MuscleGroupView({
 
               {muscleDetail ? (
                 <>
-                  <View style={styles.detailDividerGap}>
-                    <RowDivider inset="none" />
-                  </View>
+                  <RowDivider inset="none" space="xs" />
                   <View style={styles.detailHeaderRow}>
                     <View
                       style={[
@@ -284,11 +282,6 @@ const makeStyles = (palette: Palette) =>
       alignItems: 'center',
       gap: spacing.xs,
     },
-    legendDot: {
-      width: 8,
-      height: 8,
-      borderRadius: layout.borderRadiusFull,
-    },
     legendText: {
       ...typography.micro,
       color: palette.textSecondary,
@@ -297,9 +290,6 @@ const makeStyles = (palette: Palette) =>
       fontSize: typography.pillLabel.fontSize,
       color: palette.textSecondary,
       marginTop: spacing.xs,
-    },
-    detailDividerGap: {
-      paddingVertical: spacing.xs,
     },
     detailHeaderRow: {
       flexDirection: 'row',

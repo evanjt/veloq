@@ -8,8 +8,9 @@ import { CurveChart, type FurtherSeries } from '@/shared/charts';
 import { CardHeader } from '@/shared/ui/CardHeader';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { formatEpochDayUtc } from '@/shared/format/format';
-import { chartStyles, colors, darkColors, layout, spacing, typography } from '@/theme';
+import { chartStyles, colors, darkColors, spacing, typography } from '@/theme';
 import { seriesChartModel, type SeriesDatum, type SeriesSample } from '../lib/seriesChart';
+import { Dot } from '@/shared/ui';
 
 const CHART_HEIGHT = 140;
 
@@ -228,7 +229,7 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
         <View testID="insight-series-key" style={styles.key}>
           {[{ label: label ?? title, color }, ...others].map((entry) => (
             <View key={entry.label} style={styles.keyEntry}>
-              <View style={[styles.keySwatch, { backgroundColor: entry.color }]} />
+              <Dot color={entry.color} />
               <Text style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>
                 {entry.label}
               </Text>
@@ -276,10 +277,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  keySwatch: {
-    width: spacing.sm,
-    height: spacing.sm,
-    borderRadius: layout.borderRadiusFull,
   },
 });

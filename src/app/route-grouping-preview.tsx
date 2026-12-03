@@ -134,7 +134,6 @@ function RouteGroupingPreviewScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const bottomClearance = useBottomClearance({ insetTaken: true });
-  const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
@@ -391,10 +390,7 @@ function RouteGroupingPreviewScreenContent() {
   );
 
   return (
-    <ScreenSafeAreaView
-      testID="route-grouping-preview-screen"
-      style={[styles.container, { backgroundColor: bg }]}
-    >
+    <ScreenSafeAreaView testID="route-grouping-preview-screen">
       <View style={StyleSheet.absoluteFill}>
         <GroupingPreviewMap
           routes={areaRoutes}
@@ -420,7 +416,6 @@ function RouteGroupingPreviewScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   overlay: { flex: 1, justifyContent: 'flex-end' },
   pickerWrap: { marginBottom: spacing.sm },
   areaLines: { gap: spacing.xxs },

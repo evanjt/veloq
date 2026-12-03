@@ -10,7 +10,6 @@
  */
 
 import {
-  BulkExportFormat,
   FfiCallKind,
   FfiInitOutcome,
   RecordScope,
@@ -39,8 +38,6 @@ describe('the binding stub enums', () => {
       expect(value).toBeGreaterThan(0);
     for (const value of Object.values(membersOf(FfiSyncStep))) expect(value).toBeGreaterThan(0);
     for (const value of Object.values(membersOf(FfiTrackStep))) expect(value).toBeGreaterThan(0);
-    for (const value of Object.values(membersOf(BulkExportFormat)))
-      expect(value).toBeGreaterThan(0);
     for (const value of Object.values(membersOf(RecordScope))) expect(value).toBeGreaterThan(0);
     for (const value of Object.values(membersOf(FfiStartOutcome))) expect(value).toBeGreaterThan(0);
     for (const value of Object.values(membersOf(FfiInitOutcome))) expect(value).toBeGreaterThan(0);

@@ -299,12 +299,6 @@ export enum FfiSectionSort {
   Name = 4,
 }
 
-/** `BulkExportFormat` as generated, held to the source by the same test. */
-export enum BulkExportFormat {
-  Gpx = 1,
-  GeoJson = 2,
-}
-
 /** `RecordScope` as generated, held to the source by the same test. */
 export enum RecordScope {
   Whole = 1,
@@ -957,7 +951,6 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiSyncErrorReason,
     FfiSyncStep,
     FfiTrackStep,
-    BulkExportFormat,
     RecordScope,
     FfiGroupSort,
     FfiSportFamily,

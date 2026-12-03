@@ -1329,6 +1329,12 @@ const GUARDS = [
   {
     name: 'lint:unchecked-index',
     kind: 'style',
+    // It runs tsc over the whole tree. Measured cold (no incremental build info) at 39 s on a
+    // 32-core machine at a load average of about 7, and warm at 3.9 s. Under a device build's
+    // load on the landing machine, two runs in a row exceeded the 120 s default, and their
+    // durations were not recorded. The 300 s bound is a first setting above the default; a
+    // measurement under that load is still to be taken.
+    bound: 300,
     cmd: node('lint-unchecked-index.mjs'),
     catches:
       'a new index read that can be undefined, in a directory whose count under noUncheckedIndexedAccess only falls, and reads the whole tree',

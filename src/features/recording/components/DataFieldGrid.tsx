@@ -224,7 +224,7 @@ const DataFieldTile = React.memo(function DataFieldTile({
             <KeyDot color={zoneColour(zone, isDark)} testID={`data-field-${field}-zone-dot`} />
             <FitText
               maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-              style={[styles.label, styles.zoneName, { color: textColor }]}
+              style={[styles.zoneName, { color: textColor }]}
             >
               {`Z${zone}`}
             </FitText>
@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
     marginLeft: spacing.xs,
   },
   zoneName: {
+    ...typography.captionBold,
     flexShrink: 0,
-    fontWeight: typography.captionBold.fontWeight,
   },
 });

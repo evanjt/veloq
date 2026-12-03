@@ -67,6 +67,7 @@ import {
   spacing,
   typography,
   opacity,
+  SHEET_CORNER_RADIUS,
 } from '@/theme';
 import { ToggleButton } from '@/shared/ui/Button';
 import { SportChipRow } from '@/shared/ui/SportChipRow';
@@ -81,6 +82,7 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { StagedPage } from '@/shared/ui/StagedPage';
 import { formatMonthYear } from '@/shared/format/format';
 import { openHistoryRange } from '@/shared/app/historyRange';
+import { Txt } from '@/shared/ui/Txt';
 
 // Stable date references - creating new Date() in the component body triggers
 // useEngineMapActivities useMemo on every render, causing cascading re-renders
@@ -595,14 +597,16 @@ function MapScreenContent() {
 
                 {!sheetExpanded && hiddenFilterNames.length > 0 ? (
                   <View style={styles.infoRow}>
-                    <Text
+                    <Txt
                       testID="map-filter-summary"
-                      style={[styles.infoText, styles.filterSummary, isDark && styles.infoTextDark]}
+                      role="bodyCompact"
+                      tone="secondary"
+                      style={styles.filterSummary}
                     >
                       {t('mapScreen.searchFilteredBy', {
                         filters: hiddenFilterNames.join(', '),
                       })}
-                    </Text>
+                    </Txt>
                     <Button
                       label={t('mapScreen.emptyClearFilters')}
                       variant="ghost"
@@ -648,9 +652,9 @@ function MapScreenContent() {
             style={styles.sheetDetail}
             onLayout={(event) => setDetailHeight(event.nativeEvent.layout.height)}
           >
-            <Text style={[styles.detailText, isDark && styles.infoTextDark]}>
+            <Txt role="caption" tone="secondary">
               {activitySummary}
-            </Text>
+            </Txt>
             <TextLink
               label={t('mapScreen.expandRange', 'Expand range')}
               size="caption"
@@ -676,8 +680,6 @@ const HANDLE_SLOP = {
 // The filter sheet covers the map and its empty state, which stack at the base. The layer scale
 // has no row for a sheet over a map.
 const FILTER_SHEET_LAYER = layers.raised;
-// The sheet's top corners, the ones a bottom sheet over the map takes elsewhere in the app.
-const SHEET_CORNER_RADIUS = layout.borderRadiusXxl;
 // The key the Map tab publishes its basemap credit under, read by the credit line in its sheet.
 const MAP_TAB_CREDIT_KEY = 'map-tab';
 
@@ -782,13 +784,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.xs,
   },
-  infoText: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-  },
-  infoTextDark: {
-    color: darkColors.textSecondary,
-  },
   filterSummary: {
     flexShrink: 1,
   },
@@ -800,10 +795,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     columnGap: spacing.sm,
     paddingTop: spacing.xs,
-  },
-  detailText: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
 });
 

@@ -20,7 +20,12 @@ const mockUnplaced = jest.fn((): { kind: string; name: string | null; reason: st
   { kind: 'section_pins', name: 'Alpine climb', reason: 'activity_unavailable' },
   { kind: 'legacy_section_name', name: 'River bend', reason: 'ground_not_detected' },
 ]);
-const mockScreen = jest.fn(() => ({ notRestored: 0, namesNotRestored: 0 }));
+const mockScreen = jest.fn((): Record<string, unknown> => ({
+  notRestored: 0,
+  namesNotRestored: 0,
+  destinations: Object.entries(mockDestinationStamps).map(([id, lastAt]) => ({ id, lastAt })),
+}));
+const mockPruneStamps = jest.fn();
 const mockDownload = jest.fn(async (_id: string, _path: string) => {});
 const mockImportBackup = jest.fn(async () => ({ success: true }));
 const mockListBackups = jest.fn(async () => [
@@ -229,7 +234,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
     return { wroteZip: true, carriers: {} };
   }),
   getLastBackupTimestamp: () => null,
-  getDestinationLastBackup: (id: string) => mockDestinationStamps[id] ?? null,
+  pruneStaleDestinationStamps: () => mockPruneStamps(),
   getUnplacedBackupRecords: async () => mockUnplaced(),
   getLastBackupFailure: () => null,
   getBackupFailures: () => mockFailures,
@@ -326,7 +331,13 @@ beforeEach(() => {
   mockForgetFolder.mockClear();
   mockSyncStatus = null;
   mockUnplaced.mockReset();
-  mockScreen.mockReturnValue({ notRestored: 0, namesNotRestored: 0 });
+  mockPruneStamps.mockReset();
+  mockScreen.mockReset();
+  mockScreen.mockImplementation(() => ({
+    notRestored: 0,
+    namesNotRestored: 0,
+    destinations: Object.entries(mockDestinationStamps).map(([id, lastAt]) => ({ id, lastAt })),
+  }));
   mockUnplaced.mockReturnValue([
     { kind: 'section_pins', name: 'Alpine climb', reason: 'activity_unavailable' },
     { kind: 'legacy_section_name', name: 'River bend', reason: 'ground_not_detected' },
@@ -1323,6 +1334,23 @@ describe('each destination shows when it last received a backup', () => {
         `backup.lastBackup:{"date":"${day}"}`
       );
     }
+  });
+
+  it('drops the stamps of a changed target before the engine is read', async () => {
+    mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+    const order: string[] = [];
+    mockPruneStamps.mockImplementation(() => order.push('prune'));
+    mockScreen.mockImplementation(() => {
+      order.push('read');
+      return { notRestored: 0, namesNotRestored: 0, destinations: [] };
+    });
+    await render(<BackupSection />);
+
+    expect(order).toContain('prune');
+    expect(order[order.indexOf('prune') + 1]).toBe('read');
+    expect(screen.getByTestId('backup-carrier-last-webdav')).toHaveTextContent(
+      'backup.lastBackupNever'
+    );
   });
 
   it('says a set up destination has not received one yet', async () => {

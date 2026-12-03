@@ -39,6 +39,18 @@ export {
 export { ChangeChip } from './ChangeChip';
 export { Card } from './Card';
 export { KeyDot } from './KeyDot';
+export { Dot, dotDiameter, type DotSize } from './Dot';
+export { Divider, type DividerInset } from './Divider';
+export {
+  MetaLine,
+  TEXT_TONES,
+  Txt,
+  textStyle,
+  textTone,
+  type TextRole,
+  type TextTone,
+} from './Txt';
+export { Stack, stackStyle, type SpaceName, type StackLayout } from './Stack';
 export { accessibleActions, type AccessibleAction } from './accessibleActions';
 export type { CardProps, CardVariant, CardPadding } from './Card';
 export { CardHeader } from './CardHeader';

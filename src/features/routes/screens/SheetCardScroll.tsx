@@ -6,7 +6,7 @@
  * On its own screen the route passes its screen's scroll instead.
  */
 import React from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
 
 import { useMapSheetCard } from '@/shared/app/MapSheetHost';
 import { useBottomClearance } from '@/shared/ui';
@@ -16,14 +16,17 @@ import { controlHeight, layout, spacing } from '@/theme';
 /** What a card's scroll is handed: the card's body. */
 export interface CardScrollProps {
   children: React.ReactNode;
+  /** The scroll itself, for a card that scrolls to an item in its body. */
+  scrollRef?: React.Ref<ScrollViewInstance> | undefined;
 }
 
-export function SheetCardScroll({ children }: CardScrollProps) {
+export function SheetCardScroll({ children, scrollRef }: CardScrollProps) {
   const pushed = (useMapSheetCard()?.index ?? 0) > 0;
   const bottomClearance = useBottomClearance();
   const pageScroll = usePagerPageScrollProps();
   return (
     <ScrollView
+      ref={scrollRef}
       style={styles.fill}
       contentContainerStyle={[
         styles.content,

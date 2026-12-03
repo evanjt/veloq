@@ -268,10 +268,7 @@ function SettingsScreenContent() {
   }, []);
 
   return (
-    <ScreenSafeAreaView
-      testID="settings-screen"
-      style={[styles.container, isDark && styles.containerDark]}
-    >
+    <ScreenSafeAreaView testID="settings-screen">
       <Stack.Screen
         options={{
           headerRight: () => (
@@ -417,13 +414,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
   },
   accountCard: {
     marginTop: spacing.md,

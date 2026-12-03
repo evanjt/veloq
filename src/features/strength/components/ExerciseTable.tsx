@@ -150,11 +150,7 @@ export function ExerciseTable({
 
           {groups.map((group, groupIdx) => (
             <View key={`${group.name}-${groupIdx}`}>
-              {groupIdx > 0 && (
-                <View style={styles.dividerGap}>
-                  <RowDivider inset="none" />
-                </View>
-              )}
+              {groupIdx > 0 && <RowDivider inset="none" space="sm" />}
               <View style={styles.exerciseHeading}>
                 <Text style={[styles.exerciseName, isDark && styles.textDark]}>{group.name}</Text>
                 <Button
@@ -368,9 +364,6 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     paddingVertical: spacing.xs,
   },
-  dividerGap: {
-    paddingVertical: spacing.sm,
-  },
   headerRow: {
     flexDirection: 'row',
     paddingBottom: spacing.xs,
@@ -461,13 +454,12 @@ const styles = StyleSheet.create({
     flex: 1,
     ...typography.caption,
     color: colors.textSecondary,
-    lineHeight: 18,
   },
   infoTextDark: {
     color: darkColors.textSecondary,
   },
   infoHighlight: {
-    fontWeight: typography.captionBold.fontWeight,
+    ...typography.captionBold,
     color: colors.textPrimary,
   },
   infoHighlightDark: {

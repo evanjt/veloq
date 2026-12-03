@@ -1,9 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { layout, spacing } from '@/theme';
-
-/** The diameter of a key dot. */
-const KEY_DOT_SIZE = spacing.sm;
+import { Dot } from './Dot';
 
 interface KeyDotProps {
   /** The colour of the series the dot keys. */
@@ -17,20 +13,5 @@ interface KeyDotProps {
  * is drawn only, and the value beside it is what a screen reader hears.
  */
 export function KeyDot({ color, testID }: KeyDotProps) {
-  return (
-    <View
-      testID={testID}
-      accessible={false}
-      importantForAccessibility="no"
-      style={[styles.dot, { backgroundColor: color }]}
-    />
-  );
+  return <Dot color={color} testID={testID} />;
 }
-
-const styles = StyleSheet.create({
-  dot: {
-    width: KEY_DOT_SIZE,
-    height: KEY_DOT_SIZE,
-    borderRadius: layout.borderRadiusFull,
-  },
-});

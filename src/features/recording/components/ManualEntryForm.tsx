@@ -38,6 +38,7 @@ function TouchableButton({
   );
 }
 
+/** What the form opens with. The name and notes pass through to the review, which asks for them. */
 export interface ManualPrefill {
   name?: string;
   durationMinutes?: string;
@@ -69,11 +70,9 @@ export function ManualEntryForm({
     defaultValue: 'Distance ({{unit}})',
   });
 
-  const [name, setName] = useState(prefill?.name ?? '');
   const [durationMinutes, setDurationMinutes] = useState(prefill?.durationMinutes ?? '');
   const [distance, setDistance] = useState('');
   const [avgHr, setAvgHr] = useState('');
-  const [notes, setNotes] = useState(prefill?.notes ?? '');
   const [durationError, setDurationError] = useState(false);
   const [distanceError, setDistanceError] = useState(false);
   const [hrError, setHrError] = useState(false);
@@ -82,11 +81,9 @@ export function ManualEntryForm({
   useEffect(() => () => stopWaiting.current?.(), []);
   useDiscardGuard(
     unsaved ||
-      name !== (prefill?.name ?? '') ||
       durationMinutes !== (prefill?.durationMinutes ?? '') ||
       distance !== '' ||
-      avgHr !== '' ||
-      notes !== (prefill?.notes ?? '')
+      avgHr !== ''
   );
 
   const handleSave = useCallback(() => {
@@ -148,17 +145,16 @@ export function ManualEntryForm({
     const openReview = () => {
       useRecordingStore.getState().startRecording(activityType, 'manual', pairedEventId);
 
-      // Navigate to review with manual params
       navigateTo({
         pathname: '/recording/review',
         params: {
           manual: 'true',
-          name: name || undefined,
+          name: prefill?.name || undefined,
           durationSeconds: String(Math.round(mins * 60)),
           distance:
             dist != null ? String(Math.round(longDistanceToMeters(dist, isMetric))) : undefined,
           avgHr: hr != null ? String(hr) : undefined,
-          notes: notes || undefined,
+          notes: prefill?.notes || undefined,
           rpe: rpe != null ? String(rpe) : undefined,
         },
       });
@@ -195,7 +191,7 @@ export function ManualEntryForm({
       cancelled = true;
       unsubscribe();
     };
-  }, [activityType, pairedEventId, name, durationMinutes, distance, avgHr, notes, rpe, isMetric]);
+  }, [activityType, pairedEventId, prefill, durationMinutes, distance, avgHr, rpe, isMetric]);
 
   return (
     // The caller pads the bottom edge itself, so the system adds no inset of its own.
@@ -204,14 +200,6 @@ export function ManualEntryForm({
       contentContainerStyle={[styles.manualForm, { paddingBottom: bottomPadding }]}
     >
       {above}
-      <TextField
-        testID="manual-entry-name"
-        label={t('recording.activityName', 'Activity name')}
-        style={styles.field}
-        value={name}
-        onChangeText={setName}
-        placeholder={t(`activityTypes.${activityType}`, activityType)}
-      />
       <TextField
         testID="manual-entry-duration"
         label={t('recording.duration', 'Duration (minutes)')}
@@ -260,17 +248,6 @@ export function ManualEntryForm({
         placeholder="0"
         keyboardType="number-pad"
       />
-      <TextField
-        testID="manual-entry-notes"
-        label={t('recording.notes', 'Notes')}
-        style={styles.field}
-        value={notes}
-        onChangeText={setNotes}
-        placeholder={t('recording.notesPlaceholder', 'How did it feel?')}
-        multiline
-        numberOfLines={4}
-      />
-
       <TouchableButton
         testID="manual-entry-continue"
         label={t('recording.continue', 'Continue')}

@@ -9,7 +9,10 @@
 //       snapshot taken before it
 //   node scripts/build-record.js verify debug [--identity dev|production]
 //       [--app-id ID] [--profile P] [--features a,b] [--device-abis a,b]
-//       before an install; exits 1 naming every mismatch
+//       [--native]
+//       before an install; exits 1 naming every mismatch. --native judges a
+//       build from the host's store (`scripts/native-build-cache.js`) by its
+//       native fingerprint, since its JavaScript is served from this tree
 //   node scripts/build-record.js write-ios Release [--app PATH]
 //   node scripts/build-record.js verify-ios Release [--app PATH]
 //       [--identity dev|production] [--bundle-id ID]
@@ -88,6 +91,10 @@ function parse(argv, env) {
   };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
+    if (flag === '--native') {
+      options.expect.native = true;
+      continue;
+    }
     const value = rest[++i];
     if (value === undefined) throw new BuildRecordError(`${flag} needs a value`);
     if (flag === '--apk') options.apk = path.resolve(value);
