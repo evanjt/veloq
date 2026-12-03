@@ -49,6 +49,7 @@ fn main() {
             RecordScope::Whole,
             engine_install(),
             Arc::new(AtomicBool::new(false)),
+            None,
         )
     })
     .expect("the engine is open");

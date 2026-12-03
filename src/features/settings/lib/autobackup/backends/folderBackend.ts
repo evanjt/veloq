@@ -33,7 +33,7 @@ import {
   writeToBookmarkedFolder,
   writeToSharedFolder,
 } from '@/shared/native/backupFolder';
-import { backupFileName, backupNameTimestamp } from './backupName';
+import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
@@ -155,7 +155,14 @@ export const folderBackend: BackupBackend = {
     const entries: BackupEntry[] = [];
     for (const { name, size } of files) {
       const timestamp = backupNameTimestamp(name);
-      if (timestamp) entries.push({ id: name, timestamp, sizeBytes: size, appVersion: '' });
+      if (timestamp)
+        entries.push({
+          id: name,
+          timestamp,
+          sizeBytes: size,
+          appVersion: '',
+          sealed: name.endsWith('.sealed'),
+        });
     }
     entries.sort((a, b) => safeGetTime(new Date(b.timestamp)) - safeGetTime(new Date(a.timestamp)));
     return entries;
@@ -163,17 +170,17 @@ export const folderBackend: BackupBackend = {
 
   async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
     const operation = 'Copy backup';
-    const name = backupFileName(metadata.timestamp);
+    const name = backupFileName(metadata.timestamp, metadata.sealed);
     if (Platform.OS === 'ios') {
       await onIos(operation, () => writeToBookmarkedFolder(localPath, name));
       return name;
     }
     if (isSharedBackupFolder())
-      return await writeToSharedFolder(localPath, name, 'application/zip');
+      return await writeToSharedFolder(localPath, name, backupMimeType(metadata.sealed));
     const dir = reachableTree(operation);
     // Read first, so a zip that cannot be read leaves no empty file behind.
     const bytes = await new File(localPath).bytes();
-    const target = dir.createFile(name, 'application/zip');
+    const target = dir.createFile(name, backupMimeType(metadata.sealed));
     try {
       target.write(bytes);
     } catch (e) {

@@ -375,7 +375,7 @@ export async function wipeLibrary(): Promise<void> {
     require('@/features/recording') as typeof import('@/features/recording');
   const { disconnectGarmin } = require('@/features/settings/lib/garminConnector');
 
-  const platformRecord = platformRecordUri();
+  const platformRecords = [platformRecordUri(), platformRecordUri(true)];
   // Where the database is now, and Documents, where every build before the App
   // Group move kept it and so wrote its rollback and quarantined copies.
   const documents = FileSystem.documentDirectory?.replace(/^file:\/\//, '');
@@ -386,8 +386,9 @@ export async function wipeLibrary(): Promise<void> {
   await settleWipeSteps([
     () => clearBoundsCache(),
     () => FileSystem.deleteAsync(ROUTE_NAMES_FILE, { idempotent: true }),
-    () =>
-      platformRecord ? FileSystem.deleteAsync(platformRecord, { idempotent: true }) : undefined,
+    ...platformRecords.map(
+      (uri) => () => (uri ? FileSystem.deleteAsync(uri, { idempotent: true }) : undefined)
+    ),
     () => deleteRecordTemporaries(),
     ...[...snapshotBeside].flatMap((path) =>
       path

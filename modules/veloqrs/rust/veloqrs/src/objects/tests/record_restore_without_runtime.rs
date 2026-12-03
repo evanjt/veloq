@@ -13,12 +13,13 @@ fn test_record_zip_restore_without_tokio_context() {
     futures::executor::block_on(VeloqEngine.run_record_backup(
         path.to_string_lossy().into_owned(),
         crate::persistence::record_backup::RecordScope::Whole,
+        None,
     ))
     .expect("back up record ZIP");
     with_persistent_engine(|engine| engine.set_setting("units", "kilometres").unwrap());
 
     let restored = futures::executor::block_on(
-        VeloqEngine.restore_record_zip(path.to_string_lossy().into_owned()),
+        VeloqEngine.restore_record_zip(path.to_string_lossy().into_owned(), None),
     );
     crate::objects::sync::clear_test_credentials();
 

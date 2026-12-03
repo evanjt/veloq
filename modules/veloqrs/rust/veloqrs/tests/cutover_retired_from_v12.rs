@@ -160,6 +160,7 @@ fn record_of_open_library(dir: &Path) -> String {
             veloqrs::persistence::RecordScope::Whole,
             veloqrs::persistence::engine_install(),
             Arc::new(AtomicBool::new(false)),
+            None,
         )
     })
     .unwrap();

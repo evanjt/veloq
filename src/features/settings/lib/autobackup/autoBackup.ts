@@ -26,6 +26,7 @@ import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
 import { inBackupSlot } from '@/features/settings/lib/backupSlot';
+import { readBackupSeal } from '@/features/settings/lib/backupSeal';
 import { debug } from '@/shared/debug/debug';
 import type { BackupBackend, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
@@ -444,17 +445,23 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   try {
     const recordPath = platformRecordUri();
     if (!recordPath) throw new Error('Device documents directory not available');
+    // The engine seals exactly when it is handed a seal, and the sealed file
+    // takes the `.sealed` name and removes the plain zip, so every carrier is
+    // handed whichever file the run wrote.
+    const seal = await readBackupSeal();
+    const sealed = seal !== undefined;
     await inBackupSlot(() =>
       libraryMoved()
         ? Promise.resolve()
-        : engine.runRecordBackup(plainUriPath(recordPath), RecordScope.Automatic)
+        : engine.runRecordBackup(plainUriPath(recordPath), RecordScope.Automatic, seal)
     );
     if (libraryMoved()) return NOTHING_WRITTEN;
+    const writtenUri = platformRecordUri(sealed) ?? recordPath;
     // This library wrote the zip, so a later launch never offers it back.
     markPlatformRecordAnswered();
     stampDestination('device', Date.now());
 
-    const fileInfo = await FileSystem.getInfoAsync(recordPath);
+    const fileInfo = await FileSystem.getInfoAsync(writtenUri);
     if (!fileInfo.exists) {
       throw new Error('Record archive was not created');
     }
@@ -464,6 +471,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       timestamp,
       sizeBytes: 'size' in fileInfo ? fileInfo.size || 0 : 0,
       appVersion: APP_VERSION,
+      sealed,
     };
 
     // Each read once, and only when a carrier has taken that zip to compare against.
@@ -515,9 +523,9 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       let backupId = '';
       try {
         if (libraryMoved()) return NOTHING_WRITTEN;
-        backupId = await carrier.upload(recordPath, entry);
+        backupId = await carrier.upload(writtenUri, entry);
         if (libraryMoved()) return NOTHING_WRITTEN;
-        await verifyCarrierCopy(carrier, backupId, sentZip(recordPath));
+        await verifyCarrierCopy(carrier, backupId, sentZip(writtenUri));
       } catch (error) {
         const msg = errorMessage(error);
         log.warn(`Auto-backup to ${carrier.id} failed:`, msg);

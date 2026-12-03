@@ -1,5 +1,5 @@
 /**
- * The name a record zip takes wherever it is kept by name, the share sheet's
+ * The name a record file takes wherever it is kept by name, the share sheet's
  * copy and every carrier's alike, and the instant read back out of it.
  *
  * A folder the athlete picks is theirs, so a zip they saved into it by hand
@@ -10,33 +10,41 @@
 /** What every record zip name starts with. */
 export const BACKUP_NAME_PREFIX = 'veloq-backup-';
 
+/** The extensions a record file carries: the plain zip, and the sealed container. */
+const EXTENSION = String.raw`\.(?:zip|sealed)`;
+
 /** ` (1)`: the suffix a file manager adds when a second copy lands under a taken name. */
 const COPY = String.raw`(?: \(\d+\))?`;
 
 /** `veloq-backup-2026-03-14-073005.zip`: the local date and time, to the second. */
 const LOCAL_NAME = new RegExp(
-  String.raw`^veloq-backup-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})${COPY}\.zip$`
+  String.raw`^veloq-backup-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})${COPY}${EXTENSION}$`
 );
 
 /** `veloq-backup-2026-03-14.zip`: the local date an older share sheet copy took. */
-const DATED_NAME = new RegExp(String.raw`^veloq-backup-(\d{4})-(\d{2})-(\d{2})${COPY}\.zip$`);
+const DATED_NAME = new RegExp(
+  String.raw`^veloq-backup-(\d{4})-(\d{2})-(\d{2})${COPY}${EXTENSION}$`
+);
 
 /** `veloq-2026-03-14T06-30-00-000Z.zip`: the UTC instant an older automatic run took. */
 const INSTANT_NAME = new RegExp(
-  String.raw`^veloq-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z${COPY}\.zip$`
+  String.raw`^veloq-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z${COPY}${EXTENSION}$`
 );
 
 function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** The name a record zip takes, from the ISO timestamp it was written at. */
-export function backupFileName(timestamp: string): string {
+/**
+ * The name a record file takes, from the ISO timestamp it was written at:
+ * `.sealed` for the sealed container, `.zip` for the plain archive.
+ */
+export function backupFileName(timestamp: string, sealed = false): string {
   const parsed = new Date(timestamp);
   const at = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   const date = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
   const time = `${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`;
-  return `${BACKUP_NAME_PREFIX}${date}-${time}.zip`;
+  return `${BACKUP_NAME_PREFIX}${date}-${time}${sealed ? '.sealed' : '.zip'}`;
 }
 
 /**
@@ -52,7 +60,7 @@ function localInstant(parts: string[]): string | null {
   return exists ? at.toISOString() : null;
 }
 
-/** The ISO instant a record zip's name carries, or null for any other file. */
+/** The ISO instant a record file's name carries, or null for any other file. */
 export function backupNameTimestamp(name: string): string | null {
   const local = LOCAL_NAME.exec(name) ?? DATED_NAME.exec(name);
   if (local) return localInstant(local.slice(1));
@@ -60,4 +68,9 @@ export function backupNameTimestamp(name: string): string | null {
   if (!m) return null;
   const at = new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`);
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
+}
+
+/** The media type a record file is sent under. */
+export function backupMimeType(sealed: boolean | undefined): string {
+  return sealed ? 'application/octet-stream' : 'application/zip';
 }

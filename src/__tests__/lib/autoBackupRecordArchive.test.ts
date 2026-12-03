@@ -7,9 +7,11 @@
 import { performBackup, type BackupBackend } from '@/features/settings/lib/autobackup';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
+import type { FfiSeal } from 'veloqrs';
+import { setBackupSealSource } from '@/features/settings/lib/backupSeal';
 
 const mockSettings = new Map<string, string>();
-const mockRunRecordBackup = jest.fn(async (_path: string) => {});
+const mockRunRecordBackup = jest.fn(async (_path: string, _scope?: number, _seal?: unknown) => {});
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides(
@@ -24,7 +26,8 @@ jest.mock('@/shared/native/engine', () => ({
     getSetting: (key: string) => mockSettings.get(key),
     engineInstall: () => 1,
     setSetting: (key: string, value: string) => mockSettings.set(key, value),
-    runRecordBackup: (path: string) => mockRunRecordBackup(path),
+    runRecordBackup: (path: string, scope: number, seal?: unknown) =>
+      mockRunRecordBackup(path, scope, seal),
     getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
   }),
 }));
@@ -93,6 +96,7 @@ function useBackend(id: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  setBackupSealSource(null);
   networkState.mockResolvedValue({
     isConnected: true,
     isInternetReachable: true,
@@ -102,10 +106,32 @@ beforeEach(() => {
 });
 
 describe('the record archive used by auto-backup', () => {
+  it('hands the sealed file to every carrier once the run is sealed, under the sealed name', async () => {
+    const seal = { dek: new ArrayBuffer(32) } as unknown as FfiSeal;
+    setBackupSealSource(async () => seal);
+
+    await performBackup();
+
+    expect(mockRunRecordBackup).toHaveBeenCalledWith(
+      '/docs/veloq-decisions.zip',
+      expect.anything(),
+      seal
+    );
+    expect(FileSystem.getInfoAsync).toHaveBeenCalledWith('file:///docs/veloq-decisions.sealed');
+    expect(upload).toHaveBeenCalledWith(
+      'file:///docs/veloq-decisions.sealed',
+      expect.objectContaining({ sealed: true })
+    );
+  });
+
   it('uploads the record archive and refreshes the native backup copy', async () => {
     await performBackup();
 
-    expect(mockRunRecordBackup).toHaveBeenCalledWith('/docs/veloq-decisions.zip');
+    expect(mockRunRecordBackup).toHaveBeenCalledWith(
+      '/docs/veloq-decisions.zip',
+      expect.anything(),
+      undefined
+    );
     expect(upload).toHaveBeenCalledWith('file:///docs/veloq-decisions.zip', expect.anything());
     expect(upload.mock.calls[0][1]).toMatchObject({ sizeBytes: 4096 });
     expect(upload.mock.calls[0][1]).not.toHaveProperty('schemaVersion');
@@ -144,7 +170,11 @@ describe('the record archive used by auto-backup', () => {
     });
 
     expect(upload).not.toHaveBeenCalled();
-    expect(mockRunRecordBackup).toHaveBeenCalledWith('/docs/veloq-decisions.zip');
+    expect(mockRunRecordBackup).toHaveBeenCalledWith(
+      '/docs/veloq-decisions.zip',
+      expect.anything(),
+      undefined
+    );
     expect(deleteAsync).not.toHaveBeenCalled();
   });
 

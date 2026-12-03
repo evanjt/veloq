@@ -22,6 +22,7 @@ import type {
   FfiQuarantineReport,
   FfiDashboardData,
   FfiRecordCheck,
+  FfiSeal,
   FfiRecordRestoreResult,
   FfiStorageShortfall,
   FfiUnplacedRecord,
@@ -677,10 +678,14 @@ class EngineClient implements DelegateHost {
    * `scope` is where the zip is going: an automatic backup gets a record without the
    * export privacy home. Rejects with `Cancelled` when `cancelRun` stopped it,
    * writing nothing.
+   *
+   * With `seal` the record is written as a sealed container under the same name
+   * with a `.sealed` extension in place of `.zip`, and the plain zip of that
+   * name is removed.
    */
-  async runRecordBackup(destPath: string, scope: RecordScope): Promise<void> {
+  async runRecordBackup(destPath: string, scope: RecordScope, seal?: FfiSeal): Promise<void> {
     if (!this.ready) throw new Error('Engine not initialised');
-    await this.engine.runRecordBackup(destPath, scope);
+    await this.engine.runRecordBackup(destPath, scope, seal);
   }
 
   /**
@@ -696,20 +701,21 @@ class EngineClient implements DelegateHost {
    * Rejects with the restore's own refusal, without restoring anything, and
    * otherwise resolves with when the zip was written and what it would place.
    */
-  async checkRecordZip(path: string): Promise<FfiRecordCheck> {
+  async checkRecordZip(path: string, secret?: ArrayBuffer): Promise<FfiRecordCheck> {
     if (!this.ready) throw new Error('Engine not initialised');
-    return this.engine.checkRecord(FfiRecordSource.Zip.new({ path }));
+    return this.engine.checkRecord(FfiRecordSource.Zip.new({ path }), secret);
   }
 
   /** The same check as `checkRecordZip`, of record JSON such as an older file converts to. */
   async checkRecordJson(json: string): Promise<FfiRecordCheck> {
     if (!this.ready) throw new Error('Engine not initialised');
-    return this.engine.checkRecord(FfiRecordSource.Json.new({ json }));
+    return this.engine.checkRecord(FfiRecordSource.Json.new({ json }), undefined);
   }
 
-  async restoreRecordZip(path: string): Promise<FfiRecordRestoreResult> {
+  /** `secret` opens a sealed file, and a plain zip restores without one. */
+  async restoreRecordZip(path: string, secret?: ArrayBuffer): Promise<FfiRecordRestoreResult> {
     if (!this.ready) throw new Error('Engine not initialised');
-    const result = await this.engine.restoreRecordZip(path);
+    const result = await this.engine.restoreRecordZip(path, secret);
     this.notifyAll('activities', 'groups', 'sections', 'sync');
     return result;
   }

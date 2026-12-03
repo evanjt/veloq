@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
-use std::io::Read;
-use std::path::Path;
+use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,6 +24,29 @@ pub(crate) const RECORD_TEMP_PREFIX: &str = "veloq-record-";
 /// Largest inflated `record.json` a restore will read, far above any real
 /// record, so a small archive cannot inflate until the allocator aborts.
 pub(crate) const RECORD_JSON_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Largest sealed record a restore will read into memory: the zip it holds is
+/// smaller than the inflated record, so the same bound covers it.
+const RECORD_SEALED_LIMIT: u64 = RECORD_JSON_LIMIT;
+
+/// What a restore answers for a sealed record and no secret. The restore
+/// screen reads it as the cue to ask for one.
+pub(crate) const SEALED_NEEDS_SECRET: &str = "This backup is sealed and needs its secret";
+
+/// What a restore answers when the secret opens no wrap.
+pub(crate) const SEALED_WRONG_SECRET: &str = "The secret does not open this backup";
+
+/// Where a run asked for `dest` leaves its record: `dest` as given, or the
+/// same name with the `.sealed` extension when it seals.
+pub(crate) fn record_output_path(dest: &str, sealed: bool) -> String {
+    if !sealed {
+        return dest.to_string();
+    }
+    PathBuf::from(dest)
+        .with_extension("sealed")
+        .to_string_lossy()
+        .into_owned()
+}
 
 /// The file a record zip is written into before it replaces `destination`.
 fn record_temporary(destination: &Path) -> Result<tempfile::NamedTempFile, String> {
@@ -900,30 +923,126 @@ fn stop_if_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
-/// Publish under the engine lock so a wipe either removes or refuses the zip.
+/// The sealed container of a staged record zip, in a file beside its
+/// destination, ready to replace it.
+fn stage_sealed_record(
+    plain: &tempfile::NamedTempFile,
+    sealing: &super::seal::Sealing,
+    sealed_path: &Path,
+) -> Result<tempfile::NamedTempFile, String> {
+    let plaintext = std::fs::read(plain.path()).map_err(|e| e.to_string())?;
+    let sealed = super::seal::seal(
+        &plaintext,
+        super::seal::Kind::Record,
+        sealing,
+        &mut super::seal::OsRandom,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut temporary = record_temporary(sealed_path)?;
+    std::io::Write::write_all(temporary.as_file_mut(), &sealed).map_err(|e| e.to_string())?;
+    temporary.as_file().sync_all().map_err(|e| e.to_string())?;
+    Ok(temporary)
+}
+
+/// Publish under the engine lock so a wipe either removes or refuses the file.
 /// A stop that lands while the lock is awaited drops the temporary unrenamed,
 /// so the destination keeps whatever it held before.
+///
+/// With `seal`, the record goes out as a sealed container under the
+/// destination's `.sealed` name and the plain zip of that name is removed once
+/// the sealed file is in place, so no plain copy of a sealed library is left
+/// beside it.
 fn write_record_zip_for(
     install: u64,
     payload: &RecordPayload,
     path: &str,
     cancel: &AtomicBool,
+    seal: Option<&super::seal::Sealing>,
 ) -> Result<(), String> {
-    let temporary = stage_record_zip(payload, path)?;
+    let staged = stage_record_zip(payload, path)?;
+    let Some(sealing) = seal else {
+        return publish_record(install, cancel, || {
+            staged.persist(path).map(|_| ()).map_err(|e| e.to_string())
+        });
+    };
+    let sealed_path = PathBuf::from(record_output_path(path, true));
+    let sealed = stage_sealed_record(&staged, sealing, &sealed_path)?;
+    drop(staged);
+    publish_record(install, cancel, || {
+        sealed.persist(&sealed_path).map_err(|e| e.to_string())?;
+        if sealed_path != Path::new(path) {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
+    })
+}
+
+fn publish_record(
+    install: u64,
+    cancel: &AtomicBool,
+    publish: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     super::with_persistent_engine_for(install, |_| {
         stop_if_cancelled(cancel)?;
-        temporary
-            .persist(path)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        publish()
     })
     .unwrap_or_else(|| Err("The library changed while the backup was written".to_string()))
 }
 
-/// Read a record backup and reject versions this build cannot restore.
+/// Read a plain record zip and reject versions this build cannot restore.
+#[cfg(test)]
 pub(crate) fn read_record_zip(path: &str) -> Result<RecordPayload, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    read_record_archive(file)
+}
+
+/// A record read from a file, and whether the file was a sealed container.
+#[derive(Debug)]
+pub(crate) struct OpenedRecord {
+    pub payload: RecordPayload,
+    pub sealed: bool,
+}
+
+/// Read a record file of either kind. The first bytes decide, never the name:
+/// `VQSEALED` is a sealed container, which opens with `secret`, and anything
+/// else is the plain zip, which restores without one.
+pub(crate) fn read_record_file(path: &str, secret: Option<&[u8]>) -> Result<OpenedRecord, String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut magic = [0u8; 8];
+    let is_sealed = file.read_exact(&mut magic).is_ok() && &magic == super::seal::MAGIC;
+    file.rewind().map_err(|e| e.to_string())?;
+    if !is_sealed {
+        return read_record_archive(file).map(|payload| OpenedRecord {
+            payload,
+            sealed: false,
+        });
+    }
+    let secret = secret
+        .filter(|secret| !secret.is_empty())
+        .ok_or_else(|| SEALED_NEEDS_SECRET.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(RECORD_SEALED_LIMIT)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let opened = super::seal::open(&bytes, secret).map_err(|e| match e {
+        super::seal::SealError::WrongSecret => SEALED_WRONG_SECRET.to_string(),
+        other => other.to_string(),
+    })?;
+    if opened.kind != super::seal::Kind::Record {
+        return Err("This sealed file is not a record backup".to_string());
+    }
+    read_record_archive(std::io::Cursor::new(opened.plaintext)).map(|payload| OpenedRecord {
+        payload,
+        sealed: true,
+    })
+}
+
+fn read_record_archive<R: Read + Seek>(source: R) -> Result<RecordPayload, String> {
+    let mut archive = zip::ZipArchive::new(source).map_err(|e| e.to_string())?;
     if archive.len() != 1 {
         return Err("Record backup must contain one entry".to_string());
     }
@@ -968,6 +1087,7 @@ fn write_record_from_database(
     dest_path: &str,
     scope: RecordScope,
     cancel: &AtomicBool,
+    seal: Option<&super::seal::Sealing>,
 ) -> Result<(), String> {
     stop_if_cancelled(cancel)?;
     let payload = {
@@ -986,7 +1106,7 @@ fn write_record_from_database(
         payload
     };
     stop_if_cancelled(cancel)?;
-    write_record_zip_for(install, &payload, dest_path, cancel)
+    write_record_zip_for(install, &payload, dest_path, cancel, seal)
 }
 
 /// Migrate an older SQLite backup in a temporary copy, then export its record.
@@ -1024,13 +1144,20 @@ impl PersistentEngine {
         scope: RecordScope,
         install: u64,
         cancel: Arc<AtomicBool>,
+        seal: Option<super::seal::Sealing>,
     ) -> super::BackupHandle {
         let source_path = self.db_path.clone();
         let dest_path = dest_path.to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         crate::threads::spawn_named("veloq-record", move || {
-            let result =
-                write_record_from_database(install, &source_path, &dest_path, scope, &cancel);
+            let result = write_record_from_database(
+                install,
+                &source_path,
+                &dest_path,
+                scope,
+                &cancel,
+                seal.as_ref(),
+            );
             let _ = tx.send(result);
         });
         super::BackupHandle { receiver: rx }
@@ -1156,6 +1283,7 @@ mod tests {
             destination.to_str().unwrap(),
             super::RecordScope::Whole,
             &std::sync::atomic::AtomicBool::new(false),
+            None,
         );
 
         assert!(outcome.is_err());
@@ -1181,6 +1309,7 @@ mod tests {
             destination.to_str().unwrap(),
             super::RecordScope::Whole,
             &std::sync::atomic::AtomicBool::new(false),
+            None,
         )
         .unwrap();
 
@@ -1189,6 +1318,130 @@ mod tests {
             vec!["veloq-decisions.zip".to_string()]
         );
         read_record_zip(destination.to_str().unwrap()).unwrap();
+    }
+
+    fn sealing_for_tests() -> crate::persistence::seal::Sealing {
+        let mut rng = crate::persistence::seal::OsRandom;
+        crate::persistence::seal::Sealing::new(b"correct horse", &mut rng).unwrap()
+    }
+
+    /// Scenario: automatic backup runs with a data key, then the athlete
+    /// restores the file from another install.
+    /// Expected behaviour: the run leaves one file, a sealed container beside
+    /// the name it was asked for and no plain zip; the right secret reads the
+    /// same record a plain run writes, no secret and a wrong secret are
+    /// refused, and a plain zip written without a key still reads.
+    #[test]
+    fn a_record_backup_with_a_key_is_written_sealed_and_read_back_by_its_secret() {
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let plain = documents.path().join("plain.zip");
+        let sealed_request = documents.path().join("veloq-decisions.zip");
+        let never = std::sync::atomic::AtomicBool::new(false);
+
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            plain.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            None,
+        )
+        .unwrap();
+        let sealing = sealing_for_tests();
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            sealed_request.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing),
+        )
+        .unwrap();
+
+        let written = super::record_output_path(sealed_request.to_str().unwrap(), true);
+        assert!(written.ends_with("veloq-decisions.sealed"));
+        let mut names = files_in(documents.path());
+        names.sort();
+        assert_eq!(names, vec!["plain.zip", "veloq-decisions.sealed"]);
+        let bytes = std::fs::read(&written).unwrap();
+        assert_eq!(&bytes[..8], b"VQSEALED");
+
+        let opened = super::read_record_file(&written, Some(b"correct horse")).unwrap();
+        assert!(opened.sealed);
+        let baseline = read_record_zip(plain.to_str().unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&opened.payload.entries).unwrap(),
+            serde_json::to_value(&baseline.entries).unwrap()
+        );
+
+        let missing = super::read_record_file(&written, None).unwrap_err();
+        assert_eq!(missing, super::SEALED_NEEDS_SECRET);
+        let wrong = super::read_record_file(&written, Some(b"battery staple")).unwrap_err();
+        assert_eq!(wrong, super::SEALED_WRONG_SECRET);
+
+        let old = super::read_record_file(plain.to_str().unwrap(), None).unwrap();
+        assert!(!old.sealed);
+    }
+
+    /// Scenario: a sealed archive is renamed `.zip`, or a file named `.sealed`
+    /// is a zip.
+    /// Expected behaviour: the first bytes decide, never the name.
+    #[test]
+    fn the_first_bytes_and_not_the_name_tell_a_sealed_record_from_a_zip() {
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let requested = documents.path().join("a.zip");
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let sealing = sealing_for_tests();
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            requested.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing),
+        )
+        .unwrap();
+        let renamed = documents.path().join("renamed.zip");
+        std::fs::rename(documents.path().join("a.sealed"), &renamed).unwrap();
+        assert!(super::read_record_file(renamed.to_str().unwrap(), Some(b"correct horse")).is_ok());
+
+        let junk = documents.path().join("junk.sealed");
+        std::fs::write(&junk, b"not a container at all").unwrap();
+        assert!(super::read_record_file(junk.to_str().unwrap(), Some(b"x")).is_err());
+    }
+
+    /// Scenario: a sealed run is asked to stop after the key is taken.
+    /// Expected behaviour: a stopped run leaves the earlier plain zip alone.
+    #[test]
+    fn a_sealed_run_leaves_an_earlier_plain_zip_only_once_the_sealed_file_is_in_place() {
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let requested = documents.path().join("veloq-decisions.zip");
+        std::fs::write(&requested, b"earlier").unwrap();
+        let stopped = std::sync::atomic::AtomicBool::new(true);
+        let sealing = sealing_for_tests();
+        let outcome = super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            requested.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &stopped,
+            Some(&sealing),
+        );
+        assert!(outcome.is_err());
+        assert_eq!(files_in(documents.path()), vec!["veloq-decisions.zip"]);
+        assert_eq!(std::fs::read(&requested).unwrap(), b"earlier");
     }
 
     fn settings_in(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
@@ -1237,6 +1490,7 @@ mod tests {
                 destination.to_str().unwrap(),
                 scope,
                 &std::sync::atomic::AtomicBool::new(false),
+                None,
             )
             .unwrap();
             destination
@@ -1336,6 +1590,7 @@ mod tests {
                     &destination,
                     super::RecordScope::Whole,
                     &cancel,
+                    None,
                 )
             })
         };

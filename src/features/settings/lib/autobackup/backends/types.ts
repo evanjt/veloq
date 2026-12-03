@@ -21,6 +21,8 @@ export interface BackupEntry {
   activityCount?: number;
   /** Athlete ID from a legacy database backup */
   athleteId?: string | null;
+  /** Whether the file is the sealed container rather than a plain zip, from its name */
+  sealed?: boolean;
 }
 
 /**

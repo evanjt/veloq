@@ -259,7 +259,13 @@ export const webdavBackend: BackupBackend = {
       const timestamp = backupNameTimestamp(name);
       if (!timestamp || listed.has(name)) continue;
       listed.add(name);
-      entries.push({ id: name, timestamp, sizeBytes: 0, appVersion: '' });
+      entries.push({
+        id: name,
+        timestamp,
+        sizeBytes: 0,
+        appVersion: '',
+        sealed: name.endsWith('.sealed'),
+      });
     }
 
     entries.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
@@ -272,7 +278,7 @@ export const webdavBackend: BackupBackend = {
     const headers = authHeaders(config.username, config.password);
     await ensureRemoteDir(config.url, headers);
 
-    const filename = backupFileName(metadata.timestamp);
+    const filename = backupFileName(metadata.timestamp, metadata.sealed);
     const fileUrl = joinUrl(config.url, REMOTE_DIR, filename);
 
     // uploadAsync resolves with the status instead of rejecting, so an

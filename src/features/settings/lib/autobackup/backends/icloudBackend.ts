@@ -21,7 +21,7 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { createAwakeClock } from '@/shared/app/awakeClock';
 
 import { safeGetTime } from '@/shared/format/format';
-import { backupFileName, backupNameTimestamp } from './backupName';
+import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
@@ -29,7 +29,6 @@ import type { BackupBackend, BackupEntry, BackupObject } from './types';
 export const ICLOUD_CONTAINER = 'iCloud.com.veloq.app';
 
 const REMOTE_DIR = '/Veloq';
-const ZIP_MIME_TYPE = 'application/zip';
 const OBJECT_MIME_TYPE = 'application/octet-stream';
 
 /**
@@ -176,7 +175,13 @@ export const icloudBackend: BackupBackend = {
       } catch {
         // The size is only a label, so a file iCloud has not described yet still lists.
       }
-      entries.push({ id: name, timestamp, sizeBytes, appVersion: '' });
+      entries.push({
+        id: name,
+        timestamp,
+        sizeBytes,
+        appVersion: '',
+        sealed: name.endsWith('.sealed'),
+      });
     }
     entries.sort((a, b) => safeGetTime(new Date(b.timestamp)) - safeGetTime(new Date(a.timestamp)));
     return entries;
@@ -187,13 +192,15 @@ export const icloudBackend: BackupBackend = {
     if (!api) throw new Error('iCloud is not available on this device');
     const { cs } = api;
     const operation = 'Upload backup';
-    const name = backupFileName(metadata.timestamp);
+    const name = backupFileName(metadata.timestamp, metadata.sealed);
     if (!(await attempt(operation, () => cs.exists(REMOTE_DIR)))) {
       await attempt(operation, () => cs.mkdir(REMOTE_DIR));
     }
     // A native copy keeps the zip out of the JS heap.
     await attempt(operation, () =>
-      cs.uploadFile(remotePath(name), plainPath(localPath), { mimeType: ZIP_MIME_TYPE })
+      cs.uploadFile(remotePath(name), plainPath(localPath), {
+        mimeType: backupMimeType(metadata.sealed),
+      })
     );
     return name;
   },

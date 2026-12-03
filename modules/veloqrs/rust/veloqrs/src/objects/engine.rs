@@ -70,6 +70,91 @@ pub struct FfiRecordCheck {
     pub settings: u32,
     /// Every other decision: hand-cut sections, pins, exclusions, numbers.
     pub decisions: u32,
+    /// Whether the file was a sealed container, which the secret opened.
+    pub sealed: bool,
+}
+
+/// One wrap of the data key in a seal: which secret opens it, its nonce and
+/// the wrapped key.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSealWrap {
+    /// `secret` or `recovery`.
+    pub by: String,
+    #[serde(with = "crate::remote::bytes")]
+    pub nonce: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub wrapped: Vec<u8>,
+}
+
+/// What a run needs to write a sealed record: the data key, its id, the
+/// derivation its wraps share and the wraps. Held in the keychain by the app,
+/// and never logged.
+#[derive(Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSeal {
+    #[serde(with = "crate::remote::bytes")]
+    pub dek: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub key_id: Vec<u8>,
+    pub kdf_m_kib: u32,
+    pub kdf_t: u32,
+    pub kdf_p: u32,
+    #[serde(with = "crate::remote::bytes")]
+    pub kdf_salt: Vec<u8>,
+    pub wraps: Vec<FfiSealWrap>,
+}
+
+impl std::fmt::Debug for FfiSeal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FfiSeal(..)")
+    }
+}
+
+fn fixed<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N], VeloqError> {
+    <[u8; N]>::try_from(bytes)
+        .map_err(|_| VeloqError::database(format!("The backup key's {what} is not {N} bytes")))
+}
+
+impl TryFrom<FfiSeal> for crate::persistence::seal::Sealing {
+    type Error = VeloqError;
+
+    fn try_from(seal: FfiSeal) -> Result<Self, VeloqError> {
+        use crate::persistence::seal::{Dek, KdfAlg, KdfParams, Sealing, Wrap, WrapBy};
+        let wraps = seal
+            .wraps
+            .iter()
+            .map(|wrap| {
+                let by = match wrap.by.as_str() {
+                    "secret" => WrapBy::Secret,
+                    "recovery" => WrapBy::Recovery,
+                    other => {
+                        return Err(VeloqError::database(format!(
+                            "The backup key has a wrap by {other}, which is not a role"
+                        )));
+                    }
+                };
+                Ok(Wrap {
+                    by,
+                    nonce: fixed(&wrap.nonce, "wrap nonce")?,
+                    wrapped: fixed(&wrap.wrapped, "wrapped key")?,
+                })
+            })
+            .collect::<Result<Vec<_>, VeloqError>>()?;
+        Ok(Sealing {
+            dek: Dek::from_bytes(fixed(&seal.dek, "data key")?),
+            key_id: fixed(&seal.key_id, "id")?,
+            kdf: KdfParams {
+                alg: KdfAlg::Argon2id,
+                version: crate::persistence::seal::ARGON2_VERSION,
+                m_kib: seal.kdf_m_kib,
+                t: seal.kdf_t,
+                p: seal.kdf_p,
+                salt: fixed(&seal.kdf_salt, "salt")?,
+            },
+            wraps,
+        })
+    }
 }
 
 /// One wipe of each kind at a time.
@@ -206,16 +291,18 @@ fn backup_handle(
     record: Option<(
         crate::persistence::record_backup::RecordScope,
         std::sync::Arc<std::sync::atomic::AtomicBool>,
+        Option<crate::persistence::seal::Sealing>,
     )>,
 ) -> Result<crate::persistence::BackupHandle, VeloqError> {
     with_engine(|engine| match record {
         // Read inside the engine take, so it names the library this
         // handle was cut from.
-        Some((scope, cancel)) => engine.record_backup_background(
+        Some((scope, cancel, seal)) => engine.record_backup_background(
             dest_path,
             scope,
             crate::persistence::engine_install(),
             cancel,
+            seal,
         ),
         None => engine.clear_snapshot_background(dest_path),
     })
@@ -602,15 +689,23 @@ impl VeloqEngine {
     ///
     /// The backup screen's read names the run while it goes, for `cancel_run`.
     /// A stopped run answers `Cancelled` and leaves the destination as it was.
+    ///
+    /// With `seal` the record is written as a sealed container under the
+    /// destination's `.sealed` name (`.zip` becomes `.sealed`) and the plain
+    /// zip of that name is removed.
     async fn run_record_backup(
         &self,
         dest_path: String,
         scope: crate::persistence::record_backup::RecordScope,
+        seal: Option<FfiSeal>,
     ) -> Result<(), VeloqError> {
+        let seal = seal
+            .map(crate::persistence::seal::Sealing::try_from)
+            .transpose()?;
         let slot = InFlight::claim(&BACKUP_IN_FLIGHT, "A backup is already running")?;
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let run = RunSlot::open(&RECORD_BACKUP_RUN, std::sync::Arc::clone(&cancel));
-        let handle = backup_handle(&dest_path, Some((scope, cancel)))?;
+        let handle = backup_handle(&dest_path, Some((scope, cancel, seal)))?;
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 let outcome = handle
@@ -625,14 +720,22 @@ impl VeloqEngine {
             .map_err(job_error)
     }
 
-    /// Read a record ZIP and apply its decisions off the JS thread.
-    async fn restore_record_zip(&self, path: String) -> Result<FfiRecordRestoreResult, VeloqError> {
-        let payload = crate::runtime::ASYNC_RUNTIME
-            .spawn_blocking(move || crate::persistence::record_backup::read_record_zip(&path))
+    /// Read a record file and apply its decisions off the JS thread. A plain
+    /// zip restores as it always has. A sealed container needs `secret`, and a
+    /// missing one is refused before the library is touched.
+    async fn restore_record_zip(
+        &self,
+        path: String,
+        secret: Option<Vec<u8>>,
+    ) -> Result<FfiRecordRestoreResult, VeloqError> {
+        let opened = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                crate::persistence::record_backup::read_record_file(&path, secret.as_deref())
+            })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
             .map_err(VeloqError::database)?;
-        restore_record_payload(payload).await
+        restore_record_payload(opened.payload).await
     }
 
     /// Run the checks a restore of the record would run, the version, row
@@ -640,22 +743,30 @@ impl VeloqEngine {
     /// since it inflates an archive. Returns when the record was written,
     /// which a zip's file time does not keep through every restore, and what
     /// it would place.
-    async fn check_record(&self, source: FfiRecordSource) -> Result<FfiRecordCheck, VeloqError> {
+    async fn check_record(
+        &self,
+        source: FfiRecordSource,
+        secret: Option<Vec<u8>>,
+    ) -> Result<FfiRecordCheck, VeloqError> {
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
-                let payload = match source {
+                let (payload, sealed) = match source {
                     FfiRecordSource::Zip { path } => {
-                        crate::persistence::record_backup::read_record_zip(&path)
+                        crate::persistence::record_backup::read_record_file(
+                            &path,
+                            secret.as_deref(),
+                        )
+                        .map(|opened| (opened.payload, opened.sealed))
                     }
                     FfiRecordSource::Json { json } => {
-                        crate::persistence::record_restore::parse_record_payload(&json).and_then(
-                            |payload| {
+                        crate::persistence::record_restore::parse_record_payload(&json)
+                            .and_then(|payload| {
                                 crate::persistence::record_backup::check_record_version(
                                     payload.version,
                                 )
                                 .map(|()| payload)
-                            },
-                        )
+                            })
+                            .map(|payload| (payload, false))
                     }
                 }
                 .map_err(VeloqError::database)?;
@@ -676,6 +787,7 @@ impl VeloqEngine {
                     names: counts.names,
                     settings: counts.settings,
                     decisions: counts.decisions,
+                    sealed,
                 })
             })
             .await
@@ -1282,7 +1394,7 @@ mod tests {
             path.to_str().unwrap().to_string()
         };
         let check = |path: String| {
-            crate::runtime::block_on(VeloqEngine.check_record(FfiRecordSource::Zip { path }))
+            crate::runtime::block_on(VeloqEngine.check_record(FfiRecordSource::Zip { path }, None))
         };
 
         crate::objects::sync::clear_test_credentials();
@@ -1393,8 +1505,9 @@ mod tests {
             zip_path.to_str().unwrap(),
         )
         .unwrap();
-        let check =
-            |source: FfiRecordSource| crate::runtime::block_on(VeloqEngine.check_record(source));
+        let check = |source: FfiRecordSource| {
+            crate::runtime::block_on(VeloqEngine.check_record(source, None))
+        };
         let from_zip = check(FfiRecordSource::Zip {
             path: zip_path.to_str().unwrap().to_string(),
         });
@@ -2103,7 +2216,11 @@ mod tests {
             let dest = dest.clone();
             crate::runtime::ASYNC_RUNTIME.spawn(async move {
                 VeloqEngine
-                    .run_record_backup(dest, crate::persistence::record_backup::RecordScope::Whole)
+                    .run_record_backup(
+                        dest,
+                        crate::persistence::record_backup::RecordScope::Whole,
+                        None,
+                    )
                     .await
             })
         };
@@ -2142,6 +2259,7 @@ mod tests {
         crate::runtime::block_on(engine.run_record_backup(
             dest.clone(),
             crate::persistence::record_backup::RecordScope::Whole,
+            None,
         ))
         .expect("the next backup runs whole");
         assert!(std::path::Path::new(&dest).exists());

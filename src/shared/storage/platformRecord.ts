@@ -11,10 +11,14 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 export const PLATFORM_RECORD_FILE = 'veloq-decisions.zip';
 
+/** The name a sealed run leaves in its place: the engine swaps `.zip` for `.sealed`. */
+const PLATFORM_SEALED_RECORD_FILE = PLATFORM_RECORD_FILE.replace(/\.zip$/, '.sealed');
+
 /** Its URI, or null where the platform gives no documents directory. */
-export function platformRecordUri(): string | null {
+export function platformRecordUri(sealed = false): string | null {
   const docDir = FileSystem.documentDirectory;
-  return docDir ? `${docDir}${PLATFORM_RECORD_FILE}` : null;
+  if (!docDir) return null;
+  return `${docDir}${sealed ? PLATFORM_SEALED_RECORD_FILE : PLATFORM_RECORD_FILE}`;
 }
 
 /**

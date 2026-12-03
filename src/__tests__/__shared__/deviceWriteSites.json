@@ -26,7 +26,7 @@
   "modules/veloqrs/rust/veloqrs/src/persistence/library_export.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/persistence/mod.rs": 6,
   "modules/veloqrs/rust/veloqrs/src/persistence/pre_upgrade_copy.rs": 3,
-  "modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs": 7,
+  "modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs": 9,
   "modules/veloqrs/rust/veloqrs/src/persistence/regroup.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/persistence/sections/detection.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/persistence/sections/history.rs": 1,

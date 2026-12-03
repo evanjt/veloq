@@ -904,7 +904,8 @@ const DEVICE_WRITES: DeviceWrite[] = [
   // Backups and the record zip.
   {
     confirm: ['localBackups'],
-    where: 'Documents/veloq-decisions.zip, the record the device backup carries',
+    where:
+      'Documents/veloq-decisions.zip, or veloq-decisions.sealed once sealed, the record the device backup carries',
     writers: [
       'src/shared/storage/platformRecord.ts',
       'src/features/settings/lib/autobackup/autoBackup.ts',
@@ -912,7 +913,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       `${RUST}/persistence/record_backup.rs`,
     ],
     holds: 'the athlete id and every decision; a stale worker cannot publish after the wipe',
-    wiped: { files: ['file:///docs/veloq-decisions.zip'] },
+    wiped: { files: ['file:///docs/veloq-decisions.zip', 'file:///docs/veloq-decisions.sealed'] },
   },
   {
     confirm: [],

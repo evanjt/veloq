@@ -1910,6 +1910,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_veloqengine_check_record(
     uniffiSelf: bigint,
     source: Uint8Array,
+    secret: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_clear_observer(
     uniffiSelf: bigint,
@@ -2001,6 +2002,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip(
     uniffiSelf: bigint,
     path: Uint8Array,
+    secret: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_routes(
     uniffiSelf: bigint,
@@ -2027,6 +2029,7 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     destPath: Uint8Array,
     scope: Uint8Array,
+    seal: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_sections(
     uniffiSelf: bigint,

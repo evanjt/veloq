@@ -78,4 +78,12 @@ describe('backupNameTimestamp', () => {
   ])('lists nothing for %s', (name) => {
     expect(backupNameTimestamp(name)).toBeNull();
   });
+
+  it('reads the instant from a sealed name and names a sealed file from the same instant', () => {
+    const instant = localInstant(2026, 3, 14, 7, 30, 5);
+    expect(backupNameTimestamp('veloq-backup-2026-03-14-073005.sealed')).toBe(instant);
+    expect(backupNameTimestamp(backupFileName(instant ?? '', true))).toBe(instant);
+    expect(backupFileName(instant ?? '', true)).toBe('veloq-backup-2026-03-14-073005.sealed');
+    expect(backupFileName(instant ?? '')).toBe('veloq-backup-2026-03-14-073005.zip');
+  });
 });

@@ -35,7 +35,7 @@ import {
   loadGoogleDriveAccount,
 } from '../googleDriveAccount';
 import { BackupTransferError, classifyStatus, transportFailure } from './errors';
-import { backupFileName, backupNameTimestamp } from './backupName';
+import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { backupsToPrune } from './retention';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
@@ -372,6 +372,7 @@ export const googleDriveBackend: BackupBackend = {
           timestamp,
           sizeBytes: Number(file.size) || 0,
           appVersion: '',
+          sealed: file.name.endsWith('.sealed'),
         });
       }
     }
@@ -386,8 +387,8 @@ export const googleDriveBackend: BackupBackend = {
    */
   async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
     const operation = 'Upload backup';
-    const name = backupFileName(metadata.timestamp);
-    await createWithContent(operation, name, localPath, 'application/zip');
+    const name = backupFileName(metadata.timestamp, metadata.sealed);
+    await createWithContent(operation, name, localPath, backupMimeType(metadata.sealed));
     return name;
   },
 

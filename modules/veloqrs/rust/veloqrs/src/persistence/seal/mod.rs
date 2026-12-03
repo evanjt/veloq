@@ -41,8 +41,9 @@ pub mod ride_fit;
 use argon2::{Algorithm, Argon2, Params, Version};
 use zeroize::Zeroizing;
 
-use layout::{ARGON2_VERSION, KEY_ID_LEN, KEY_LEN, NONCE_LEN, SALT_LEN, TAG_LEN, WRAPPED_LEN};
+pub use layout::ARGON2_VERSION;
 pub use layout::{Cipher, Encoding, Header, KdfAlg, KdfParams, Kind, PayloadParams, Wrap, WrapBy};
+use layout::{KEY_ID_LEN, KEY_LEN, NONCE_LEN, SALT_LEN, TAG_LEN, WRAPPED_LEN};
 
 pub const MAGIC: &[u8; 8] = b"VQSEALED";
 pub const FORMAT_VERSION: u16 = 1;

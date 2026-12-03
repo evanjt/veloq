@@ -33065,6 +33065,10 @@ export type FfiRecordCheck = {
    * Every other decision: hand-cut sections, pins, exclusions, numbers.
    */
   decisions: number;
+  /**
+   * Whether the file was a sealed container, which the secret opened.
+   */
+  sealed: boolean;
 };
 
 /**
@@ -33094,6 +33098,7 @@ const FfiConverterTypeFfiRecordCheck = (() => {
         names: FfiConverterUInt32.readFromCursor(c),
         settings: FfiConverterUInt32.readFromCursor(c),
         decisions: FfiConverterUInt32.readFromCursor(c),
+        sealed: FfiConverterBool.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -33102,6 +33107,7 @@ const FfiConverterTypeFfiRecordCheck = (() => {
       FfiConverterUInt32.writeIntoCursor(value.names, c);
       FfiConverterUInt32.writeIntoCursor(value.settings, c);
       FfiConverterUInt32.writeIntoCursor(value.decisions, c);
+      FfiConverterBool.writeIntoCursor(value.sealed, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -33109,7 +33115,8 @@ const FfiConverterTypeFfiRecordCheck = (() => {
         FfiConverterBool.allocationSize(value.namesAccount) +
         FfiConverterUInt32.allocationSize(value.names) +
         FfiConverterUInt32.allocationSize(value.settings) +
-        FfiConverterUInt32.allocationSize(value.decisions)
+        FfiConverterUInt32.allocationSize(value.decisions) +
+        FfiConverterBool.allocationSize(value.sealed)
       );
     }
   }
@@ -36924,6 +36931,130 @@ const FfiConverterTypeFfiScatterFocus = (() => {
       return (
         FfiConverterOptionalTypeFfiFocusRange.allocationSize(value.forward) +
         FfiConverterOptionalTypeFfiFocusRange.allocationSize(value.reverse)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One wrap of the data key in a seal: which secret opens it, its nonce and
+ * the wrapped key.
+ */
+export type FfiSealWrap = {
+  /**
+   * `secret` or `recovery`.
+   */
+  by: string;
+  nonce: ArrayBuffer;
+  wrapped: ArrayBuffer;
+};
+
+/**
+ * Generated factory for {@link FfiSealWrap} record objects.
+ */
+export const FfiSealWrap = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSealWrap, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSealWrap>,
+  });
+})();
+
+const FfiConverterTypeFfiSealWrap = (() => {
+  type TypeName = FfiSealWrap;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        by: FfiConverterString.readFromCursor(c),
+        nonce: FfiConverterArrayBuffer.readFromCursor(c),
+        wrapped: FfiConverterArrayBuffer.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.by, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.nonce, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.wrapped, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.by) +
+        FfiConverterArrayBuffer.allocationSize(value.nonce) +
+        FfiConverterArrayBuffer.allocationSize(value.wrapped)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a run needs to write a sealed record: the data key, its id, the
+ * derivation its wraps share and the wraps. Held in the keychain by the app,
+ * and never logged.
+ */
+export type FfiSeal = {
+  dek: ArrayBuffer;
+  keyId: ArrayBuffer;
+  kdfMKib: number;
+  kdfT: number;
+  kdfP: number;
+  kdfSalt: ArrayBuffer;
+  wraps: Array<FfiSealWrap>;
+};
+
+/**
+ * Generated factory for {@link FfiSeal} record objects.
+ */
+export const FfiSeal = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSeal, ReturnType<typeof defaults>>(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSeal>,
+  });
+})();
+
+const FfiConverterTypeFfiSeal = (() => {
+  type TypeName = FfiSeal;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        dek: FfiConverterArrayBuffer.readFromCursor(c),
+        keyId: FfiConverterArrayBuffer.readFromCursor(c),
+        kdfMKib: FfiConverterUInt32.readFromCursor(c),
+        kdfT: FfiConverterUInt32.readFromCursor(c),
+        kdfP: FfiConverterUInt32.readFromCursor(c),
+        kdfSalt: FfiConverterArrayBuffer.readFromCursor(c),
+        wraps: FfiConverterSequenceTypeFfiSealWrap.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterArrayBuffer.writeIntoCursor(value.dek, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.keyId, c);
+      FfiConverterUInt32.writeIntoCursor(value.kdfMKib, c);
+      FfiConverterUInt32.writeIntoCursor(value.kdfT, c);
+      FfiConverterUInt32.writeIntoCursor(value.kdfP, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.kdfSalt, c);
+      FfiConverterSequenceTypeFfiSealWrap.writeIntoCursor(value.wraps, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterArrayBuffer.allocationSize(value.dek) +
+        FfiConverterArrayBuffer.allocationSize(value.keyId) +
+        FfiConverterUInt32.allocationSize(value.kdfMKib) +
+        FfiConverterUInt32.allocationSize(value.kdfT) +
+        FfiConverterUInt32.allocationSize(value.kdfP) +
+        FfiConverterArrayBuffer.allocationSize(value.kdfSalt) +
+        FfiConverterSequenceTypeFfiSealWrap.allocationSize(value.wraps)
       );
     }
   }
@@ -57219,6 +57350,7 @@ export interface VeloqEngineLike {
    */
   checkRecord(
     source: FfiRecordSource,
+    secret: ArrayBuffer | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiRecordCheck>;
   /**
@@ -57338,10 +57470,13 @@ export interface VeloqEngineLike {
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiRecordRestoreResult>;
   /**
-   * Read a record ZIP and apply its decisions off the JS thread.
+   * Read a record file and apply its decisions off the JS thread. A plain
+   * zip restores as it always has. A sealed container needs `secret`, and a
+   * missing one is refused before the library is touched.
    */
   restoreRecordZip(
     path: string,
+    secret: ArrayBuffer | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiRecordRestoreResult>;
   routes(): RouteManagerLike;
@@ -57405,10 +57540,15 @@ export interface VeloqEngineLike {
    *
    * The backup screen's read names the run while it goes, for `cancel_run`.
    * A stopped run answers `Cancelled` and leaves the destination as it was.
+   *
+   * With `seal` the record is written as a sealed container under the
+   * destination's `.sealed` name (`.zip` becomes `.sealed`) and the plain
+   * zip of that name is removed.
    */
   runRecordBackup(
     destPath: string,
     scope: RecordScope,
+    seal: FfiSeal | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<void>;
   sections(): SectionManagerLike;
@@ -57540,6 +57680,7 @@ export class VeloqEngine
    */
   async checkRecord(
     source: FfiRecordSource,
+    secret: ArrayBuffer | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<FfiRecordCheck> /*throws*/ {
     const __stack = uniffiIsDebug ? new Error().stack : undefined;
@@ -57551,6 +57692,10 @@ export class VeloqEngine
             uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
             FfiConverterTypeFfiRecordSource.lower(
               source,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterOptionalBytes.lower(
+              secret,
               nativeModule().rustbuffer_alloc,
             ),
           );
@@ -58123,10 +58268,13 @@ export class VeloqEngine
   }
 
   /**
-   * Read a record ZIP and apply its decisions off the JS thread.
+   * Read a record file and apply its decisions off the JS thread. A plain
+   * zip restores as it always has. A sealed container needs `secret`, and a
+   * missing one is refused before the library is touched.
    */
   async restoreRecordZip(
     path: string,
+    secret: ArrayBuffer | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<FfiRecordRestoreResult> /*throws*/ {
     const __stack = uniffiIsDebug ? new Error().stack : undefined;
@@ -58137,6 +58285,10 @@ export class VeloqEngine
           return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip(
             uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
             FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterOptionalBytes.lower(
+              secret,
+              nativeModule().rustbuffer_alloc,
+            ),
           );
         },
         /*pollFunc:*/ nativeModule()
@@ -58431,10 +58583,15 @@ export class VeloqEngine
    *
    * The backup screen's read names the run while it goes, for `cancel_run`.
    * A stopped run answers `Cancelled` and leaves the destination as it was.
+   *
+   * With `seal` the record is written as a sealed container under the
+   * destination's `.sealed` name (`.zip` becomes `.sealed`) and the plain
+   * zip of that name is removed.
    */
   async runRecordBackup(
     destPath: string,
     scope: RecordScope,
+    seal: FfiSeal | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<void> /*throws*/ {
     const __stack = uniffiIsDebug ? new Error().stack : undefined;
@@ -58447,6 +58604,10 @@ export class VeloqEngine
             FfiConverterString.lower(destPath, nativeModule().rustbuffer_alloc),
             FfiConverterTypeRecordScope.lower(
               scope,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterOptionalTypeFfiSeal.lower(
+              seal,
               nativeModule().rustbuffer_alloc,
             ),
           );
@@ -59863,6 +60024,11 @@ const FfiConverterOptionalTypeFfiFocusRange = new FfiConverterOptional(
   FfiConverterTypeFfiFocusRange,
 );
 
+// FfiConverter for Array<FfiSealWrap>
+const FfiConverterSequenceTypeFfiSealWrap = new FfiConverterArray(
+  FfiConverterTypeFfiSealWrap,
+);
+
 // FfiConverter for Array<FfiSectionChartPoint>
 const FfiConverterSequenceTypeFfiSectionChartPoint = new FfiConverterArray(
   FfiConverterTypeFfiSectionChartPoint,
@@ -60175,6 +60341,11 @@ const FfiConverterSequenceTypeFfiUnplacedRecord = new FfiConverterArray(
 // FfiConverter for FfiStorageShortfall | undefined
 const FfiConverterOptionalTypeFfiStorageShortfall = new FfiConverterOptional(
   FfiConverterTypeFfiStorageShortfall,
+);
+
+// FfiConverter for FfiSeal | undefined
+const FfiConverterOptionalTypeFfiSeal = new FfiConverterOptional(
+  FfiConverterTypeFfiSeal,
 );
 
 // FfiConverter for FfiCutoverDiff | undefined
@@ -62777,7 +62948,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record() !==
-    26844
+    2380
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_check_record",
@@ -62953,7 +63124,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip() !==
-    43361
+    18671
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip",
@@ -63001,7 +63172,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_record_backup() !==
-    21997
+    43535
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_run_record_backup",
@@ -63505,6 +63676,8 @@ export default Object.freeze({
     FfiConverterTypeFfiRunState,
     FfiConverterTypeFfiSampleLibrary,
     FfiConverterTypeFfiScatterFocus,
+    FfiConverterTypeFfiSeal,
+    FfiConverterTypeFfiSealWrap,
     FfiConverterTypeFfiSection,
     FfiConverterTypeFfiSectionActivityRow,
     FfiConverterTypeFfiSectionBoundsEdit,

@@ -10,6 +10,7 @@ import { shareExistingFile, type ShareAnchor } from '@/features/settings/lib/sha
 import { inBackupSlot } from '@/features/settings/lib/backupSlot';
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { sweepBackupFiles } from './backupCache';
+import { readBackupSeal } from '@/features/settings/lib/backupSeal';
 import { backupFileName } from '@/features/settings/lib/autobackup/backends/backupName';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../stores/summaryCardPreferences';
@@ -70,9 +71,11 @@ async function writeRecordArchive(
   engine: NonNullable<ReturnType<typeof getEngine>>
 ): Promise<string> {
   await sweepBackupFiles();
-  const uri = await exportFileUri(backupFileName(new Date().toISOString()));
+  const seal = await readBackupSeal();
+  const uri = await exportFileUri(backupFileName(new Date().toISOString(), seal !== undefined));
   const path = uri.startsWith('file://') ? uri.slice(7) : uri;
-  await engine.runRecordBackup(path, RecordScope.Whole);
+  // A sealed run was asked for a `.sealed` name, so the file is where it was named.
+  await engine.runRecordBackup(path, RecordScope.Whole, seal);
   return uri;
 }
 
