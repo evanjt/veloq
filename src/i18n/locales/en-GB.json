@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "Data attribution",
+    "developer": "Developer",
     "description": "Training analysis of your intervals.icu data on your phone: activities, maps, charts, fitness and form.",
     "disclaimer": "Veloq is an independent, open-source project. It is not affiliated with, endorsed by, or connected to intervals.icu in any way.",
     "disclaimerTitle": "Disclaimer",
@@ -2030,8 +2031,6 @@
     "traversalsSummary_other": "{{count}} traversals · best {{time}}",
     "traversalsCount_one": "{{count}} traversal",
     "traversalsCount_other": "{{count}} traversals",
-    "calendarActivities_one": "{{count}} activity",
-    "calendarActivities_other": "{{count}} activities",
     "calendarTitle": "By year",
     "calendarLink": "Calendar",
     "rematchActivities": "Re-match activities",
@@ -2092,7 +2091,6 @@
     "acceptAllFailedTitle": "Sections not accepted",
     "changeFailedTitle": "Section not changed",
     "bestLapValue": "Best lap {{time}}",
-    "avgValue": "{{value}} avg",
     "bestValue": "{{value}} best",
     "maxGradeValue": "Steepest {{grade}}",
     "attemptOpen": "Open",
@@ -2263,7 +2261,6 @@
     "unitsImperialHint": "Distances in miles, elevation in feet, temperature in Fahrenheit",
     "unitsMetric": "Metric",
     "unitsMetricHint": "Distances in kilometres, elevation in metres, temperature in Celsius",
-    "version": "Version",
     "storageDatabase": "Database",
     "storageHeatmap": "Heatmap",
     "storageVector": "Vector",
@@ -3585,7 +3582,10 @@
       "skipToContent": "Skip to content"
     },
     "yourPhone": "Your phone",
-    "laterScreen": "This screen is not on the browser yet. Open it on your phone.",
+    "notFound": {
+      "title": "Page not found",
+      "body": "There is no page at {{address}}."
+    },
     "footer": "Your data goes straight from your phone to this page and is kept only while it is open.",
     "unlink": "Unlink this browser",
     "unlinkConfirm": {
@@ -3896,7 +3896,8 @@
       "paceCurve": "Pace curve",
       "noData": "No data in this range.",
       "noDataDetail": "Form needs a day with fitness and fatigue values inside the chosen days.",
-      "widenRange": "Show {{count}} days",
+      "widenRange_one": "Show {{count}} day",
+      "widenRange_other": "Show {{count}} days",
       "noWellness": "The phone holds no wellness days for this range.",
       "noWellnessDetail": "Wellness days arrive when the phone syncs; none fall inside the chosen days.",
       "wellnessNotFetched": "Wellness for this range has not been downloaded on the phone.",
@@ -4277,7 +4278,8 @@
       "heading_other": "Comparing {{count}} activities",
       "dropped": "{{max}} activities at most: {{names}} was dropped.",
       "needTwoHint": "Select 2 to compare",
-      "firstN": "Compare the first {{count}}",
+      "firstN_one": "Compare the first {{count}}",
+      "firstN_other": "Compare the first {{count}}",
       "deltaToBest": "Behind best",
       "fact": "Measure",
       "needTwoSections": "Choose two or more sections to compare.",
@@ -4613,7 +4615,8 @@
         "efficiency_trend": "Efficiency",
         "section_changed": "Changed sections"
       },
-      "recentRecords": "Recent records"
+      "recentRecords": "Recent records",
+      "seeAll": "See all"
     },
     "workouts": {
       "open": "Build a workout",

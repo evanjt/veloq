@@ -151,7 +151,7 @@ signin() {
 }
 
 debug_on() {
-  open_link 'veloq:///settings'
+  open_link 'veloq://about'
   sleep 3
   local xml c i
   xml=$(dump)
@@ -243,7 +243,7 @@ relaunch() {
 # bottom is reached, so the FFI table and the sync timeline come out whole.
 dashboard() {
   local label="$1" xml prev="" i
-  open_link 'veloq:///settings'
+  open_link 'veloq://about'
   sleep 3
   tap_id settings-developer-dashboard-link || { open_link 'veloq:///debug'; }
   sleep 3

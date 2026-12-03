@@ -1,7 +1,5 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { SectionStatusLine } from '@/features/routes/components/section/SectionStatusLine';
-import { sectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import {
   SectionTrimOverlay,
   SectionTrimToolBar,
@@ -30,57 +28,6 @@ jest.mock('react-native-gesture-handler', () => {
     Gesture: { Pan: chain },
     GestureDetector: ({ children }: { children: React.ReactNode }) => children,
   };
-});
-
-async function renderLine(
-  over: { isUserDefined?: boolean; pinnedVersion?: number | null; partlyExcluded?: boolean } = {}
-) {
-  const chips = sectionActionChips({
-    sectionType: 'auto',
-    isUserDefined: over.isUserDefined ?? false,
-    pinnedVersion: over.pinnedVersion ?? null,
-  });
-  return render(
-    <SectionStatusLine isDark={false} chips={chips} partlyExcluded={over.partlyExcluded} />
-  );
-}
-
-/**
- * Scenario: one pin stood for Pinned and for Accepted.
- *
- * Expected behaviour: Pinned and Accepted each draw a glyph of their own at the foot of the
- * summary, neither of them a pin for Accepted, and an offered section shows no state there.
- */
-describe('SectionStatusLine glyphs', () => {
-  type Node = { props: { name?: string } };
-  type Found = { findAll: (p: (n: Node) => boolean) => Node[] };
-
-  function glyph(element: Found): string | undefined {
-    return element.findAll((n) => typeof n.props.name === 'string')[0]?.props.name;
-  }
-
-  vaultIt('draws Pinned and Accepted with different glyphs', async () => {
-    const pinned = await renderLine({ pinnedVersion: 2 });
-    const pin = glyph(pinned.getByTestId('section-pinned-version'));
-    expect(pinned.queryByTestId('section-accepted')).toBeNull();
-    await pinned.unmount();
-
-    const accepted = await renderLine({ isUserDefined: true });
-    const acceptedGlyph = glyph(accepted.getByTestId('section-accepted'));
-
-    expect(pin).not.toBe(acceptedGlyph);
-    expect(acceptedGlyph).not.toMatch(/^pin/);
-  });
-
-  vaultIt('draws the partly excluded chip with the exclusion glyph', async () => {
-    const { getByTestId } = await renderLine({ partlyExcluded: true });
-    expect(glyph(getByTestId('section-partly-excluded'))).toBe('eye-off-outline');
-  });
-
-  vaultIt('draws nothing for an offered section with no exclusion', async () => {
-    const { queryByTestId } = await renderLine();
-    expect(queryByTestId('section-status-line')).toBeNull();
-  });
 });
 
 describe('section trim reset control', () => {

@@ -1149,12 +1149,17 @@ mod tests {
         crate::persistence::clear_persistent_engine();
 
         let engine = VeloqEngine::create(path.to_string_lossy().into_owned());
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while crate::objects::detection::DetectionManager::new().last_outcome() != "complete"
+        // The run is a detached worker, so how long it takes depends on what
+        // else the machine is doing. The deadline only bounds a hang; the
+        // condition waited on is the run finishing and the debt being paid.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while (crate::objects::detection::DetectionManager::new().last_outcome() != "complete"
+            || with_persistent_engine(|e| e.detection_owed()).expect("engine"))
             && std::time::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        crate::test_globals::wait_for_detection_workers();
         assert!(
             !with_persistent_engine(|e| e.detection_owed()).expect("engine"),
             "a launch with no new stores must start its durable detection debt"

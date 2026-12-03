@@ -400,8 +400,8 @@ function lastAtOrBefore(seconds: ArrayLike<number>, second: number): number {
  * index-free and survive the reduction, so they are the anchor when the lap
  * carries them and the chart has a time stream the length of its series.
  */
-function intervalIndices(
-  interval: ActivityInterval,
+export function intervalIndices(
+  interval: Pick<ActivityInterval, 'startIndex' | 'endIndex' | 'startTime' | 'endTime'>,
   seconds: ArrayLike<number>,
   length: number
 ): { startIdx: number; endIdx: number } {

@@ -4,42 +4,40 @@
 
 import { rememberList } from './listMemory';
 
-/** The tabs in the phone's order. */
-export const TABS = ['feed', 'fitness', 'insights', 'map', 'settings'] as const;
+/** Paths that take no identifier. */
+const PLAIN = new Set([
+  'activities',
+  'compare',
+  'map',
+  'routes',
+  'sections',
+  'fitness',
+  'insights',
+  'strength',
+  'recordings',
+  'workouts',
+  'live',
+]);
 
-export type Tab = (typeof TABS)[number];
+/** Paths that name one thing. */
+const WITH_ID = new Set(['activity', 'recording', 'route', 'section', 'exercise', 'workout']);
 
-/** Paths that take no identifier, and the tab each belongs to. */
-const PLAIN: Record<string, Tab> = {
-  activities: 'feed',
-  compare: 'feed',
-  map: 'map',
-  routes: 'map',
-  sections: 'map',
-  fitness: 'fitness',
-  insights: 'insights',
-  strength: 'insights',
-  'best-efforts': 'insights',
-  settings: 'settings',
-  recordings: 'feed',
-  workouts: 'insights',
-  live: 'insights',
-};
+/** The screen under settings is free text the phone names, so it takes an optional one. */
+const SETTINGS = 'settings';
 
-/** Paths that name one thing, and the tab each belongs to. */
-const WITH_ID: Record<string, Tab> = {
-  activity: 'feed',
-  recording: 'feed',
-  route: 'map',
-  section: 'map',
-  exercise: 'insights',
-  workout: 'insights',
-};
+/** The screen an address no page is built for shows. Its id is the address as given, without the `#`. */
+export const NOT_FOUND = 'notfound';
+
+/**
+ * Retired addresses. Each opens the screen it has now, with the query it is
+ * fixed to placed first; any other query the address gives follows.
+ */
+const RETIRED = new Map<string, { screen: string; fixed: [string, string][] }>([
+  ['feed', { screen: 'activities', fixed: [] }],
+  ['best-efforts', { screen: 'fitness', fixed: [['tab', 'performance']] }],
+]);
 
 export type Route = { screen: string; id: string | null; query: [string, string][] };
-
-/** The address the activities page was first given; it opens the same page. */
-const RETIRED_ACTIVITIES = 'feed';
 
 export const FEED: Readonly<Route> = Object.freeze({ screen: 'activities', id: null, query: [] });
 
@@ -51,37 +49,46 @@ const decode = (text: string): string | null => {
   }
 };
 
-const feed = (): Route => ({ ...FEED, query: [] });
-
-/** A hash as a route. Anything not a known path is the feed. */
+/** A hash as a route. An address no page is built for is the not-found page, which keeps the address. */
 export function parse(hash: string): Route {
   const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '' || text === '/') return { ...FEED, query: [] };
   const [path, search] = splitOnce(text, '?');
   const parts = path.split('/');
-  if (parts[0] !== '' || parts.length < 2) return feed();
+  if (parts[0] !== '' || parts.length < 2) return notFound(text);
   const named = parts[1] ?? '';
-  const screen = named === RETIRED_ACTIVITIES ? 'activities' : named;
+  const retired = RETIRED.get(named);
+  const screen = retired?.screen ?? named;
   const rest = parts.slice(2).map(decode);
-  if (rest.includes(null) || rest.length > 1) return feed();
+  if (rest.includes(null) || rest.length > 1) return notFound(text);
   const id = rest[0] || null;
-  if (screen in WITH_ID) {
-    if (!id) return feed();
-  } else if (screen === 'settings') {
-    // The screen under settings is free text the phone names.
-  } else if (screen in PLAIN) {
-    if (id) return feed();
-  } else {
-    return feed();
+  if (WITH_ID.has(screen)) {
+    if (!id) return notFound(text);
+  } else if (screen !== SETTINGS) {
+    if (!PLAIN.has(screen) || id) return notFound(text);
   }
+  const fixed = retired?.fixed ?? [];
+  // A query the router cannot decode is dropped on its own; the path it came with is kept.
+  const given = decodeQuery(search) ?? [];
+  const kept = given.filter(([name]) => !fixed.some(([fixedName]) => fixedName === name));
+  return { screen, id, query: [...fixed, ...kept] };
+}
+
+function notFound(text: string): Route {
+  return { screen: NOT_FOUND, id: text, query: [] };
+}
+
+/** The query pairs, or null when one of them cannot be decoded. */
+function decodeQuery(search: string): [string, string][] | null {
   const query: [string, string][] = [];
   for (const pair of search ? search.split('&') : []) {
     const [key, value = ''] = splitOnce(pair, '=');
     const name = decode(key);
     const given = decode(value);
-    if (name === null || given === null || name === '') return feed();
+    if (name === null || given === null || name === '') return null;
     query.push([name, given]);
   }
-  return { screen, id, query };
+  return query;
 }
 
 function splitOnce(text: string, mark: string): [string, string] {
@@ -91,23 +98,13 @@ function splitOnce(text: string, mark: string): [string, string] {
 
 /** A route as a hash, in the order its query was given. */
 export function write(route: Route): string {
+  if (route.screen === NOT_FOUND) return `#${route.id ?? ''}`;
   const path = `#/${route.screen}${route.id ? `/${encodeURIComponent(route.id)}` : ''}`;
   if (route.query.length === 0) return path;
   const query = route.query
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
     .join('&');
   return `${path}?${query}`;
-}
-
-/** The tab a route sits under, so the rail marks it. */
-export function tabOf(route: Route): Tab {
-  if (route.screen === 'compare') {
-    const kind = queryValue(route, 'kind');
-    if (kind === 'sections') return 'map';
-    if (kind === 'exercises') return 'insights';
-    if ((queryValue(route, 'from') ?? '').startsWith('route:')) return 'map';
-  }
-  return WITH_ID[route.screen] ?? PLAIN[route.screen] ?? 'feed';
 }
 
 export type Ordering<C extends string> = { column: C; descending: boolean };

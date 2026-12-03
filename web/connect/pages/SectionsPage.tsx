@@ -25,15 +25,7 @@ import {
   type RetiredRow,
   type SectionsView,
 } from '../sectionsList';
-import {
-  CHIPS,
-  COLUMNLESS_SORTS,
-  STATUSES,
-  opening,
-  sortedBy,
-  toggled,
-  type Chip,
-} from '../routesList';
+import { CHIPS, COLUMNLESS_SORTS, opening, sortedBy, toggled, type Chip } from '../routesList';
 import { Reading } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
 import { filterCount } from '../ui/filterText';
@@ -42,8 +34,6 @@ import {
   Alert,
   Button,
   Card,
-  Chip as ChipToggle,
-  ChipGroup,
   DataTable,
   EmptyState,
   Menu,
@@ -61,13 +51,11 @@ import { Preview } from '../ObjectPreview';
 import { SelectionCard } from '../SelectionCard';
 import { StatusBadges, Trend } from './SectionParts';
 
-const CHIP_KEYS: Record<
-  Chip,
-  'connectPage.routes.chipCustom' | 'connectPage.routes.chipAccepted'
-> = {
-  custom: 'connectPage.routes.chipCustom',
-  accepted: 'connectPage.routes.chipAccepted',
-};
+const CHIP_KEYS: Record<Chip, 'connectPage.routes.chipCustom' | 'connectPage.routes.chipAccepted'> =
+  {
+    custom: 'connectPage.routes.chipCustom',
+    accepted: 'connectPage.routes.chipAccepted',
+  };
 
 const SORT_KEYS = {
   visits: 'connectPage.routes.sortVisits',
@@ -246,46 +234,42 @@ function Toolbar({
       />
       {view.retired ? null : (
         <>
-          <SegmentedControl
-            label={t('connectPage.routes.statusLabel')}
-            value={view.status}
-            options={STATUSES.map((status) => ({
-              value: status,
-              label: t(
-                status === 'removed'
-                  ? 'connectPage.routes.chipRemoved'
-                  : 'connectPage.routes.statusActive'
-              ),
-            }))}
-            onChange={(status) => onChange({ status, selected: null })}
-          />
-          <ChipGroup label={t('connectPage.routes.show')}>
-            {CHIPS.map((chip) => (
-              <ChipToggle
-                key={chip}
-                selected={view.chips.includes(chip)}
-                onToggle={() =>
+          <Menu
+            label={t('connectPage.routes.show')}
+            trigger={t('connectPage.routes.show')}
+            items={[
+              {
+                id: 'removed',
+                label: t('connectPage.routes.chipRemoved'),
+                checked: view.status === 'removed',
+                onSelect: () =>
+                  onChange({
+                    status: view.status === 'removed' ? 'active' : 'removed',
+                    selected: null,
+                  }),
+              },
+              ...CHIPS.map((chip) => ({
+                id: chip,
+                label: t(CHIP_KEYS[chip]),
+                checked: view.chips.includes(chip),
+                onSelect: () =>
                   onChange({
                     chips: toggled({ ...OPENING_STATE, chips: view.chips }, chip).chips,
                     selected: null,
-                  })
-                }
-              >
-                {t(CHIP_KEYS[chip])}
-              </ChipToggle>
-            ))}
-            <ChipToggle
-              selected={view.recent > 0}
-              onToggle={() =>
-                onChange({
-                  recent: view.recent > 0 ? 0 : recentRecordWindow(),
-                  selected: null,
-                })
-              }
-            >
-              {t('connectPage.insights.recentRecords')}
-            </ChipToggle>
-          </ChipGroup>
+                  }),
+              })),
+              {
+                id: 'recent',
+                label: t('connectPage.insights.recentRecords'),
+                checked: view.recent > 0,
+                onSelect: () =>
+                  onChange({
+                    recent: view.recent > 0 ? 0 : recentRecordWindow(),
+                    selected: null,
+                  }),
+              },
+            ]}
+          />
           <Button
             variant="primary"
             disabledReason={toReview === 0 ? t('connectPage.sections.acceptAllNone') : undefined}

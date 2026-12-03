@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "データ帰属",
+    "developer": "開発者向け",
     "description": "intervals.icu のデータをスマホで分析するトレーニング分析アプリ。アクティビティ、地図、チャート、フィットネス、フォーム。",
     "disclaimer": "Veloqは独立したオープンソースプロジェクトです。intervals.icuとは一切提携、推奨、関連はありません。",
     "disclaimerTitle": "免責事項",
@@ -588,7 +589,8 @@
     "discardChangesTitle": "変更を破棄しますか？",
     "discardChangesMessage": "この画面での変更は保存されていません。",
     "keepEditing": "編集を続ける",
-    "sentencePair": "{{first}}{{second}}"
+    "sentencePair": "{{first}}{{second}}",
+    "done": "完了"
   },
   "demo": {
     "banner": "デモモード",
@@ -2020,8 +2022,6 @@
     "traversalsSummary_other": "{{count}}回通過 · ベスト {{time}}",
     "traversalsCount_one": "{{count}}回通過",
     "traversalsCount_other": "{{count}}回通過",
-    "calendarActivities_one": "{{count}} 件のアクティビティ",
-    "calendarActivities_other": "{{count}} 件のアクティビティ",
     "calendarTitle": "年別",
     "rematchActivities": "アクティビティを再照合",
     "similarNearbyCount_one": "{{count}}件の類似セクションが近く",
@@ -2090,7 +2090,6 @@
     "acceptAllFailedTitle": "セクションを承認できませんでした",
     "changeFailedTitle": "セクションを変更できませんでした",
     "bestLapValue": "ベストラップ {{time}}",
-    "avgValue": "平均 {{value}}",
     "bestValue": "ベスト {{value}}",
     "maxGradeValue": "最大勾配 {{grade}}",
     "attemptOpen": "開く",
@@ -2258,7 +2257,6 @@
     "unitsImperialHint": "距離はマイル、標高はフィート、温度は華氏",
     "unitsMetric": "メートル法",
     "unitsMetricHint": "距離はキロメートル、標高はメートル、温度は摂氏",
-    "version": "バージョン",
     "storageDatabase": "データベース",
     "storageHeatmap": "ヒートマップ",
     "storageVector": "ベクター",
@@ -3538,7 +3536,8 @@
       "excluded": "アクティビティを除外しました",
       "included": "アクティビティを再び含めました",
       "renamed": "名前を変更しました",
-      "reference": "基準を変更しました"
+      "reference": "基準を変更しました",
+      "accepted": "セクションを承認しました"
     },
     "title": "Veloq Connect",
     "language": "言語",
@@ -3583,7 +3582,10 @@
       "skipToContent": "コンテンツへスキップ"
     },
     "yourPhone": "お使いのスマートフォン",
-    "laterScreen": "この画面はまだブラウザーにありません。スマートフォンで開いてください。",
+    "notFound": {
+      "title": "ページが見つかりません",
+      "body": "{{address}} にはページがありません。"
+    },
     "footer": "データはスマートフォンからこのページへ直接送られ、ページを開いている間だけ保持されます。",
     "unlink": "このブラウザーのリンクを解除",
     "unlinkConfirm": {
@@ -3628,7 +3630,10 @@
       "palette": "コマンドパレットを開く",
       "step": "前後のアクティビティ",
       "open": "選択したアクティビティを開く",
-      "pages": "ページに移動"
+      "pages": "ページに移動",
+      "older": "古いアクティビティを開く",
+      "newer": "新しいアクティビティを開く",
+      "undo": "直前の変更を元に戻す"
     },
     "library": {
       "activities": "アクティビティ",
@@ -3801,7 +3806,14 @@
       "createEndHandle": "新しい区間の終了",
       "createSave": "作成",
       "created": "区間を作成しました",
-      "createdNamed": "区間 {{name}} を作成しました"
+      "createdNamed": "区間 {{name}} を作成しました",
+      "hideFromHeatmap": "ヒートマップから非表示",
+      "steps": "前後のアクティビティ",
+      "older": "古い",
+      "newer": "新しい",
+      "noOlder": "古いアクティビティはありません。",
+      "noNewer": "新しいアクティビティはありません。",
+      "createNeedsTrack": "5点以上のGPSトラックが必要です。"
     },
     "chart": {
       "elevation": "標高",
@@ -3896,7 +3908,14 @@
       "previous": "以前",
       "axisZone": "ゾーン",
       "timeInZone": "ゾーン内の時間",
-      "loadUnit": "負荷"
+      "loadUnit": "負荷",
+      "noDataDetail": "フォームには、選択した日数内にフィットネスと疲労の値がある日が必要です。",
+      "noWellnessDetail": "ウェルネスの日は、スマートフォンが同期されると届きます。選択した日数内には1日もありません。",
+      "wellnessNotFetchedDetail": "この範囲は一度も取得されていないため、空のグラフはデータがないことを意味しません。",
+      "curveMissingDetail": "カーブはスマートフォンに保存されたアクティビティから読み取られますが、読み取れるアクティビティがありません。",
+      "noDecouplingDetail": "デカップリングには、パワーと心拍の両方で記録された30分以上のアクティビティが必要です。",
+      "widenRange_one": "{{count}}日分を表示",
+      "widenRange_other": "{{count}}日分を表示"
     },
     "strength": {
       "heading": "筋トレ",
@@ -4028,7 +4047,8 @@
         },
         "disconnectTitle": "Garminを切断しますか？",
         "disconnectBody": "Garminのキーがスマートフォンから削除されます。再接続するには新しいキーを貼り付けます。",
-        "disconnectConfirm": "切断"
+        "disconnectConfirm": "切断",
+        "replaceKey": "キーを置き換える"
       },
       "phoneOnly": {
         "sensors": {
@@ -4084,7 +4104,8 @@
         "source": "ソース"
       },
       "source": {
-        "intervals": "intervals.icu のプロフィール"
+        "intervals": "intervals.icu のプロフィール",
+        "phone": "スマートフォンの設定"
       },
       "syncState": {
         "idle": "待機中",
@@ -4133,13 +4154,66 @@
           "note": "intervals.icu のスポーツ設定にゾーンがないスポーツは、既定の境界を表示します。"
         }
       },
-      "saveLibraryLink": "ライブラリをこのコンピュータに保存"
+      "saveLibraryLink": "ライブラリをこのコンピュータに保存",
+      "scope": {
+        "phone": "スマートフォンの{{setting}}",
+        "computer": "このコンピューターの{{setting}}"
+      },
+      "withDefault": "{{value}}（デフォルト）",
+      "followsLibrary": "ライブラリに従う",
+      "changeIn": "変更",
+      "preferences": {
+        "on": "オン",
+        "off": "オフ",
+        "none": "なし",
+        "followsDefault": "デフォルトのスタイルに従う",
+        "style": {
+          "light": "ライト",
+          "dark": "ダーク",
+          "satellite": "衛星"
+        },
+        "terrain": {
+          "off": "オフ",
+          "smart": "スマート",
+          "always": "常にオン"
+        },
+        "maps": {
+          "defaultStyle": "デフォルトの地図スタイル",
+          "exploreStyle": "探索の地図スタイル",
+          "terrain": "3D地形",
+          "terrainFor": "3D地形：{{mode}}"
+        },
+        "card": {
+          "enabled": "サマリーカード",
+          "hero": "メイン指標",
+          "sparkline": "スパークライン",
+          "supporting": "補助指標"
+        },
+        "metrics": {
+          "hrv": "HRV",
+          "rhr": "安静時心拍数",
+          "weekHours": "今週の時間",
+          "weekCount": "今週のアクティビティ",
+          "ftp": "eFTP",
+          "thresholdPace": "閾値ペース",
+          "css": "CSS",
+          "fitness": "フィットネス",
+          "form": "フォーム",
+          "weight": "体重"
+        },
+        "notifications": {
+          "enabled": "通知",
+          "sectionPr": "セクションの自己ベスト",
+          "fitnessMilestone": "フィットネスのマイルストーン"
+        }
+      }
     },
     "compare": {
       "heading_one": "{{count}}件のアクティビティを比較",
       "heading_other": "{{count}}件のアクティビティを比較",
       "needTwoHint": "比較するには2件を選択してください",
-      "firstN": "最初の{{count}}件を比較",
+      "firstN_one": "最初の{{count}}件を比較",
+      "firstN_other": "最初の{{count}}件を比較",
       "deltaToBest": "ベストからの遅れ",
       "fact": "項目",
       "title": "比較",
@@ -4198,14 +4272,23 @@
       "rowOpen": "開く",
       "rowCopyLink": "リンクをコピー",
       "rowMore": "{{name}} のその他の操作",
-      "saveCsv": "CSVとして保存"
+      "saveCsv": "CSVとして保存",
+      "selectedOfMatching": "{{matched}}件中{{selected}}件を選択",
+      "selectMatching": "一致する{{matched}}件をすべて選択",
+      "allMatchingSelected": "一致する{{matched}}件をすべて選択済み",
+      "actionOnMatching": "{{action}}（{{matched}}）",
+      "matchingFailed": "一致するアクティビティをすべて読み取れませんでした。何もエクスポートされていません。",
+      "more": "その他"
     },
     "selectionExport": {
-      "saved_one": "zip に保存したファイル: {{count}}。",
-      "saved_other": "zip に保存したファイル: {{count}}。",
-      "savedSkipped_one": "zip に保存したファイル: {{count}}。ファイルがないためスキップ: {{names}}。",
-      "savedSkipped_other": "zip に保存したファイル: {{count}}。ファイルがないためスキップ: {{names}}。",
-      "none": "保存するファイルがありません。ファイルがないためスキップ: {{names}}。"
+      "summary": "{{saved}}件を保存、トラックなし{{noFile}}件、読み取れなかったもの{{failed}}件。",
+      "cancelled": "エクスポートをキャンセルしました。何も保存されていません。",
+      "progress": "{{total}}件中{{done}}件をエクスポート中",
+      "cancel": "キャンセル",
+      "details": "詳細",
+      "retry": "再試行",
+      "noFileNames": "トラックなし：{{names}}。",
+      "failedNames": "読み取れませんでした：{{names}}。"
     },
     "routes": {
       "exportGpx": "GPX を書き出す",
@@ -4287,7 +4370,8 @@
       "views": "パフォーマンス表示",
       "axisBin": "各範囲の開始からの所要時間",
       "compareLast": "このルートの直近3回と比較",
-      "actions": "ルートの操作"
+      "actions": "ルートの操作",
+      "setReferenceNeedsAttempt": "先にアクティビティを選んでください。"
     },
     "columns": {
       "date": "日付",
@@ -4341,7 +4425,9 @@
         "efficiency_trend": "効率",
         "section_changed": "変更された区間"
       },
-      "recentRecords": "最近の記録"
+      "recentRecords": "最近の記録",
+      "seeAll": "すべて表示",
+      "closeCard": "{{title}}を閉じる"
     },
     "import": {
       "title": "アクティビティをインポート",
@@ -4543,7 +4629,10 @@
       "actions": "区間の操作",
       "hidden": "区間を非表示にしました",
       "retire": "一覧から外す",
-      "retiredToast": "{{name}}を一覧から外しました"
+      "retiredToast": "{{name}}を一覧から外しました",
+      "acceptAllNone": "レビュー待ちのセクションはありません。",
+      "acceptSelected": "承認",
+      "editBoundsDisabled": "境界は、GPSトラックのある有効なセクションで編集できます。"
     },
     "workouts": {
       "open": "ワークアウトを作成",
@@ -4612,6 +4701,16 @@
       "set": "セット",
       "divider": "セッション表のサイズを変更",
       "weight": "重量 ({{unit}})"
+    },
+    "singleExport": {
+      "preparing": "ファイルを準備中…",
+      "saved": "{{name}}を保存しました。",
+      "noTrack": "エクスポートするものがありません。このアクティビティにはGPSトラックがありません。",
+      "noRows": "エクスポートするものがありません。このアクティビティには記録されたサンプルがありません。",
+      "noFile": "エクスポートするものがありません。スマートフォンからファイルが返されませんでした。",
+      "trimmedAway": "エクスポートするものがありません。自宅付近のトリミングによりトラックがほとんど残りませんでした。もっと残すには、エクスポートのプライバシー設定を変更してください。",
+      "failed": "エクスポートに失敗しました：{{error}}",
+      "tryAgain": "再試行"
     }
   },
   "exerciseLabels": {

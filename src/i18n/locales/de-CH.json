@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "Dateherkunft",
+    "developer": "Entwickler",
     "description": "Trainingsanalyse vo dine intervals.icu-Date uf dim Handy: Aktivitäte, Charte, Diagramm, Fitness und Form. Cheibe lässig!",
     "disclaimer": "Veloq isch es unabhängigs Open-Source-Projekt und hät nüüt mit intervals.icu z tue.",
     "disclaimerTitle": "Hinwiis",
@@ -1927,8 +1928,6 @@
     "traversalsSummary_other": "{{count}} Durchfahrte · bescht {{time}}",
     "traversalsCount_one": "{{count}} Durchfahrt",
     "traversalsCount_other": "{{count}} Durchfahrte",
-    "calendarActivities_one": "{{count}} Aktivität",
-    "calendarActivities_other": "{{count}} Aktivitäten",
     "calendarTitle": "Nach Jahr",
     "rematchActivities": "Aktivitäte neu zuordne",
     "similarNearbyCount_one": "{{count}} ähnlicher Abschnitt i dr Nöchi",
@@ -1996,7 +1995,6 @@
     "acceptAllFailedTitle": "Abschnitt nöd akzeptiert",
     "changeFailedTitle": "Abschnitt nöd gänderet",
     "bestLapValue": "Beste Runde {{time}}",
-    "avgValue": "Ø {{value}}",
     "bestValue": "Bescht {{value}}",
     "maxGradeValue": "Steilste Stelle {{grade}}"
   },
@@ -2127,7 +2125,6 @@
     "unitsImperialHint": "Distanze i Mile, Höchi i Fuess, Temperatur i Fahrenheit",
     "unitsMetric": "Metrisch",
     "unitsMetricHint": "Distanze i Kilometer, Höchi i Meter, Temperatur i Celsius",
-    "version": "Versioon",
     "storageDatabase": "Datebank",
     "storageHeatmap": "Heatmap",
     "storageVector": "Vektor",
@@ -3294,7 +3291,10 @@
       "skipToContent": "Zum Inhalt spränge"
     },
     "yourPhone": "Dis Handy",
-    "laterScreen": "Die Aasicht git es im Browser no nöd. Öffne si uf dim Handy.",
+    "notFound": {
+      "title": "Syte nöd gfunde",
+      "body": "Under {{address}} gits kei Syte."
+    },
     "footer": "Dini Date gönd diräkt vo dim Handy a die Siite und bliibed nume gspeicheret, solang si offe isch.",
     "unlink": "Dä Browser trenne",
     "unlinkConfirm": {
@@ -3869,7 +3869,8 @@
       "heading_one": "Vergleich vo {{count}} Aktivität",
       "heading_other": "Vergleich vo {{count}} Aktivitäte",
       "needTwoHint": "Wähle 2 zum Vergleichen aus",
-      "firstN": "Die ersten {{count}} vergleichen",
+      "firstN_one": "Die ersten {{count}} vergleichen",
+      "firstN_other": "Die ersten {{count}} vergleichen",
       "deltaToBest": "Rückstand uf d Bestziit",
       "fact": "Messwert",
       "title": "Vergliiche",
@@ -3930,13 +3931,7 @@
       "rowMore": "Weitere Aktionen für {{name}}",
       "saveCsv": "Als CSV speichern"
     },
-    "selectionExport": {
-      "saved_one": "In ZIP-Datei gespeicherte Dateien: {{count}}.",
-      "saved_other": "In ZIP-Datei gespeicherte Dateien: {{count}}.",
-      "savedSkipped_one": "In ZIP-Datei gespeicherte Dateien: {{count}}. Ohne Datei übersprungen: {{names}}.",
-      "savedSkipped_other": "In ZIP-Datei gespeicherte Dateien: {{count}}. Ohne Datei übersprungen: {{names}}.",
-      "none": "Keine Dateien zum Speichern. Ohne Datei übersprungen: {{names}}."
-    },
+    "selectionExport": {},
     "routes": {
       "exportGpx": "GPX exportiere",
       "exportFit": "FIT exportiere",
@@ -4199,7 +4194,8 @@
         "efficiency_trend": "Effizienz",
         "section_changed": "Gänderti Abschnitt"
       },
-      "recentRecords": "Neui Rekord"
+      "recentRecords": "Neui Rekord",
+      "seeAll": "Alli aazeige"
     },
     "workouts": {
       "open": "Es Trainig erstelle",

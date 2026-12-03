@@ -89,8 +89,6 @@ interface PerformanceChartPanelProps extends Omit<
   onShownDirectionChange?: ((direction: ChartDirection | null) => void) | undefined;
   /** Called with the metres along the section the delta chart is scrubbed to, null when it ends. */
   onScrubDistanceChange?: ((distanceM: number | null) => void) | undefined;
-  /** What the plot's figures are, drawn under the plot and its legend. */
-  footnote?: React.ReactNode;
 }
 
 export function PerformanceChartPanel({
@@ -107,7 +105,6 @@ export function PerformanceChartPanel({
   excludedCount = 0,
   showExcluded = false,
   onToggleShowExcluded,
-  footnote,
   ...scatterProps
 }: PerformanceChartPanelProps) {
   const {
@@ -369,7 +366,6 @@ export function PerformanceChartPanel({
           />
         ) : null}
       </View>
-      {footnote}
       {attempt ? (
         <View style={styles.card}>
           <SelectedAttemptCard

@@ -59,17 +59,17 @@ describe('section lift badge', () => {
   vaultIt('badges a section the detector flagged as lift ground', async () => {
     const tree = await renderHeader({ ...BASE, isLift: true });
 
-    expect(tree.getByTestId('section-lift-badge')).toBeTruthy();
+    expect(tree.getByTestId('section-lift-state')).toBeTruthy();
   });
 
   vaultIt('shows nothing on a section that is not lift ground', async () => {
     expect(
-      await (await renderHeader({ ...BASE, isLift: false })).queryByTestId('section-lift-badge')
+      await (await renderHeader({ ...BASE, isLift: false })).queryByTestId('section-lift-state')
     ).toBeNull();
   });
 
   vaultIt('shows nothing when the flag never arrived', async () => {
-    expect(await (await renderHeader(BASE)).queryByTestId('section-lift-badge')).toBeNull();
+    expect(await (await renderHeader(BASE)).queryByTestId('section-lift-state')).toBeNull();
   });
 
   vaultIt('leaves the name and its rename affordance alone', async () => {
@@ -77,14 +77,14 @@ describe('section lift badge', () => {
 
     expect(tree.getByText('Top Station')).toBeTruthy();
     expect(tree.getByTestId('section-rename-button')).toBeTruthy();
-    expect(tree.getByTestId('section-lift-badge')).toBeTruthy();
+    expect(tree.getByTestId('section-lift-state')).toBeTruthy();
   });
 
   it('takes the flag off when the badge is pressed', async () => {
     const onUnflagLift = jest.fn();
     const tree = await renderHeader({ ...BASE, isLift: true }, onUnflagLift);
 
-    await fireEvent.press(tree.getByTestId('section-lift-badge'));
+    await fireEvent.press(tree.getByTestId('section-lift-state'));
 
     expect(onUnflagLift).toHaveBeenCalledTimes(1);
   });
@@ -92,7 +92,7 @@ describe('section lift badge', () => {
   vaultIt('still draws the badge when nothing can take the flag off', async () => {
     const tree = await renderHeader({ ...BASE, isLift: true });
 
-    expect(tree.getByTestId('section-lift-badge')).toBeTruthy();
+    expect(tree.getByTestId('section-lift-state')).toBeTruthy();
     expect(tree.queryByTestId('section-lift-unflag', { includeHiddenElements: true })).toBeNull();
   });
 

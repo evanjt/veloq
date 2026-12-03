@@ -18,6 +18,8 @@ export type MenuItem = {
   disabled?: boolean;
   /** Why the item cannot be chosen, shown as its title. */
   hint?: string;
+  /** Makes the item a check: on or off, announced as such and marked with a tick when on. */
+  checked?: boolean;
 };
 
 function Items(props: { items: readonly MenuItem[] }) {
@@ -29,6 +31,17 @@ function Items(props: { items: readonly MenuItem[] }) {
         ? {}
         : { component: 'a' as const, href: item.href })}
       {...(item.hint === undefined ? {} : { title: item.hint })}
+      {...(item.checked === undefined
+        ? {}
+        : {
+            role: 'menuitemcheckbox',
+            'aria-checked': item.checked,
+            leftSection: (
+              <span data-kit="menu-check" aria-hidden="true">
+                {item.checked ? '✓' : ''}
+              </span>
+            ),
+          })}
       onClick={() => item.onSelect()}
     >
       {item.label}

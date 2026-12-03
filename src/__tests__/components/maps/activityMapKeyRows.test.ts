@@ -156,4 +156,16 @@ describe('activity map key', () => {
     });
     expect(rows.map((row) => row.id)).toEqual(['selected-section', 'activity']);
   });
+
+  it('names the overlay as an interval, not the matched route, while a row holds an interval', () => {
+    const rows = activityKeyRows({
+      palette: mapPalette('light'),
+      overlayHasData: true,
+      overlayKind: 'interval',
+      gradientActive: false,
+      hasSectionOverlays: false,
+      hasRecord: false,
+    });
+    expect(rows.map((row) => row.id)).toEqual(['interval']);
+  });
 });

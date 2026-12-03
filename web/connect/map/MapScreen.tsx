@@ -330,7 +330,17 @@ function useMapRead<T>(
   return (read.data as T | undefined) ?? null;
 }
 
-type Row = { id: string; text: string };
+type Row = {
+  id: string;
+  text: string;
+  /** What the engine wrote on the line: metres, attempts, and the newest attempt in epoch seconds. */
+  distance: number | null;
+  attempts: number | null;
+  lastDate: number | null;
+};
+
+const numberOf = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
 
 const ACTIVITY_COLUMNS = ["date", "name", "sport", "distance"] as const;
 type ActivityColumn = (typeof ACTIVITY_COLUMNS)[number];
@@ -789,6 +799,23 @@ export function MapScreen({
       clip: true,
       cell: (row) => row.text,
     },
+    {
+      key: "distance",
+      header: t("connectPage.columns.distance"),
+      numeric: true,
+      cell: (row) => (row.distance === null ? "" : km(row.distance)),
+    },
+    {
+      key: "attempts",
+      header: t("connectPage.routes.traversals"),
+      numeric: true,
+      cell: (row) => (row.attempts === null ? "" : String(row.attempts)),
+    },
+    {
+      key: "last",
+      header: t("connectPage.workouts.colLastDone"),
+      cell: (row) => (row.lastDate === null ? "" : isoDay(row.lastDate)),
+    },
   ];
   const order = parseOrder(state.sort, ACTIVITY_COLUMNS, ACTIVITY_ORDER);
   const activityRows = orderRows(
@@ -845,7 +872,13 @@ export function MapScreen({
     lines: readonly LineFeature[],
     kind: "route" | "section",
   ): Row[] =>
-    lines.map((line) => ({ id: line.id, text: lineName(line, kind) }));
+    lines.map((line) => ({
+      id: line.id,
+      text: lineName(line, kind),
+      distance: numberOf(line.properties.distanceMeters),
+      attempts: numberOf(line.properties.visitCount),
+      lastDate: numberOf(line.properties.lastDate),
+    }));
   const litProps = (id: string) => ({
     "data-lit": id === hovered || undefined,
   });

@@ -141,5 +141,16 @@
   },
   "importCollection": {
     "cancelledTitle": "Import canceled. What was stored stays."
+  },
+  "connectPage": {
+    "activity": {
+      "steps": "Neighboring activities"
+    },
+    "table": {
+      "colour": "Color"
+    },
+    "selectionExport": {
+      "cancelled": "Export canceled. Nothing was saved."
+    }
   }
 }

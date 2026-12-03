@@ -102,14 +102,16 @@ describe('insights page', () => {
     expect(container.querySelector('a[href="#/insights?type=strength"]')).toBeNull();
   });
 
-  it('links only to the recent records list, which the sidebar does not repeat', () => {
+  it('gives a records card a See all link to the recent records list, and no other card one', () => {
+    mockInsights = [card('r', 'section_pr', 'Records card'), card('t', 'route', 'Route card')];
     const { container } = page();
 
-    const hrefs = [...container.querySelectorAll('#insights-links a')].map((link) =>
-      link.getAttribute('href')
-    );
-    expect(hrefs).toEqual(['#/sections?recent=14']);
-    expect(container.querySelector('#insights-links a')?.getAttribute('data-kit')).toBe('button');
+    const links = [...container.querySelectorAll('#insight-cards a')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/sections?recent=14']);
+    expect(links[0]?.textContent).toBe('connectPage.insights.seeAll');
+    expect(links[0]?.closest('li')?.getAttribute('data-category')).toBe('section_pr');
+    expect(links[0]?.getAttribute('data-kit')).toBe('button');
+    expect(container.querySelector('#insights-links')).toBeNull();
   });
 });
 

@@ -69,7 +69,6 @@ const summary: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 4,
-      activityCount: 4,
       forward: best('lantern-out', 600),
       reverse: best('lantern-back', 610),
       months: [],

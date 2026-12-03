@@ -35,21 +35,17 @@ const summary: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 3,
-      activityCount: 3,
       forward: best('meadow-loop', 640),
       months: [
-        { month: 4, traversalCount: 1, activityCount: 1, forward: best('orchard-lap', 660) },
-        { month: 6, traversalCount: 2, activityCount: 2, forward: best('meadow-loop', 640) },
+        { month: 4, traversalCount: 1, forward: best('orchard-lap', 660) },
+        { month: 6, traversalCount: 2, forward: best('meadow-loop', 640) },
       ],
     },
     {
       year: 2025,
       traversalCount: 1,
-      activityCount: 1,
       forward: best('harbour-dash', 600),
-      months: [
-        { month: 9, traversalCount: 1, activityCount: 1, forward: best('harbour-dash', 600) },
-      ],
+      months: [{ month: 9, traversalCount: 1, forward: best('harbour-dash', 600) }],
     },
   ],
   forwardPr: best('harbour-dash', 600),

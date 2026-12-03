@@ -48,26 +48,43 @@ export function mapControlColumnBottom(insetTop: number): number {
 /**
  * Tallest the filter sheet may grow on a screen `screenHeight` tall: the space between the foot
  * of the control column and the keyboard, past which its filters scroll. The keyboard lifts the
- * sheet by its height, so the cap drops by the same amount and the search field stays above it.
- * Nothing is bounded before the screen is measured.
+ * sheet by its height, so the cap drops by the same amount. While the keyboard is up the sheet
+ * reaches up to the top controls instead, over the column, because between the column and the
+ * keyboard of a short screen there is no room for the search field. Nothing is bounded before
+ * the screen is measured.
  */
 export function filterSheetMaxHeight(
   screenHeight: number,
   insetTop: number,
-  keyboardHeight: number
+  keyboardLift: number
 ): number | undefined {
   if (screenHeight <= 0) return undefined;
-  return Math.max(0, screenHeight - mapControlColumnBottom(insetTop) - Math.max(0, keyboardHeight));
+  const lift = Math.max(0, keyboardLift);
+  const top = lift > 0 ? mapTopControlsBottom(insetTop) : mapControlColumnBottom(insetTop);
+  return Math.max(0, screenHeight - top - lift);
 }
 
 /**
- * How far the keyboard lifts the sheet and lowers its cap. Android resizes the window for the
- * keyboard, so the screen the sheet is measured in is already shorter and the keyboard counts
- * once there. iOS keeps the window's size, so the sheet lifts by the keyboard itself.
+ * How far the keyboard lifts the sheet: from the screen's foot to the keyboard's top. The app
+ * draws edge to edge, so neither platform resizes the window for the keyboard. Android reports
+ * the keyboard less the navigation bar under it, so that inset is added back there. iOS counts
+ * the home indicator in the keyboard already.
  */
-export function filterSheetKeyboardLift(platform: string, keyboardHeight: number): number {
-  if (platform === 'android') return 0;
-  return Math.max(0, keyboardHeight);
+export function filterSheetKeyboardLift(
+  platform: string,
+  keyboardHeight: number,
+  insetBottom: number
+): number {
+  if (keyboardHeight <= 0) return 0;
+  return platform === 'android' ? keyboardHeight + Math.max(0, insetBottom) : keyboardHeight;
+}
+
+/**
+ * Padding under the sheet's rows. It clears the tab bar and the home indicator, which the
+ * keyboard covers while it is up, so then the rows keep only their own margin.
+ */
+export function filterSheetPadding(bottomClearance: number, keyboardLift: number): number {
+  return keyboardLift > 0 ? spacing.md : bottomClearance + spacing.md;
 }
 
 /**

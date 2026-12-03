@@ -11,7 +11,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CommandPalette } from '../../../web/connect/shell/CommandPalette';
 import { KeysPane } from '../../../web/connect/shell/KeysPane';
-import { chordStep, chordTarget, isPaletteKey, rank } from '../../../web/connect/palette';
+import { chordStep, chordTarget, isPaletteKey, pageHref, rank } from '../../../web/connect/palette';
+import type { NavKey } from '../../../web/connect/pages';
 import { listPageActions, registerPageActions } from '../../../web/connect/paletteActions';
 import { listShortcuts, registerShortcut } from '../../../web/connect/shortcuts';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -303,5 +304,15 @@ describe('accents', () => {
       { label: 'Zürich loop' },
     ]);
     expect(rank([{ label: 'Zurich loop' }], 'zürich')).toEqual([{ label: 'Zurich loop' }]);
+  });
+});
+
+describe('pageHref', () => {
+  it('gives the address of a sidebar page', () => {
+    expect(pageHref('fitness')).toBe('#/fitness');
+  });
+
+  it('gives the activities address for a key no sidebar entry holds', () => {
+    expect(pageHref('nowhere' as NavKey)).toBe('#/activities');
   });
 });

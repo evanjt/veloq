@@ -6,7 +6,7 @@
  */
 
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { ExcludedAttemptsLink } from './ExcludedAttemptsLink';
 import { PerformanceChartPanel } from './PerformanceChartPanel';
@@ -18,7 +18,7 @@ import type {
 } from '@/features/routes/lib/performanceTypes';
 import { SECTION_TIME_RANGES, type SectionTimeRange } from '@/features/routes/constants';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 import type {
   FfiAttemptHistograms,
   FfiRecordProgressions,
@@ -30,6 +30,7 @@ import type { SectionDeltaLine } from '@/features/routes/lib/deltaLayout';
 import type { ChartDirection } from '@/features/routes/lib/scatterData';
 import type { RoutePoint, PerformanceDataPoint } from '@/types';
 import { toActivityType } from '@/types';
+import { InfoButton } from '@/features/settings';
 import { EmptyState, ErrorState, SelectButton, Shimmer } from '@/shared/ui';
 import { attemptBasis, readsPace } from '@/features/routes/lib/attemptBasis';
 import { FLOW_EXPAND, completeFlowAfterFrame, markFlow } from '@/shared/debug/flowTiming';
@@ -163,11 +164,6 @@ export function SectionPerformanceSection({
   const methodLine = chartData.some((d) => d.estimated === true)
     ? t('sections.methodEstimated', { method: orientedMethod })
     : orientedMethod;
-  const methodText = (
-    <Text testID={`${subject}-time-method`} style={[styles.method, isDark && styles.methodDark]}>
-      {methodLine}
-    </Text>
-  );
 
   useEffect(() => {
     completeFlowAfterFrame(FLOW_EXPAND);
@@ -198,6 +194,11 @@ export function SectionPerformanceSection({
             markFlow(FLOW_EXPAND);
             onTimeRangeChange(id);
           }}
+        />
+        <InfoButton
+          testID={`${subject}-time-method`}
+          title={t('sections.performanceOverTime')}
+          message={methodLine}
         />
       </View>
       {streams?.status === 'partial' ? (
@@ -237,7 +238,6 @@ export function SectionPerformanceSection({
           excludedCount={excludedCount}
           onToggleShowExcluded={onToggleShowExcluded}
           highlightedActivityId={highlightedActivityId}
-          footnote={methodText}
         />
       ) : streams?.status === 'loading' ? (
         <View testID="section-performance-pending" style={styles.emptyState}>
@@ -263,7 +263,6 @@ export function SectionPerformanceSection({
           <EmptyState variant="inline" title={t('sections.noActivitiesFound')} />
         </View>
       )}
-      {hasEfforts ? null : methodText}
     </View>
   );
 }
@@ -284,15 +283,6 @@ const styles = StyleSheet.create({
   },
   timeRange: {
     flexShrink: 0,
-  },
-  method: {
-    ...typography.caption,
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.xs,
-    color: colors.textSecondary,
-  },
-  methodDark: {
-    color: darkColors.textSecondary,
   },
   emptyState: {
     height: 120,

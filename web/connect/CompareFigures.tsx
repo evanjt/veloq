@@ -199,7 +199,7 @@ export function CompareFigures(props: {
           }
         />
         {reads.loading ? (
-          <Skeleton lines={4} label={t('connectPage.read.loading')} />
+          <Skeleton shape="chart" lines={4} label={t('connectPage.read.loading')} />
         ) : grid.lines.length ? (
           <div id="compare-chart" data-axis={axis} data-series={key ?? undefined}>
             <Chart
@@ -236,7 +236,7 @@ export function CompareFigures(props: {
             heading={false}
           />
         ) : (
-          <Skeleton lines={4} label={t('connectPage.read.loading')} />
+          <Skeleton shape="rows" lines={4} label={t('connectPage.read.loading')} />
         )}
       </Card>
     </>

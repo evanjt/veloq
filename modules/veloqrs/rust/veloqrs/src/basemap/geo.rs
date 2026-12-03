@@ -213,12 +213,20 @@ pub(crate) fn route_lines_collection(conn: &Connection) -> rusqlite::Result<Stri
         return Ok(EMPTY_COLLECTION.to_string());
     };
     let last_dates = crate::persistence::routes::pooled::route_last_dates(conn);
+    let ids: Vec<&str> = lines.iter().map(|line| line.route_id.as_str()).collect();
+    let sizes = crate::persistence::routes::pooled::activity_counts_and_distances(conn, &ids);
     Ok(route_lines_features(lines.iter().filter_map(|line| {
-        codec::decode_polyline(&line.polyline).map(|points| RouteLinePoints {
-            route_id: &line.route_id,
-            number: line.number,
-            last_date: last_dates.get(&line.route_id).copied(),
-            points,
+        codec::decode_polyline(&line.polyline).map(|points| {
+            let (visit_count, distance_meters) =
+                sizes.get(&line.route_id).copied().unwrap_or((0, 0.0));
+            RouteLinePoints {
+                route_id: &line.route_id,
+                number: line.number,
+                last_date: last_dates.get(&line.route_id).copied(),
+                distance_meters,
+                visit_count,
+                points,
+            }
         })
     })))
 }
@@ -633,13 +641,18 @@ struct RouteLinePoints<'a> {
     number: Option<u32>,
     /// Start of the newest attempt, epoch seconds.
     last_date: Option<f64>,
+    /// The representative's distance in metres, the figure the route list shows.
+    distance_meters: f64,
+    /// The activities in the route.
+    visit_count: u32,
     points: Vec<GpsPoint>,
 }
 
 /// One `LineString` feature per route with a line to draw, in layer order.
 ///
 /// Each carries the route's `id`, its `number` or null, `lastDate`, the start
-/// of its newest attempt in epoch seconds or null, and `palette`, the
+/// of its newest attempt in epoch seconds or null, `distanceMeters`,
+/// `visitCount`, and `palette`, the
 /// route's colour key, which the page reduces modulo its route palette. A
 /// route left with fewer than two finite points is left out.
 fn route_lines_features<'a>(lines: impl IntoIterator<Item = RouteLinePoints<'a>>) -> String {
@@ -659,9 +672,15 @@ fn route_lines_features<'a>(lines: impl IntoIterator<Item = RouteLinePoints<'a>>
             .map_or_else(|| "null".to_string(), |n| n.to_string());
         let palette = route_palette_key(line.route_id);
         let last_date = last_date_json(line.last_date);
+        let distance = if line.distance_meters.is_finite() {
+            line.distance_meters
+        } else {
+            0.0
+        };
+        let visit_count = line.visit_count;
         let _ = write!(
             out,
-            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"number":{number},"lastDate":{last_date},"palette":{palette}}},"geometry":{{"type":"LineString","coordinates":["#
+            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"number":{number},"lastDate":{last_date},"distanceMeters":{distance:?},"visitCount":{visit_count},"palette":{palette}}},"geometry":{{"type":"LineString","coordinates":["#
         );
         push_positions(&mut out, &line.points);
         out.push_str("]}}");
@@ -941,6 +960,8 @@ mod tests {
             route_id,
             number,
             last_date: number.map(|n| 1_700_000_000.0 + f64::from(n)),
+            distance_meters: number.map_or(f64::NAN, |n| f64::from(n) * 1000.0),
+            visit_count: number.unwrap_or(0) * 2,
             points: points
                 .iter()
                 .map(|&(lat, lng)| GpsPoint::new(lat, lng))
@@ -967,11 +988,11 @@ mod tests {
         assert_eq!(features.len(), 2, "{text}");
         assert_eq!(
             features[0]["properties"],
-            serde_json::json!({"id": "r_1", "number": 3, "lastDate": 1_700_000_003_i64, "palette": 112548})
+            serde_json::json!({"id": "r_1", "number": 3, "lastDate": 1_700_000_003_i64, "distanceMeters": 3000.0, "visitCount": 6, "palette": 112548})
         );
         assert_eq!(
             features[1]["properties"],
-            serde_json::json!({"id": "r_3", "number": null, "lastDate": null, "palette": 112550})
+            serde_json::json!({"id": "r_3", "number": null, "lastDate": null, "distanceMeters": 0.0, "visitCount": 0, "palette": 112550})
         );
         assert_eq!(features[0]["id"], "r_1");
         assert_eq!(

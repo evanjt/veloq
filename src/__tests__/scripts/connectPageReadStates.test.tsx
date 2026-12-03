@@ -151,6 +151,95 @@ describe('a read through Reading', () => {
   });
 });
 
+describe('a read through Reading, by shape', () => {
+  const loading = {
+    data: undefined,
+    error: null,
+    loading: true,
+    refreshing: false,
+    retry: () => undefined,
+  };
+  const withShape = (root: ReactTestRenderer, shape: string) =>
+    root.root.findAll(
+      (node) => typeof node.type === 'string' && node.props['data-skeleton-part'] === shape
+    );
+
+  it('draws rows with cells when the shape is rows', async () => {
+    const root = await mount(
+      <Reading subject="connectPage.read.subject.fitness" read={loading} shape="rows">
+        {() => null}
+      </Reading>
+    );
+    const rows = withShape(root, 'row');
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) expect(row.children.length).toBeGreaterThan(1);
+  });
+
+  it('draws one chart-sized block when the shape is chart', async () => {
+    const root = await mount(
+      <Reading subject="connectPage.read.subject.fitness" read={loading} shape="chart">
+        {() => null}
+      </Reading>
+    );
+    expect(withShape(root, 'chart')).toHaveLength(1);
+    expect(withShape(root, 'row')).toHaveLength(0);
+  });
+
+  it('draws a grid of cards when the shape is cards', async () => {
+    const root = await mount(
+      <Reading subject="connectPage.read.subject.fitness" read={loading} shape="cards">
+        {() => null}
+      </Reading>
+    );
+    expect(withShape(root, 'card').length).toBeGreaterThan(1);
+  });
+
+  it('keeps bare lines when no shape is given', async () => {
+    const root = await mount(
+      <Reading subject="connectPage.read.subject.fitness" read={loading}>
+        {() => null}
+      </Reading>
+    );
+    expect(withShape(root, 'row')).toHaveLength(0);
+    expect(withShape(root, 'chart')).toHaveLength(0);
+    expect(withShape(root, 'card')).toHaveLength(0);
+  });
+});
+
+describe('a read held on screen and read again', () => {
+  const held = (refreshing: boolean) => ({
+    data: 1,
+    error: null,
+    loading: false,
+    refreshing,
+    retry: () => undefined,
+  });
+  const wrapper = (root: ReactTestRenderer) =>
+    root.root.findAll((node) => typeof node.type === 'string' && classes(node).includes('reading'));
+  const progress = (root: ReactTestRenderer) => root.root.findAllByType('progress');
+
+  it('marks the wrapper busy and shows a progress cue while refreshing', async () => {
+    const root = await mount(
+      <Reading subject="connectPage.read.subject.fitness" read={held(true)}>
+        {() => <span id="answer">here</span>}
+      </Reading>
+    );
+    expect(wrapper(root)[0]!.props['aria-busy']).toBe('true');
+    expect(progress(root)).toHaveLength(1);
+    expect(root.root.findAll((node) => node.props.id === 'answer')).toHaveLength(1);
+  });
+
+  it('is neither busy nor showing a cue when not refreshing', async () => {
+    const root = await mount(
+      <Reading subject="connectPage.read.subject.fitness" read={held(false)}>
+        {() => <span id="answer">here</span>}
+      </Reading>
+    );
+    expect(wrapper(root)[0]!.props['aria-busy']).toBeUndefined();
+    expect(progress(root)).toHaveLength(0);
+  });
+});
+
 describe('a chart with nothing to draw', () => {
   it.each([
     [

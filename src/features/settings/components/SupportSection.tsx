@@ -1,10 +1,9 @@
-import React, { useCallback, useRef } from 'react';
-import { View, StyleSheet, type ViewInstance } from 'react-native';
+import React from 'react';
+import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
 import { useSource } from '@/shared/app/source/useSource';
 import { useTranslation } from 'react-i18next';
-import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { openExternal } from '@/shared/app/openExternal';
 import { useDonation } from '@/shared/app/useDonation';
 import { TipButtons } from '@/shared/ui/TipButtons';
@@ -13,11 +12,10 @@ import {
   GITHUB_ISSUES_URL,
   openForum,
   openStorePage,
-  offerCrashLog,
   outsideTipUrl,
 } from '@/shared/app/supportLinks';
 import { colors, darkColors, iconSize, layout, spacing, typography, themePalette } from '@/theme';
-import { Button, Card, ExternalLinkRow, ListSectionHeader, PressTarget } from '@/shared/ui';
+import { Button, Card, ExternalLinkRow, ListSectionHeader } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 export function SupportSection() {
@@ -30,9 +28,6 @@ export function SupportSection() {
   const sponsorUrl = outsideTipUrl();
   // The thank-you stays in the row a store tip just opened.
   const offersTip = isAvailable || purchaseSuccess || sponsorUrl !== null;
-
-  const crashLogAnchor = useRef<ViewInstance>(null);
-  const handleShareCrashLog = useCallback(() => offerCrashLog(t, crashLogAnchor), [t]);
 
   const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -77,9 +72,12 @@ export function SupportSection() {
             />
           </View>
 
-          <View style={styles.dividerGap}>
-            <RowDivider inset="none" />
-          </View>
+          {/* A divider only ever separates two rows, never trails the card. */}
+          {offersTip || links ? (
+            <View style={styles.dividerGap}>
+              <RowDivider inset="none" />
+            </View>
+          ) : null}
 
           {offersTip ? (
             <>
@@ -112,9 +110,11 @@ export function SupportSection() {
                   />
                 ))}
 
-              <View style={styles.dividerGap}>
-                <RowDivider inset="none" />
-              </View>
+              {links ? (
+                <View style={styles.dividerGap}>
+                  <RowDivider inset="none" />
+                </View>
+              ) : null}
             </>
           ) : null}
 
@@ -133,25 +133,6 @@ export function SupportSection() {
               </ExternalLinkRow>
             </View>
           ) : null}
-
-          {links ? (
-            <View style={styles.dividerGap}>
-              <RowDivider inset="none" />
-            </View>
-          ) : null}
-
-          <PressTarget
-            ref={crashLogAnchor}
-            accessibilityRole="button"
-            accessibilityLabel={t('support.shareCrashLog')}
-            testID="support-crash-log"
-            onPress={handleShareCrashLog}
-            style={styles.row}
-          >
-            <Icon name="bug-outline" size={iconSize.md} color={mutedColor} />
-            <Text style={[styles.rowText, { color: textColor }]}>{t('support.shareCrashLog')}</Text>
-            <ChromeIcon name="share" size={iconSize.md} color={mutedColor} />
-          </PressTarget>
         </Card>
       </View>
     </>

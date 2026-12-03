@@ -234,7 +234,7 @@ function Library(props: {
             onRetry={props.first.retry}
           />
         ) : (
-          <Skeleton lines={5} label={t("connectPage.read.loading")} />
+          <Skeleton shape="rows" lines={5} label={t("connectPage.read.loading")} />
         )}
       </div>
       <aside id="detail-pane" aria-label={t("connectPage.library.detailLabel")}>

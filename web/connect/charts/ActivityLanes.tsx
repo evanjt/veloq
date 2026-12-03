@@ -216,7 +216,7 @@ export function ActivityLanes(props: {
             onRetry={props.series.retry}
           />
         ) : props.series?.loading ? (
-          <Skeleton label={t('connectPage.read.loading')} />
+          <Skeleton shape="chart" label={t('connectPage.read.loading')} />
         ) : (
           <EmptyState title={t('connectPage.activity.noSeries')} />
         )}

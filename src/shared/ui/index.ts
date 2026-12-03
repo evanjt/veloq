@@ -123,8 +123,8 @@ export {
   screenListInsets,
   readableColumn,
   formKeyboardProps,
-  KeyboardClearance,
 } from './ScreenScrollView';
+export { KeyboardClearance } from './KeyboardClearance';
 export { SheetScrollView, sheetScrollProps } from './SheetScrollView';
 export { flattenStyle } from './flattenStyle';
 export { TipButtons } from './TipButtons';

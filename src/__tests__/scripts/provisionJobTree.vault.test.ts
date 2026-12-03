@@ -197,8 +197,8 @@ const npmLog = () => join(box, 'npm.log');
 const count = (file: string) =>
   existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0;
 
-function provision(tree: string) {
-  const result = spawnSync('bash', [SCRIPT], {
+function provision(tree: string, ...args: string[]) {
+  const result = spawnSync('bash', [SCRIPT, ...args], {
     cwd: tree,
     encoding: 'utf8',
     env: {
@@ -287,6 +287,47 @@ it('does nothing in the main checkout', () => {
   expect(status).toBe(0);
   expect(count(builds())).toBe(0);
   expect(count(npmLog())).toBe(0);
+});
+
+it('links a package a scope gained in the main checkout after the tree was provisioned', () => {
+  const { main, first } = fixture();
+  write(main, 'node_modules/@mantine/dates/index.js', 'module.exports = 1;\n');
+  expect(provision(first).status).toBe(0);
+  write(main, 'node_modules/@mantine/core/index.js', 'module.exports = 2;\n');
+
+  expect(provision(first).status).toBe(0);
+
+  expect(readlinkSync(join(first, 'node_modules/@mantine/core'))).toBe(
+    join(main, 'node_modules/@mantine/core')
+  );
+});
+
+it('reports the entries the install gained until a provisioning links them', () => {
+  const { main, first } = fixture();
+  write(main, 'node_modules/@mantine/dates/index.js', 'module.exports = 1;\n');
+  expect(provision(first).status).toBe(0);
+  write(main, 'node_modules/@mantine/core/index.js', 'module.exports = 2;\n');
+  write(main, 'node_modules/probe-pkg/index.js', 'module.exports = 3;\n');
+
+  const stale = provision(first, '--stale');
+
+  expect(stale.status).toBe(1);
+  expect(stale.output).toContain('@mantine/core');
+  expect(stale.output).toContain('probe-pkg');
+  expect(count(npmLog())).toBe(0);
+
+  expect(provision(first).status).toBe(0);
+  expect(provision(first, '--stale').status).toBe(0);
+});
+
+it('reports nothing stale in a tree with its own install, or in the main checkout', () => {
+  const { main, first } = fixture();
+  write(main, 'node_modules/probe-pkg/index.js', 'module.exports = 3;\n');
+  write(first, 'package-lock.json', '{ "lockfileVersion": 3, "packages": { "x": {} } }\n');
+  expect(provision(first).status).toBe(0);
+
+  expect(provision(first, '--stale').status).toBe(0);
+  expect(provision(main, '--stale').status).toBe(0);
 });
 
 describe('the main checkout’s install against its lockfile', () => {

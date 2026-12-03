@@ -11,7 +11,7 @@ import { Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import MapScreen from '@/app/(tabs)/map';
-import { mapControlColumnBottom } from '@/features/maps/lib/filterSheet';
+import { mapControlColumnBottom, mapTopControlsBottom } from '@/features/maps/lib/filterSheet';
 import { advanceAnimationByTime, getAnimatedStyle } from '../__shared__/reanimatedJest';
 
 const SCREEN_HEIGHT = 844;
@@ -181,14 +181,14 @@ describe('the Map tab filter sheet, raised', () => {
     expect(sheetStyle(view).bottom).toBe(KEYBOARD_HEIGHT);
   });
 
-  it('caps the raised sheet above the keyboard and the control column together', async () => {
+  it('caps the raised sheet between the top controls and the keyboard while it is up', async () => {
     const view = await mountTab();
     await raiseSheet(view);
     showKeyboard(KEYBOARD_HEIGHT);
     await act(async () => advanceAnimationByTime(400));
 
     expect(sheetHeight(view)).toBe(
-      SCREEN_HEIGHT - mapControlColumnBottom(INSET_TOP) - KEYBOARD_HEIGHT
+      SCREEN_HEIGHT - mapTopControlsBottom(INSET_TOP) - KEYBOARD_HEIGHT
     );
   });
 

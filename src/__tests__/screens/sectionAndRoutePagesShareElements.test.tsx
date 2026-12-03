@@ -18,6 +18,10 @@ import { EfficiencyDirection, FfiOffScale } from 'veloqrs';
 import type { FfiCalendarSummary, FfiSectionChartPoint, FfiSectionPerformanceData } from 'veloqrs';
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
+import { countRenderedText } from '../__shared__/renderedText';
+import { t as translate } from 'i18next';
+import { initialiseI18n } from '@/i18n';
+import { formatDuration } from '@/shared/format/format';
 import {
   RouteCalendarCard,
   SectionCalendarCard,
@@ -58,7 +62,16 @@ jest.mock('veloqrs', () =>
 );
 let mockLineless = false;
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
-jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
+// Keys by default; the suite that counts stated numbers turns on the real English text.
+let mockRealText = false;
+jest.mock('react-i18next', () => {
+  const actual = jest.requireActual('react-i18next');
+  const keys = { t: (key: string) => key };
+  return {
+    ...actual,
+    useTranslation: (...args: unknown[]) => (mockRealText ? actual.useTranslation(...args) : keys),
+  };
+});
 
 let mockPageId = '';
 jest.mock('expo-router', () => ({
@@ -209,6 +222,20 @@ const demoRead: FfiSectionPerformanceData = {
     bestForwardIsPr: false,
     bestReverseIsPr: false,
     forwardStats,
+    bestForwardRecord: {
+      activityId: best.id,
+      activityName: best.name,
+      activityDate: best.date,
+      laps: [],
+      lapCount: 1,
+      bestTime: best.time,
+      bestPace: best.distance / best.time,
+      bestEstimated: false,
+      avgTime: best.time,
+      avgPace: best.distance / best.time,
+      direction: 'same',
+      sectionDistance: best.distance,
+    },
   },
   chartData: {
     points: chartPoints,
@@ -468,8 +495,7 @@ interface SectionOnlyElement {
 /** Elements that describe a section and not a whole route. */
 const SECTION_ONLY: SectionOnlyElement[] = [
   { element: 'accept', section: 'section-accept-button' },
-  { element: 'grades', section: 'section-detail-grades' },
-  { element: 'lift badge', section: 'section-lift-badge' },
+  { element: 'lift badge', section: 'section-lift-state' },
   { element: 'disabled banner', section: 'section-disabled-banner' },
   { element: 'merge banner', section: 'section-merge-banner' },
   { element: 'laps link', section: 'section-open-laps' },
@@ -637,6 +663,36 @@ describe('the section page and the route page over one demo route', () => {
   );
 });
 
+/**
+ * Scenario: a card over the demo route, its best and its count known.
+ *
+ * Expected behaviour: the Peek states the count and the best once, and nothing else on the card
+ * says either again: not the stats row under the chart, the direction switch or the sport menu.
+ * The selected attempt is one attempt's own figure, not the range's, so it is not counted.
+ */
+describe('a card states each number once', () => {
+  beforeAll(async () => {
+    await initialiseI18n('en-AU');
+    mockRealText = true;
+  });
+  afterAll(() => {
+    mockRealText = false;
+  });
+
+  it.each([
+    ['section', 'sections.traversalsCount'],
+    ['route', 'maps.activitiesCount'],
+  ] as const)('on the %s page', async (page, countKey) => {
+    const view = await openPage(page);
+    const tree = view.toJSON();
+    // The attempt on show states its own time, which may be the best's.
+    const skip = ['selected-attempt-card'];
+
+    expect(countRenderedText(tree, formatDuration(best.time), skip)).toBe(1);
+    expect(countRenderedText(tree, translate(countKey, { count: attempts.length }), skip)).toBe(1);
+  });
+});
+
 let headerOptions: { headerRight?: () => React.ReactElement | null } = {};
 const SectionWithHeader = sectionCardInHost((next) => {
   headerOptions = next;
@@ -764,11 +820,11 @@ describe("a section sheet's rows above the chart", () => {
     const order = page.UNSAFE_root.findAll(
       (node) =>
         typeof node.type === 'string' &&
-        ['section-scatter-chart', 'stats-row-count-forward'].includes(node.props.testID)
+        ['section-scatter-chart', 'stats-row-forward'].includes(node.props.testID)
     ).map((node) => node.props.testID as string);
 
     expect(order[0]).toBe('section-scatter-chart');
-    expect(order).toContain('stats-row-count-forward');
+    expect(order).toContain('stats-row-forward');
   });
 });
 

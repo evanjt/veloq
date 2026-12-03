@@ -218,7 +218,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
         />
       ) : null}
       {!answer && !failed && liveRead.loading ? (
-        <Skeleton lines={6} label={t('connectPage.read.loading')} />
+        <Skeleton shape="chart" lines={6} label={t('connectPage.read.loading')} />
       ) : null}
       {answer && !live ? (
         <EmptyState

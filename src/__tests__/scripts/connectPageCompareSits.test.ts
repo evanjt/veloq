@@ -8,7 +8,7 @@
 import { compareHref } from '../../../web/connect/compare';
 import { forgetLists } from '../../../web/connect/listMemory';
 import { pageFor } from '../../../web/connect/pages';
-import { parse, tabOf } from '../../../web/connect/router';
+import { parse } from '../../../web/connect/router';
 
 describe('where a compare page sits', () => {
   beforeEach(forgetLists);
@@ -49,9 +49,9 @@ describe('where a compare page sits', () => {
     expect(compareHref(['a', 'b'])).toBe('#/compare?ids=a,b');
   });
 
-  it('marks the tab of a sections compare as the map tab', () => {
-    expect(tabOf(parse('#/compare?kind=sections&ids=a,b'))).toBe('map');
-    expect(tabOf(parse('#/compare?kind=exercises&ids=a,b'))).toBe('insights');
-    expect(tabOf(parse('#/compare?ids=a,b'))).toBe('feed');
+  it('marks the sidebar entry each kind of compare sits under', () => {
+    expect(pageFor(parse('#/compare?kind=sections&ids=a,b')).nav).toBe('sections');
+    expect(pageFor(parse('#/compare?kind=exercises&ids=a,b')).nav).toBe('strength');
+    expect(pageFor(parse('#/compare?ids=a,b')).nav).toBe('feed');
   });
 });

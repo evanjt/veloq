@@ -4,6 +4,7 @@ import { formatDateSpan, formatDistance, formatDuration } from '@/shared/format/
 import type { HeroStat } from '@/shared/ui/DetailHero';
 import { elevationStat, scopeLabels, type HeroScope } from './heroStats';
 import type { SectionElevation } from './sectionElevation';
+import type { SectionActionChips } from './sectionActionChips';
 
 /** What a route or section card's Peek row says under the name. */
 export interface DetailPeekInput {
@@ -59,4 +60,32 @@ export function detailPeekStats(input: DetailPeekInput, t: TFunction, isMetric =
     stats.push({ text: best, label: best });
   }
   return stats;
+}
+
+/** One word of a section's kept state, drawn beside the date line. */
+interface StatusWord {
+  testID: string;
+  text: string;
+}
+
+/**
+ * The kept state a section card states beside its date line, in the order Partly excluded,
+ * Pinned, Accepted. Empty when none of them holds.
+ */
+export function sectionStatusWords(
+  chips: SectionActionChips,
+  partlyExcluded: boolean,
+  t: TFunction
+): StatusWord[] {
+  const words: StatusWord[] = [];
+  if (partlyExcluded) {
+    words.push({ testID: 'section-partly-excluded', text: t('sections.partlyExcluded') });
+  }
+  if (chips.pinned) {
+    words.push({ testID: 'section-pinned-version', text: t('sections.pinned') });
+  }
+  if (chips.accept === 'accepted') {
+    words.push({ testID: 'section-accepted', text: t('sections.accepted') });
+  }
+  return words;
 }

@@ -21,6 +21,7 @@ afterAll(() => {
 });
 
 const ENGINE = 'modules/veloqrs/rust/veloqrs';
+const TRANSLATIONS_TEST = 'src/__tests__/i18n/translations.test.ts';
 
 function write(root: string, path: string, text: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -59,6 +60,8 @@ function fixture(): { root: string; base: string } {
   );
   write(root, 'src/feature.ts', 'export const feature = 1;\n');
   write(root, 'README.txt', 'one\n');
+  write(root, 'src/i18n/locales/en-GB.json', '{"a":"one"}\n');
+  write(root, TRANSLATIONS_TEST, 'export {};\n');
   runGit(['init', '-q', '-b', 'main'], root);
   runGit(['add', '-A'], root);
   runGit(['commit', '-q', '-m', 'Base'], root);
@@ -87,6 +90,18 @@ describe('the landing gate plans the vault lanes a landing touches', () => {
 
     expect(lanes).toContain('vault-jest');
     expect(lanes).toContain('vault-jest: VELOQ_VAULT=1 jest --findRelatedTests src/feature.ts');
+  });
+
+  it('runs the translation completeness suite when a locale bundle changes alone', () => {
+    const { root, base } = fixture();
+    write(root, 'src/i18n/locales/en-GB.json', '{"a":"one","b":"two"}\n');
+
+    const lanes = plan(root, base, '--list-lanes');
+
+    expect(lanes).toContain('vault-jest');
+    expect(lanes).toContain(
+      `vault-jest: VELOQ_VAULT=1 jest --findRelatedTests ${TRANSLATIONS_TEST}`
+    );
   });
 
   it('scopes the Rust vault lane to the touched module and test binary', () => {

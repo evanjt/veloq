@@ -5,7 +5,15 @@
 // mounted through a drop and a reconnect, dimmed under a banner, so the athlete
 // keeps their place while the link tries again.
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+} from 'react';
 
 import { flipTheme, systemPrefersDark, useTheme } from './appearance';
 import { setUnitSystem } from './format';
@@ -26,6 +34,7 @@ import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
 import { CommandPalette } from './shell/CommandPalette';
 import { documentTitle } from './shell/documentTitle';
 import { KeysPane } from './shell/KeysPane';
+import { OpenPaletteContext } from './shell/openPalette';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
 import { LinkBanner, PairPane, PhoneUpdateBanner, UnsupportedPane, UpdatePane } from './shell/StatePanes';
@@ -216,6 +225,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
     [address]
   );
   const name = named?.route === address ? named.name : null;
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
 
   const title = documentTitle(page, name, state, t);
   useEffect(() => {
@@ -285,7 +295,9 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
             inert={connected ? undefined : true}
           >
             <PageNameContext.Provider value={nameThePage}>
-              <Page session={session} snapshot={snapshot} route={route} />
+              <OpenPaletteContext.Provider value={openPalette}>
+                <Page session={session} snapshot={snapshot} route={route} />
+              </OpenPaletteContext.Provider>
             </PageNameContext.Provider>
           </div>
         ) : null}

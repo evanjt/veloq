@@ -1,8 +1,8 @@
 /**
  * The top of a section's card in its map sheet, which is what Peek shows: the name, tap to
  * rename, with Accept beside it while the section is offered, the date line, and one line of the
- * distance, the climbing, the traversals and the best time, then each direction's average and the
- * grades and kept state. The lift flag, when the detector set one, follows under it.
+ * distance, the climbing, the grades, the traversals and the best time, then each direction's
+ * average. The kept state and the lift flag are words beside the date line.
  */
 
 import React from 'react';
@@ -21,11 +21,20 @@ import { DirectionAverages } from './DirectionAverages';
 import type { AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
 import { sectionElevation } from '@/features/routes/lib/sectionElevation';
-import { detailDateLine, detailPeekStats } from '@/features/routes/lib/detailPeek';
+import {
+  detailDateLine,
+  detailPeekStats,
+  sectionStatusWords,
+} from '@/features/routes/lib/detailPeek';
+import { sectionGradeStats } from '@/features/routes/lib/heroStats';
+import type { SectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import type { NameSaveOutcome } from '@/features/routes/lib/sectionRenameFailure';
-import { iconSize, layout, slopToMinTapTarget, spacing, themePalette, typography } from '@/theme';
+import { iconSize, slopToMinTapTarget, spacing, themePalette, typography } from '@/theme';
 import type { DirectionStats, FrequentSection } from '@/types';
 import type { Period } from '@/shared/app/period';
+
+/** The separator a Peek line draws between its parts. */
+const PEEK_SEPARATOR = ' · ';
 
 export interface SectionHeaderProps {
   section: FrequentSection;
@@ -50,8 +59,10 @@ export interface SectionHeaderProps {
   reverseStats?: DirectionStats | null | undefined;
   /** What the averages read as, the basis the chart plots on. */
   basis?: AttemptBasis | undefined;
-  /** Rows under the averages: the grades and the kept state. */
-  footer?: React.ReactNode;
+  /** Which kept state shows, as `sectionActionChips` decides it. */
+  chips?: SectionActionChips | undefined;
+  /** Some laps of some activity are excluded, not the whole activity. */
+  partlyExcluded?: boolean | undefined;
   /** The committed name override, which takes precedence over `section.name`. */
   customName: string | null;
   /** Take the detector's lift flag off. Absent leaves the badge inert. */
@@ -85,7 +96,8 @@ export function SectionHeader({
   forwardStats = null,
   reverseStats = null,
   basis = 'time',
-  footer,
+  chips,
+  partlyExcluded = false,
   customName,
   onUnflagLift,
   onSaveName,
@@ -111,6 +123,7 @@ export function SectionHeader({
     lastDate,
   };
   const dateLine = detailDateLine(peek, t);
+  const statusWords = chips ? sectionStatusWords(chips, partlyExcluded, t) : [];
 
   return (
     <View testID="section-card-peek" style={heroPeekStyles.peek}>
@@ -139,51 +152,64 @@ export function SectionHeader({
           )
         }
       />
-      {dateLine ? (
-        <FitText
-          testID="section-card-date-line"
-          style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}
-        >
-          {dateLine}
-        </FitText>
+      {dateLine || statusWords.length > 0 || section.isLift ? (
+        <View style={styles.dateRow}>
+          {dateLine ? (
+            <FitText
+              testID="section-card-date-line"
+              style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}
+            >
+              {dateLine}
+            </FitText>
+          ) : null}
+          {statusWords.map((word) => (
+            <Text
+              key={word.testID}
+              testID={word.testID}
+              style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}
+            >
+              {PEEK_SEPARATOR}
+              {word.text}
+            </Text>
+          ))}
+          {section.isLift ? (
+            <PressTarget
+              style={styles.liftState}
+              testID="section-lift-state"
+              accessibilityRole="button"
+              accessibilityLabel={t('sections.notLift')}
+              onPress={onUnflagLift}
+              disabled={!onUnflagLift}
+              hitSlop={liftStateSlop}
+            >
+              <Text style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}>
+                {PEEK_SEPARATOR}
+                {t('sections.liftGround')}
+              </Text>
+              {onUnflagLift ? (
+                <Icon
+                  name="close"
+                  size={iconSize.sm}
+                  color={palette.textSecondary}
+                  testID="section-lift-unflag"
+                />
+              ) : null}
+            </PressTarget>
+          ) : null}
+        </View>
       ) : null}
       <HeroStatsRow
         onSurface
         testID="section-detail-stats"
-        stats={detailPeekStats(peek, t, isMetric)}
+        stats={[...detailPeekStats(peek, t, isMetric), ...sectionGradeStats(section, t)]}
       />
       <DirectionAverages forwardStats={forwardStats} reverseStats={reverseStats} basis={basis} />
-      {footer}
-      {section.isLift ? (
-        <PressTarget
-          style={[styles.liftBadge, { backgroundColor: palette.surfaceRaised }]}
-          testID="section-lift-badge"
-          accessibilityRole="button"
-          accessibilityLabel={t('sections.notLift')}
-          onPress={onUnflagLift}
-          disabled={!onUnflagLift}
-          hitSlop={liftBadgeSlop}
-        >
-          <Icon name="gondola" size={iconSize.sm} color={palette.textSecondary} />
-          <Text style={[styles.liftBadgeText, { color: palette.textPrimary }]}>
-            {t('sections.liftGround')}
-          </Text>
-          {onUnflagLift ? (
-            <Icon
-              name="close"
-              size={iconSize.sm}
-              color={palette.textSecondary}
-              testID="section-lift-unflag"
-            />
-          ) : null}
-        </PressTarget>
-      ) : null}
     </View>
   );
 }
 
-const LIFT_BADGE_HEIGHT = typography.caption.lineHeight + 2 * spacing.xxs;
-const liftBadgeSlop = slopToMinTapTarget(LIFT_BADGE_HEIGHT);
+const LIFT_STATE_HEIGHT = typography.caption.lineHeight;
+const liftStateSlop = slopToMinTapTarget(LIFT_STATE_HEIGHT);
 
 const styles = StyleSheet.create({
   nameAccessory: {
@@ -191,19 +217,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
-  // Its own row under the numbers, so a flagged section costs the name no width, the rename
-  // affordance no room and Peek none of its lines.
-  liftBadge: {
-    alignSelf: 'flex-start',
+  // The date line and the kept state share one wrapping row, so a flagged or pinned section
+  // costs the peek no line of its own.
+  dateRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  liftState: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    paddingVertical: spacing.xxs,
-    minHeight: LIFT_BADGE_HEIGHT,
-    paddingHorizontal: spacing.sm,
-    borderRadius: layout.borderRadiusFull,
-  },
-  liftBadgeText: {
-    ...typography.captionBold,
   },
 });

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Make a new job worktree ready from what this machine already has.
 #
-#   provision-job-tree.sh        run in the job's worktree
+#   provision-job-tree.sh          run in the job's worktree
+#   provision-job-tree.sh --stale  exit 1, naming each entry, when the install
+#                                  holds a package this tree's links do not
 #
 # A job tree starts bare. Each job ran `npm ci`, and the bindings check in its
 # gates compiled the debug engine into the tree's own target directory, so
@@ -34,11 +36,6 @@ TREE=$(cd "$TREE" && pwd -P)
 COMMON=$(git -C "$TREE" rev-parse --path-format=absolute --git-common-dir)
 MAIN=$(cd "$(dirname "$COMMON")" && pwd -P)
 
-if [ "$MAIN" = "$TREE" ]; then
-  say "this is the main checkout, nothing to provision."
-  exit 0
-fi
-
 # Two absent lockfiles agree, one absent does not.
 same_lockfile() {
   local here="$TREE/package-lock.json" there="$MAIN/package-lock.json"
@@ -66,6 +63,54 @@ install_own() {
   (cd "$TREE" && npm ci)
   if [ -e "$TREE/package-lock.json" ]; then cp "$TREE/package-lock.json" "$STAMP"; fi
 }
+
+# The entries the main checkout's install holds that this tree's links lack, one
+# per line: a package by its name, a package under a scope as `scope/name`. A
+# scope and `.bin` are filled entry by entry, so they are read one level down, as
+# provision-landing-tree.sh links them. Nothing is reported for a tree with an
+# install of its own, or one on another lockfile: nothing is linked into either.
+missing_links() {
+  local there="$MAIN/node_modules" here="$TREE/node_modules" entry name sub
+  [ -d "$there" ] || return 0
+  own_install && return 0
+  same_lockfile || return 0
+  for entry in "$there"/* "$there"/.[!.]*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name=$(basename "$entry")
+    case $name in
+      veloqrs | .package-lock.json) continue ;;
+    esac
+    if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+      case $name in
+        @* | .bin)
+          for sub in "$entry"/* "$entry"/.[!.]*; do
+            [ -e "$sub" ] || [ -L "$sub" ] || continue
+            sub=$(basename "$sub")
+            [ -e "$here/$name/$sub" ] || [ -L "$here/$name/$sub" ] || echo "$name/$sub"
+          done
+          continue
+          ;;
+      esac
+    fi
+    [ -e "$here/$name" ] || [ -L "$here/$name" ] || echo "$name"
+  done
+}
+
+if [ "${1:-}" = --stale ]; then
+  stale=$(missing_links)
+  if [ -n "$stale" ]; then
+    printf '%s\n' "$stale" | while read -r name; do
+      say "the install has $name, which this tree does not link"
+    done
+    exit 1
+  fi
+  exit 0
+fi
+
+if [ "$MAIN" = "$TREE" ]; then
+  say "this is the main checkout, nothing to provision."
+  exit 0
+fi
 
 if ! own_install_current; then
   if [ ! -d "$MAIN/node_modules" ]; then

@@ -10,7 +10,7 @@ import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { FooterSection } from '@/features/settings/components/FooterSection';
+import { DeveloperRows } from '@/features/settings/components/DeveloperSection';
 import { ExperimentalFeatures } from '@/features/settings/components/ExperimentalFeatures';
 import { EXPERIMENTAL_FEATURES } from '@/features/settings/lib/experimentalFeatures';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
@@ -51,31 +51,14 @@ beforeEach(() => {
   useDebugStore.setState({ experimentalFeatures: {} });
 });
 
-describe('the experimental row in the settings footer', () => {
-  vaultIt('is there with no taps, above the version line, and has no master switch', async () => {
-    const screen = await render(<FooterSection />);
+describe('the experimental row in the developer rows', () => {
+  vaultIt('is there with no taps, and has no master switch', async () => {
+    const screen = await render(<DeveloperRows />);
     const row = screen.getByTestId('settings-experimental-dashboard-link');
     expect(screen.queryByTestId('settings-experimental-switch')).toBeNull();
 
-    const tree = JSON.stringify(screen.toJSON());
-    expect(tree.indexOf('settings-experimental-dashboard-link')).toBeLessThan(
-      tree.indexOf('settings-version-text')
-    );
-
     await fireEvent.press(row);
     expect(navigateTo).toHaveBeenCalledWith('/experimental');
-  });
-
-  vaultIt('keeps the debug switch behind five taps on the version line', async () => {
-    const { queryByTestId, getByLabelText } = await render(<FooterSection />);
-    expect(queryByTestId('settings-debug-switch')).toBeNull();
-
-    for (let i = 0; i < 4; i++) await fireEvent.press(getByLabelText(/t\(settings.version\)/));
-    expect(queryByTestId('settings-debug-switch')).toBeNull();
-
-    await fireEvent.press(getByLabelText(/t\(settings.version\)/));
-    expect(queryByTestId('settings-debug-switch')).toBeTruthy();
-    expect(queryByTestId('settings-experimental-switch')).toBeNull();
   });
 });
 

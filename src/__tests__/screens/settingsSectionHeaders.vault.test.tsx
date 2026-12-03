@@ -92,6 +92,8 @@ jest.mock('@/features/settings', () => ({
   FooterSection: () => null,
   DataAttribution: jest.requireActual('@/features/settings/components/DataAttribution')
     .DataAttribution,
+  DeveloperRows: jest.requireActual('@/features/settings/components/DeveloperSection')
+    .DeveloperRows,
 }));
 
 beforeEach(() => {
@@ -212,8 +214,8 @@ describe('settings row dividers', () => {
       await hub.unmount();
 
       const about = await render(<AboutScreen />);
-      // Three intervals.icu rows and six Veloq rows: one divider between each pair.
-      expect(dividerLooks(about)).toEqual(Array(2 + 5).fill(expected));
+      // Three intervals.icu rows, six Veloq rows and three developer rows: one divider between each pair.
+      expect(dividerLooks(about)).toEqual(Array(2 + 5 + 2).fill(expected));
       await about.unmount();
     }
   );

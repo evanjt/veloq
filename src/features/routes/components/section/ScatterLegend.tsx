@@ -43,13 +43,6 @@ export function ScatterLegend({
 
   return (
     <View style={styles.legend} testID="scatter-legend">
-      <LegendKey
-        mark="dot"
-        color={colour}
-        isDark={isDark}
-        label={t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward')}
-        testID="scatter-legend-direction"
-      />
       {showTrend ? (
         <Button
           variant="ghost"

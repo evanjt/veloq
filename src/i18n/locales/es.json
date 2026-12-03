@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "Atribución de datos",
+    "developer": "Desarrollo",
     "description": "Análisis de entrenamiento de tus datos de intervals.icu en tu teléfono: actividades, mapas, gráficas, fitness y forma.",
     "disclaimer": "Veloq es un proyecto independiente de código abierto. No está afiliado, respaldado ni conectado con intervals.icu de ninguna manera.",
     "disclaimerTitle": "Aviso legal",
@@ -595,7 +596,8 @@
     "discardChangesTitle": "¿Descartar los cambios?",
     "discardChangesMessage": "Tus cambios en esta pantalla no se han guardado.",
     "keepEditing": "Seguir editando",
-    "sentencePair": "{{first}} {{second}}"
+    "sentencePair": "{{first}} {{second}}",
+    "done": "Hecho"
   },
   "demo": {
     "banner": "Modo Demo",
@@ -2065,8 +2067,6 @@
     "traversalsCount_one": "{{count}} recorrido",
     "traversalsCount_many": "{{count}} de recorridos",
     "traversalsCount_other": "{{count}} recorridos",
-    "calendarActivities_one": "{{count}} actividad",
-    "calendarActivities_other": "{{count}} actividades",
     "calendarTitle": "Por año",
     "rematchActivities": "Volver a emparejar actividades",
     "similarNearbyCount_one": "{{count}} sección similar cercana",
@@ -2141,7 +2141,6 @@
     "acceptAllFailedTitle": "Secciones no aceptadas",
     "changeFailedTitle": "Sección no modificada",
     "bestLapValue": "Mejor vuelta {{time}}",
-    "avgValue": "{{value}} Prom",
     "bestValue": "{{value}} Mejor",
     "maxGradeValue": "Pendiente máx. {{grade}}",
     "attemptOpen": "Abrir",
@@ -2311,7 +2310,6 @@
     "unitsImperialHint": "Distancias en millas, elevación en pies, temperatura en Fahrenheit",
     "unitsMetric": "Métrico",
     "unitsMetricHint": "Distancias en kilómetros, elevación en metros, temperatura en Celsius",
-    "version": "Versión",
     "storageDatabase": "Base de datos",
     "storageHeatmap": "Mapa de calor",
     "storageVector": "Vectorial",
@@ -3637,7 +3635,8 @@
       "excluded": "Actividad excluida",
       "included": "Actividad incluida de nuevo",
       "renamed": "Nombre cambiado",
-      "reference": "Referencia cambiada"
+      "reference": "Referencia cambiada",
+      "accepted": "Secciones aceptadas"
     },
     "title": "Veloq Connect",
     "language": "Idioma",
@@ -3682,7 +3681,10 @@
       "skipToContent": "Saltar al contenido"
     },
     "yourPhone": "Tu teléfono",
-    "laterScreen": "Esta pantalla aún no está en el navegador. Ábrela en tu teléfono.",
+    "notFound": {
+      "title": "Página no encontrada",
+      "body": "No hay ninguna página en {{address}}."
+    },
     "footer": "Tus datos van directamente de tu teléfono a esta página y solo se conservan mientras está abierta.",
     "unlink": "Desvincular este navegador",
     "unlinkConfirm": {
@@ -3727,7 +3729,10 @@
       "palette": "Abrir la paleta de comandos",
       "step": "Actividad anterior y siguiente",
       "open": "Abrir la actividad seleccionada",
-      "pages": "Ir a una página"
+      "pages": "Ir a una página",
+      "older": "Abrir la actividad anterior",
+      "newer": "Abrir la actividad siguiente",
+      "undo": "Deshacer el último cambio"
     },
     "library": {
       "activities": "Actividades",
@@ -3900,7 +3905,14 @@
       "createEndHandle": "Fin de la nueva sección",
       "createSave": "Crear",
       "created": "Sección creada",
-      "createdNamed": "Sección {{name}} creada"
+      "createdNamed": "Sección {{name}} creada",
+      "hideFromHeatmap": "Ocultar del mapa de calor",
+      "steps": "Actividades vecinas",
+      "older": "Anterior",
+      "newer": "Siguiente",
+      "noOlder": "No hay una actividad anterior.",
+      "noNewer": "No hay una actividad siguiente.",
+      "createNeedsTrack": "Requiere un track GPS de cinco puntos o más."
     },
     "chart": {
       "elevation": "Elevación",
@@ -3995,7 +4007,14 @@
       "previous": "antes",
       "axisZone": "Zona",
       "timeInZone": "Tiempo en zona",
-      "loadUnit": "carga"
+      "loadUnit": "carga",
+      "noDataDetail": "La forma necesita un día con valores de estado físico y fatiga dentro de los días elegidos.",
+      "noWellnessDetail": "Los días de bienestar llegan cuando el teléfono sincroniza; ninguno cae dentro de los días elegidos.",
+      "wellnessNotFetchedDetail": "Este rango nunca se solicitó, así que un gráfico vacío no significaría que no hay datos.",
+      "curveMissingDetail": "Las curvas se leen de las actividades guardadas en el teléfono, y aquí no hay ninguna actividad que leer.",
+      "noDecouplingDetail": "El desacople necesita una actividad de media hora o más registrada con potencia y frecuencia cardíaca.",
+      "widenRange_one": "Mostrar {{count}} día",
+      "widenRange_other": "Mostrar {{count}} días"
     },
     "strength": {
       "heading": "Fuerza",
@@ -4127,7 +4146,8 @@
         },
         "disconnectTitle": "¿Desconectar Garmin?",
         "disconnectBody": "Esto quita la clave de Garmin del teléfono. Para conectar de nuevo, pega una clave nueva.",
-        "disconnectConfirm": "Desconectar"
+        "disconnectConfirm": "Desconectar",
+        "replaceKey": "Reemplazar clave"
       },
       "phoneOnly": {
         "sensors": {
@@ -4183,7 +4203,8 @@
         "source": "Origen"
       },
       "source": {
-        "intervals": "Perfil de intervals.icu"
+        "intervals": "Perfil de intervals.icu",
+        "phone": "Ajuste del teléfono"
       },
       "syncState": {
         "idle": "En espera",
@@ -4232,13 +4253,66 @@
           "note": "Un deporte cuyos ajustes de intervals.icu no tienen zonas muestra los límites por defecto."
         }
       },
-      "saveLibraryLink": "Guardar la biblioteca en este ordenador"
+      "saveLibraryLink": "Guardar la biblioteca en este ordenador",
+      "scope": {
+        "phone": "{{setting}} en el teléfono",
+        "computer": "{{setting}} en este ordenador"
+      },
+      "withDefault": "{{value}} (predeterminado)",
+      "followsLibrary": "Sigue tu biblioteca",
+      "changeIn": "Cambiar",
+      "preferences": {
+        "on": "Activado",
+        "off": "Desactivado",
+        "none": "Ninguno",
+        "followsDefault": "Sigue el estilo predeterminado",
+        "style": {
+          "light": "Claro",
+          "dark": "Oscuro",
+          "satellite": "Satélite"
+        },
+        "terrain": {
+          "off": "Desactivado",
+          "smart": "Inteligente",
+          "always": "Siempre"
+        },
+        "maps": {
+          "defaultStyle": "Estilo de mapa predeterminado",
+          "exploreStyle": "Estilo de mapa de Explorar",
+          "terrain": "Terreno 3D",
+          "terrainFor": "Terreno 3D {{mode}}"
+        },
+        "card": {
+          "enabled": "Tarjeta de resumen",
+          "hero": "Cifra principal",
+          "sparkline": "Minigráfico",
+          "supporting": "Cifras de apoyo"
+        },
+        "metrics": {
+          "hrv": "VFC",
+          "rhr": "Frecuencia cardíaca en reposo",
+          "weekHours": "Horas esta semana",
+          "weekCount": "Actividades esta semana",
+          "ftp": "eFTP",
+          "thresholdPace": "Ritmo umbral",
+          "css": "CSS",
+          "fitness": "Estado físico",
+          "form": "Forma",
+          "weight": "Peso"
+        },
+        "notifications": {
+          "enabled": "Notificaciones",
+          "sectionPr": "Récords personales de secciones",
+          "fitnessMilestone": "Hitos de estado físico"
+        }
+      }
     },
     "compare": {
       "heading_one": "Comparando {{count}} actividad",
       "heading_other": "Comparando {{count}} actividades",
       "needTwoHint": "Selecciona 2 para comparar",
-      "firstN": "Comparar los primeros {{count}}",
+      "firstN_one": "Comparar los primeros {{count}}",
+      "firstN_other": "Comparar los primeros {{count}}",
       "deltaToBest": "Tiempo por detrás del mejor",
       "fact": "Medida",
       "title": "Comparar",
@@ -4297,16 +4371,23 @@
       "rowOpen": "Abrir",
       "rowCopyLink": "Copiar enlace",
       "rowMore": "Más acciones para {{name}}",
-      "saveCsv": "Guardar como CSV"
+      "saveCsv": "Guardar como CSV",
+      "selectedOfMatching": "{{selected}} de {{matched}} seleccionadas",
+      "selectMatching": "Seleccionar las {{matched}} coincidentes",
+      "allMatchingSelected": "Las {{matched}} coincidentes están seleccionadas",
+      "actionOnMatching": "{{action}} ({{matched}})",
+      "matchingFailed": "No se pudieron leer todas las actividades coincidentes. No se exportó nada.",
+      "more": "Más"
     },
     "selectionExport": {
-      "saved_one": "Archivos guardados en un zip: {{count}}.",
-      "saved_many": "Archivos guardados en un zip: {{count}}.",
-      "saved_other": "Archivos guardados en un zip: {{count}}.",
-      "savedSkipped_one": "Archivos guardados en un zip: {{count}}. Omitidos por no tener archivo: {{names}}.",
-      "savedSkipped_many": "Archivos guardados en un zip: {{count}}. Omitidos por no tener archivo: {{names}}.",
-      "savedSkipped_other": "Archivos guardados en un zip: {{count}}. Omitidos por no tener archivo: {{names}}.",
-      "none": "No hay archivos que guardar. Omitidos por no tener archivo: {{names}}."
+      "summary": "{{saved}} guardadas, {{noFile}} sin track, {{failed}} no se pudieron leer.",
+      "cancelled": "Exportación cancelada. No se guardó nada.",
+      "progress": "Exportando {{done}} de {{total}}",
+      "cancel": "Cancelar",
+      "details": "Detalles",
+      "retry": "Reintentar",
+      "noFileNames": "Sin track: {{names}}.",
+      "failedNames": "No se pudieron leer: {{names}}."
     },
     "routes": {
       "exportGpx": "Exportar GPX",
@@ -4388,7 +4469,8 @@
       "views": "Vistas de rendimiento",
       "axisBin": "Tiempo empleado, desde el inicio de cada rango",
       "compareLast": "Comparar con los últimos tres de esta ruta",
-      "actions": "Acciones de la ruta"
+      "actions": "Acciones de la ruta",
+      "setReferenceNeedsAttempt": "Elige primero una actividad."
     },
     "columns": {
       "date": "Fecha",
@@ -4442,7 +4524,9 @@
         "efficiency_trend": "Eficiencia",
         "section_changed": "Secciones modificadas"
       },
-      "recentRecords": "Récords recientes"
+      "recentRecords": "Récords recientes",
+      "seeAll": "Ver todo",
+      "closeCard": "Cerrar {{title}}"
     },
     "import": {
       "title": "Importar actividades",
@@ -4517,7 +4601,6 @@
       "exportLibrary": "Exportar la biblioteca"
     },
     "sections": {
-      "acceptAllBody_many": "Secciones detectadas que se aceptarán: {{count}}. Cada una se mantiene tal como está.",
       "acceptAllCount_one": "Aceptar todas ({{count}} por revisar)",
       "acceptAllCount_many": "Aceptar todas ({{count}} por revisar)",
       "acceptAllCount_other": "Aceptar todas ({{count}} por revisar)",
@@ -4656,7 +4739,10 @@
       "actions": "Acciones del tramo",
       "hidden": "Tramo oculto",
       "retire": "Retirar",
-      "retiredToast": "{{name}} retirada"
+      "retiredToast": "{{name}} retirada",
+      "acceptAllNone": "No hay secciones pendientes de revisión.",
+      "acceptSelected": "Aceptar",
+      "editBoundsDisabled": "Los límites se pueden editar en una sección activada con track GPS."
     },
     "workouts": {
       "open": "Crear un entrenamiento",
@@ -4726,6 +4812,16 @@
       "set": "Serie",
       "divider": "Cambiar el tamaño de la tabla de la sesión",
       "weight": "Peso ({{unit}})"
+    },
+    "singleExport": {
+      "preparing": "Preparando el archivo…",
+      "saved": "Se guardó {{name}}.",
+      "noTrack": "Nada que exportar. La actividad no tiene track GPS.",
+      "noRows": "Nada que exportar. La actividad no tiene muestras registradas.",
+      "noFile": "Nada que exportar. El teléfono no devolvió ningún archivo.",
+      "trimmedAway": "Nada que exportar. Recortar cerca de casa dejó muy poco del track. Cambia el ajuste de privacidad de exportación para conservar más.",
+      "failed": "La exportación falló: {{error}}",
+      "tryAgain": "Reintentar"
     }
   },
   "exerciseLabels": {

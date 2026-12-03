@@ -48,7 +48,7 @@ const ADDRESSES: Record<PageKey, string> = {
   recordings: '#/recordings',
   recording: '#/recording/none',
   settings: '#/settings',
-  later: '#/best-efforts',
+  notfound: '#/no-such-page',
 };
 
 const press = (init: string, target = 'document.body') =>

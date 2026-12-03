@@ -21,6 +21,7 @@ import {
   filterSheetBodyTakesDrag,
   filterSheetFootCover,
   filterSheetKeyboardLift,
+  filterSheetPadding,
   filterSheetMaxHeight,
   filterSheetStops,
   getPeriodStart,
@@ -179,14 +180,14 @@ function MapScreenContent() {
   const pillClearance = useBottomClearance({ insetTaken: false });
   const focused = useIsFocused();
   // The raised sheet stops under the map's top controls and its filters scroll past that.
-  const insetTop = useSafeAreaInsets().top;
+  const { top: insetTop, bottom: insetBottom } = useSafeAreaInsets();
   const [screenHeight, setScreenHeight] = useState(0);
   const handleScreenLayout = useCallback((event: LayoutChangeEvent) => {
     setScreenHeight(event.nativeEvent.layout.height);
   }, []);
   // The keyboard comes up over the foot of the screen with the name search in the raised sheet.
-  // The sheet lifts by its height and its cap drops by the same amount, so the field stays above it.
-  // Android resizes the window instead, so the lift is zero there.
+  // The window keeps its size on both platforms, so the sheet lifts onto the keyboard's top and
+  // reaches up to the top controls while it is up, which keeps the field above it.
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', (event) => {
@@ -198,7 +199,7 @@ function MapScreenContent() {
       hidden.remove();
     };
   }, []);
-  const keyboardLift = filterSheetKeyboardLift(Platform.OS, keyboardHeight);
+  const keyboardLift = filterSheetKeyboardLift(Platform.OS, keyboardHeight, insetBottom);
   const sheetMaxHeight = filterSheetMaxHeight(screenHeight, insetTop, keyboardLift);
 
   // Get sync state from engine cache
@@ -221,7 +222,7 @@ function MapScreenContent() {
 
   // Lowered the sheet shows the handle, the rows under it and the foot line, raised it adds the
   // rows below the first ones. Nothing is placed before the lowered rows are measured.
-  const sheetPadding = bottomClearance + spacing.md;
+  const sheetPadding = filterSheetPadding(bottomClearance, keyboardLift);
   const sheetMeasured = loweredRows > 0;
   const { lowered: loweredHeight, raised: raisedHeight } = filterSheetStops(
     handleRowHeight + creditHeight + loweredRows + detailHeight + sheetPadding,

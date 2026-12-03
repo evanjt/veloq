@@ -9,9 +9,7 @@
 import React from 'react';
 import { render, within } from '@testing-library/react-native';
 
-import RecordingAutoPauseScreen from '@/app/recording-auto-pause';
-import RecordingGpsScreen from '@/app/recording-gps-settings';
-import RecordingUploadScreen from '@/app/recording-upload';
+import RecordingSettingsScreen from '@/app/recording-settings';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
@@ -28,13 +26,13 @@ jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 
 describe('recording settings threshold labels', () => {
   it('labels the catch-all row as walking and every other sport', async () => {
-    const { getByTestId } = await render(<RecordingAutoPauseScreen />);
+    const { getByTestId } = await render(<RecordingSettingsScreen />);
     const row = getByTestId('settings-threshold-walking');
     expect(within(row).queryByText('recording.settingsAutoPauseWalkingAndOther')).not.toBeNull();
   });
 
   it('names both accuracy filter controls', async () => {
-    const { getByRole, getByTestId } = await render(<RecordingGpsScreen />);
+    const { getByRole, getByTestId } = await render(<RecordingSettingsScreen />);
     expect(getByRole('button', { name: 'recording.accuracyFilterDecrease' })).toBe(
       getByTestId('settings-accuracy-filter-minus')
     );
@@ -44,19 +42,14 @@ describe('recording settings threshold labels', () => {
   });
 
   it('names every switch by the label beside it', async () => {
-    const upload = await render(<RecordingUploadScreen />);
-    expect(upload.getByRole('switch', { name: 'recording.autoUpload' })).toBeTruthy();
-    expect(upload.getByRole('switch', { name: 'recording.strengthSummary' })).toBeTruthy();
-    expect(upload.getAllByRole('switch')).toHaveLength(2);
-    await upload.unmount();
-
-    const gps = await render(<RecordingGpsScreen />);
-    expect(gps.getByRole('switch', { name: 'recording.keepAwake' })).toBeTruthy();
-    expect(gps.getAllByRole('switch')).toHaveLength(1);
-    await gps.unmount();
-
-    const pause = await render(<RecordingAutoPauseScreen />);
-    expect(pause.getByRole('switch', { name: 'recording.settingsAutoPause' })).toBeTruthy();
-    expect(pause.getAllByRole('switch')).toHaveLength(1);
+    const hub = await render(<RecordingSettingsScreen />);
+    for (const name of [
+      'recording.keepAwake',
+      'recording.settingsAutoPause',
+      'recording.autoUpload',
+      'recording.strengthSummary',
+    ]) {
+      expect(hub.getByRole('switch', { name })).toBeTruthy();
+    }
   });
 });

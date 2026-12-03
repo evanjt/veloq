@@ -1,19 +1,57 @@
-import { filterSheetKeyboardLift, filterSheetMaxHeight } from '../filterSheet';
+import {
+  filterSheetKeyboardLift,
+  filterSheetMaxHeight,
+  filterSheetPadding,
+  mapControlColumnBottom,
+  mapTopControlsBottom,
+} from '../filterSheet';
+import { spacing } from '@/theme';
 
-// Scenario: the Android window resizes for the keyboard, so the screen is already shorter.
-// Expected behaviour: the sheet is not lifted or capped for the keyboard a second time.
+// Scenario: the app draws edge to edge, so neither platform resizes the window for the keyboard,
+// and Android reports the keyboard without the navigation bar under it.
+// Expected behaviour: the sheet's foot meets the keyboard's top and the search field fits above it.
 describe('filterSheetKeyboardLift', () => {
-  it('is zero on Android, where the window already shrinks for the keyboard', () => {
-    expect(filterSheetKeyboardLift('android', 300)).toBe(0);
+  it('is the keyboard height on Android, where the window keeps its size', () => {
+    expect(filterSheetKeyboardLift('android', 300, 0)).toBe(300);
   });
 
-  it('is the keyboard height on iOS, where the window keeps its size', () => {
-    expect(filterSheetKeyboardLift('ios', 300)).toBe(300);
+  it('adds the navigation bar Android leaves out of the keyboard height', () => {
+    expect(filterSheetKeyboardLift('android', 349, 16)).toBe(365);
   });
 
-  it('leaves a resized Android screen room for the raised sheet', () => {
-    const resizedScreen = 780 - 300;
-    const cap = filterSheetMaxHeight(resizedScreen, 24, filterSheetKeyboardLift('android', 300));
-    expect(cap).toBeGreaterThan(150);
+  it('is the keyboard height on iOS, which already counts the home indicator', () => {
+    expect(filterSheetKeyboardLift('ios', 300, 34)).toBe(300);
+  });
+
+  it('is zero with the keyboard down', () => {
+    expect(filterSheetKeyboardLift('android', 0, 16)).toBe(0);
+    expect(filterSheetKeyboardLift('ios', 0, 34)).toBe(0);
+  });
+});
+
+describe('the sheet with the keyboard up', () => {
+  const screen = 832;
+  const insetTop = 29;
+
+  it('stays under the control column with the keyboard down', () => {
+    expect(filterSheetMaxHeight(screen, insetTop, 0)).toBe(
+      screen - mapControlColumnBottom(insetTop)
+    );
+  });
+
+  it('reaches up to the top controls, so the field clears the keyboard on a short screen', () => {
+    const lift = filterSheetKeyboardLift('android', 349, 16);
+    const cap = filterSheetMaxHeight(screen, insetTop, lift) ?? 0;
+    expect(cap).toBe(screen - mapTopControlsBottom(insetTop) - lift);
+    expect(lift + cap).toBeLessThanOrEqual(screen - mapTopControlsBottom(insetTop));
+    const handleCreditAndDetail = 100;
+    const searchField = 48;
+    const padding = filterSheetPadding(120, lift);
+    expect(cap - handleCreditAndDetail - padding).toBeGreaterThan(searchField);
+  });
+
+  it('drops the tab bar clearance the keyboard covers', () => {
+    expect(filterSheetPadding(120, 365)).toBe(spacing.md);
+    expect(filterSheetPadding(120, 0)).toBe(120 + spacing.md);
   });
 });

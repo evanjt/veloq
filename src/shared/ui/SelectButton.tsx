@@ -22,6 +22,8 @@ import * as haptics from './haptics';
 export interface SelectOption<T extends string> {
   value: T;
   label: string;
+  /** What the button reads when this option is chosen, where the list's row says more than the button should. */
+  buttonLabel?: string | undefined;
   /** A glyph drawn beside the label in the list. */
   icon?: React.ComponentProps<typeof Icon>['name'] | undefined;
 }
@@ -58,7 +60,7 @@ export function SelectButton<T extends string>({
 }: SelectButtonProps<T>) {
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value);
-  const label = current?.label ?? unmatchedLabel;
+  const label = current?.buttonLabel ?? current?.label ?? unmatchedLabel;
 
   return (
     <MenuPopup

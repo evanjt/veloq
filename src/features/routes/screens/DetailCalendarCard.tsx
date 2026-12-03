@@ -32,6 +32,7 @@ import {
 import { useSectionTimeStreamSync } from '../hooks/useSectionPerformances';
 import { attemptBasis } from '../lib/attemptBasis';
 import { scopeLabels } from '../lib/heroStats';
+import { sportCountFor } from '../lib/sectionSport';
 import { SheetCardScroll, type CardScrollProps } from './SheetCardScroll';
 
 interface DetailCalendarCardProps {
@@ -60,8 +61,6 @@ interface CalendarBodyProps {
   days: number;
   /** The attempt the subject takes its line from, marked in the calendar. */
   referenceActivityId?: string | undefined;
-  /** Makes an attempt the subject's reference; the calendar offers none without it. */
-  onSetAsReference?: ((activityId: string) => void) | undefined;
   Scroll: React.ComponentType<CardScrollProps>;
 }
 
@@ -73,7 +72,6 @@ export function CalendarBody({
   recordsSettled,
   days,
   referenceActivityId,
-  onSetAsReference,
   Scroll,
 }: CalendarBodyProps) {
   const { t } = useTranslation();
@@ -105,8 +103,11 @@ export function CalendarBody({
             calendarSummary={performance.calendarSummary}
             isDark={isDark}
             basis={basis}
-            onSetAsReference={onSetAsReference}
             referenceActivityId={referenceActivityId}
+            rangeCount={
+              sportCountFor(performance.sportCounts, sportOnShow) ??
+              performance.chartData?.points.length
+            }
             recordsSettled={recordsSettled}
           />
         ) : null}
@@ -143,7 +144,7 @@ export function SectionCalendarCard({
     handleTrimRefresh();
     refresh();
   }, [handleTrimRefresh, refresh]);
-  const { effectiveReferenceId, handleSetAsReference } = useSectionActions({
+  const { effectiveReferenceId } = useSectionActions({
     id,
     isCustomId: section?.sectionType === 'custom',
     section,
@@ -188,7 +189,6 @@ export function SectionCalendarCard({
       recordsSettled={streamSync.outstanding === 0}
       days={days}
       referenceActivityId={effectiveReferenceId}
-      onSetAsReference={handleSetAsReference}
       Scroll={Scroll}
     />
   );
@@ -205,11 +205,7 @@ export function RouteCalendarCard({
   const { isDark } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const { data: detail, status } = useRouteDetailData(id, refreshKey);
-  const { effectiveRepresentativeId, handleSetAsReference } = useRouteReference(
-    id,
-    detail?.group?.representativeId,
-    t
-  );
+  const { effectiveRepresentativeId } = useRouteReference(id, detail?.group?.representativeId, t);
   const timeRange = rangeOf(range);
   const { data: performance } = useRouteDetailPerformance(
     id,
@@ -238,7 +234,6 @@ export function RouteCalendarCard({
       recordsSettled
       days={days}
       referenceActivityId={effectiveRepresentativeId}
-      onSetAsReference={handleSetAsReference}
       Scroll={Scroll}
     />
   );

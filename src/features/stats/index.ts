@@ -33,6 +33,7 @@ export {
   LANE_TITLE_HEIGHT,
   laneReadout,
   computeIntervalBands,
+  intervalIndices,
   formatScrubValue,
   seriesAverage,
   seriesUnit,

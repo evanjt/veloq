@@ -62,14 +62,11 @@ onFlowComplete:
 
 - takeScreenshot: "screenshots/recording-settings-loaded"
 
-# Auto-pause is its own page under the settings index.
-- tapOn:
-    id: "settings-auto-pause-link"
-
-- extendedWaitUntil:
-    visible:
-      id: "recording-auto-pause-screen"
-    timeout: 10000
+# Auto-pause is a group on the hub, so its controls sit on this screen.
+- scrollUntilVisible:
+    element:
+      id: "settings-auto-pause"
+    direction: DOWN
 
 - assertVisible:
     id: "settings-auto-pause"
@@ -94,10 +91,7 @@ onFlowComplete:
 
 - takeScreenshot: "screenshots/recording-settings-threshold-adjusted"
 
-# Back to the index, then open the data fields page
-- runFlow:
-    file: helpers/go-back.yaml
-
+# The data fields page is still its own screen, opened from the hub.
 - tapOn:
     id: "settings-data-fields-link"
 

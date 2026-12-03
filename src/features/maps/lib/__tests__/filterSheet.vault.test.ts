@@ -144,8 +144,8 @@ describe('filterSheetMaxHeight', () => {
     );
   });
 
-  it('lifts the cap by the keyboard, so the raised sheet clears it', () => {
-    expect(filterSheetMaxHeight(844, 47, 300)).toBe(844 - mapControlColumnBottom(47) - 300);
+  it('lifts the cap by the keyboard and reaches up to the top controls while it is up', () => {
+    expect(filterSheetMaxHeight(844, 47, 300)).toBe(844 - mapTopControlsBottom(47) - 300);
   });
 
   it('sets no bound before the screen is measured', () => {

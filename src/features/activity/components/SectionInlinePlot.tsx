@@ -42,6 +42,7 @@ import {
   type AccessibleAction,
   accessibleActions,
   composeAccessibilityLabel,
+  IconButton,
   PressTarget,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -78,6 +79,8 @@ interface SectionInlinePlotProps {
   isDark: boolean;
   isMetric: boolean;
   onPress: (sectionId: string) => void;
+  /** Opens the section's card, from the chevron whether or not the row is marked. */
+  onOpen?: ((sectionId: string) => void) | undefined;
   onSwipeableOpen: (sectionId: string) => void;
   /** Report the outer row's measured height so the parent can compute
    *  finger-Y → row-index arithmetically instead of querying per-row layouts. */
@@ -295,6 +298,7 @@ export const SectionInlinePlot = memo(
     isDark,
     isMetric,
     onPress,
+    onOpen,
     onSwipeableOpen,
     onRowHeight,
     firstRowRef,
@@ -308,6 +312,10 @@ export const SectionInlinePlot = memo(
     const handlePress = useCallback(() => {
       onPress?.(group.sectionId);
     }, [onPress, group.sectionId]);
+
+    const handleOpen = useCallback(() => {
+      onOpen?.(group.sectionId);
+    }, [onOpen, group.sectionId]);
 
     const swipeActions = useCallback(
       (progress: SharedValue<number>, drag: SharedValue<number>) =>
@@ -412,11 +420,23 @@ export const SectionInlinePlot = memo(
               <NameText style={[styles.name, isDark && styles.textLight]}>
                 {group.sectionName}
               </NameText>
-              <Icon
-                name="chevron-right"
-                size={iconSize.md}
-                color={isDark ? darkColors.iconMuted : colors.iconMuted}
-              />
+              {/* A screen reader reaches the card alone. Its second activation opens the card. */}
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <IconButton
+                  compact
+                  onPress={handleOpen}
+                  accessibilityLabel={t('insights.graphic.openSection', {
+                    name: group.sectionName,
+                  })}
+                  testID={`section-open-${index}`}
+                >
+                  <Icon
+                    name="chevron-right"
+                    size={iconSize.md}
+                    color={isDark ? darkColors.iconMuted : colors.iconMuted}
+                  />
+                </IconButton>
+              </View>
             </View>
             {group.encounters.map((encounter, dirIndex) => {
               const isReverse = encounter.direction === 'reverse';

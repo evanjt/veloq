@@ -21,7 +21,8 @@ import {
   typedValue,
   type LiveAnswer,
 } from '../../../web/connect/liveSession';
-import { parse, tabOf, write } from '../../../web/connect/router';
+import { parse, write } from '../../../web/connect/router';
+import { pageFor } from '../../../web/connect/pages';
 import { Checkbox } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
 
@@ -423,9 +424,9 @@ describe('the live helpers', () => {
     });
   });
 
-  it('names the address under the insights tab', () => {
+  it('names the address under the strength sidebar entry', () => {
     expect(parse('#/live').screen).toBe('live');
-    expect(tabOf(parse('#/live'))).toBe('insights');
+    expect(pageFor(parse('#/live')).nav).toBe('strength');
   });
 });
 

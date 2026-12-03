@@ -262,11 +262,16 @@
 /* The insights page: links to the detail pages, a card grid beside a drawer, and the planned
    events. */
 
-#insights-page .insight-links {
+/* The link sits above the title button's overlay, so it takes its own click. */
+#insights-page .insight-cards .card-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-  margin-bottom: var(--space-md);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+#insights-page .insight-cards .card-head a {
+  position: relative;
 }
 
 #insights-page .cards-row {

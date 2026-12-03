@@ -2,9 +2,12 @@
  * Scenario: a job tree that has no install runs the gate, which reached the bindings step and
  * failed there with a message about a missing tool, naming nothing of the provisioning that
  * should have made the install.
- * Expected behaviour: the gate provisions a tree with no install before any lane runs. When
- * provisioning fails, or finishes without leaving an install, the gate refuses at once and names
- * the provisioning step; a tree with an install is not provisioned again.
+ * Scenario: a job tree that has an install, provisioned before the main checkout's install gained a
+ * package, runs the gate. Its links lack the package, so the type check fails on the import.
+ * Expected behaviour: the gate provisions a tree with no install before any lane runs. It also
+ * provisions a tree whose links lack a package the main checkout's install holds. When provisioning
+ * fails, or finishes without leaving an install, the gate refuses at once and names the
+ * provisioning step; a tree whose links are current is not provisioned again.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -82,10 +85,24 @@ describe('land gate install check', () => {
   });
 
   it('does not provision a tree that has an install', () => {
-    const root = fixture('touch "$(dirname "$0")/../provisioned"\nexit 1');
+    const root = fixture(
+      'if [ "$1" = --stale ]; then exit 0; fi\ntouch "$(dirname "$0")/../provisioned"\nexit 1'
+    );
     write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
     chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
     gate(root);
     expect(existsSync(join(root, 'provisioned'))).toBe(false);
+  });
+
+  it('provisions a tree whose links lack a package the install gained since it was provisioned', () => {
+    const root = fixture(
+      'if [ "$1" = --stale ]; then exit 1; fi\ntouch "$(dirname "$0")/../provisioned"\nexit 1'
+    );
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const { status, output } = gate(root);
+    expect(existsSync(join(root, 'provisioned'))).toBe(true);
+    expect(status).not.toBe(0);
+    expect(output).toContain('gate: provisioning the tree failed');
   });
 });

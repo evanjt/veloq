@@ -8,10 +8,11 @@
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { Card, PressTarget } from '@/shared/ui';
+import { Card, IconButton, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Text } from 'react-native-paper';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { rowIsMarked, useRowPress } from '@/shared/app/rowFocus';
 import { useTranslation } from 'react-i18next';
 import { useRoutePerformances } from '@/features/routes/hooks/useRoutePerformances';
 import { useDrawnMapStyle } from '@/features/maps';
@@ -30,6 +31,8 @@ import {
   typography,
   stroke,
   themePalette,
+  colorWithOpacity,
+  opacity,
 } from '@/theme';
 import type { ActivityType } from '@/types';
 import { PerformanceChartPanel } from '@/features/routes/components/section';
@@ -106,11 +109,19 @@ export function RoutePerformanceSection({
     [currentRank, attemptCount, percentileRank, gapToBestSeconds, improvementSeconds]
   );
 
-  const handleRoutePress = useCallback(() => {
+  const { selection, press: pressRow } = useRowPress();
+  const routeMarked = !!routeGroup && rowIsMarked(selection, { kind: 'route', id: routeGroup.id });
+
+  const handleRouteOpen = useCallback(() => {
     if (routeGroup) {
       openDetail({ kind: 'route', id: routeGroup.id, params: { activityId } });
     }
   }, [routeGroup, activityId, openDetail]);
+
+  // The row shows its route on the map first, and opens its card once it is marked.
+  const handleRoutePress = useCallback(() => {
+    if (routeGroup) pressRow({ kind: 'route', id: routeGroup.id }, handleRouteOpen);
+  }, [routeGroup, pressRow, handleRouteOpen]);
 
   if (error !== undefined) {
     return (
@@ -148,7 +159,8 @@ export function RoutePerformanceSection({
           onPress={handleRoutePress}
           accessibilityRole="button"
           accessibilityLabel={routeGroup.name}
-          style={styles.header}
+          style={[styles.header, routeMarked && styles.headerMarked]}
+          testID="route-row"
         >
           <View style={[styles.iconBadge, { borderColor: activityColor }]}>
             <Icon name="map-marker-path" size={iconSize.xs} color={activityColor} />
@@ -179,11 +191,21 @@ export function RoutePerformanceSection({
               ) : null}
             </View>
           </View>
-          <Icon
-            name="chevron-right"
-            size={iconSize.md}
-            color={isDark ? darkColors.iconMuted : colors.iconMuted}
-          />
+          {/* A screen reader reaches the card alone. Its second activation opens the card. */}
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <IconButton
+              compact
+              onPress={handleRouteOpen}
+              accessibilityLabel={t('insights.graphic.openSection', { name: routeGroup.name })}
+              testID="route-row-open"
+            >
+              <Icon
+                name="chevron-right"
+                size={iconSize.md}
+                color={isDark ? darkColors.iconMuted : colors.iconMuted}
+              />
+            </IconButton>
+          </View>
         </PressTarget>
 
         <View style={styles.lineKey}>
@@ -239,6 +261,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: spacing.sm,
+  },
+  headerMarked: {
+    backgroundColor: colorWithOpacity(colors.markCyan, opacity.tint2),
   },
   iconBadge: {
     width: 22,

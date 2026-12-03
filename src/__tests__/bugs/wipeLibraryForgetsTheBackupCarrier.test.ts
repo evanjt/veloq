@@ -1183,7 +1183,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'the strength summary switch',
-    writers: ['src/app/recording-upload.tsx'],
+    writers: ['src/app/recording-settings.tsx'],
     holds: "whether a strength upload's description lists its sets",
     kept: 'a preference of the device, no athlete data',
   },

@@ -5,7 +5,8 @@
 import type { Insight, InsightCategory } from '@/features/insights/types';
 
 import { periodQuery, preset, type PresetId } from './period';
-import { write } from './router';
+import { write, type Route } from './router';
+import { recentRecordsRoute } from './sectionsList';
 import type { Methods } from './schema';
 
 /** The shared preset each of the phone's fitness windows names. */
@@ -101,4 +102,9 @@ export function insightHref(target: string | undefined): string | null {
     return write({ screen: 'fitness', id: null, query: id ? periodQuery(preset(id)) : [] });
   }
   return null;
+}
+
+/** The page a card's "See all" opens, by the card's category; a category with no list has none. */
+export function seeAllRoute(category: InsightCategory): Route | null {
+  return category === 'section_pr' ? recentRecordsRoute() : null;
 }

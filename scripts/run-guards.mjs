@@ -307,6 +307,20 @@ const GUARDS = [
       'a filter chip or a segmented control drawn from the kit button again, so a choice shares a variant with the page actions and reads as one',
   },
   {
+    name: 'lint:connect-data-attributes',
+    kind: 'correctness',
+    paths: [
+      'web/connect/',
+      'src/__tests__/',
+      'scripts/lint-connect-data-attributes.mjs',
+      'scripts/connect-data-attributes-baseline.json',
+      'scripts/lib/',
+    ],
+    cmd: node('lint-connect-data-attributes.mjs'),
+    catches:
+      'a state flag a connect page sets on an element that no stylesheet, test or lookup reads, so the state is set and never shown',
+  },
+  {
     name: 'lint:connect-new-tab',
     kind: 'correctness',
     paths: ['web/connect/', 'scripts/lint-connect-new-tab.mjs', 'scripts/lib/'],

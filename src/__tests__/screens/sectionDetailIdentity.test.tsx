@@ -208,7 +208,6 @@ function mockRoutes() {
     },
     DataRangeFooter: component,
     DetailFallback: component,
-    SectionStatusLine: component,
     SectionOverflowMenu: (props: { onSendToWatch?: () => void }) => {
       capturedOverflowMenu = props;
       return null;

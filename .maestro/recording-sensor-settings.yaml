@@ -59,26 +59,21 @@ onFlowComplete:
       id: "recording-settings-screen"
     timeout: 10000
 
-# Open sensor settings
-- swipe:
-    start: 50%, 80%
-    end: 50%, 20%
-    duration: 100
-- swipe:
-    start: 50%, 80%
-    end: 50%, 20%
-    duration: 100
-- swipe:
-    start: 50%, 80%
-    end: 50%, 20%
-    duration: 100
-- extendedWaitUntil:
-    visible:
-      id: "settings-sensors-link"
-    timeout: 5000
+# Sensors is a row on the settings index, so open the index first.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq:///settings"
+      TARGET: "settings-screen"
+
+- scrollUntilVisible:
+    element:
+      id: "settings-nav-sensors"
+    direction: DOWN
+    timeout: 10000
 
 - tapOn:
-    id: "settings-sensors-link"
+    id: "settings-nav-sensors"
 
 - extendedWaitUntil:
     visible:
@@ -94,5 +89,5 @@ onFlowComplete:
 
 - extendedWaitUntil:
     visible:
-      id: "recording-settings-screen"
+      id: "settings-screen"
     timeout: 10000

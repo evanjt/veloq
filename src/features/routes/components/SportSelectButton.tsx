@@ -1,6 +1,6 @@
 /**
  * The sport on a section or route page: a dropdown beside the date range that
- * names the sport on screen with its count and unit and lists every sport the page
+ * names the sport on screen and lists every sport the page
  * offers. A page with one sport has nothing to choose, so it states the sport
  * as plain text instead.
  */
@@ -36,9 +36,12 @@ export function SportSelectButton({
 }: SportSelectButtonProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const nameOf = (type: string) => t(`activityTypes.${type}`, type);
+  // The page's Peek states the count for the sport on show, so the trigger says the sport only.
+  // The menu rows keep each sport's count, which is how one is picked.
   const labelOf = ({ type, count }: SportTypeOption) =>
     count === undefined
-      ? t(`activityTypes.${type}`, type)
+      ? nameOf(type)
       : `${t(`activityTypes.${type}`, type)} · ${t('sections.traversalsCount', { count })}`;
 
   const [only] = options;
@@ -49,7 +52,7 @@ export function SportSelectButton({
         testID="section-sport"
         style={[styles.single, isDark && styles.singleDark, style as never]}
       >
-        {labelOf(only)}
+        {nameOf(only.type)}
       </FitText>
     );
   }
@@ -61,6 +64,7 @@ export function SportSelectButton({
       options={options.map((option) => ({
         value: option.type,
         label: labelOf(option),
+        buttonLabel: nameOf(option.type),
         icon: getActivityIcon(option.type),
       }))}
       value={selectedType ?? null}

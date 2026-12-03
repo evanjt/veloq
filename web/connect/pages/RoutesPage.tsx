@@ -246,7 +246,7 @@ function ListColumn({
             onRetry={read.retry}
           />
         ) : !answered ? (
-          <Skeleton label={t('connectPage.routes.reading')} />
+          <Skeleton shape="rows" label={t('connectPage.routes.reading')} />
         ) : rows.length === 0 && state.search.trim() === '' ? (
           <EmptyState title={t('connectPage.routes.shown', { count: 0 })} />
         ) : (

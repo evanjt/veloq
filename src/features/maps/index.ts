@@ -102,6 +102,7 @@ export {
   filterSheetBodyTakesDrag,
   filterSheetFootCover,
   filterSheetKeyboardLift,
+  filterSheetPadding,
   filterSheetMaxHeight,
   filterSheetStops,
 } from './lib/filterSheet';
@@ -118,6 +119,7 @@ export {
   type LineDirection,
 } from './lib/directionLayer';
 export { HIGHLIGHT_THROTTLE_MS } from './lib/mapBudgets';
+export { focusFitInset, selectionCameraSpec } from './lib/selectionFrame';
 export {
   boundsOfLngLat,
   EMPTY_FEATURE_COLLECTION,
@@ -127,6 +129,7 @@ export {
   lineFeature,
   type LngLat,
   type LngLatBounds,
+  lngLatFromLatLngPoint,
   lngLatFromShort,
   lngLatFromShortPoint,
   pointFeature,

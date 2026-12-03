@@ -92,6 +92,8 @@ import {
   typography,
 } from '@/theme';
 import { ABSENT } from '@/shared/format/absent';
+import { useMapSheetCard } from '@/shared/app/MapSheetHost';
+import { hostSelection } from '@/shared/app/mapSelection';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 import { ActivityGarminSwap } from './ActivityGarminSwap';
 
@@ -209,7 +211,12 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   const [chartsInitialised, setChartsInitialised] = useState(false);
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
   const [xAxisMode, setXAxisMode] = useState<ChartXAxisMode>('distance');
-  const [intervalsExpanded, setIntervalsExpanded] = useState(false);
+  // The card mounts again when the sheet changes stop, so an interval a row holds on the map keeps
+  // its table open to show the marked row.
+  const sheetCard = useMapSheetCard();
+  const [intervalsExpanded, setIntervalsExpanded] = useState(
+    () => !!sheetCard && hostSelection(sheetCard.hostKey, sheetCard.index)?.kind === 'interval'
+  );
   const [belowFoldMounted, setBelowFoldMounted] = useState(false);
 
   // The stat cards and everything under them sit below the first screen. They
@@ -478,6 +485,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                           activityType={sport}
                           isMetric={isMetric}
                           isDark={isDark}
+                          seconds={streams?.time}
                         />
                       ) : null}
                     </View>

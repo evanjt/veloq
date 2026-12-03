@@ -18,6 +18,19 @@ import enGB from '@/i18n/locales/en-GB.json';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub'));
 
+const mockOpenExplainer = jest.fn();
+jest.mock('@/shared/app/explainer', () => ({
+  openExplainer: (...a: unknown[]) => mockOpenExplainer(...a),
+}));
+
+/** What the chart's info control explains once it is pressed, as the explainer sheet gets it. */
+async function pressedMethod(tree: { getByTestId: (id: string) => unknown }, testID: string) {
+  mockOpenExplainer.mockClear();
+  await fireEvent.press(tree.getByTestId(testID) as never);
+  expect(mockOpenExplainer).toHaveBeenCalledTimes(1);
+  return mockOpenExplainer.mock.calls[0][0].body as string;
+}
+
 jest.mock('react-native-iap', () => ({
   useIAP: () => ({}),
   ErrorCode: {},
@@ -92,9 +105,10 @@ async function chooseRange(tree: Tree, id: SectionTimeRange) {
 
 describe('SectionPerformanceSection time range', () => {
   vaultIt('explains that section times include stops beside the performance chart', async () => {
-    const { getByTestId } = await render(<Harness efforts={[effort(1)]} />);
+    const { getByTestId, queryByText } = await render(<Harness efforts={[effort(1)]} />);
 
-    expect(getByTestId('section-time-method').props.children).toBe('sections.timeMethod');
+    expect(queryByText('sections.timeMethod', { exact: false })).toBeNull();
+    expect(await pressedMethod({ getByTestId }, 'section-time-method')).toBe('sections.timeMethod');
     expect(enGB.sections.timeMethod).toMatch(/elapsed/i);
     expect(enGB.sections.timeMethod).toMatch(/stops/i);
   });
@@ -123,7 +137,7 @@ describe('SectionPerformanceSection time range', () => {
         />
       );
 
-      expect(getByTestId('section-time-method').props.children).toBe(
+      expect(await pressedMethod({ getByTestId }, 'section-time-method')).toBe(
         'sections.methodEstimated:sections.timeMethod'
       );
       expect(enGB.sections.methodEstimated).toMatch(/\{\{method\}\}/);
@@ -135,7 +149,7 @@ describe('SectionPerformanceSection time range', () => {
       <SectionPerformanceSection {...sectionProps} chartData={[effort(1), effort(2)]} />
     );
 
-    expect(getByTestId('section-time-method').props.children).toBe('sections.timeMethod');
+    expect(await pressedMethod({ getByTestId }, 'section-time-method')).toBe('sections.timeMethod');
   });
 
   vaultIt('says faster is up for a pace sport, whose axis reads lower as faster', async () => {
@@ -157,7 +171,7 @@ describe('SectionPerformanceSection time range', () => {
       />
     );
 
-    expect(getByTestId('section-time-method').props.children).toBe(
+    expect(await pressedMethod({ getByTestId }, 'section-time-method')).toBe(
       'sections.methodFasterAtTop:sections.timeMethod'
     );
   });
@@ -382,15 +396,16 @@ describe('SectionPerformanceSection for a route', () => {
   };
 
   vaultIt('explains that route times use moving time beside the performance chart', async () => {
-    const { getByTestId, queryByTestId } = await render(
+    const { getByTestId, queryByTestId, queryByText } = await render(
       <SectionPerformanceSection {...base} chartData={[effort(1)]} />
     );
 
     // A route plots time, which reads lower as faster, so the line says faster is up.
-    expect(getByTestId('route-time-method').props.children).toBe(
+    expect(await pressedMethod({ getByTestId }, 'route-time-method')).toBe(
       'sections.methodFasterAtTop:routes.timeMethod'
     );
     expect(queryByTestId('section-time-method')).toBeNull();
+    expect(queryByText('routes.timeMethod', { exact: false })).toBeNull();
     expect(enGB.routes.timeMethod).toMatch(/moving time/i);
   });
 

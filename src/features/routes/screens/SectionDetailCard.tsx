@@ -21,7 +21,6 @@ import {
   SectionDebugPanel,
   SectionHeader,
   SectionOverflowMenu,
-  SectionStatusLine,
   sectionDetailStyles as styles,
   sectionHeroName,
   sectionStreamsState,
@@ -46,7 +45,6 @@ import { hasPartialExclusion } from '../hooks/useSectionLaps';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
 import { rescanRefusalKey } from '../lib/rescanRefusal';
 import { sectionActionChips } from '../lib/sectionActionChips';
-import { sectionGradeStats } from '../lib/heroStats';
 import { detailCardWriter } from '../lib/detailCardState';
 import { useDebugStore } from '@/features/settings';
 import { useTheme } from '@/shared/app';
@@ -60,7 +58,7 @@ import { sectionOpenRange } from '@/shared/app/sectionOrigin';
 import { isWatchLinkEnabled, sendSectionGuide } from '@/shared/native/watchLink';
 import { useReadRetry } from '@/shared/native/useEngineSubscription';
 import { useFFITimer } from '@/shared/debug/useFFITimer';
-import { EmptyState, ErrorState, HeroStatsRow, useBottomClearance } from '@/shared/ui';
+import { EmptyState, ErrorState, useBottomClearance } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
@@ -384,18 +382,6 @@ function SectionDetailCardContent({
     isUserDefined: section.isUserDefined === true,
     pinnedVersion: ledger.pinnedVersion,
   });
-  const grades = sectionGradeStats(section, t);
-  const showsStatus = partlyExcluded || chips.pinned || chips.accept === 'accepted';
-  const heroFooter =
-    grades.length > 0 || showsStatus ? (
-      <>
-        {grades.length > 0 ? (
-          <HeroStatsRow onSurface testID="section-detail-grades" stats={grades} />
-        ) : null}
-        <SectionStatusLine isDark={isDark} chips={chips} partlyExcluded={partlyExcluded} />
-      </>
-    ) : undefined;
-
   return (
     <View testID="section-detail-screen" style={styles.scrollView}>
       <ScrollView
@@ -420,7 +406,8 @@ function SectionDetailCardContent({
           forwardStats={forwardStats}
           reverseStats={reverseStats}
           basis={attemptBasis(effectiveSportType, false)}
-          footer={heroFooter}
+          chips={chips}
+          partlyExcluded={partlyExcluded}
           customName={customName}
           onUnflagLift={handleUnflagLift}
           onSaveName={handleSaveName}

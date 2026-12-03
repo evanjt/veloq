@@ -29,7 +29,7 @@ const LABEL_KEYS = {
 
 export interface DirectionSwitchProps {
   value: SwitchDirection;
-  /** Attempts per direction, as the engine counts them. */
+  /** Attempts per direction, as the engine counts them. Only gates the switch: the page's Peek states the count. */
   counts: Record<SwitchDirection, number>;
   /** The colour each direction is drawn in on the page. */
   marks: Record<SwitchDirection, string>;
@@ -57,7 +57,6 @@ export function DirectionSwitch({
       options={DIRECTIONS.map((direction) => ({
         value: direction,
         label: t(LABEL_KEYS[direction]),
-        count: counts[direction],
         mark: marks[direction],
       }))}
       onChange={onChange}

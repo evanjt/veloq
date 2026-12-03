@@ -74,6 +74,7 @@ export {
   fieldsForMode,
   latestSportInMode,
 } from './lib/dataFields';
+export { formatAutoPauseDelay } from './lib/autoPauseDelay';
 export { CALORIES_ASSUMED_AGE, useCaloriesWeight } from './hooks/useCaloriesWeight';
 export { recordingActions } from './lib/recordingActions';
 export { movingSecondsAtIndex } from './lib/pausedTime';

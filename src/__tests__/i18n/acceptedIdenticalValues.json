@@ -209,7 +209,16 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.terrain.smart": "Danish word or phrase with the same spelling.",
+    "connectPage.settings.preferences.card.sparkline": "Danish word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.fitness": "Danish word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.form": "Danish word or phrase with the same spelling.",
+    "connectPage.table.actionOnMatching": "Danish word or phrase with the same spelling.",
+    "connectPage.routes.statusLabel": "Danish word or phrase with the same spelling."
   },
   "de-CH": {
     "activity.stats.maxLabel": "Abbreviation of the German label with the same spelling.",
@@ -367,7 +376,18 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.read.subject.fitness": "German word or phrase with the same spelling.",
+    "connectPage.settings.preferences.card.sparkline": "German word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.fitness": "German word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.form": "German word or phrase with the same spelling.",
+    "connectPage.table.actionOnMatching": "German word or phrase with the same spelling.",
+    "connectPage.table.detail": "German word or phrase with the same spelling.",
+    "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
+    "connectPage.routes.statusLabel": "German word or phrase with the same spelling."
   },
   "de-DE": {
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
@@ -442,7 +462,6 @@
     "settings.system": "German word or phrase with the same spelling.",
     "settings.unitsAuto": "Abbreviation of the German label with the same spelling.",
     "settings.unitsImperial": "German word or phrase with the same spelling.",
-    "settings.version": "German word or phrase with the same spelling.",
     "stats.gap": "Conventional training or recording abbreviation.",
     "statsScreen.lthr": "Conventional training or recording abbreviation.",
     "support.forum": "German word or phrase with the same spelling.",
@@ -553,7 +572,18 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.read.subject.fitness": "German word or phrase with the same spelling.",
+    "connectPage.settings.preferences.card.sparkline": "German word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.fitness": "German word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.form": "German word or phrase with the same spelling.",
+    "connectPage.table.actionOnMatching": "German word or phrase with the same spelling.",
+    "connectPage.table.detail": "German word or phrase with the same spelling.",
+    "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
+    "connectPage.routes.statusLabel": "German word or phrase with the same spelling."
   },
   "es-419": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -657,12 +687,14 @@
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
-    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling.",
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
+    "connectPage.table.colour": "Spanish word or phrase with the same spelling."
   },
   "es-ES": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -771,12 +803,14 @@
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
-    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling.",
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
+    "connectPage.table.colour": "Spanish word or phrase with the same spelling."
   },
   "es": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -877,12 +911,14 @@
     "exerciseLabels.push_jerk": "Gym exercise name used as written in English.",
     "exerciseLabels.face_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.man_makers": "Gym exercise name used as written in English.",
-    "connectPage.compare.chart": "Spanish word or phrase with the same spelling.",
-    "connectPage.compare.series.label": "Spanish word or phrase with the same spelling.",
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
+    "connectPage.table.colour": "Spanish word or phrase with the same spelling."
   },
   "fr": {
     "feed.filter.distance": "French word or phrase with the same spelling.",
@@ -969,7 +1005,6 @@
     "settings.sectionsCount": "French word or phrase with the same spelling.",
     "settings.support": "French word or phrase with the same spelling.",
     "settings.unitsAuto": "Abbreviation of the French label with the same spelling.",
-    "settings.version": "French word or phrase with the same spelling.",
     "strength.muscles.biceps": "French anatomical term or abbreviation with the same spelling.",
     "strength.muscles.obliques": "French anatomical term or abbreviation with the same spelling.",
     "strength.muscles.quadriceps": "French anatomical term or abbreviation with the same spelling.",
@@ -1056,7 +1091,6 @@
     "connectPage.routes.sections": "Word or phrase spelled the same in French.",
     "connectPage.routes.type": "Word or phrase spelled the same in French.",
     "connectPage.settings.rows.notifications": "Word or phrase spelled the same in French.",
-    "connectPage.settings.values.notifications": "Word or phrase spelled the same in French.",
     "connectPage.columns.date": "Word or phrase spelled the same in French.",
     "connectPage.columns.sport": "Word or phrase spelled the same in French.",
     "connectPage.columns.distance": "Word or phrase spelled the same in French.",
@@ -1120,7 +1154,13 @@
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
     "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
-    "connectPage.strength.records": "Word spelled the same in this language."
+    "connectPage.strength.records": "Word spelled the same in this language.",
+    "connectPage.read.subject.section": "French word or phrase with the same spelling.",
+    "connectPage.settings.preferences.style.satellite": "French word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.notifications.enabled": "French word or phrase with the same spelling.",
+    "connectPage.table.actionOnMatching": "French word or phrase with the same spelling."
   },
   "it": {
     "activity.stats.maxLabel": "Abbreviation of the Italian label with the same spelling.",
@@ -1316,7 +1356,13 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.style.satellite": "Italian word or phrase with the same spelling.",
+    "connectPage.settings.preferences.card.sparkline": "Italian word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Italian word or phrase with the same spelling."
   },
   "ja": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1376,7 +1422,10 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation."
   },
   "nl": {
     "backup.carrierGoogleDrive": "Service and product names.",
@@ -1751,7 +1800,17 @@
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
     "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
-    "connectPage.strength.records": "Word spelled the same in this language."
+    "connectPage.strength.records": "Word spelled the same in this language.",
+    "connectPage.read.subject.routes": "Dutch word or phrase with the same spelling.",
+    "connectPage.settings.preferences.card.sparkline": "Dutch word or phrase with the same spelling.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.fitness": "Dutch word or phrase with the same spelling.",
+    "connectPage.table.actionOnMatching": "Dutch word or phrase with the same spelling.",
+    "connectPage.table.detail": "Dutch word or phrase with the same spelling.",
+    "connectPage.selectionExport.details": "Dutch word or phrase with the same spelling.",
+    "connectPage.routes.statusLabel": "Dutch word or phrase with the same spelling."
   },
   "pl": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1883,7 +1942,12 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Polish word or phrase with the same spelling.",
+    "connectPage.routes.statusLabel": "Polish word or phrase with the same spelling."
   },
   "pt-BR": {
     "activity.stats.maxLabel": "Abbreviation of the Brazilian Portuguese label with the same spelling.",
@@ -2022,7 +2086,11 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
+    "connectPage.routes.statusLabel": "Portuguese word or phrase with the same spelling."
   },
   "pt": {
     "activity.stats.maxLabel": "Abbreviation of the Portuguese label with the same spelling.",
@@ -2161,7 +2229,10 @@
     "strength.recorder.restSeconds_one": "Unit abbreviation shared with English.",
     "strength.recorder.restSeconds_other": "Unit abbreviation shared with English.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling."
   },
   "zh-Hans": {
     "backgroundJobs.progressPercent": "Numeric percentage template.",
@@ -2210,6 +2281,9 @@
     "strength.recorder.weightKg": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.weightLb": "Placeholders and a unit symbol only; no translatable words.",
     "strength.recorder.groupTimes_one": "Multiplication sign, the same in every language.",
-    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language."
+    "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
+    "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation."
   }
 }

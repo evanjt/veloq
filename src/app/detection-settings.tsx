@@ -17,7 +17,7 @@ import {
   ScreenScrollView,
   StatusLine,
 } from '@/shared/ui';
-import { CutoverStatus, ElevationBackfillStatus, SettingsNavRow } from '@/features/settings';
+import { SettingsNavRow } from '@/features/settings';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
@@ -172,10 +172,7 @@ function DetectionSettingsScreenContent() {
                 textStyle={[styles.rescanResult, { color: danger }]}
               />
             ) : null}
-
-            <CutoverStatus />
           </View>
-          <ElevationBackfillStatus />
         </View>
       </ScreenScrollView>
     </ScreenSafeAreaView>

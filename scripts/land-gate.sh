@@ -122,6 +122,13 @@ IOS_PATHS='^(app\.json|app\.config\.js|ios/|src/plugins/)|/ios/'
 # and the Rust tests in the changed modules and test binaries.
 VAULT_JS_FILES=$(printf '%s\n' "$changed" | grep -E '^(src|modules/[^/]+/src)/.*\.(ts|tsx|js|jsx)$' | grep -v '/generated/' || true)
 VAULT_JS_FILES=$(for f in $VAULT_JS_FILES; do if [ -f "$f" ]; then echo "$f"; fi; done)
+# A locale bundle is JSON, which no Jest module imports, so a landing that changes one alone reaches
+# no test. The completeness suite judges every bundle against the reference, so it runs whenever one
+# changes.
+TRANSLATIONS_TEST=src/__tests__/i18n/translations.test.ts
+if touches '^src/i18n/locales/' && [ -f "$TRANSLATIONS_TEST" ]; then
+  VAULT_JS_FILES=$(printf '%s\n%s\n' "$VAULT_JS_FILES" "$TRANSLATIONS_TEST" | grep . | sort -u)
+fi
 # The engine crate sets `autotests = false`, so a file under `tests/` is a binary only when a
 # `[[test]]` stanza names it. A changed file with no target contributes nothing: nextest refuses a
 # `binary()` name it does not list. A target at `tests/D/main.rs` owns every file under `tests/D/`.
@@ -183,11 +190,16 @@ if [ "${1:-}" = --list-lanes ]; then
 fi
 
 # A tree is provisioned when it has no install, and a kept tree again when what provisioning reads
-# moved: the lockfile, the engine pin or the generated bindings. A provisioning that fails, or
-# finishes with no install, refuses here and says so, rather than the gate failing later at a step
-# that needs the install.
+# moved: the lockfile, the engine pin or the generated bindings. A tree also when the main checkout's
+# install has gained a package its links lack, which a tree provisioned before that install changed
+# never sees otherwise. A provisioning that fails, or finishes with no install,
+# refuses here and says so, rather than the gate failing later at a step that needs the install. A
+# check that does not answer in time provisions too, which is bounded in turn.
+links_stale=0
+run_step "${VELOQ_STEP_TIMEOUT:-60}" scripts/provision-job-tree.sh --stale || links_stale=$?
 if [ ! -x node_modules/.bin/tsc ] || { [ -n "$landing" ] &&
-  touches '^(package-lock\.json|modules/veloqrs/rust/tracematch|modules/veloqrs/src/generated/)'; }; then
+  touches '^(package-lock\.json|modules/veloqrs/rust/tracematch|modules/veloqrs/src/generated/)'; } ||
+  [ "$links_stale" -ne 0 ]; then
   provision_status=0
   run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || provision_status=$?
   case $provision_status in

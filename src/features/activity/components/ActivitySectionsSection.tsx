@@ -30,6 +30,7 @@ import {
   type SectionEncounterGroup,
 } from '@/features/activity/lib/groupSectionEncounters';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { useRowPress } from '@/shared/app/rowFocus';
 import { duration, spacing } from '@/theme';
 import { debug } from '@/shared/debug/debug';
 import type { SectionScrubHandlers } from '@/features/activity/lib/sectionScrubGesture';
@@ -83,6 +84,10 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   const pageScroll = usePagerPageScrollProps();
   const openDetail = useOpenDetail();
   const bottomClearance = useBottomClearance();
+  const { selection, press: pressRow } = useRowPress();
+  // A scrub or a marker hold marks its row while it lasts, and the section a tap holds otherwise.
+  const markedSectionId =
+    highlightedSectionId ?? (selection?.kind === 'section' ? selection.id : null);
 
   // Track open swipeable refs to close them when another opens
   const swipeableRefs = useRef<Map<string, SwipeableMethods | null>>(new Map());
@@ -406,12 +411,18 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     });
   }, []);
 
-  // Handle section press navigation
-  const handleSectionPress = useCallback(
+  const handleSectionOpen = useCallback(
     (sectionId: string) => {
       openDetail({ kind: 'section', id: sectionId, params: { activityId } });
     },
     [activityId, openDetail]
+  );
+
+  // A row shows its section on the map first, and opens its card once it is marked.
+  const handleSectionPress = useCallback(
+    (sectionId: string) =>
+      pressRow({ kind: 'section', id: sectionId }, () => handleSectionOpen(sectionId)),
+    [pressRow, handleSectionOpen]
   );
 
   // The swipe button and the screen reader's action are one action, so the
@@ -454,10 +465,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
           activityId={activityId}
           sportType={sportType}
           index={index}
-          isHighlighted={highlightedSectionId === item.sectionId}
+          isHighlighted={markedSectionId === item.sectionId}
           isDark={isDark}
           isMetric={isMetric}
           onPress={handleSectionPress}
+          onOpen={handleSectionOpen}
           onSwipeableOpen={handleSwipeableOpen}
           onRowHeight={handleRowHeight}
           firstRowRef={handleFirstRowRef}
@@ -471,10 +483,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     [
       activityId,
       sportType,
-      highlightedSectionId,
+      markedSectionId,
       isDark,
       isMetric,
       handleSectionPress,
+      handleSectionOpen,
       handleSwipeableOpen,
       handleRowHeight,
       handleFirstRowRef,

@@ -44,7 +44,7 @@ export function Sidebar({
   collapsed,
   onToggle,
 }: {
-  current: NavKey;
+  current: NavKey | null;
   collapsed: boolean;
   onToggle: () => void;
 }) {

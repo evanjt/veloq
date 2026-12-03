@@ -46,7 +46,6 @@ import {
   formatShortDate,
   formatSportSpeedText,
 } from '@/shared/format/format';
-import { attemptBasis } from '@/features/routes/lib/attemptBasis';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import {
   splitAndPositionChartData,
@@ -174,7 +173,6 @@ export function SectionScatterChart({
   onSelectPoint,
   showDataRowStart,
 }: SectionScatterChartProps) {
-  const basis = attemptBasis(activityType, !!useTimeAxis);
   const axis = useTimeAxis ? 'time' : 'speed';
   const chartColors = useChartColors();
   const { t } = useTranslation();
@@ -553,11 +551,9 @@ export function SectionScatterChart({
         <StatsRow
           direction="forward"
           stats={forwardStats}
-          bestRecord={bestForwardRecord}
           bestIsRecord={bestForwardIsRecord}
           bestEstimated={bestForwardRecord?.bestEstimated === true}
           pointCount={forwardPoints.length}
-          basis={basis}
           isDark={isDark}
         />
       )}
@@ -565,11 +561,9 @@ export function SectionScatterChart({
         <StatsRow
           direction="reverse"
           stats={reverseStats}
-          bestRecord={bestReverseRecord}
           bestIsRecord={bestReverseIsRecord}
           bestEstimated={bestReverseRecord?.bestEstimated === true}
           pointCount={reversePoints.length}
-          basis={basis}
           isDark={isDark}
         />
       )}

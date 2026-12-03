@@ -459,7 +459,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
             </div>
             {workouts.failed ? <Failed error={workouts.error} retry={workouts.retry} /> : null}
             {workouts.value === null && !workouts.failed ? (
-              <Skeleton lines={4} label={t('connectPage.read.loading')} />
+              <Skeleton shape="rows" lines={4} label={t('connectPage.read.loading')} />
             ) : workouts.value?.length === 0 ? (
               <EmptyState title={t('connectPage.workouts.noneSaved')} />
             ) : (

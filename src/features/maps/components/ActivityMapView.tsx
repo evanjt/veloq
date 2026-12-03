@@ -162,6 +162,12 @@ interface ActivityMapViewProps {
   onCreationErrorDismiss?: (() => void) | undefined;
   /** Route overlay coordinates to show (e.g., matched route trace) */
   routeOverlay?: LatLng[] | null | undefined;
+  /** What `routeOverlay` is, which the key names: the matched route unless a row picked an interval. */
+  routeOverlayKind?: 'route' | 'interval' | undefined;
+  /** Moves on each time a row asks the map to show its subject. */
+  focusSeq?: number | undefined;
+  /** The camera that fits the subject a row asked for, flown to when `focusSeq` moves. */
+  focusCamera?: MapCameraSpec | null | undefined;
   /** Section overlays for sections tab - all matched sections with activity portions */
   sectionOverlays?: SectionOverlay[] | null | undefined;
   /** Sections-tab card label per sectionId, so numbered markers match the cards */
@@ -219,6 +225,9 @@ export const ActivityMapView = memo(function ActivityMapView({
   onCreationCancelled,
   onCreationErrorDismiss,
   routeOverlay,
+  routeOverlayKind = 'route',
+  focusSeq = 0,
+  focusCamera = null,
   sectionOverlays,
   sectionRowLabels,
   activeTab,
@@ -657,6 +666,20 @@ export const ActivityMapView = memo(function ActivityMapView({
     }
   }, [terrainOn, surfaceRef]);
 
+  // The camera of a row's request is flown to once per request. A card mounted afresh with a
+  // request already made leaves the camera where it was.
+  const focusCameraRef = useRef(focusCamera);
+  focusCameraRef.current = focusCamera;
+  const handledFocusSeqRef = useRef(focusSeq);
+  useEffect(() => {
+    if (focusSeq === handledFocusSeqRef.current) return;
+    handledFocusSeqRef.current = focusSeq;
+    if (focusCameraRef.current) {
+      markAthleteMovedRef.current?.();
+      surfaceRef.current?.setCamera(focusCameraRef.current, cameraMove.move);
+    }
+  }, [focusSeq, surfaceRef]);
+
   const endpointsGeoJSON = useMemo(() => {
     const start = lngLatFromLatLngPoint(startPoint);
     const end = lngLatFromLatLngPoint(endPoint);
@@ -722,6 +745,7 @@ export const ActivityMapView = memo(function ActivityMapView({
       activityKeyRows({
         palette: basePalette,
         overlayHasData,
+        overlayKind: routeOverlayKind,
         gradientActive,
         hasSectionOverlays,
         hasRecord,
@@ -730,6 +754,7 @@ export const ActivityMapView = memo(function ActivityMapView({
     [
       basePalette,
       overlayHasData,
+      routeOverlayKind,
       gradientActive,
       hasSectionOverlays,
       hasRecord,

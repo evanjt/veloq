@@ -56,6 +56,90 @@
   padding: var(--space-md);
 }
 
+[data-kit='skeleton'] [data-skeleton-part] {
+  min-width: 0;
+}
+
+/* A table row: its cells share the width, at the height of a real row. */
+[data-kit='skeleton'] [data-skeleton-part='row'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: var(--space-sm);
+  padding-block: var(--space-xs);
+}
+
+/* A card grid: cards fill the width at roughly a card's size. */
+[data-kit='skeleton'][data-shape='cards'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+}
+
+[data-kit='skeleton'] [data-skeleton-part='card'] {
+  height: 6rem;
+}
+
+/* One chart box at the aspect of a drawn chart. */
+[data-kit='skeleton'] [data-skeleton-part='chart'] {
+  aspect-ratio: 2 / 1;
+  width: 100%;
+}
+
+[data-kit='skeleton'] [data-skeleton-part='card'] > *,
+[data-kit='skeleton'] [data-skeleton-part='chart'] > * {
+  height: 100%;
+}
+
+/* A panel read again keeps its content; a thin bar at its top says so. */
+.reading[data-refreshing] {
+  position: relative;
+}
+
+.reading-progress {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  width: 100%;
+  height: var(--space-xxs);
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--colour-brand-blue);
+  pointer-events: none;
+}
+
+.reading-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.reading-progress::-webkit-progress-value,
+.reading-progress::-moz-progress-bar {
+  background: var(--colour-brand-blue);
+}
+
+.reading-progress:indeterminate {
+  background-image: linear-gradient(90deg, transparent, var(--colour-brand-blue), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: reading-progress-sweep var(--duration-loop) var(--easing-standard) infinite;
+}
+
+@keyframes reading-progress-sweep {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading-progress:indeterminate {
+    animation: none;
+    background-size: 100% 100%;
+    background-image: linear-gradient(90deg, var(--colour-brand-blue), var(--colour-brand-blue));
+  }
+}
+
 [data-kit='skeleton'][data-fill] {
   height: 100%;
   padding: 0;

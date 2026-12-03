@@ -237,12 +237,12 @@ tags:
     id: "settings-storage-stats"
     optional: true
 
-# Back to main settings via deep-link (Maestro's `back` is unreliable on iOS)
+# Back to About via deep-link (Maestro's `back` is unreliable on iOS)
 - runFlow:
     file: helpers/open-link.yaml
     env:
-      LINK: "veloq://settings"
-      TARGET: "settings-screen"
+      LINK: "veloq://about"
+      TARGET: "about-screen"
 - repeat:
     times: 10
     commands:

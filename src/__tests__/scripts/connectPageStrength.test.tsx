@@ -15,7 +15,7 @@ import { pageFor } from '../../../web/connect/pages';
 import type { PageProps } from '../../../web/connect/pages/types';
 import { StrengthPage } from '../../../web/connect/pages/Strength';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
-import { parse, tabOf } from '../../../web/connect/router';
+import { parse } from '../../../web/connect/router';
 import {
   blankDraft,
   exerciseKey,
@@ -58,12 +58,12 @@ const strengthProps = (hash: string) =>
   ({ route: parse(hash), session: undefined, snapshot: undefined }) as unknown as PageProps;
 
 describe('the address', () => {
-  it('names the strength page under the insights tab, with its period in the query', () => {
+  it('names the strength page under the strength sidebar entry, with its period in the query', () => {
     expect(parse('#/strength').screen).toBe('strength');
     expect(parse('#/strength?range=last90Days').query).toEqual([['range', 'last90Days']]);
-    expect(tabOf(parse('#/strength'))).toBe('insights');
     expect(pageFor(parse('#/strength')).key).toBe('strength');
-    expect(parse('#/strength/7').screen).toBe('activities');
+    expect(pageFor(parse('#/strength')).nav).toBe('strength');
+    expect(parse('#/strength/7').screen).toBe('notfound');
   });
 });
 

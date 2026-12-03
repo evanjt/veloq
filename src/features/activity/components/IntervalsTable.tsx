@@ -11,7 +11,7 @@ import {
   formatHeartRate,
   formatPower,
 } from '@/shared/format/format';
-import { intervalBandToken } from '@/features/stats';
+import { intervalBandToken, intervalIndices } from '@/features/stats';
 import {
   spacing,
   typography,
@@ -21,21 +21,36 @@ import {
   type Palette,
   stroke,
   opacity,
+  colors,
 } from '@/theme';
 import type { ActivityInterval, ActivityType } from '@/types';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { FitText } from '@/shared/ui/FitText';
+import { PressTarget } from '@/shared/ui/PressTarget';
+import { clearMapSelection } from '@/shared/app/mapSelection';
+import { rowIsMarked, useRowPress } from '@/shared/app/rowFocus';
+import { useMapSheetCard } from '@/shared/app/MapSheetHost';
 
 interface IntervalsTableProps {
   intervals: ActivityInterval[];
   activityType: ActivityType;
   isMetric: boolean;
   isDark: boolean;
+  /** The time stream the map's track is drawn from, which places an interval on the track by its seconds. */
+  seconds?: ArrayLike<number> | undefined;
 }
 
-export function IntervalsTable({ intervals, activityType, isMetric, isDark }: IntervalsTableProps) {
+export function IntervalsTable({
+  intervals,
+  activityType,
+  isMetric,
+  isDark,
+  seconds,
+}: IntervalsTableProps) {
   const { t } = useTranslation();
   const styles = themedStyles(makeStyles, isDark);
+  const card = useMapSheetCard();
+  const { selection, press } = useRowPress();
   const hasPowerZones = measuresPower(activityType);
   const hasHR = useMemo(() => intervals.some((i) => i.averageHeartrate != null), [intervals]);
   const hasPower = useMemo(() => intervals.some((i) => i.averageWatts != null), [intervals]);
@@ -66,9 +81,32 @@ export function IntervalsTable({ intervals, activityType, isMetric, isDark }: In
     };
     const typeLabel = intervalTypeLabel(typeInput);
 
+    // An interval has no card to open, so a tap on the marked row lets it go.
+    // The range is placed on the track as the chart places its band, by the interval's seconds.
+    const { startIdx, endIdx } = intervalIndices(
+      item,
+      seconds ?? [],
+      seconds?.length || Number.MAX_SAFE_INTEGER
+    );
+    const subject = {
+      kind: 'interval' as const,
+      id: String(item.id),
+      range: { start: startIdx, end: endIdx },
+    };
+    const marked = rowIsMarked(selection, subject);
+    const handlePress = () =>
+      press(subject, () => {
+        if (card) clearMapSelection(card.hostKey, card.index);
+      });
+
     return (
-      <View
+      <PressTarget
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityState={{ selected: marked }}
+        testID={`interval-row-${item.id}`}
         style={[
+          marked && styles.intervalRowMarked,
           styles.intervalRow,
           isRecovery && styles.intervalRowRecovery,
           index > 0 && styles.intervalRowBorder,
@@ -99,13 +137,14 @@ export function IntervalsTable({ intervals, activityType, isMetric, isDark }: In
             </Text>
           ) : null}
         </View>
-      </View>
+      </PressTarget>
     );
   };
 
   return (
     <FlatList
       data={intervals}
+      extraData={selection}
       keyExtractor={(item) => String(item.id)}
       renderItem={renderItem}
       contentContainerStyle={styles.listContent}
@@ -129,6 +168,9 @@ const makeStyles = (palette: Palette, isDark: boolean) =>
       gap: spacing.xsPlus,
     },
     intervalRowRecovery: {},
+    intervalRowMarked: {
+      backgroundColor: colorWithOpacity(colors.markCyan, opacity.tint2),
+    },
     intervalRowBorder: {
       borderTopWidth: stroke.hairline,
       borderTopColor: colorWithOpacity(isDark ? ink.white : ink.black, opacity.tint1),

@@ -11,7 +11,8 @@
 
 import { act, type ReactTestRenderer } from 'react-test-renderer';
 
-import { parse, tabOf, write } from '../../../web/connect/router';
+import { pageFor } from '../../../web/connect/pages';
+import { parse, write } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 import { Button, LinkButton, Menu, ToastProvider } from '../../../web/connect/ui';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
@@ -238,16 +239,16 @@ describe('the picker ask', () => {
 });
 
 describe('the address', () => {
-  it('names a new workout and an edited one, both under the insights tab', () => {
+  it('names a new workout and an edited one, both under the workouts sidebar entry', () => {
     expect(parse(write({ screen: 'workouts', id: null, query: [] }))).toEqual({
       screen: 'workouts',
       id: null,
       query: [],
     });
     expect(parse('#/workout/saved-1')).toEqual({ screen: 'workout', id: 'saved-1', query: [] });
-    expect(tabOf(parse('#/workout/saved-1'))).toBe('insights');
-    expect(tabOf(parse('#/workouts'))).toBe('insights');
-    expect(parse('#/workout').screen).toBe('activities');
+    expect(pageFor(parse('#/workout/saved-1')).nav).toBe('workouts');
+    expect(pageFor(parse('#/workouts')).nav).toBe('workouts');
+    expect(parse('#/workout').screen).toBe('notfound');
   });
 });
 

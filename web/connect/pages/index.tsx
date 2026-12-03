@@ -2,7 +2,6 @@
 // `pages.ts` holds each page's title and place; this holds what it draws.
 
 import type { ComponentType } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { PageKey } from '../pages';
 import { MapPage } from './Map';
@@ -12,6 +11,7 @@ import { ExercisePage } from './Exercise';
 import { ComparePage } from './ComparePage';
 import { FeedPage } from './Feed';
 import { LivePage } from './LivePage';
+import { NotFoundPage } from './NotFound';
 import { RecordingPage } from './Recording';
 import { RecordingsPage } from './Recordings';
 import { RoutesPage } from './RoutesPage';
@@ -21,15 +21,6 @@ import { SettingsPage } from './Settings';
 import { StrengthPage } from './Strength';
 import type { PageProps } from './types';
 import { WorkoutsPage } from './WorkoutsPage';
-
-function LaterPage() {
-  const { t } = useTranslation();
-  return (
-    <section id="later">
-      <p>{t('connectPage.laterScreen')}</p>
-    </section>
-  );
-}
 
 /** A saved workout and a new one are different drafts, so the builder starts over between them. */
 function WorkoutBuilder(props: PageProps) {
@@ -61,5 +52,5 @@ export const PAGES: Record<PageKey, ComponentType<PageProps>> = {
   recordings: RecordingsPage,
   recording: RecordingPage,
   settings: SettingsPage,
-  later: LaterPage,
+  notfound: NotFoundPage,
 };

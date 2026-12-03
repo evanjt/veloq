@@ -12,7 +12,6 @@
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { SelectButton } from '@/shared/ui';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
@@ -386,9 +385,7 @@ describe('route page on a route of one sport', () => {
   vaultIt('names the one sport as text with no menu', async () => {
     const screen = await render(<RouteDetailScreen />);
 
-    expect(screen.getByTestId('section-sport')).toHaveTextContent(
-      'activityTypes.Ride · sections.traversalsCount'
-    );
+    expect(screen.getByTestId('section-sport')).toHaveTextContent('activityTypes.Ride');
     expect(screen.UNSAFE_getAllByType(SelectButton).map((b) => b.props.testID)).toEqual([
       'section-time-range',
     ]);
@@ -528,25 +525,12 @@ describe('route page below the chart', () => {
     expect(screen.getByTestId('section-correlation-collapsed-same')).toBeTruthy();
   });
 
-  it('sets the route reference from a calendar month best on the calendar card', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  it('offers no reference button on the calendar, the selected attempt sets it', async () => {
     const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
     await fireEvent.press(screen.getByRole('button', { name: 'stats.year 2026' }));
-    await fireEvent.press(screen.getAllByTestId('calendar-reference-button')[0]);
-    const confirm = alert.mock.calls[0][2]?.find(
-      (button) => button.text === 'routes.setAsReference'
-    );
-    confirm?.onPress?.();
 
-    expect(alert).toHaveBeenCalledWith(
-      'routes.setAsReference',
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({ cancelable: true })
-    );
-    expect(mockEngine.setRouteRepresentative).toHaveBeenCalledWith('grp-heath', 'h2');
-    alert.mockRestore();
+    expect(screen.queryAllByTestId('calendar-reference-button')).toHaveLength(0);
   });
 
   vaultIt('leaves out the banners a section carries', async () => {

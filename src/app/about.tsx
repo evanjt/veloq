@@ -10,12 +10,11 @@ import {
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
-import Constants from 'expo-constants';
 import { iconSize, layout, spacing, typography } from '@/theme';
 import { createSharedStyles } from '@/styles';
 import { useTheme } from '@/shared/app';
 import { INTERVALS_URLS } from '@/features/auth';
-import { DataAttribution, settingsStyles } from '@/features/settings';
+import { DataAttribution, DeveloperRows, settingsStyles } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -25,7 +24,6 @@ import {
   VELOQ_PRIVACY_URL,
   VELOQ_TERMS_URL,
 } from '@/shared/app/supportLinks';
-import { buildCommit, formatVersionLine } from '@/shared/format/buildStamp';
 import appIcon from '@/assets/icon.png';
 
 function AboutScreenContent() {
@@ -49,10 +47,6 @@ function AboutScreenContent() {
               accessible={false}
             />
             <Text style={[styles.appName, shared.text]}>Veloq</Text>
-            <Text style={[styles.appVersion, shared.textSecondary]}>
-              {t('about.version')}{' '}
-              {formatVersionLine(Constants.expoConfig?.version ?? '0.0.1', buildCommit())}
-            </Text>
             <Text style={[styles.appDescription, shared.textSecondary]}>
               {t('about.description')}
             </Text>
@@ -150,6 +144,11 @@ function AboutScreenContent() {
           <DataAttribution />
         </View>
 
+        <ListSectionHeader>{t('about.developer')}</ListSectionHeader>
+        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+          <DeveloperRows />
+        </View>
+
         {/* Map Data */}
         <ListSectionHeader>{t('about.mapData')}</ListSectionHeader>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
@@ -174,10 +173,6 @@ const styles = {
   appName: {
     ...typography.sectionTitle,
     marginBottom: spacing.xs,
-  },
-  appVersion: {
-    ...typography.bodySmall,
-    marginBottom: spacing.sm,
   },
   appDescription: {
     ...typography.bodySmall,

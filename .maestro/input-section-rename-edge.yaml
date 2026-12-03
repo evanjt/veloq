@@ -10,24 +10,21 @@ tags:
     file: helpers/setup-demo-mode.yaml
 
 - runFlow:
-    file: helpers/navigate-to-routes.yaml
+    file: helpers/navigate-to-sections.yaml
 
-# Wait for sections to load
+# The demo catalogue is cut on every cold launch, which takes over a minute on a slow runner.
 - extendedWaitUntil:
     visible:
-      id: "routes-screen"
-    timeout: 10000
+      id: "section-row-.*"
+    timeout: 300000
 
-# Tap first section row
 - tapOn:
-    id: "section-row-0"
-    optional: true
+    id: "section-row-.*"
 
 - extendedWaitUntil:
     visible:
       id: "section-detail-screen"
     timeout: 10000
-    optional: true
 
 # Only proceed with rename tests if section detail loaded
 - runFlow:

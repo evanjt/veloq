@@ -12,7 +12,7 @@ import type { FfiPaceText } from 'veloqrs';
 import { getIntlLocale } from '@/shared/format/format';
 import { formatAttemptFigure, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { colors, darkColors, iconSize, spacing, themePalette, typography } from '@/theme';
-import { Card, CardHeader, DisclosureChevron, IconButton, PressTarget } from '@/shared/ui';
+import { Card, CardHeader, DisclosureChevron, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { directionColour } from '@/features/routes/lib/directionColour';
@@ -32,8 +32,6 @@ interface CalendarMonthSummary {
   month: number;
   /** Laps, both directions. */
   traversalCount: number;
-  /** Distinct activities the laps came from. */
-  activityCount: number;
   forward?: CalendarDirectionBest;
   reverse?: CalendarDirectionBest;
 }
@@ -42,8 +40,6 @@ interface CalendarYearSummary {
   year: number;
   /** Laps, both directions. */
   traversalCount: number;
-  /** Distinct activities the laps came from. */
-  activityCount: number;
   forward?: CalendarDirectionBest;
   reverse?: CalendarDirectionBest;
   months: CalendarMonthSummary[];
@@ -61,8 +57,9 @@ export interface SectionStatsCardsProps {
   isDark: boolean;
   /** What the year and month bests read as, the basis the chart plots on. */
   basis: AttemptBasis;
-  onSetAsReference?: ((activityId: string) => void) | undefined;
   referenceActivityId?: string | undefined;
+  /** The attempts the card's Peek counts for the range and sport on show. */
+  rangeCount?: number | undefined;
   /**
    * Every activity's time stream is read, so the overall bests are the
    * record. Until then they draw no record mark. Absent means settled.
@@ -74,8 +71,8 @@ export function SectionStatsCards({
   calendarSummary,
   isDark,
   basis,
-  onSetAsReference,
   referenceActivityId,
+  rangeCount,
   recordsSettled = true,
 }: SectionStatsCardsProps) {
   const { t } = useTranslation();
@@ -114,6 +111,11 @@ export function SectionStatsCards({
   const recordGold = themePalette(isDark).achievement;
   const forwardColour = directionColour('forward', isDark);
   const reverseColour = directionColour('reverse', isDark);
+  // A lone year holding every attempt the Peek counts states the Peek's count and best again.
+  // The calendar can count laps the Peek does not, and then the year's figures are its own.
+  const [onlyYear, ...otherYears] = calendarSummary.years;
+  const isWholeRange =
+    otherYears.length === 0 && rangeCount !== undefined && onlyYear?.traversalCount === rangeCount;
 
   return (
     <Card variant="flat" padding="none" testID="section-calendar">
@@ -147,41 +149,48 @@ export function SectionStatsCards({
                   size={iconSize.md}
                   color={isDark ? darkColors.textSecondary : colors.textSecondary}
                 />
-                <Text style={[styles.calendarYearText, isDark && styles.textLight]}>
+                <Text
+                  style={[
+                    styles.calendarYearText,
+                    isWholeRange && styles.calendarYearFill,
+                    isDark && styles.textLight,
+                  ]}
+                >
                   {yearData.year}
                 </Text>
-                <Text style={[styles.calendarYearSubtitle, isDark && styles.textSecondary]}>
-                  {yearFwd && yearRev ? (
-                    <>
-                      {`${t('sections.traversalsCount', { count: yearData.traversalCount })} · `}
-                      <DirectionArrow
-                        direction="forward"
-                        color={forwardColour}
-                        size={iconSize.xs}
-                      />
-                      {` ${directionWord(t, 'forward')} `}
-                      <Text testID={`year-best-forward-${yearData.year}`}>
-                        {formatYearBest(yearFwd)}
-                      </Text>
-                      {'  '}
-                      <DirectionArrow
-                        direction="reverse"
-                        color={reverseColour}
-                        size={iconSize.xs}
-                      />
-                      {` ${directionWord(t, 'reverse')} `}
-                      <Text testID={`year-best-reverse-${yearData.year}`}>
-                        {formatYearBest(yearRev)}
-                      </Text>
-                    </>
-                  ) : (
-                    t('sections.traversalsSummary', {
-                      count: yearData.traversalCount,
-                      time: formatYearBest(yearFwd ?? yearRev),
-                    })
-                  )}
-                  {` · ${t('sections.calendarActivities', { count: yearData.activityCount })}`}
-                </Text>
+                {isWholeRange ? null : (
+                  <Text style={[styles.calendarYearSubtitle, isDark && styles.textSecondary]}>
+                    {yearFwd && yearRev ? (
+                      <>
+                        {`${t('sections.traversalsCount', { count: yearData.traversalCount })} · `}
+                        <DirectionArrow
+                          direction="forward"
+                          color={forwardColour}
+                          size={iconSize.xs}
+                        />
+                        {` ${directionWord(t, 'forward')} `}
+                        <Text testID={`year-best-forward-${yearData.year}`}>
+                          {formatYearBest(yearFwd)}
+                        </Text>
+                        {'  '}
+                        <DirectionArrow
+                          direction="reverse"
+                          color={reverseColour}
+                          size={iconSize.xs}
+                        />
+                        {` ${directionWord(t, 'reverse')} `}
+                        <Text testID={`year-best-reverse-${yearData.year}`}>
+                          {formatYearBest(yearRev)}
+                        </Text>
+                      </>
+                    ) : (
+                      t('sections.traversalsSummary', {
+                        count: yearData.traversalCount,
+                        time: formatYearBest(yearFwd ?? yearRev),
+                      })
+                    )}
+                  </Text>
+                )}
                 {isYearFwdPr ? (
                   <View style={styles.calendarTrophy}>
                     <Icon name="trophy" size={iconSize.sm} color={recordGold} />
@@ -268,7 +277,7 @@ export function SectionStatsCards({
                                     {t('sections.legendPr')}
                                   </Text>
                                 ) : null}
-                                {onSetAsReference && fwd.bestActivityId === referenceActivityId ? (
+                                {fwd.bestActivityId === referenceActivityId ? (
                                   <Text
                                     style={[styles.referenceTag, isDark && styles.textSecondary]}
                                   >
@@ -276,12 +285,6 @@ export function SectionStatsCards({
                                   </Text>
                                 ) : null}
                               </PressTarget>
-                              {onSetAsReference ? (
-                                <ReferenceStar
-                                  isReference={fwd.bestActivityId === referenceActivityId}
-                                  onPress={() => onSetAsReference(fwd.bestActivityId)}
-                                />
-                              ) : null}
                             </View>
                           ) : null}
                           {rev ? (
@@ -317,7 +320,7 @@ export function SectionStatsCards({
                                     {t('sections.legendPr')}
                                   </Text>
                                 ) : null}
-                                {onSetAsReference && rev.bestActivityId === referenceActivityId ? (
+                                {rev.bestActivityId === referenceActivityId ? (
                                   <Text
                                     style={[styles.referenceTag, isDark && styles.textSecondary]}
                                   >
@@ -325,12 +328,6 @@ export function SectionStatsCards({
                                   </Text>
                                 ) : null}
                               </PressTarget>
-                              {onSetAsReference ? (
-                                <ReferenceStar
-                                  isReference={rev.bestActivityId === referenceActivityId}
-                                  onPress={() => onSetAsReference(rev.bestActivityId)}
-                                />
-                              ) : null}
                             </View>
                           ) : null}
                         </View>
@@ -343,32 +340,6 @@ export function SectionStatsCards({
         })}
       </View>
     </Card>
-  );
-}
-
-interface ReferenceStarProps {
-  isReference: boolean;
-  onPress: () => void;
-}
-
-/**
- * The reference attempt's star is filled, any other best's is an outline that
- * offers to become it. Icon-only in the small square, so the month's time
- * keeps the width; the row's text tag and the label say which it is.
- */
-function ReferenceStar({ isReference, onPress }: ReferenceStarProps) {
-  const { t } = useTranslation();
-  return (
-    <IconButton
-      testID="calendar-reference-button"
-      accessibilityLabel={
-        isReference ? t('sections.legendReference') : t('sections.setAsReference')
-      }
-      compact
-      onPress={onPress}
-    >
-      <IconButton.Glyph name={isReference ? 'star' : 'star-outline'} size={iconSize.sm} />
-    </IconButton>
   );
 }
 
@@ -399,6 +370,10 @@ const styles = StyleSheet.create({
   calendarYearText: {
     ...typography.bodyBold,
     color: colors.textPrimary,
+  },
+  // Without the subtitle the year takes its room, so the trophies keep the row's right edge.
+  calendarYearFill: {
+    flex: 1,
   },
   calendarYearSubtitle: {
     ...typography.caption,

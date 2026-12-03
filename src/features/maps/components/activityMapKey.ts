@@ -15,6 +15,8 @@ import type { DivergingKind } from '../lib/divergingStep';
 export interface ActivityKeyInput {
   palette: MapPalette;
   overlayHasData: boolean;
+  /** What the overlay line is: the matched route, or the range of an interval a row picked. */
+  overlayKind?: 'route' | 'interval' | undefined;
   gradientActive: boolean;
   hasSectionOverlays: boolean;
   /** A personal record is among the section portions or markers drawn. */
@@ -26,10 +28,11 @@ export type ActivityKeyRow =
   | { kind: 'diverging'; id: 'grade'; diverging: DivergingKind; colours: readonly string[] }
   | {
       kind: 'line';
-      id: 'matched-route' | 'activity' | 'selected-section' | 'record';
+      id: 'matched-route' | 'interval' | 'activity' | 'selected-section' | 'record';
       colour: string;
       labelKey:
         | 'activityDetail.lineKeyRoute'
+        | 'activityDetail.tabs.intervals'
         | 'activityDetail.lineKeyActivity'
         | 'maps.keySelectedSection'
         | 'sections.legendRecord';
@@ -86,12 +89,21 @@ export function activityKeyRows(input: ActivityKeyInput): ActivityKeyRow[] {
       labelKey: 'activityDetail.lineKeyActivity',
     });
   } else if (overlayHasData) {
-    rows.push({
-      kind: 'line',
-      id: 'matched-route',
-      colour: palette.muted,
-      labelKey: 'activityDetail.lineKeyRoute',
-    });
+    rows.push(
+      input.overlayKind === 'interval'
+        ? {
+            kind: 'line',
+            id: 'interval',
+            colour: palette.muted,
+            labelKey: 'activityDetail.tabs.intervals',
+          }
+        : {
+            kind: 'line',
+            id: 'matched-route',
+            colour: palette.muted,
+            labelKey: 'activityDetail.lineKeyRoute',
+          }
+    );
   }
   if (hasSectionOverlays && hasRecord) {
     rows.push({

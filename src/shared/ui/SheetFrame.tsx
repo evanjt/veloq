@@ -14,6 +14,10 @@
  * On iOS a route whose root is its scroll view gets no frame view: the form sheet sizes only a
  * scroll view that is the first view of its content. The frame then hands its fill and padding
  * down through `SheetFrameContext`, and `SheetScrollView` draws them.
+ *
+ * When the keyboard opens, the Android sheet rises to its highest detent but is not lifted above
+ * the keyboard, and its actions row is the last thing in it. So the frame pads its content by
+ * the part the keyboard covers, and Cancel and the confirm sit just above the keyboard.
  */
 
 import React from 'react';
@@ -29,6 +33,7 @@ import {
 } from '@/shared/app/screenHeaders';
 import { colors, darkColors, layout, spacing } from '@/theme';
 
+import { KeyboardClearance } from './KeyboardClearance';
 import { SheetFrameContext } from './sheetFrameContext';
 import { SheetPortalHost } from './SheetPortalHost';
 
@@ -63,7 +68,9 @@ export function SheetFrame({ name, children }: { name: string; children: React.R
         </View>
       ) : null}
       {/* The host fills its parent, so a sheet sized to its content, with no fill of its own, holds none. */}
-      {sheetHasDetents(name) ? <SheetPortalHost>{children}</SheetPortalHost> : children}
+      <KeyboardClearance>
+        {sheetHasDetents(name) ? <SheetPortalHost>{children}</SheetPortalHost> : children}
+      </KeyboardClearance>
     </View>
   );
 }

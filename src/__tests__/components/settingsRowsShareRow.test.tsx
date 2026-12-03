@@ -22,7 +22,6 @@ import { ProfileAccountSection } from '@/features/settings/components/ProfileAcc
 import { SettingsNavRow } from '@/features/settings/components/SettingsNavRow';
 import { SupportSection } from '@/features/settings/components/SupportSection';
 import { settingsStyles } from '@/features/settings/components/settingsStyles';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import AboutScreen from '@/app/about';
 import DetectionSettingsScreen from '@/app/detection-settings';
@@ -155,19 +154,17 @@ describe('settings list rows', () => {
 });
 
 describe('chevrons on the settings screens', () => {
-  vaultIt('draws the shared chevron on the licences row of About and nowhere else', async () => {
-    expectOnlyRowChevrons(await render(<AboutScreen />), 1);
-  });
+  vaultIt(
+    'draws the shared chevron on the licences and experimental rows of About and nowhere else',
+    async () => {
+      expectOnlyRowChevrons(await render(<AboutScreen />), 2);
+    }
+  );
 
   vaultIt(
-    'draws the shared chevron on the tour, release notes, About, experimental and dashboard rows of the footer',
+    'draws the shared chevron on the tour, release notes and About rows of the footer',
     async () => {
-      useDebugStore.setState({ unlocked: true, enabled: true });
-      try {
-        expectOnlyRowChevrons(await render(<FooterSection />), 5);
-      } finally {
-        useDebugStore.setState({ unlocked: false, enabled: false });
-      }
+      expectOnlyRowChevrons(await render(<FooterSection />), 3);
     }
   );
 
@@ -178,8 +175,8 @@ describe('chevrons on the settings screens', () => {
     expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(1);
   });
 
-  vaultIt('draws the shared chevron on the six recording settings rows', async () => {
-    expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 6);
+  vaultIt('draws the shared chevron on the data fields row of the recording hub', async () => {
+    expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 1);
   });
 
   vaultIt('draws the shared chevron on the data field tile slot rows', async () => {

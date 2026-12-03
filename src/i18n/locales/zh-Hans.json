@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "数据来源",
+    "developer": "开发者",
     "description": "在手机上对您的 intervals.icu 数据进行训练分析：活动、地图、图表、体能与状态。",
     "disclaimer": "Veloq 是一个独立的开源项目。它不隶属于 intervals.icu，也未获其认可或与之关联。",
     "disclaimerTitle": "免责声明",
@@ -588,7 +589,8 @@
     "discardChangesTitle": "放弃更改？",
     "discardChangesMessage": "此页面上的更改尚未保存。",
     "keepEditing": "继续编辑",
-    "sentencePair": "{{first}}{{second}}"
+    "sentencePair": "{{first}}{{second}}",
+    "done": "完成"
   },
   "demo": {
     "banner": "演示模式",
@@ -2020,8 +2022,6 @@
     "traversalsSummary_other": "{{count}} 次通过 · 最佳 {{time}}",
     "traversalsCount_one": "{{count}} 次通过",
     "traversalsCount_other": "{{count}} 次通过",
-    "calendarActivities_one": "{{count}} 项活动",
-    "calendarActivities_other": "{{count}} 项活动",
     "calendarTitle": "按年",
     "rematchActivities": "重新匹配活动",
     "similarNearbyCount_one": "附近有 {{count}} 个相似路段",
@@ -2090,7 +2090,6 @@
     "acceptAllFailedTitle": "路段未接受",
     "changeFailedTitle": "路段未更改",
     "bestLapValue": "最快圈 {{time}}",
-    "avgValue": "平均 {{value}}",
     "bestValue": "最佳 {{value}}",
     "maxGradeValue": "最大坡度 {{grade}}",
     "attemptOpen": "打开",
@@ -2258,7 +2257,6 @@
     "unitsImperialHint": "距离用英里，海拔用英尺，温度用华氏度",
     "unitsMetric": "公制",
     "unitsMetricHint": "距离用公里，海拔用米，温度用摄氏度",
-    "version": "版本",
     "storageDatabase": "数据库",
     "storageHeatmap": "热力图",
     "storageVector": "矢量",
@@ -3538,7 +3536,8 @@
       "excluded": "已排除该活动",
       "included": "已重新纳入该活动",
       "renamed": "名称已更改",
-      "reference": "已更改参考"
+      "reference": "已更改参考",
+      "accepted": "已接受路段"
     },
     "title": "Veloq Connect",
     "language": "语言",
@@ -3583,7 +3582,10 @@
       "skipToContent": "跳到内容"
     },
     "yourPhone": "你的手机",
-    "laterScreen": "此屏幕尚未在浏览器中提供。请在手机上打开。",
+    "notFound": {
+      "title": "找不到页面",
+      "body": "{{address}} 没有对应的页面。"
+    },
     "footer": "你的数据直接从手机传到此页面，仅在页面打开期间保留。",
     "unlink": "取消关联此浏览器",
     "unlinkConfirm": {
@@ -3628,7 +3630,10 @@
       "palette": "打开命令面板",
       "step": "上一个和下一个活动",
       "open": "打开所选活动",
-      "pages": "前往页面"
+      "pages": "前往页面",
+      "older": "打开较早的活动",
+      "newer": "打开较新的活动",
+      "undo": "撤销最近一次更改"
     },
     "library": {
       "activities": "活动",
@@ -3801,7 +3806,14 @@
       "createEndHandle": "新路段的终点",
       "createSave": "创建",
       "created": "路段已创建",
-      "createdNamed": "路段{{name}}已创建"
+      "createdNamed": "路段{{name}}已创建",
+      "hideFromHeatmap": "从热力图中隐藏",
+      "steps": "相邻活动",
+      "older": "较早",
+      "newer": "较新",
+      "noOlder": "没有更早的活动。",
+      "noNewer": "没有更新的活动。",
+      "createNeedsTrack": "需要至少五个点的 GPS 轨迹。"
     },
     "chart": {
       "elevation": "海拔",
@@ -3896,7 +3908,14 @@
       "previous": "之前",
       "axisZone": "区间",
       "timeInZone": "区间内时间",
-      "loadUnit": "负荷"
+      "loadUnit": "负荷",
+      "noDataDetail": "体能状态需要所选天数内有体能和疲劳数值的一天。",
+      "noWellnessDetail": "手机同步后才会收到健康日数据；所选天数内没有。",
+      "wellnessNotFetchedDetail": "此范围从未请求过，因此图表为空并不代表没有数据。",
+      "curveMissingDetail": "曲线读取自手机上保存的活动，而这里没有可读取的活动。",
+      "noDecouplingDetail": "去耦合需要一次半小时以上、同时记录了功率和心率的活动。",
+      "widenRange_one": "显示 {{count}} 天",
+      "widenRange_other": "显示 {{count}} 天"
     },
     "strength": {
       "heading": "力量",
@@ -4028,7 +4047,8 @@
         },
         "disconnectTitle": "断开 Garmin？",
         "disconnectBody": "手机上的 Garmin 密钥将被移除。要重新连接，请粘贴新的密钥。",
-        "disconnectConfirm": "断开"
+        "disconnectConfirm": "断开",
+        "replaceKey": "替换密钥"
       },
       "phoneOnly": {
         "sensors": {
@@ -4084,7 +4104,8 @@
         "source": "来源"
       },
       "source": {
-        "intervals": "intervals.icu 个人资料"
+        "intervals": "intervals.icu 个人资料",
+        "phone": "手机设置"
       },
       "syncState": {
         "idle": "空闲",
@@ -4133,13 +4154,66 @@
           "note": "intervals.icu 运动设置中未列出区间的运动，将显示默认边界。"
         }
       },
-      "saveLibraryLink": "将资料库保存到此电脑"
+      "saveLibraryLink": "将资料库保存到此电脑",
+      "scope": {
+        "phone": "手机上的{{setting}}",
+        "computer": "此电脑上的{{setting}}"
+      },
+      "withDefault": "{{value}}（默认）",
+      "followsLibrary": "跟随你的资料库",
+      "changeIn": "更改",
+      "preferences": {
+        "on": "开",
+        "off": "关",
+        "none": "无",
+        "followsDefault": "跟随默认样式",
+        "style": {
+          "light": "浅色",
+          "dark": "深色",
+          "satellite": "卫星"
+        },
+        "terrain": {
+          "off": "关",
+          "smart": "智能",
+          "always": "始终"
+        },
+        "maps": {
+          "defaultStyle": "默认地图样式",
+          "exploreStyle": "探索地图样式",
+          "terrain": "3D 地形",
+          "terrainFor": "3D 地形：{{mode}}"
+        },
+        "card": {
+          "enabled": "摘要卡片",
+          "hero": "主要数值",
+          "sparkline": "迷你图",
+          "supporting": "辅助数值"
+        },
+        "metrics": {
+          "hrv": "HRV",
+          "rhr": "静息心率",
+          "weekHours": "本周小时数",
+          "weekCount": "本周活动数",
+          "ftp": "eFTP",
+          "thresholdPace": "阈值配速",
+          "css": "CSS",
+          "fitness": "体能",
+          "form": "状态",
+          "weight": "体重"
+        },
+        "notifications": {
+          "enabled": "通知",
+          "sectionPr": "路段个人纪录",
+          "fitnessMilestone": "体能里程碑"
+        }
+      }
     },
     "compare": {
       "heading_other": "正在比较 {{count}} 项活动",
       "heading_one": "正在比较 {{count}} 项活动",
       "needTwoHint": "选择 2 项进行比较",
-      "firstN": "比较前 {{count}} 项",
+      "firstN_one": "比较前 {{count}} 项",
+      "firstN_other": "比较前 {{count}} 项",
       "deltaToBest": "落后最佳用时",
       "fact": "指标",
       "title": "比较",
@@ -4198,14 +4272,23 @@
       "rowOpen": "打开",
       "rowCopyLink": "复制链接",
       "rowMore": "{{name}} 的更多操作",
-      "saveCsv": "保存为 CSV"
+      "saveCsv": "保存为 CSV",
+      "selectedOfMatching": "已选择 {{selected}} / {{matched}}",
+      "selectMatching": "选择全部 {{matched}} 项匹配项",
+      "allMatchingSelected": "已选择全部 {{matched}} 项匹配项",
+      "actionOnMatching": "{{action}}（{{matched}}）",
+      "matchingFailed": "无法读取所有匹配的活动。未导出任何内容。",
+      "more": "更多"
     },
     "selectionExport": {
-      "saved_one": "已保存到 zip 的文件：{{count}}。",
-      "saved_other": "已保存到 zip 的文件：{{count}}。",
-      "savedSkipped_one": "已保存到 zip 的文件：{{count}}。 无文件，已跳过：{{names}}。",
-      "savedSkipped_other": "已保存到 zip 的文件：{{count}}。 无文件，已跳过：{{names}}。",
-      "none": "没有可保存的文件。无文件，已跳过：{{names}}。"
+      "summary": "已保存 {{saved}} 项，{{noFile}} 项无轨迹，{{failed}} 项无法读取。",
+      "cancelled": "导出已取消。未保存任何内容。",
+      "progress": "正在导出 {{done}} / {{total}}",
+      "cancel": "取消",
+      "details": "详细信息",
+      "retry": "重试",
+      "noFileNames": "无轨迹：{{names}}。",
+      "failedNames": "无法读取：{{names}}。"
     },
     "routes": {
       "exportGpx": "导出 GPX",
@@ -4287,7 +4370,8 @@
       "views": "性能视图",
       "axisBin": "用时，从每个区间的起点计算",
       "compareLast": "与此路线的最近三次比较",
-      "actions": "路线操作"
+      "actions": "路线操作",
+      "setReferenceNeedsAttempt": "请先选择一项活动。"
     },
     "columns": {
       "date": "日期",
@@ -4341,7 +4425,9 @@
         "efficiency_trend": "效率",
         "section_changed": "已变更的路段"
       },
-      "recentRecords": "近期记录"
+      "recentRecords": "近期记录",
+      "seeAll": "查看全部",
+      "closeCard": "关闭{{title}}"
     },
     "import": {
       "title": "导入活动",
@@ -4543,7 +4629,10 @@
       "actions": "路段操作",
       "hidden": "已隐藏该路段",
       "retire": "移出列表",
-      "retiredToast": "已将{{name}}移出列表"
+      "retiredToast": "已将{{name}}移出列表",
+      "acceptAllNone": "没有等待审核的路段。",
+      "acceptSelected": "接受",
+      "editBoundsDisabled": "对已启用且有 GPS 轨迹的路段可以编辑边界。"
     },
     "workouts": {
       "open": "创建训练",
@@ -4612,6 +4701,16 @@
       "set": "组",
       "divider": "调整训练表格大小",
       "weight": "重量（{{unit}}）"
+    },
+    "singleExport": {
+      "preparing": "正在准备文件…",
+      "saved": "已保存 {{name}}。",
+      "noTrack": "没有可导出的内容。该活动没有 GPS 轨迹。",
+      "noRows": "没有可导出的内容。该活动没有记录的采样数据。",
+      "noFile": "没有可导出的内容。手机没有返回文件。",
+      "trimmedAway": "没有可导出的内容。裁剪住所附近后剩下的轨迹太少。请更改导出隐私设置以保留更多轨迹。",
+      "failed": "导出失败：{{error}}",
+      "tryAgain": "重试"
     }
   },
   "exerciseLabels": {

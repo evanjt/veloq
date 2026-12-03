@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "Atribuição de dados",
+    "developer": "Desenvolvedor",
     "description": "Análise de treino dos seus dados do intervals.icu no celular: atividades, mapas, gráficos, fitness e forma.",
     "disclaimer": "Veloq é um projeto independente de código aberto. Não é afiliado, endossado ou conectado ao intervals.icu de nenhuma forma.",
     "disclaimerTitle": "Aviso legal",
@@ -2046,8 +2047,6 @@
     "traversalsCount_one": "{{count}} travessia",
     "traversalsCount_many": "{{count}} de travessias",
     "traversalsCount_other": "{{count}} travessias",
-    "calendarActivities_one": "{{count}} atividade",
-    "calendarActivities_other": "{{count}} atividades",
     "calendarTitle": "Por ano",
     "rematchActivities": "Associar atividades novamente",
     "similarNearbyCount_one": "{{count}} trecho semelhante próximo",
@@ -2122,7 +2121,6 @@
     "acceptAllFailedTitle": "Seções não aceitas",
     "changeFailedTitle": "Seção não alterada",
     "bestLapValue": "Melhor volta {{time}}",
-    "avgValue": "{{value}} Méd",
     "bestValue": "{{value}} Melhor",
     "maxGradeValue": "Inclinação máx. {{grade}}"
   },
@@ -2280,7 +2278,6 @@
     "unitsImperialHint": "Distâncias em milhas, elevação em pés, temperatura em Fahrenheit",
     "unitsMetric": "Métrico",
     "unitsMetricHint": "Distâncias em quilômetros, elevação em metros, temperatura em Celsius",
-    "version": "Versão",
     "storageDatabase": "Banco de dados",
     "storageHeatmap": "Mapa de calor",
     "storageVector": "Vetorial",
@@ -3646,7 +3643,10 @@
       "skipToContent": "Ir para o conteúdo"
     },
     "yourPhone": "Seu celular",
-    "laterScreen": "Esta tela ainda não está no navegador. Abra-a no celular.",
+    "notFound": {
+      "title": "Página não encontrada",
+      "body": "Não há nenhuma página em {{address}}."
+    },
     "footer": "Seus dados vão diretamente do celular para esta página e só ficam guardados enquanto ela estiver aberta.",
     "unlink": "Desvincular este navegador",
     "unlinkConfirm": {
@@ -4168,7 +4168,8 @@
       "heading_one": "Comparando {{count}} atividade",
       "heading_other": "Comparando {{count}} atividades",
       "needTwoHint": "Selecione 2 para comparar",
-      "firstN": "Comparar os primeiros {{count}}",
+      "firstN_one": "Comparar os primeiros {{count}}",
+      "firstN_other": "Comparar os primeiros {{count}}",
       "deltaToBest": "Atraso para o melhor",
       "fact": "Medida",
       "title": "Comparar",
@@ -4229,15 +4230,7 @@
       "rowMore": "Mais ações para {{name}}",
       "saveCsv": "Salvar como CSV"
     },
-    "selectionExport": {
-      "saved_one": "Arquivos salvos em um zip: {{count}}.",
-      "saved_many": "Arquivos salvos em um zip: {{count}}.",
-      "saved_other": "Arquivos salvos em um zip: {{count}}.",
-      "savedSkipped_one": "Arquivos salvos em um zip: {{count}}. Ignorados por não terem arquivo: {{names}}.",
-      "savedSkipped_many": "Arquivos salvos em um zip: {{count}}. Ignorados por não terem arquivo: {{names}}.",
-      "savedSkipped_other": "Arquivos salvos em um zip: {{count}}. Ignorados por não terem arquivo: {{names}}.",
-      "none": "Nenhum arquivo para salvar. Ignorados por não terem arquivo: {{names}}."
-    },
+    "selectionExport": {},
     "routes": {
       "exportGpx": "Exportar GPX",
       "exportFit": "Exportar FIT",
@@ -4372,7 +4365,8 @@
         "efficiency_trend": "Eficiência",
         "section_changed": "Seções alteradas"
       },
-      "recentRecords": "Recordes recentes"
+      "recentRecords": "Recordes recentes",
+      "seeAll": "Ver tudo"
     },
     "import": {
       "title": "Importar atividades",
@@ -4447,7 +4441,6 @@
       "exportLibrary": "Exportar a biblioteca"
     },
     "sections": {
-      "acceptAllBody_many": "Seções detectadas a aceitar: {{count}}. Cada uma é mantida como está.",
       "acceptAllCount_one": "Aceitar todas ({{count}} a rever)",
       "acceptAllCount_many": "Aceitar todas ({{count}} a rever)",
       "acceptAllCount_other": "Aceitar todas ({{count}} a rever)",

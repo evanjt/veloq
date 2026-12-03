@@ -4,7 +4,7 @@
  * toggle above it, with no count to say how many attempts each side holds.
  *
  * Expected behaviour: one grey segmented track with a segment per direction,
- * each showing its word and the engine's count, the chosen one selected for a
+ * each showing its word and no count, the chosen one selected for a
  * screen reader. A press on the other segment reports it once with a selection
  * tick; a press on the chosen one does nothing. With either side empty there is
  * nothing to switch, so nothing is drawn.
@@ -44,17 +44,18 @@ function switchOf(props: Partial<React.ComponentProps<typeof DirectionSwitch>> =
 describe('DirectionSwitch', () => {
   afterEach(() => jest.clearAllMocks());
 
-  vaultIt('draws each direction with its count, the chosen one selected', async () => {
+  vaultIt('draws each direction by its word alone, the chosen one selected', async () => {
     const tree = await render(switchOf());
 
     const forward = tree.getByTestId('dir-forward');
     const reverse = tree.getByTestId('dir-reverse');
-    expect(forward).toHaveTextContent(/sections\.forward.*12/);
-    expect(reverse).toHaveTextContent(/sections\.reverse.*4/);
+    expect(forward).toHaveTextContent('sections.forward');
+    expect(forward).not.toHaveTextContent(/12/);
+    expect(reverse).toHaveTextContent('sections.reverse');
+    expect(reverse).not.toHaveTextContent(/4/);
     expect(forward.props.accessibilityState.selected).toBe(true);
     expect(reverse.props.accessibilityState.selected).toBe(false);
-    expect(forward.props.accessibilityLabel).toContain('12');
-    expect(reverse.props.accessibilityLabel).toContain('4');
+    expect(forward.props.accessibilityLabel).not.toContain('12');
     expect(['tab', 'radio']).toContain(forward.props.accessibilityRole);
   });
 

@@ -246,6 +246,26 @@ describe('the sections list over a collection longer than one page', () => {
       </ToastProvider>
     );
 
+  it('holds the filter bar to one row: the view switch, one Show menu and the bulk action', async () => {
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = sections(session);
+    });
+    await settle();
+    const bar = root.root.find(
+      (node) => node.type === 'div' && node.props.className === 'filter-bar'
+    );
+    const named = (kind: string) =>
+      bar.findAll((node) => node.type === 'button' && node.props['data-kit'] === kind);
+    expect(named('chip')).toHaveLength(0);
+    expect(
+      bar.findAll((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')
+    ).toHaveLength(1);
+    expect(bar.findAll((node) => node.props.role === 'radiogroup')).toHaveLength(1);
+    root.unmount();
+  });
+
   it('reads page after page until the last is short, and holds every row with no more note', async () => {
     const session = phone();
     let root!: ReactTestRenderer;

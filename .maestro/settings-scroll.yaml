@@ -18,13 +18,13 @@ tags:
     timeout: 10000
 - takeScreenshot: "screenshots/settings-scroll-top"
 
-# Scroll to bottom to find version text
+# Scroll to bottom to find the footer rows
 - scroll
 - takeScreenshot: "screenshots/settings-scroll-mid"
 
 - scrollUntilVisible:
     element:
-      id: "settings-version-text"
+      id: "settings-release-notes"
     direction: DOWN
     timeout: 10000
     speed: 40

@@ -17,18 +17,50 @@ export function EmptyState(props: { title: string; detail?: string; action?: Rea
   );
 }
 
-export function Skeleton(props: { lines?: number; fill?: boolean; label: string }) {
+/** What the placeholder stands in for: bare lines, table rows, a card grid or one chart. */
+export type SkeletonShape = 'text' | 'rows' | 'cards' | 'chart';
+
+const ROW_CELLS = 4;
+const CARD_COUNT = 4;
+
+export function Skeleton(props: {
+  lines?: number;
+  fill?: boolean;
+  shape?: SkeletonShape | undefined;
+  label: string;
+}) {
+  const shape = props.shape ?? 'text';
+  const count = props.lines ?? (shape === 'cards' ? CARD_COUNT : 3);
   return (
     <div
       data-kit="skeleton"
+      data-shape={shape}
       data-fill={props.fill || undefined}
       role="status"
       aria-busy="true"
       aria-label={props.label}
     >
-      {Array.from({ length: props.lines ?? 3 }, (_, index) => (
-        <KitSkeleton key={index} height={props.fill ? '100%' : '1em'} aria-hidden="true" />
-      ))}
+      {shape === 'chart' ? (
+        <div data-skeleton-part="chart" aria-hidden="true">
+          <KitSkeleton height="100%" />
+        </div>
+      ) : (
+        Array.from({ length: count }, (_, index) =>
+          shape === 'rows' ? (
+            <div key={index} data-skeleton-part="row" aria-hidden="true">
+              {Array.from({ length: ROW_CELLS }, (__, cell) => (
+                <KitSkeleton key={cell} height="1em" />
+              ))}
+            </div>
+          ) : shape === 'cards' ? (
+            <div key={index} data-skeleton-part="card" aria-hidden="true">
+              <KitSkeleton height="100%" />
+            </div>
+          ) : (
+            <KitSkeleton key={index} height={props.fill ? '100%' : '1em'} aria-hidden="true" />
+          )
+        )
+      )}
     </div>
   );
 }

@@ -102,9 +102,6 @@ const ROUTES = [
   'detection-settings',
   'recording-settings',
   'recording-data-fields',
-  'recording-gps-settings',
-  'recording-auto-pause',
-  'recording-upload',
   'sensor-settings',
 ];
 

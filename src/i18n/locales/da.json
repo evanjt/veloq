@@ -13,6 +13,7 @@
   },
   "about": {
     "dataAttribution": "Datakilder",
+    "developer": "Udvikler",
     "description": "Træningsanalyse af dine intervals.icu-data på din telefon: aktiviteter, kort, grafer, fitness og form.",
     "disclaimer": "Veloq er et uafhængigt open source-projekt. Det er ikke tilknyttet, støttet af eller forbundet med intervals.icu på nogen måde.",
     "disclaimerTitle": "Ansvarsfraskrivelse",
@@ -588,7 +589,8 @@
     "discardChangesTitle": "Kassér ændringer?",
     "discardChangesMessage": "Dine ændringer på denne skærm er ikke gemt.",
     "keepEditing": "Fortsæt redigering",
-    "sentencePair": "{{first}} {{second}}"
+    "sentencePair": "{{first}} {{second}}",
+    "done": "Færdig"
   },
   "demo": {
     "banner": "Demotilstand",
@@ -2020,8 +2022,6 @@
     "traversalsSummary_other": "{{count}} gennemkørsler · bedste {{time}}",
     "traversalsCount_one": "{{count}} gennemkørsel",
     "traversalsCount_other": "{{count}} gennemkørsler",
-    "calendarActivities_one": "{{count}} aktivitet",
-    "calendarActivities_other": "{{count}} aktiviteter",
     "calendarTitle": "Pr. år",
     "rematchActivities": "Match aktiviteter igen",
     "similarNearbyCount_one": "{{count}} lignende sektion i nærheden",
@@ -2090,7 +2090,6 @@
     "acceptAllFailedTitle": "Sektioner ikke accepteret",
     "changeFailedTitle": "Sektion ikke ændret",
     "bestLapValue": "Bedste omgang {{time}}",
-    "avgValue": "{{value}} Gns",
     "bestValue": "{{value}} Bedste",
     "maxGradeValue": "Stejlest {{grade}}",
     "attemptOpen": "Åbn",
@@ -2259,7 +2258,6 @@
     "unitsImperialHint": "Afstande i miles, højde i fod, temperatur i Fahrenheit",
     "unitsMetric": "Metrisk",
     "unitsMetricHint": "Afstande i kilometer, højde i meter, temperatur i Celsius",
-    "version": "Versionsnummer",
     "storageDatabase": "Database",
     "storageHeatmap": "Varmekort",
     "storageVector": "Vektor",
@@ -3538,7 +3536,8 @@
       "excluded": "Aktivitet udeladt",
       "included": "Aktivitet medtaget igen",
       "renamed": "Navn ændret",
-      "reference": "Reference ændret"
+      "reference": "Reference ændret",
+      "accepted": "Sektioner accepteret"
     },
     "title": "Veloq Connect",
     "language": "Sprog",
@@ -3583,7 +3582,10 @@
       "skipToContent": "Gå til indholdet"
     },
     "yourPhone": "Din telefon",
-    "laterScreen": "Denne skærm er ikke i browseren endnu. Åbn den på din telefon.",
+    "notFound": {
+      "title": "Siden blev ikke fundet",
+      "body": "Der findes ingen side på {{address}}."
+    },
     "footer": "Dine data går direkte fra din telefon til denne side og gemmes kun, mens den er åben.",
     "unlink": "Fjern tilknytningen til denne browser",
     "unlinkConfirm": {
@@ -3628,7 +3630,10 @@
       "palette": "Åbn kommandopaletten",
       "step": "Forrige og næste aktivitet",
       "open": "Åbn den valgte aktivitet",
-      "pages": "Gå til en side"
+      "pages": "Gå til en side",
+      "older": "Åbn den ældre aktivitet",
+      "newer": "Åbn den nyere aktivitet",
+      "undo": "Fortryd den seneste ændring"
     },
     "library": {
       "activities": "Aktiviteter",
@@ -3801,7 +3806,14 @@
       "createEndHandle": "Slut på den nye sektion",
       "createSave": "Opret",
       "created": "Sektion oprettet",
-      "createdNamed": "Sektionen {{name}} er oprettet"
+      "createdNamed": "Sektionen {{name}} er oprettet",
+      "hideFromHeatmap": "Skjul fra varmekort",
+      "steps": "Nabo-aktiviteter",
+      "older": "Ældre",
+      "newer": "Nyere",
+      "noOlder": "Ingen ældre aktivitet.",
+      "noNewer": "Ingen nyere aktivitet.",
+      "createNeedsTrack": "Kræver et GPS-spor med mindst fem punkter."
     },
     "chart": {
       "elevation": "Højde",
@@ -3896,7 +3908,14 @@
       "previous": "før",
       "axisZone": "Zone",
       "timeInZone": "Tid i zone",
-      "loadUnit": "belastning"
+      "loadUnit": "belastning",
+      "noDataDetail": "Form kræver en dag med værdier for fitness og træthed inden for de valgte dage.",
+      "noWellnessDetail": "Wellness-dage kommer, når telefonen synkroniserer. Ingen ligger inden for de valgte dage.",
+      "wellnessNotFetchedDetail": "Dette interval blev aldrig hentet, så et tomt diagram ville ikke betyde, at der ingen data er.",
+      "curveMissingDetail": "Kurver læses fra aktiviteterne på telefonen, og her er ingen aktivitet at læse fra.",
+      "noDecouplingDetail": "Afkobling kræver en aktivitet på en halv time eller mere, optaget med både watt og puls.",
+      "widenRange_one": "Vis {{count}} dag",
+      "widenRange_other": "Vis {{count}} dage"
     },
     "strength": {
       "heading": "Styrke",
@@ -4028,7 +4047,8 @@
         },
         "disconnectTitle": "Afbryd Garmin?",
         "disconnectBody": "Garmin-nøglen fjernes fra telefonen. For at forbinde igen skal du indsætte en ny nøgle.",
-        "disconnectConfirm": "Afbryd"
+        "disconnectConfirm": "Afbryd",
+        "replaceKey": "Udskift nøgle"
       },
       "phoneOnly": {
         "sensors": {
@@ -4084,7 +4104,8 @@
         "source": "Kilde"
       },
       "source": {
-        "intervals": "intervals.icu-profil"
+        "intervals": "intervals.icu-profil",
+        "phone": "Indstilling på telefonen"
       },
       "syncState": {
         "idle": "Inaktiv",
@@ -4133,13 +4154,66 @@
           "note": "En sport, hvis intervals.icu-sportsindstillinger ikke har zoner, viser standardgrænserne."
         }
       },
-      "saveLibraryLink": "Gem biblioteket på denne computer"
+      "saveLibraryLink": "Gem biblioteket på denne computer",
+      "scope": {
+        "phone": "{{setting}} på telefonen",
+        "computer": "{{setting}} på denne computer"
+      },
+      "withDefault": "{{value}} (standard)",
+      "followsLibrary": "Følger dit bibliotek",
+      "changeIn": "Skift",
+      "preferences": {
+        "on": "Til",
+        "off": "Fra",
+        "none": "Ingen",
+        "followsDefault": "Følger standardstilen",
+        "style": {
+          "light": "Lys",
+          "dark": "Mørk",
+          "satellite": "Satellit"
+        },
+        "terrain": {
+          "off": "Fra",
+          "smart": "Smart",
+          "always": "Altid"
+        },
+        "maps": {
+          "defaultStyle": "Standardkortstil",
+          "exploreStyle": "Kortstil til udforsk",
+          "terrain": "3D-terræn",
+          "terrainFor": "3D-terræn: {{mode}}"
+        },
+        "card": {
+          "enabled": "Oversigtskort",
+          "hero": "Hovedtal",
+          "sparkline": "Sparkline",
+          "supporting": "Støttetal"
+        },
+        "metrics": {
+          "hrv": "HRV",
+          "rhr": "Hvilepuls",
+          "weekHours": "Timer denne uge",
+          "weekCount": "Aktiviteter denne uge",
+          "ftp": "eFTP",
+          "thresholdPace": "Tærskeltempo",
+          "css": "CSS",
+          "fitness": "Fitness",
+          "form": "Form",
+          "weight": "Vægt"
+        },
+        "notifications": {
+          "enabled": "Notifikationer",
+          "sectionPr": "Personlige rekorder på sektioner",
+          "fitnessMilestone": "Fitness-milepæle"
+        }
+      }
     },
     "compare": {
       "heading_one": "Sammenligner {{count}} aktivitet",
       "heading_other": "Sammenligner {{count}} aktiviteter",
       "needTwoHint": "Vælg 2 for at sammenligne",
-      "firstN": "Sammenlign de første {{count}}",
+      "firstN_one": "Sammenlign de første {{count}}",
+      "firstN_other": "Sammenlign de første {{count}}",
       "deltaToBest": "Efter bedste tid",
       "fact": "Måling",
       "title": "Sammenlign",
@@ -4198,14 +4272,23 @@
       "rowOpen": "Åbn",
       "rowCopyLink": "Kopiér link",
       "rowMore": "Flere handlinger for {{name}}",
-      "saveCsv": "Gem som CSV"
+      "saveCsv": "Gem som CSV",
+      "selectedOfMatching": "{{selected}} af {{matched}} valgt",
+      "selectMatching": "Vælg alle {{matched}} matchende",
+      "allMatchingSelected": "Alle {{matched}} matchende er valgt",
+      "actionOnMatching": "{{action}} ({{matched}})",
+      "matchingFailed": "Kunne ikke læse alle matchende aktiviteter. Intet blev eksporteret.",
+      "more": "Mere"
     },
     "selectionExport": {
-      "saved_one": "Filer gemt i en zip: {{count}}.",
-      "saved_other": "Filer gemt i en zip: {{count}}.",
-      "savedSkipped_one": "Filer gemt i en zip: {{count}}. Sprunget over uden fil: {{names}}.",
-      "savedSkipped_other": "Filer gemt i en zip: {{count}}. Sprunget over uden fil: {{names}}.",
-      "none": "Ingen filer at gemme. Sprunget over uden fil: {{names}}."
+      "summary": "{{saved}} gemt, {{noFile}} uden spor, {{failed}} kunne ikke læses.",
+      "cancelled": "Eksport annulleret. Intet blev gemt.",
+      "progress": "Eksporterer {{done}} af {{total}}",
+      "cancel": "Annuller",
+      "details": "Detaljer",
+      "retry": "Prøv igen",
+      "noFileNames": "Uden spor: {{names}}.",
+      "failedNames": "Kunne ikke læses: {{names}}."
     },
     "routes": {
       "exportGpx": "Eksportér GPX",
@@ -4287,7 +4370,8 @@
       "views": "Præstationsvisninger",
       "axisBin": "Tid, fra starten af hvert interval",
       "compareLast": "Sammenlign med de sidste tre på denne rute",
-      "actions": "Rutehandlinger"
+      "actions": "Rutehandlinger",
+      "setReferenceNeedsAttempt": "Vælg først en aktivitet."
     },
     "columns": {
       "date": "Dato",
@@ -4341,7 +4425,9 @@
         "efficiency_trend": "Effektivitet",
         "section_changed": "Ændrede sektioner"
       },
-      "recentRecords": "Nye rekorder"
+      "recentRecords": "Nye rekorder",
+      "seeAll": "Se alle",
+      "closeCard": "Luk {{title}}"
     },
     "import": {
       "title": "Importér aktiviteter",
@@ -4543,7 +4629,10 @@
       "actions": "Strækningshandlinger",
       "hidden": "Strækningen er skjult",
       "retire": "Udfas",
-      "retiredToast": "{{name}} udfaset"
+      "retiredToast": "{{name}} udfaset",
+      "acceptAllNone": "Ingen sektioner venter på gennemsyn.",
+      "acceptSelected": "Accepter",
+      "editBoundsDisabled": "Grænser kan redigeres på en aktiveret sektion med et GPS-spor."
     },
     "workouts": {
       "open": "Byg en træning",
@@ -4612,6 +4701,16 @@
       "set": "Sæt",
       "divider": "Ændr størrelsen på sessionstabellen",
       "weight": "Vægt ({{unit}})"
+    },
+    "singleExport": {
+      "preparing": "Forbereder filen…",
+      "saved": "Gemte {{name}}.",
+      "noTrack": "Intet at eksportere. Aktiviteten har intet GPS-spor.",
+      "noRows": "Intet at eksportere. Aktiviteten har ingen optagne målinger.",
+      "noFile": "Intet at eksportere. Telefonen returnerede ingen fil.",
+      "trimmedAway": "Intet at eksportere. Beskæring nær hjemmet efterlod for lidt af sporet. Ændr indstillingen for eksportprivatliv for at beholde mere af det.",
+      "failed": "Eksport mislykkedes: {{error}}",
+      "tryAgain": "Prøv igen"
     }
   },
   "exerciseLabels": {

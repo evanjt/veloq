@@ -2,7 +2,7 @@
  * Scenario: a section or route taken in several sports, and one taken in a single sport.
  *
  * Expected behaviour: several sports draw one dropdown labelled with the sport on
- * screen and its count, whose menu lists every offered sport in the order given.
+ * screen alone, whose menu lists every offered sport with its count in the order given.
  * Choosing one hands it to the caller. A single sport is stated as text with no menu.
  */
 import React from 'react';
@@ -53,9 +53,7 @@ describe('SportSelectButton', () => {
       );
 
       expect(screen.getAllByTestId('section-sport')).toHaveLength(1);
-      expect(screen.getByTestId('section-sport')).toHaveTextContent(
-        'activityTypes.Ride · 6 traversals'
-      );
+      expect(screen.getByTestId('section-sport')).toHaveTextContent(/^activityTypes\.Ride$/);
       expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
 
       await act(async () => {
@@ -122,9 +120,7 @@ describe('SportSelectButton', () => {
       />
     );
 
-    expect(screen.getByTestId('section-sport')).toHaveTextContent(
-      'activityTypes.Run · 4 traversals'
-    );
+    expect(screen.getByTestId('section-sport')).toHaveTextContent(/^activityTypes\.Run$/);
     expect(screen.queryByRole('button')).toBeNull();
   });
 

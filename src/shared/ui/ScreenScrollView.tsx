@@ -18,27 +18,19 @@
  * Its content is one readable column, `readableColumn`, centred in a window wider than that.
  */
 
-import React, { forwardRef, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { forwardRef } from 'react';
 import {
-  Keyboard,
   Platform,
   ScrollView,
-  StyleSheet,
-  View,
-  type KeyboardEvent,
   type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
   type ScrollViewInstance,
-  type ViewInstance,
 } from 'react-native';
-import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { layout } from '@/theme';
 import { flattenStyle } from './flattenStyle';
+import { KeyboardClearance, padsForKeyboard } from './KeyboardClearance';
 import { useScrollEndInset } from './tabBarClearance';
-
-/** Whether the keyboard has to be cleared by padding, read once like the defaults below. */
-const padsForKeyboard = Platform.OS === 'android';
 
 type ScreenScrollDefaults = Pick<
   ScrollViewProps,
@@ -50,7 +42,7 @@ type ScreenScrollDefaults = Pick<
 
 /**
  * The keyboard defaults alone, for a form's scroll view that is not a screen's, such as the body
- * of a native sheet, which moves for the keyboard itself on Android.
+ * of a native sheet, whose frame clears the keyboard on Android.
  */
 export const formKeyboardProps: ScreenScrollDefaults = padsForKeyboard
   ? { keyboardShouldPersistTaps: 'handled', keyboardDismissMode: 'on-drag' }
@@ -81,62 +73,6 @@ export const readableColumn: ViewStyle = {
   alignSelf: 'center',
 };
 
-/** How far a view whose top and height are given reaches below the keyboard's top edge. */
-function keyboardOverlap(viewTop: number, viewHeight: number, keyboardTop: number): number {
-  return Math.max(0, viewTop + viewHeight - keyboardTop);
-}
-
-/**
- * On Android, pads its children by the part of it the keyboard covers, and is a plain wrapper on
- * iOS, where the scroll view insets itself. The overlap is measured in window coordinates rather
- * than from the parent's layout, so it holds under a native header and anywhere down the tree.
- * Android measures a view from the visible frame, which starts under the status bar, while the
- * keyboard's top is reported from the top of the screen, so the top inset is added back.
- */
-export function KeyboardClearance({ children }: { children: ReactNode }) {
-  return padsForKeyboard ? <KeyboardPadding>{children}</KeyboardPadding> : <>{children}</>;
-}
-
-function KeyboardPadding({ children }: { children: ReactNode }) {
-  const ref = useRef<ViewInstance>(null);
-  const keyboard = useRef<KeyboardEvent | null>(null);
-  const { top } = useWindowInsets();
-  const [bottom, setBottom] = useState(0);
-
-  const measure = useCallback(() => {
-    const event = keyboard.current;
-    if (!event) {
-      setBottom(0);
-      return;
-    }
-    ref.current?.measureInWindow((_x, y, _width, height) => {
-      if (keyboard.current !== event) return;
-      setBottom(keyboardOverlap(y + top, height, event.endCoordinates.screenY));
-    });
-  }, [top]);
-
-  useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
-      keyboard.current = event;
-      measure();
-    });
-    const hidden = Keyboard.addListener('keyboardDidHide', () => {
-      keyboard.current = null;
-      measure();
-    });
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, [measure]);
-
-  return (
-    <View ref={ref} style={[styles.fill, { paddingBottom: bottom }]} onLayout={measure}>
-      {children}
-    </View>
-  );
-}
-
 /** A content style with its bottom padding grown by `extra`, read through the shorthands. */
 export function withEndPadding(style: StyleProp<ViewStyle>, extra: number): StyleProp<ViewStyle> {
   if (extra === 0) return style;
@@ -164,11 +100,3 @@ export const ScreenScrollView = forwardRef<ScrollViewInstance, ScrollViewProps>(
     );
   }
 );
-
-const styles = StyleSheet.create({
-  // Grows and shrinks the way a scroll view does, so wrapping one changes no layout.
-  fill: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-});

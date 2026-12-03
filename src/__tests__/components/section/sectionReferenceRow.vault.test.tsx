@@ -1,24 +1,19 @@
 /**
- * Scenario: the calendar card marks the reference attempt with a star alone,
- * and every month row carries a 44 point star button that makes the row tall.
- * Drawn as a labelled button, "Use as reference" took the whole entries column
- * and squeezed the month's best time to nothing.
+ * Scenario: the calendar card marks the reference attempt on its month row.
  *
- * Expected behaviour: the reference attempt's row says so in text, and the
- * star is a small icon-only button that names itself to a screen reader, so
- * it neither sets the row height nor takes the time's width.
+ * Expected behaviour: the row says so in text and the card draws no star button, because
+ * the selected attempt's card is where a reference is set.
  */
 
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { initialiseI18n } from '@/i18n';
 import {
   SectionStatsCards,
   type CalendarSummary,
 } from '@/features/routes/components/section/SectionStatsCards';
-import { controlHeight } from '@/theme';
 
 const best = (id: string, time: number) => ({
   count: 1,
@@ -33,11 +28,10 @@ const summary: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 2,
-      activityCount: 2,
       forward: best('ref', 600),
       months: [
-        { month: 6, traversalCount: 1, activityCount: 1, forward: best('ref', 600) },
-        { month: 5, traversalCount: 1, activityCount: 1, forward: best('other', 640) },
+        { month: 6, traversalCount: 1, forward: best('ref', 600) },
+        { month: 5, traversalCount: 1, forward: best('other', 640) },
       ],
     },
   ],
@@ -51,7 +45,6 @@ function renderCards() {
       calendarSummary={summary}
       isDark={false}
       basis="speed"
-      onSetAsReference={() => {}}
       referenceActivityId="ref"
     />
   );
@@ -70,33 +63,11 @@ describe('the calendar card reference row', () => {
     expect(getAllByText('Reference')).toHaveLength(1);
   });
 
-  it('keeps the star button from setting the row height', async () => {
-    const { getAllByTestId } = await renderCards();
+  it('draws no reference button, the selected attempt owns setting one', async () => {
+    const { queryAllByTestId, queryByText } = await renderCards();
 
-    const buttons = getAllByTestId('calendar-reference-button');
-    for (const button of buttons) {
-      const style = StyleSheet.flatten(button.props.style);
-      expect(style.height ?? 0).toBeLessThan(44);
-    }
-  });
-
-  it('draws each reference control as a small icon button with no text of its own', async () => {
-    const { getAllByTestId, queryAllByTestId } = await renderCards();
-
-    expect(queryAllByTestId('calendar-reference-button-label')).toHaveLength(0);
-    const buttons = getAllByTestId('calendar-reference-button');
-    expect(buttons.map((b) => b.props.accessibilityLabel).sort()).toEqual([
-      'Reference',
-      'Use as reference',
-    ]);
-    for (const button of buttons) {
-      expect(button.props.accessibilityRole).toBe('button');
-      expect(button.findAll((node) => node.type === Text)).toHaveLength(0);
-      const style = StyleSheet.flatten(button.props.style);
-      expect(style.minWidth).toBe(controlHeight.buttonSm);
-      expect(style.flex ?? 0).toBe(0);
-      expect(style.flexGrow ?? 0).toBe(0);
-    }
+    expect(queryAllByTestId('calendar-reference-button')).toHaveLength(0);
+    expect(queryByText('Use as reference')).toBeNull();
   });
 
   it('keeps each month time from shrinking below its own width', async () => {

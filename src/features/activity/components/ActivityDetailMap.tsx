@@ -15,11 +15,15 @@ import { useTranslation } from 'react-i18next';
 
 import {
   ActivityMapView,
+  focusFitInset,
+  lngLatFromLatLngPoint,
   resolveTerrain3D,
+  selectionCameraSpec,
   submitSectionCreation,
   useContextPress,
   useInMapSurfaceSlot,
   type CreationState,
+  type LngLat,
   type SectionCreationError,
   type SectionCreationResult,
   type TerrainCamera,
@@ -28,6 +32,8 @@ import { useCustomSections, useRouteSettings, useSectionMatches } from '@/featur
 import { useMapPreferences } from '@/features/settings';
 
 import { mapSheetHostKey, useHostCardCount } from '@/shared/app/mapSheetHost';
+import { useHostFocusSeq, useHostSelection } from '@/shared/app/mapSelection';
+import { intervalLine, selectionPoints } from '../lib/selectionPoints';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
 import {
   mapSheetCoveredCorner,
@@ -120,14 +126,36 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
     () => sectionRowLabels(groupSectionEncounters(encounters)),
     [encounters]
   );
-  const routeOverlay = useMemo(() => routeOverlayLine(detail, activeTab), [detail, activeTab]);
+  const cardIndex = Math.max(0, useHostCardCount(hostKey) - 1);
+  const selection = useHostSelection(hostKey, cardIndex);
+  const focusSeq = useHostFocusSeq(hostKey, cardIndex);
+  // A scrub or a marker hold draws its section while it lasts, and the section a row tap holds otherwise.
+  const markedSectionId =
+    highlightedSectionId ?? (selection?.kind === 'section' ? selection.id : null);
+  const selectedIntervalLine = useMemo(
+    () => intervalLine(selection, coordinates),
+    [selection, coordinates]
+  );
+  const routeOverlay = useMemo(
+    () => selectedIntervalLine ?? routeOverlayLine(detail, activeTab),
+    [selectedIntervalLine, detail, activeTab]
+  );
+  const focusCamera = useMemo(() => {
+    if (!selection) return null;
+    const points = selectionPoints(selection, coordinates, sectionOverlays ?? []);
+    const lngLat = points.flatMap((p): LngLat[] => {
+      const point = lngLatFromLatLngPoint(p);
+      return point ? [point] : [];
+    });
+    const inset = focusFitInset(Platform.OS, Platform.Version, sheetWindow);
+    return selectionCameraSpec({ kind: selection.kind, id: selection.id }, lngLat, inset);
+  }, [selection, coordinates, sectionOverlays, sheetWindow]);
   const visibleSectionOverlays =
     isRouteMatchingOn && (activeTab === 'sections' || activeTab === 'charts')
       ? sectionOverlays
       : null;
 
   // A marker tap opens the Sections tab of the card on show on that section's row.
-  const cardIndex = Math.max(0, useHostCardCount(hostKey) - 1);
   const handleSectionMarkerPress = useCallback(
     (sectionId: string) => activityCardWriter(hostKey, cardIndex).showSection(sectionId),
     [hostKey, cardIndex]
@@ -235,10 +263,13 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
             onCreationCancelled={handleCreationCancelled}
             onCreationErrorDismiss={handleCreationErrorDismiss}
             routeOverlay={routeOverlay}
+            routeOverlayKind={selectedIntervalLine ? 'interval' : 'route'}
+            focusSeq={focusSeq}
+            focusCamera={focusCamera}
             sectionOverlays={visibleSectionOverlays}
             sectionRowLabels={rowLabels}
             activeTab={activeTab}
-            highlightedSectionId={activeTab === 'sections' ? highlightedSectionId : null}
+            highlightedSectionId={activeTab === 'sections' ? markedSectionId : null}
             onSectionMarkerPress={isRouteMatchingOn ? handleSectionMarkerPress : undefined}
             onContextPress={handleContextPress}
           />

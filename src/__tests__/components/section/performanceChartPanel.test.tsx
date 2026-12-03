@@ -170,24 +170,11 @@ describe('PerformanceChartPanel', () => {
     expect(tree.queryByText('sections.legendTrend')).toBeNull();
   });
 
-  vaultIt('keys the direction on show and never a reverse swatch over a forward plot', async () => {
-    const forwardOnly = CHART_DATA.filter((p) => p.direction !== 'reverse');
-    const tree = await render(
-      panel({
-        chartData: forwardOnly,
-        bestReverseRecord: { bestTime: 600, activityDate: new Date(2026, 5, 2) },
-      })
-    );
-    const legend = within(tree.getByTestId('scatter-legend'));
-    expect(legend.queryByText('sections.reverse')).toBeNull();
-    expect(legend.getAllByText('sections.forward')).toHaveLength(1);
-  });
-
-  vaultIt('keys reverse once when both directions exist and reverse is plotted', async () => {
+  vaultIt('names no direction in the legend, the direction switch does', async () => {
     const tree = await render(panel());
     await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
     const legend = within(tree.getByTestId('scatter-legend'));
-    expect(legend.getAllByText('sections.reverse')).toHaveLength(1);
+    expect(legend.queryByText('sections.reverse')).toBeNull();
     expect(legend.queryByText('sections.forward')).toBeNull();
   });
 
@@ -237,14 +224,14 @@ describe('PerformanceChartPanel', () => {
     }
   );
 
-  it("switches direction on a grey track carrying the engine's count per direction", async () => {
+  it('switches direction on a grey track naming each direction, with no count', async () => {
     const tree = await render(panel());
 
     expect(tree.UNSAFE_getAllByType(DirectionSwitch)).toHaveLength(1);
     const chips = tree.UNSAFE_queryAllByType(ToggleButton).map((chip) => chip.props.testID);
     expect(chips.filter((id) => String(id).startsWith('section-chart-direction'))).toEqual([]);
-    expect(tree.getByTestId('section-chart-direction-forward')).toHaveTextContent(/12/);
-    expect(tree.getByTestId('section-chart-direction-reverse')).toHaveTextContent(/4/);
+    expect(tree.getByTestId('section-chart-direction-forward')).not.toHaveTextContent(/12/);
+    expect(tree.getByTestId('section-chart-direction-reverse')).not.toHaveTextContent(/4/);
   });
 
   vaultIt('draws no direction switch when the engine counts one direction empty', async () => {

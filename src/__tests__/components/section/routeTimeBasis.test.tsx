@@ -55,9 +55,8 @@ const CALENDAR: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 3,
-      activityCount: 3,
       forward: yearBest,
-      months: [{ month: 4, traversalCount: 3, activityCount: 3, forward: yearBest }],
+      months: [{ month: 4, traversalCount: 3, forward: yearBest }],
     },
   ],
   forwardPr: yearBest,
@@ -122,18 +121,15 @@ function calendar(subject: 'route' | 'section') {
   );
 }
 
-const text = (node: { props: { children?: unknown } }) =>
-  [node.props.children].flat(Infinity).join('');
-
 describe('the figures beside a route chart', () => {
   beforeAll(async () => {
     await initialiseI18n('en-AU');
   });
 
-  it('reads the best as moving time', () => {
-    const { getByTestId } = area('route');
+  it('leaves the best to the card Peek, not the row under the chart', () => {
+    const { queryByTestId } = area('route');
 
-    expect(text(getByTestId('stats-row-best-forward'))).toBe('25:00');
+    expect(queryByTestId('stats-row-best-forward')).toBeNull();
   });
 
   it('reads the yearly and monthly bests of the calendar card as moving time', () => {
@@ -141,16 +137,11 @@ describe('the figures beside a route chart', () => {
     fireEvent.press(getByLabelText('Year 2026'));
 
     const rows = within(getByTestId('section-calendar'));
-    expect(rows.getByText(/^3 traversals.*25:00/)).toBeTruthy();
     expect(rows.getByText('25:00')).toBeTruthy();
     expect(rows.queryAllByText(/\/(mi|km)/)).toHaveLength(0);
   });
 
   it('keeps a section of the same sport on pace', () => {
-    const stats = area('section');
-    expect(text(stats.getByTestId('stats-row-best-forward'))).toBe('8:04 /mi');
-    stats.unmount();
-
     const { getByTestId, getByLabelText } = calendar('section');
     fireEvent.press(getByLabelText('Year 2026'));
     expect(within(getByTestId('section-calendar')).getByText('8:04 /mi')).toBeTruthy();

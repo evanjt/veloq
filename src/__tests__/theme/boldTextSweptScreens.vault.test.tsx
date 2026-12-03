@@ -43,21 +43,18 @@ const summary: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 4,
-      activityCount: 4,
       forward: best('quickest', 600),
       reverse: best('slower-back', 640),
       months: [
         {
           month: 6,
           traversalCount: 2,
-          activityCount: 2,
           forward: best('quickest', 600),
           reverse: best('slower-back', 640),
         },
         {
           month: 7,
           traversalCount: 2,
-          activityCount: 2,
           forward: best('slower', 620),
           reverse: best('quickest-back', 610),
         },
@@ -66,9 +63,8 @@ const summary: CalendarSummary = {
     {
       year: 2025,
       traversalCount: 1,
-      activityCount: 1,
       forward: best('older', 660),
-      months: [{ month: 3, traversalCount: 1, activityCount: 1, forward: best('older', 660) }],
+      months: [{ month: 3, traversalCount: 1, forward: best('older', 660) }],
     },
   ],
   forwardPr: best('quickest', 600),
@@ -100,7 +96,6 @@ async function drawnTexts(isDark: boolean) {
         isDark={isDark}
         basis="speed"
         recordsSettled
-        onSetAsReference={() => {}}
         referenceActivityId="quickest"
       />
     </PaperProvider>

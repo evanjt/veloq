@@ -3,24 +3,22 @@
  * and a query that match the phone's own paths.
  *
  * Expected behaviour: a hash parses to its screen and query and writes back
- * byte for byte. An unknown path opens the feed. The route is held, not shown,
- * until the link is connected, and a drop keeps it. A key typed in a text
- * field does nothing.
+ * byte for byte. An address no page is built for shows the not-found page and
+ * writes back as it was given. The route is held, not shown, until the link is
+ * connected, and a drop keeps it. A key typed in a text field does nothing.
  */
 
 import {
-  TABS,
   escapeTarget,
   keyAction,
   parse,
   queryValue,
   resolve,
   restore,
-  tabOf,
   write,
 } from '../../../web/connect/router';
 import { controlKeyLabel, sheetEntries } from '../../../web/connect/keySheet';
-import { NAV } from '../../../web/connect/pages';
+import { NAV, pageFor } from '../../../web/connect/pages';
 import { digitOf } from '../../../web/connect/palette';
 
 const HASHES = [
@@ -34,7 +32,6 @@ const HASHES = [
   '#/section/s9',
   '#/fitness',
   '#/insights',
-  '#/best-efforts',
   '#/settings',
   '#/settings/units',
   '#/insights?type=strength&period=7d',
@@ -55,9 +52,21 @@ describe('router paths', () => {
       const route = parse(hash);
       expect(route.screen).toBe('activities');
       expect(write(route)).toBe(hash.replace('#/feed', '#/activities'));
-      expect(tabOf(route)).toBe('feed');
     }
   );
+
+  vaultIt('opens the fitness performance tab for the retired best-efforts address', () => {
+    const route = parse('#/best-efforts');
+    expect(route).toEqual({ screen: 'fitness', id: null, query: [['tab', 'performance']] });
+    expect(write(route)).toBe('#/fitness?tab=performance');
+    expect(pageFor(route).key).toBe('fitness');
+  });
+
+  vaultIt('keeps the other query of the retired best-efforts address and its own tab', () => {
+    expect(write(parse('#/best-efforts?range=thisYear&tab=trends'))).toBe(
+      '#/fitness?tab=performance&range=thisYear'
+    );
+  });
 
   vaultIt('reads the screen, id and query', () => {
     expect(parse('#/activities?range=thisYear&sport=ride')).toEqual({
@@ -74,31 +83,47 @@ describe('router paths', () => {
     expect(queryValue(route, 'sport')).toBeNull();
   });
 
+  vaultIt.each(['', '#', '#/'])('opens the activities page for the empty address %j', (hash) => {
+    expect(write(parse(hash))).toBe('#/activities');
+  });
+
   vaultIt.each([
-    '',
-    '#',
-    '#/',
     '#/nowhere',
+    '#/no-such-page?x=1',
+    '#/activty/123',
     '#/activity',
+    '#/route',
     '#/map/extra',
     '#/activities/x/y',
     '#/route/%E0%A4%A',
     '#nope',
-    '#/activities?=x',
-  ])('opens the feed for %j', (hash) => {
-    expect(write(parse(hash))).toBe('#/activities');
+  ])('shows the not-found page for %j and writes the address back as given', (hash) => {
+    const route = parse(hash);
+    expect(route.screen).toBe('notfound');
+    expect(pageFor(route).key).toBe('notfound');
+    expect(write(route)).toBe(hash);
   });
 
-  vaultIt('files each screen under the phone tab that holds it', () => {
-    expect(TABS).toEqual(['feed', 'fitness', 'insights', 'map', 'settings']);
-    expect(tabOf(parse('#/activity/a'))).toBe('feed');
-    expect(tabOf(parse('#/section/s'))).toBe('map');
-    expect(tabOf(parse('#/best-efforts'))).toBe('insights');
-    expect(tabOf(parse('#/settings/units'))).toBe('settings');
-    expect(tabOf(parse('#/insights?type=strength'))).toBe('insights');
-    expect(tabOf(parse('#/exercise/7'))).toBe('insights');
-    expect(tabOf(parse('#/recordings'))).toBe('feed');
-    expect(tabOf(parse('#/recording/r1'))).toBe('feed');
+  vaultIt.each([
+    ['#/activities?=x', '#/activities'],
+    ['#/map?=x', '#/map'],
+  ])('drops only a query the router cannot decode: %j', (hash, kept) => {
+    expect(write(parse(hash))).toBe(kept);
+  });
+
+  vaultIt('marks the sidebar entry each screen sits under', () => {
+    expect(pageFor(parse('#/activity/a')).nav).toBe('feed');
+    expect(pageFor(parse('#/section/s')).nav).toBe('sections');
+    expect(pageFor(parse('#/settings/units')).nav).toBe('settings');
+    expect(pageFor(parse('#/insights?type=strength')).nav).toBe('strength');
+    expect(pageFor(parse('#/exercise/7')).nav).toBe('strength');
+    expect(pageFor(parse('#/recordings')).nav).toBe('recordings');
+    expect(pageFor(parse('#/recording/r1')).nav).toBe('recordings');
+    expect(pageFor(parse('#/live')).nav).toBe('strength');
+  });
+
+  vaultIt('marks no sidebar entry on the not-found page', () => {
+    expect(pageFor(parse('#/nowhere')).nav).toBeNull();
   });
 });
 

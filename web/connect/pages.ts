@@ -27,7 +27,7 @@ export type PageKey =
   | 'recordings'
   | 'recording'
   | 'settings'
-  | 'later';
+  | 'notfound';
 
 /** A sidebar entry. */
 export type NavKey =
@@ -48,8 +48,8 @@ export type PageInfo = {
   key: PageKey;
   /** The screen's name; for a detail page, what the top bar reads until the page names its thing. */
   title: ParseKeys;
-  /** The sidebar entry that is marked while the page is on view. */
-  nav: NavKey;
+  /** The sidebar entry that is marked while the page is on view; null marks none. */
+  nav: NavKey | null;
   /** The pages above this one, outermost first. */
   parents: Crumb[];
   /** True when the page shows one named thing, whose name is the title. */
@@ -71,7 +71,7 @@ const SETTINGS: Crumb = { title: 'connectPage.screens.settings', href: '#/settin
 const page = (
   key: PageKey,
   title: ParseKeys,
-  nav: NavKey,
+  nav: NavKey | null,
   rest: Partial<Pick<PageInfo, 'parents' | 'named'>> = {}
 ): PageInfo => ({ key, title, nav, parents: [], named: false, ...rest });
 
@@ -108,9 +108,11 @@ function comparePage(route: Route): PageInfo {
   }
 }
 
-/** The page a route is. An address no page is built for reads as the feed's own, by the router. */
+/** The page a route is. An address no page is built for is the not-found page. */
 export function pageFor(route: Route): PageInfo {
   switch (route.screen) {
+    case 'activities':
+      return page('feed', ACTIVITIES.title, 'feed');
     case 'activity':
       return page('activity', 'connectPage.activity.untitled', 'feed', {
         parents: [ACTIVITIES_UP()],
@@ -170,10 +172,8 @@ export function pageFor(route: Route): PageInfo {
             named: true,
           })
         : page('settings', 'connectPage.screens.settings', 'settings');
-    case 'best-efforts':
-      return page('later', 'connectPage.screens.insights', 'insights');
     default:
-      return page('feed', ACTIVITIES.title, 'feed');
+      return page('notfound', 'connectPage.notFound.title', null);
   }
 }
 

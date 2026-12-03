@@ -10,7 +10,7 @@ import { STATUS, waitingKey, type PairView } from '../connection';
 import type { Notice, State } from '../link';
 import { ReadError, type ReadState } from '../query';
 import { toQR } from '../qr';
-import { Alert, Button, EmptyState, ErrorState, Skeleton } from '../ui';
+import { Alert, Button, EmptyState, ErrorState, Skeleton, type SkeletonShape } from '../ui';
 
 const NOTICE: Record<Notice, ParseKeys> = {
   refused: 'connectPage.notice.refused',
@@ -224,17 +224,27 @@ function KeyedNotice({
 export function Reading<T>({
   read,
   subject,
+  shape,
   children,
 }: {
   read: ReadState<T> & { retry: () => void };
   /** The panel's own name, which a failure says it could not read. */
   subject: ParseKeys;
+  /** The layout the loading placeholder takes, so the panel does not jump when the answer lands. */
+  shape?: SkeletonShape;
   children: (data: T) => ReactNode;
 }) {
   const { t } = useTranslation();
   if (read.data !== undefined) {
     return (
-      <div className="reading" data-refreshing={read.refreshing || undefined}>
+      <div
+        className="reading"
+        data-refreshing={read.refreshing || undefined}
+        aria-busy={read.refreshing ? 'true' : undefined}
+      >
+        {read.refreshing ? (
+          <progress className="reading-progress" aria-label={t('connectPage.read.loading')} />
+        ) : null}
         {read.error ? (
           <KeyedNotice error={read.error} subject={subject} onRetry={read.retry} />
         ) : null}
@@ -245,8 +255,8 @@ export function Reading<T>({
   if (read.error) return <KeyedNotice error={read.error} subject={subject} onRetry={read.retry} />;
   if (read.loading) {
     return (
-      <div data-reading="loading">
-        <Skeleton label={t('connectPage.read.loading')} />
+      <div>
+        <Skeleton shape={shape} label={t('connectPage.read.loading')} />
       </div>
     );
   }

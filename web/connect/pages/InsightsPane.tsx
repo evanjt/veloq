@@ -16,9 +16,8 @@ import type { InsightHistory } from '@/features/insights/types';
 
 import { LineChart, clock } from './FitnessPane';
 import { go, write } from '../router';
-import { recentRecordsRoute } from '../sectionsList';
 import { useTableLabels } from '../tableLabels';
-import { hasHistory, insightHref, type PlannedEvent } from '../insightsPage';
+import { hasHistory, insightHref, seeAllRoute, type PlannedEvent } from '../insightsPage';
 import { insightsOf, insightsSettings, type Insight, type InsightsParts } from '../insights';
 
 const dayLabel = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
@@ -74,6 +73,7 @@ function CardTile({
   onOpenCard: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const seeAll = seeAllRoute(insight.category);
   return (
     <li data-category={insight.category} data-priority={insight.priority}>
       <Card
@@ -81,9 +81,16 @@ function CardTile({
         className="panel card"
         data={{ history: hasHistory(insight) || undefined, open: open || undefined }}
       >
-        <p className="category" data-role="category">
-          {t(`connectPage.insights.category.${insight.category}` as never)}
-        </p>
+        <header className="card-head">
+          <p className="category" data-role="category">
+            {t(`connectPage.insights.category.${insight.category}` as never)}
+          </p>
+          {seeAll ? (
+            <LinkButton size="sm" href={write(seeAll)}>
+              {t('connectPage.insights.seeAll')}
+            </LinkButton>
+          ) : null}
+        </header>
         <h3>
           <TitleButton
             stretched
@@ -265,18 +272,6 @@ function PlannedEvents({ events }: { events: PlannedEvent[] }) {
   );
 }
 
-/** The one way out the sidebar does not already give: the list of recent records. */
-function InsightLinks() {
-  const { t } = useTranslation();
-  return (
-    <nav id="insights-links" className="insight-links" aria-label={t('connectPage.screens.insights')}>
-      <LinkButton id="recent-records-list" size="sm" href={write(recentRecordsRoute())}>
-        {t('connectPage.insights.recentRecords')}
-      </LinkButton>
-    </nav>
-  );
-}
-
 export function InsightsPane({
   parts,
   error,
@@ -326,12 +321,11 @@ export function InsightsPane({
           />
         ) : loading === false ? null : (
           <div>
-            <Skeleton lines={6} label={t('connectPage.insights.waiting')} />
+            <Skeleton shape="cards" lines={6} label={t('connectPage.insights.waiting')} />
           </div>
         )
       ) : (
         <>
-          <InsightLinks />
           <div className={openInsight ? 'cards-row with-drawer' : 'cards-row'}>
             {failed ? (
               <p id="insights-failed" role="status">

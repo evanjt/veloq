@@ -48,7 +48,11 @@ function write(root: string, path: string, text: string): void {
   writeFileSync(join(root, path), text);
 }
 
-/** A repository holding the real gate and a provisioning stub that starts a long-lived child. */
+/**
+ * A repository holding the real gate and a provisioning stub that starts a long-lived child. The
+ * stub answers the `--stale` check at once, as a tree whose links are current does, so only the
+ * provisioning it is asked for can hang.
+ */
 function fixture(): { root: string; pidFile: string } {
   const root = mkdtempSync(join(tmpdir(), 'land-gate-bound-'));
   roots.push(root);
@@ -60,7 +64,7 @@ function fixture(): { root: string; pidFile: string } {
   write(
     root,
     'scripts/provision-job-tree.sh',
-    `#!/bin/sh\nsleep 600 &\necho $! > ${pidFile}\nwait\n`
+    `#!/bin/sh\nif [ "$1" = --stale ]; then exit 0; fi\nsleep 600 &\necho $! > ${pidFile}\nwait\n`
   );
   chmodSync(join(root, 'scripts/provision-job-tree.sh'), 0o755);
   write(root, 'src/feature.ts', 'export const feature = 1;\n');

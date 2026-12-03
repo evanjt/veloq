@@ -35,11 +35,11 @@ describe('direction Best', () => {
         {
           year: 2026,
           traversalCount: 20,
-          activityCount: 10,
           forward: best('up', 550),
           reverse: best('down', 340),
           months: [],
         },
+        { year: 2025, traversalCount: 4, forward: best('up', 560), months: [] },
       ],
       forwardPr: best('up', 550),
       reversePr: best('down', 340),
@@ -59,19 +59,18 @@ describe('direction Best', () => {
         {
           year: 2026,
           traversalCount: 20,
-          activityCount: 10,
           forward: best('up', 550),
           reverse: best('down', 340),
           months: [
             {
               month: 4,
               traversalCount: 2,
-              activityCount: 1,
               forward: best('up', 550),
               reverse: best('down', 340),
             },
           ],
         },
+        { year: 2025, traversalCount: 4, forward: best('up', 560), months: [] },
       ],
       forwardPr: best('up', 550),
       reversePr: best('down', 340),

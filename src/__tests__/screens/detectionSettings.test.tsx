@@ -116,13 +116,17 @@ function mockElevationStatus() {
   return React.createElement(View, { testID: 'elevation-backfill-status' });
 }
 
+function mockCutoverStatus() {
+  return React.createElement(View, { testID: 'cutover-status-probe' });
+}
+
 // The barrel no longer exports `DetectionIllustration`, so a screen that went
 // back to rendering it would render `undefined` and every test here would fail.
 jest.mock('@/features/settings/components', () => ({
   ...jest.requireActual('@/features/settings/components'),
   BackgroundJobsActivityBar: mockActivityBar,
   ElevationBackfillStatus: mockElevationStatus,
-  CutoverStatus: () => null,
+  CutoverStatus: mockCutoverStatus,
 }));
 
 describe('detection settings screen', () => {
@@ -145,6 +149,12 @@ describe('detection settings screen', () => {
     expect(tree.queryByText('settings.detectionSensitivity')).toBeNull();
     expect(tree.queryByText('settings.balanced')).toBeNull();
     expect(tree.queryByText('settings.default')).toBeNull();
+  });
+
+  vaultIt('leaves the pipeline status rows to the background jobs screen', async () => {
+    const tree = await render(<DetectionSettingsScreen />);
+    expect(tree.queryByTestId('cutover-status-probe')).toBeNull();
+    expect(tree.queryByTestId('elevation-backfill-status')).toBeNull();
   });
 
   it('never writes the detector config from this screen', async () => {
@@ -212,20 +222,6 @@ describe('detection settings screen', () => {
       order.indexOf('detection-rescan-button')
     );
   });
-});
-
-vaultIt('keeps elevation controls enabled when route matching is off', async () => {
-  useRouteSettings.setState((state) => ({ settings: { ...state.settings, enabled: false } }));
-  try {
-    const tree = await render(<DetectionSettingsScreen />);
-    let node = tree.getByTestId('elevation-backfill-status').parent;
-    while (node) {
-      expect(node.props.pointerEvents).not.toBe('none');
-      node = node.parent;
-    }
-  } finally {
-    useRouteSettings.setState((state) => ({ settings: { ...state.settings, enabled: true } }));
-  }
 });
 
 /**

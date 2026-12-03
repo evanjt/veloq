@@ -4,7 +4,7 @@
 // which items were opened last. Pure, so a test drives it without a browser.
 
 import { NAV, type NavKey } from './pages';
-import { inField, type Press, type Route } from './router';
+import { FEED, inField, write, type Press, type Route } from './router';
 import { fold, withFilterText } from './ui/filterText';
 
 export type PaletteKeyPress = {
@@ -55,7 +55,7 @@ export function pageHref(key: NavKey): string {
     const entry = group.entries.find((candidate) => candidate.key === key);
     if (entry) return entry.href;
   }
-  return '#/feed';
+  return write(FEED);
 }
 
 /** Scores from here up are scattered matches, not a prefix or a run of the label. */

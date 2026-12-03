@@ -13,8 +13,8 @@ tags:
 - runFlow:
     file: helpers/open-link.yaml
     env:
-      LINK: "veloq:///settings"
-      TARGET: "settings-screen"
+      LINK: "veloq://about"
+      TARGET: "about-screen"
 - scrollUntilVisible:
     element:
       id: "settings-version-text"
