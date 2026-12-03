@@ -176,7 +176,6 @@ it('a ride tile fires one light impact when its hold opens the field picker', as
 });
 
 it('the sections scrub fires one light impact when it lands on a row', async () => {
-  const pans = capture('Pan');
   const onHighlight = jest.fn();
   await render(
     <ActivitySectionsSection
@@ -213,12 +212,14 @@ it('the sections scrub fires one light impact when it lands on a row', async () 
       removeSection={jest.fn()}
     />
   );
+  // The hold starts on a row's plot, which hands its page Y to the list.
   const row = mockSectionInlinePlot.mock.calls[0]?.[0] as {
     onRowHeight: (index: number, height: number) => void;
+    scrubHandlers: { start: (pageY: number) => void };
   };
   await act(() => row.onRowHeight(0, 100));
 
-  await settle(() => startOf(pans)({ x: 10, y: 50, absoluteY: 50 }));
+  await settle(() => row.scrubHandlers.start(50));
 
   expect(onHighlight).toHaveBeenCalledWith('loop-1');
   expect(fired()).toEqual(ONE_LIGHT);

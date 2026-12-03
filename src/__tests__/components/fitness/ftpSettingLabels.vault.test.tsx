@@ -78,7 +78,7 @@ describe('the FTP setting is labelled as the setting', () => {
       { zone: 2, minWatts: 150, maxWatts: 200, seconds: 100, percent: 50, share: 50 },
     ];
 
-    render(<PowerZonesChart powerZones={bands} ftp={280} movingTime={200} />);
+    render(<PowerZonesChart powerZones={bands} ftp={280} />);
 
     expect(screen.getByText('activity.ftp:{"value":"280 W"}')).toBeTruthy();
   });

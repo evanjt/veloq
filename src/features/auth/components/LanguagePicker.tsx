@@ -1,25 +1,20 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useLanguageStore, languageLabel } from '@/shared/app/LanguageStore';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  slopToMinTapTarget,
-  spacing,
-  typography,
-  stroke,
-} from '@/theme';
+import { colors, darkColors, layout, spacing, stroke } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { LanguageList, PressTarget } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Button, LanguageList } from '@/shared/ui';
 
+/**
+ * The trigger is the shared select button, so it reads like every other choice
+ * that opens a list. The list stays `LanguageList`: it holds every language with
+ * its regional chips and an iOS settings link, which a menu of six entries cannot.
+ */
 export const LanguagePicker = React.memo(function LanguagePicker() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
 
   const language = useLanguageStore((s) => s.language);
   const setLanguage = useLanguageStore((s) => s.setLanguage);
@@ -36,39 +31,29 @@ export const LanguagePicker = React.memo(function LanguagePicker() {
     <>
       {/* Language Selector - top right */}
       <View style={styles.languagePickerContainer}>
-        <PressTarget
+        <Button
           testID="login-language-button"
-          style={[
-            styles.languageButton,
-            isDark && styles.languageButtonDark,
-            isDialectSelected && styles.languageButtonDialect,
-            isDialectSelected && isDark && styles.languageButtonDialectDark,
-          ]}
-          hitSlop={slopToMinTapTarget(LANGUAGE_BUTTON_HEIGHT)}
-          onPress={() => setShowLanguages(!showLanguages)}
-          accessibilityRole="button"
+          variant="secondary"
+          size="sm"
+          icon="translate"
+          label={currentLanguageLabel}
+          opensMenu
+          expanded={showLanguages}
           accessibilityLabel={`${t('settings.language')}: ${currentLanguageLabel}`}
-          accessibilityState={{ expanded: showLanguages, selected: isDialectSelected }}
-        >
-          <Icon
-            name="translate"
-            size={iconSize.md}
-            color={isDark ? darkColors.textSecondary : colors.textSecondary}
-          />
-          <Text style={[styles.languageButtonText, isDark && styles.textDark]}>
-            {currentLanguageLabel}
-          </Text>
-          <Icon
-            name={showLanguages ? 'chevron-up' : 'chevron-down'}
-            size={iconSize.md}
-            color={isDark ? darkColors.textSecondary : colors.textSecondary}
-          />
-        </PressTarget>
+          // A chosen dialect keeps the control outline, and every other language the faint divider.
+          style={isDialectSelected ? undefined : { borderColor: palette.border }}
+          onPress={() => setShowLanguages(!showLanguages)}
+        />
       </View>
 
       {/* Language Dropdown */}
       {showLanguages ? (
-        <View style={[styles.languageDropdown, isDark && styles.languageDropdownDark]}>
+        <View
+          style={[
+            styles.languageDropdown,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
           <LanguageList language={language} onSelect={handleLanguageChange} />
         </View>
       ) : null}
@@ -76,53 +61,15 @@ export const LanguagePicker = React.memo(function LanguagePicker() {
   );
 });
 
-const LANGUAGE_BUTTON_HEIGHT = typography.bodySmall.lineHeight + 2 * (spacing.xs + stroke.one);
-
 const styles = StyleSheet.create({
   languagePickerContainer: {
     alignItems: 'flex-end',
     marginBottom: spacing.md,
   },
-  languageButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    minHeight: LANGUAGE_BUTTON_HEIGHT,
-    borderRadius: layout.borderRadiusSm,
-    backgroundColor: colors.surface,
-    borderWidth: stroke.one,
-    borderColor: colors.border,
-  },
-  languageButtonDark: {
-    backgroundColor: darkColors.surface,
-    borderColor: darkColors.border,
-  },
-  // A chosen dialect takes the outline the language list marks dialects with.
-  languageButtonDialect: {
-    borderColor: colors.controlBoundary,
-  },
-  languageButtonDialectDark: {
-    borderColor: darkColors.controlBoundary,
-  },
-  languageButtonText: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-  },
   languageDropdown: {
-    backgroundColor: colors.surface,
     borderRadius: layout.borderRadiusMd,
     marginBottom: spacing.md,
     overflow: 'hidden',
     borderWidth: stroke.one,
-    borderColor: colors.border,
-  },
-  languageDropdownDark: {
-    backgroundColor: darkColors.surface,
-    borderColor: darkColors.border,
-  },
-  textDark: {
-    color: darkColors.textSecondary,
   },
 });

@@ -8,12 +8,14 @@ import { ScrollView } from 'react-native-gesture-handler';
 import {
   Card,
   ChartSkeleton,
+  PeriodPicker,
   screenListInsets,
   readableColumn,
   ScreenSafeAreaView,
   Spinner,
   useScrollEndInset,
 } from '@/shared/ui';
+import { TIME_RANGES } from '@/shared/app/constants';
 import { logScreenRender, logMemory } from '@/shared/debug/renderTimer';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import {
@@ -21,7 +23,6 @@ import {
   PerformanceCurveSection,
   FitnessTrendSections,
   FitnessDefinitionsCard,
-  TimeRangeSelector,
   SportToggleSelector,
   BestEffortsHeaderButton,
   CalendarDayReadout,
@@ -370,7 +371,12 @@ function FitnessScreenContent() {
   // The range is one choice for the screen, so a range picked on one page is
   // the range on every page that reads one.
   const rangeSelector = (
-    <TimeRangeSelector timeRange={timeRange} onTimeRangeChange={changeTimeRange} isDark={isDark} />
+    <PeriodPicker
+      testID="fitness-range"
+      value={timeRange}
+      options={TIME_RANGES}
+      onChange={changeTimeRange}
+    />
   );
   const sportToggle = (
     <SportToggleSelector sportMode={sportMode} onSportModeChange={setSportMode} />

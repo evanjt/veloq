@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Temperatura de datos meteorológicos o del sensor de tu dispositivo.",
       "energy": "Gasto energético estimado a partir de frecuencia cardíaca, potencia y duración.",
-      "fitnessImpact": "Cuánto sumó esta actividad a tu condición física y a la fatiga, en comparación con un día de descanso.",
       "heartRate": "Frecuencia cardíaca promedio durante la actividad.",
       "newGround": "El porcentaje de las teselas del mapa que recorrió esta actividad y que ninguna actividad anterior había recorrido. Las teselas miden entre 150 y 300 m según la latitud, así que es cobertura de teselas y no distancia por caminos nuevos.",
       "activityEftp": "El eFTP es la estimación del modelo de potencia de intervals.icu para esta actividad.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Sensación térmica",
       "fitnessCTL": "Forma física (CTL)",
       "fitnessImpact": "Impacto en la forma física",
-      "fitnessImpactContext": "Frente al descanso",
       "formTSB": "Forma (TSB)",
       "hrRecovery": "Recuperación de FC",
       "hrvThatDay": "VFC ese día",
@@ -157,7 +155,6 @@
     "zoneMaxDefaultHint": "Define tu FC máx. en los ajustes del deporte de intervals.icu",
     "prBadge": "MP",
     "chartAverage": "media",
-    "chartGain": "desnivel",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Actualizar desde Garmin",

@@ -19,6 +19,8 @@ interface PagerPanInput {
   startX: number;
   /** Horizontal travel since the touch began; positive is rightward. */
   translationX: number;
+  /** Vertical travel since the touch began; positive is downward. */
+  translationY: number;
   screenWidth: number;
   isRTL: boolean;
   edgeWidth?: number;
@@ -38,6 +40,8 @@ interface PagerPanInput {
  * A touch that began on a horizontal scroller belongs to the scroller until it
  * cannot move further in the direction of travel, and then pages.
  *
+ * A move past the offset that leads vertically fails, so a scroll is not taken.
+ *
  * Rightward travel shows the previous page whatever the layout direction, as
  * the pager lays its pages out left to right.
  */
@@ -46,6 +50,7 @@ export function pagerPanDecision({
   tabCount,
   startX,
   translationX,
+  translationY,
   screenWidth,
   isRTL,
   edgeWidth,
@@ -55,6 +60,9 @@ export function pagerPanDecision({
   // A default is read before the body binds the captured names on the UI runtime.
   const edge = edgeWidth ?? BACK_SWIPE_EDGE_WIDTH;
   if (startsInBackSwipeEdge(startX, screenWidth, isRTL, edge)) return 'fail';
+  // A move that leads vertically is a scroll, so the pager leaves it alone.
+  const dy = Math.abs(translationY);
+  if (dy > PAGER_ACTIVATION_OFFSET && dy > Math.abs(translationX)) return 'fail';
   if (Math.abs(translationX) <= PAGER_ACTIVATION_OFFSET) return 'wait';
   if (translationX > 0 && index <= 0) return 'fail';
   if (translationX < 0 && index >= tabCount - 1) return 'fail';

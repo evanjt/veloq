@@ -8,7 +8,9 @@ const FALLBACK_ROOT_PX = 16;
 
 /** The root font size in pixels, which a rem measure is scaled by. */
 function rootPixels(): number {
-  if (typeof document === 'undefined') return FALLBACK_ROOT_PX;
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return FALLBACK_ROOT_PX;
+  }
   const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
   return Number.isFinite(size) && size > 0 ? size : FALLBACK_ROOT_PX;
 }

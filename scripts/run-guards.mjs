@@ -22,6 +22,10 @@
 //          [--list | --json | --planned]
 // `--planned` prints the names of the guards the set runs for the landing `VELOQ_MERGE_BASE` names.
 // GUARD_WORKERS sets how many run at once, 4 when unset.
+// Each guard is killed at its `bound`, in seconds, with every process it started. The default
+// is 120 s, about three times the slowest warm guard, which took 39 s when measured under a load
+// average of 8 on 4 cores. A guard that freezes is retried once, and one that freezes twice is
+// reported as a timeout naming its bound, not as a rule failure.
 // `--guards <file.json>` swaps the list for a test's own, the way `--root` does in
 // the lints. `VELOQ_GUARD_KINDS_REPORT=<file>` has the kinds of the guards that
 // failed written there, so `merge-gates.sh` can tell a lander when only style
@@ -1795,20 +1799,73 @@ function unstagedPaths() {
   ];
 }
 
-function run(guard, set) {
+const DEFAULT_BOUND = 120;
+const TIMEOUT_RETRIES = 1;
+
+const boundOf = (guard) => guard.bound ?? DEFAULT_BOUND;
+
+// Process groups still running, so that a runner ending early takes its guards with it.
+const live = new Set();
+
+function killGroup(pid) {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // The group has already ended.
+  }
+}
+
+process.on('exit', () => {
+  for (const pid of live) killGroup(pid);
+});
+for (const [signal, status] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+]) {
+  process.once(signal, () => process.exit(status));
+}
+
+// One run of a guard as a process group of its own, so the bound kills the guard and the
+// processes it started together. The bound settles the run without waiting for the pipes to
+// close, since a child that escaped the group could hold them open.
+function attempt(guard, set) {
   return new Promise((resolve) => {
     const [bin, ...args] = guard.cmd;
     const started = Date.now();
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, VELOQ_GUARD_SET: set },
+      detached: true,
     });
+    live.add(child.pid);
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));
     child.stderr.on('data', (chunk) => (output += chunk));
-    child.on('close', (code) => resolve({ guard, code, output, ms: Date.now() - started }));
-    child.on('error', (error) => resolve({ guard, code: 127, output: String(error), ms: 0 }));
+    const finish = (result) => {
+      clearTimeout(timer);
+      live.delete(child.pid);
+      resolve({ guard, output, ms: Date.now() - started, ...result });
+    };
+    const timer = setTimeout(
+      () => {
+        killGroup(child.pid);
+        finish({ code: 124, timedOut: true });
+      },
+      boundOf(guard) * 1000
+    );
+    child.on('close', (code) => finish({ code, timedOut: false }));
+    child.on('error', (error) => finish({ code: 127, output: String(error), timedOut: false }));
   });
+}
+
+// A freeze is retried once, since a guard frozen before its script starts has judged nothing.
+// A rule failure is not retried.
+async function run(guard, set) {
+  let result = await attempt(guard, set);
+  for (let retry = 0; retry < TIMEOUT_RETRIES && result.timedOut; retry++) {
+    result = { ...(await attempt(guard, set)), retried: true };
+  }
+  return result;
 }
 
 // The files the landing changes, or null when the range cannot be read: no base, a base
@@ -1892,10 +1949,21 @@ async function main() {
   const results = await runAll(toRun, limit, set);
   const failed = results.filter((r) => r.code !== 0);
   for (const r of failed) {
+    if (r.timedOut) {
+      console.error(
+        `\n--- ${r.guard.name} timed out twice at its ${boundOf(r.guard)} s bound, so it never returned (${r.guard.kind}); this is a timeout, not a rule failure`
+      );
+      continue;
+    }
     console.error(
       `\n--- ${r.guard.name} failed (${r.guard.kind}), guarding against ${r.guard.catches}`
     );
     process.stderr.write(r.output.endsWith('\n') ? r.output : `${r.output}\n`);
+  }
+  for (const r of results.filter((x) => x.retried && x.code === 0)) {
+    console.log(
+      `run-guards: ${r.guard.name} did not return within its ${boundOf(r.guard)} s bound, and passed on its retry`
+    );
   }
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   if (failed.length > 0) {

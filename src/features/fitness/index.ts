@@ -4,7 +4,6 @@ export {
   BEST_EFFORT_ROW_COUNT,
   ClimbingBestRows,
   ClimbingStatusNote,
-  TimeRangeSelector,
   SportToggleSelector,
   BestEffortsHeaderButton,
   CalendarDayReadout,

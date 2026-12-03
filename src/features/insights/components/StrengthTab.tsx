@@ -24,7 +24,7 @@ import {
   EmptyState,
   ErrorState,
   ExplanationCard,
-  ToggleButton,
+  PeriodPicker,
   useScrollEndInset,
   Spinner,
 } from '@/shared/ui';
@@ -164,17 +164,13 @@ export const StrengthTab = React.memo(function StrengthTab({
       }
     >
       {/* Period selector */}
-      <View style={styles.periodRow}>
-        {STRENGTH_PERIODS.map((p) => (
-          <ToggleButton
-            key={p.id}
-            testID={`strength-period-${p.id}`}
-            label={t(p.labelKey as never)}
-            selected={period === p.id}
-            onPress={() => setPeriod(p.id)}
-          />
-        ))}
-      </View>
+      <PeriodPicker
+        testID="strength-period"
+        value={period}
+        options={STRENGTH_PERIODS}
+        onChange={setPeriod}
+        style={styles.periodRow}
+      />
 
       {isLoading ? (
         <StrengthBodyDiagramSkeleton />
@@ -292,9 +288,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   periodRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: spacing.xs,
     marginBottom: spacing.md,
   },
   loadingContainer: {

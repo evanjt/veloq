@@ -67,7 +67,6 @@ import { formatDuration } from '@/shared/format/format';
 
 interface ActivityStreamsProps {
   streams: Streams;
-  elevationGain: number | null | undefined;
   /** The engine's average per stream; a lane without one reads the mean of its samples */
   engineAverages?: LaneAverages | undefined;
   selectedCharts: ChartTypeId[];
@@ -121,7 +120,6 @@ function laneTitle(name: string, unit: string): string {
 /** What a lane's readout says it is, spoken before the value and drawn before it. */
 const READOUT_MARK_KEYS = {
   average: { shown: 'activity.chartAverage', spoken: 'activity.stats.average' },
-  gain: { shown: 'activity.chartGain', spoken: 'activity.chartGain' },
 } as const;
 
 /**
@@ -131,13 +129,12 @@ const READOUT_MARK_KEYS = {
  * streams share a scale. Elevation and temperature are grey context areas,
  * grade fills either side of zero, and every other stream is a line in its
  * own colour with its average dashed across it. Each title carries the lane's
- * value: its average, or for elevation the climb's gain, and the sample under
+ * value: its average, nothing for elevation, and the sample under
  * the finger while scrubbing. One scrub line runs through every lane with a
  * dot on each.
  */
 export const ActivityStreams = React.memo(function ActivityStreams({
   streams,
-  elevationGain,
   engineAverages,
   selectedCharts,
   chartConfigs,
@@ -327,7 +324,6 @@ export const ActivityStreams = React.memo(function ActivityStreams({
                   unit={seriesUnit(lane.config, isMetric)}
                   isMetric={isMetric}
                   isDark={isDark}
-                  elevationGain={elevationGain}
                   engineAverage={engineAverages?.[lane.id]}
                   scrubSample={scrubSample}
                   titleHeight={titleHeight}
@@ -371,7 +367,6 @@ interface StreamLaneProps {
   unit: string;
   isMetric: boolean;
   isDark: boolean;
-  elevationGain: number | null | undefined;
   engineAverage: number | undefined;
   /** The raw sample a scrub reads, null at rest. */
   scrubSample: number | null;
@@ -392,7 +387,6 @@ function StreamLane({
   unit,
   isMetric,
   isDark,
-  elevationGain,
   engineAverage,
   scrubSample,
   titleHeight,
@@ -415,13 +409,13 @@ function StreamLane({
   const { t } = useTranslation();
   // The rest value reads the whole stream, so it is taken once rather than per scrub tick.
   const atRest = useMemo(
-    () => laneReadout(lane.config, lane.rawData, null, isMetric, elevationGain, engineAverage),
-    [lane, isMetric, elevationGain, engineAverage]
+    () => laneReadout(lane.config, lane.rawData, null, isMetric, engineAverage),
+    [lane, isMetric, engineAverage]
   );
   const readout =
     scrubSample === null
       ? atRest
-      : laneReadout(lane.config, lane.rawData, scrubSample, isMetric, elevationGain, engineAverage);
+      : laneReadout(lane.config, lane.rawData, scrubSample, isMetric, engineAverage);
   const mark = readout.mark ? READOUT_MARK_KEYS[readout.mark] : null;
   const spokenValue =
     readout.unit && readout.value !== ABSENT ? `${readout.value} ${readout.unit}` : readout.value;

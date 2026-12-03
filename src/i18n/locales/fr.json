@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Température des données météo ou du capteur de votre appareil.",
       "energy": "Dépense énergétique estimée à partir de la fréquence cardiaque, de la puissance et de la durée.",
-      "fitnessImpact": "Ce que cette activité a ajouté à ta condition physique et à ta fatigue, par rapport à un jour de repos.",
       "heartRate": "Fréquence cardiaque moyenne pendant l'activité.",
       "newGround": "La part des tuiles de carte parcourues par cette activité qu'aucune activité antérieure n'avait parcourues. Une tuile mesure entre 150 et 300 m selon la latitude : il s'agit d'une couverture de tuiles, pas d'une distance sur des routes nouvelles.",
       "activityEftp": "L'eFTP est l'estimation du modèle de puissance d'intervals.icu pour cette activité.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Ressenti",
       "fitnessCTL": "Forme physique (CTL)",
       "fitnessImpact": "Impact sur la forme (CTL)",
-      "fitnessImpactContext": "Par rapport au repos",
       "formTSB": "Forme (TSB)",
       "hrRecovery": "Récupération FC",
       "hrvThatDay": "VFC ce jour-là",
@@ -157,7 +155,6 @@
     "zoneMaxDefaultHint": "Définissez votre FC max dans les réglages du sport sur intervals.icu",
     "prBadge": "RP",
     "chartAverage": "moy.",
-    "chartGain": "D+",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Mettre à jour depuis Garmin",

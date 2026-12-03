@@ -228,7 +228,6 @@ describe('a chart can be read without seeing it', () => {
       await render(
         <ActivityStreams
           streams={KILN_RIDE}
-          elevationGain={0}
           selectedCharts={['power']}
           chartConfigs={CHART_CONFIGS}
         />
@@ -247,7 +246,6 @@ describe('a chart can be read without seeing it', () => {
     await render(
       <ActivityStreams
         streams={KILN_RIDE}
-        elevationGain={0}
         selectedCharts={['power']}
         chartConfigs={CHART_CONFIGS}
       />

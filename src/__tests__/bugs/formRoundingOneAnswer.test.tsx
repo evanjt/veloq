@@ -46,7 +46,7 @@ async function activityFormCard(day: WellnessData) {
   const { result } = await renderHook(() =>
     useActivityStats({ activity, wellness: day, isMetric: true })
   );
-  return result.current.stats.find((s) => s.title === 'activity.stats.yourForm');
+  return result.current.stats.find((s) => s.title === 'metrics.trainingLoad');
 }
 
 async function todayBannerForm(text: string) {
@@ -83,8 +83,8 @@ describe.each([
     expect(card?.value).toBe(shown);
     const details = Object.fromEntries(card!.details!.map((d) => [d.label, d.value]));
     expect(details['activity.stats.formTSB']).toBe(shown);
-    expect(details['activity.stats.fitnessCTL']).toBe(`${fitness}`);
-    expect(details['activity.stats.fatigueATL']).toBe(`${fatigue}`);
+    expect(details['activity.stats.fitnessThatDay']).toBe(`${fitness}`);
+    expect(details['activity.stats.fatigueThatDay']).toBe(`${fatigue}`);
   });
 
   it('the Today banner agrees', async () => {

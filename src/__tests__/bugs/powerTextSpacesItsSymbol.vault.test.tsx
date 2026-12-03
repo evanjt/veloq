@@ -70,7 +70,7 @@ describe('the power zone chart', () => {
   }));
 
   it('prints the FTP setting and each zone range with the symbol spaced', () => {
-    render(<PowerZonesChart powerZones={powerZones} ftp={280} movingTime={500} />);
+    render(<PowerZonesChart powerZones={powerZones} ftp={280} />);
 
     expect(screen.getByText('FTP setting: 280 W')).toBeTruthy();
     expect(mockBands[mockBands.length - 1].map((b) => b.secondary)).toEqual([

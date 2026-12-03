@@ -112,6 +112,5 @@ it('gives the zones chart and the stat card the one max HR the screen read resol
   expect(mockHRZonesChart).toHaveBeenCalled();
   expect(mockInsightfulStats).toHaveBeenCalled();
   expect(mockHRZonesChart.mock.calls.every(([props]) => props.maxHR === 185)).toBe(true);
-  expect(mockHRZonesChart.mock.calls.every(([props]) => props.movingTime === 4090)).toBe(true);
   expect(mockInsightfulStats.mock.calls.every(([props]) => props.maxHR === 185)).toBe(true);
 });

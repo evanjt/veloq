@@ -8,6 +8,11 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { GestureDetector } from 'react-native-gesture-handler';
+import {
+  useSectionScrubGesture,
+  type SectionScrubHandlers,
+} from '@/features/activity/lib/sectionScrubGesture';
 import type { SharedValue } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -96,6 +101,8 @@ interface SectionInlinePlotProps {
    */
   actionsFor: (group: SectionEncounterGroup) => readonly AccessibleAction[];
   swipeableRefs: React.MutableRefObject<Map<string, SwipeableMethods | null>>;
+  /** The hold-to-scrub, attached to the plot so the rest of the card scrolls and swipes. */
+  scrubHandlers?: SectionScrubHandlers | undefined;
 }
 
 /** Pace for foot and water sports, elapsed time otherwise, as the section charts do. */
@@ -254,6 +261,30 @@ export function sectionSparklineData(
   return { points, highlightIndex, name, format, summary };
 }
 
+/** Attaches the scrub to its child when the list gave its handlers. */
+function ScrubHandle({
+  handlers,
+  children,
+}: {
+  handlers: SectionScrubHandlers | undefined;
+  children: React.ReactElement;
+}) {
+  if (!handlers) return children;
+  return <ScrubDetector handlers={handlers}>{children}</ScrubDetector>;
+}
+
+/** The plot's own scrub gesture, built from the list's handlers. */
+function ScrubDetector({
+  handlers,
+  children,
+}: {
+  handlers: SectionScrubHandlers;
+  children: React.ReactElement;
+}) {
+  const gesture = useSectionScrubGesture(handlers);
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
+}
+
 export const SectionInlinePlot = memo(
   function SectionInlinePlot({
     group,
@@ -270,6 +301,7 @@ export const SectionInlinePlot = memo(
     renderRightActions,
     actionsFor,
     swipeableRefs,
+    scrubHandlers,
   }: SectionInlinePlotProps) {
     const { t } = useTranslation();
 
@@ -501,18 +533,20 @@ export const SectionInlinePlot = memo(
                     ) : null}
                   </View>
                   {encounter.historyTimes.length > 0 && sparklineData ? (
-                    <View testID={`section-inline-sparkline-${suffix}`} style={styles.plotColumn}>
-                      <SectionSparkline
-                        points={sparklineData.points}
-                        name={sparklineData.name}
-                        format={sparklineData.format}
-                        summary={sparklineData.summary}
-                        highlightIndex={sparklineData.highlightIndex}
-                        width={SECTION_PLOT_WIDTH}
-                        height={SECTION_PLOT_HEIGHT}
-                        showRange={showRange}
-                      />
-                    </View>
+                    <ScrubHandle handlers={scrubHandlers}>
+                      <View testID={`section-inline-sparkline-${suffix}`} style={styles.plotColumn}>
+                        <SectionSparkline
+                          points={sparklineData.points}
+                          name={sparklineData.name}
+                          format={sparklineData.format}
+                          summary={sparklineData.summary}
+                          highlightIndex={sparklineData.highlightIndex}
+                          width={SECTION_PLOT_WIDTH}
+                          height={SECTION_PLOT_HEIGHT}
+                          showRange={showRange}
+                        />
+                      </View>
+                    </ScrubHandle>
                   ) : null}
                   {metaStacked ? meta : null}
                   <View
@@ -556,6 +590,7 @@ export const SectionInlinePlot = memo(
           prev.sportType,
           prev.renderRightActions,
           prev.actionsFor,
+          prev.scrubHandlers,
         ],
       },
       {
@@ -569,6 +604,7 @@ export const SectionInlinePlot = memo(
           next.sportType,
           next.renderRightActions,
           next.actionsFor,
+          next.scrubHandlers,
         ],
       }
     )

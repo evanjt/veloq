@@ -36,7 +36,7 @@ function allText(node: Awaited<ReturnType<typeof render>>): string[] {
 }
 
 it('prints the engine watt bands with an open top zone', async () => {
-  const view = await render(<PowerZonesChart powerZones={bands} ftp={155} movingTime={1200} />);
+  const view = await render(<PowerZonesChart powerZones={bands} ftp={155} />);
 
   expect(view.getByText('0-85 W')).toBeTruthy();
   expect(view.getByText('85-116 W')).toBeTruthy();
@@ -47,26 +47,26 @@ it('prints the engine watt bands with an open top zone', async () => {
   expect(text.some((t) => t.includes('999'))).toBe(false);
 });
 
-it('labels the FTP with its unit and totals the zone time beside moving time', async () => {
-  const view = await render(<PowerZonesChart powerZones={bands} ftp={155} movingTime={1200} />);
+it('labels the FTP with its unit and totals the zone time without a moving time line', async () => {
+  const view = await render(<PowerZonesChart powerZones={bands} ftp={155} />);
 
   expect(view.getByText('activity.ftp:{"value":"155 W"}')).toBeTruthy();
   expect(view.getByText('activity.powerZoneTotal:{"duration":"16 min 40 s"}')).toBeTruthy();
-  expect(view.getByText('activity.movingTime:{"duration":"20 min"}')).toBeTruthy();
+  expect(view.queryByText(/activity\.movingTime/)).toBeNull();
 });
 
 it('leaves the FTP label out when the activity has none', async () => {
-  const view = await render(<PowerZonesChart powerZones={bands} movingTime={1200} />);
+  const view = await render(<PowerZonesChart powerZones={bands} />);
   expect(view.queryByText(/activity\.ftp/)).toBeNull();
 });
 
 vaultIt('renders nothing with no bands', async () => {
-  const view = await render(<PowerZonesChart powerZones={[]} ftp={155} movingTime={1200} />);
+  const view = await render(<PowerZonesChart powerZones={[]} ftp={155} />);
   expect(view.toJSON()).toBeNull();
 });
 
 vaultIt('titles the card as a header in the card title role', () => {
-  const view = render(<PowerZonesChart powerZones={bands} ftp={155} movingTime={1200} />);
+  const view = render(<PowerZonesChart powerZones={bands} ftp={155} />);
 
   const title = view.getByRole('header', { name: 'activity.timeInPowerZones' });
   const style = StyleSheet.flatten(title.props.style);

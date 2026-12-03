@@ -462,7 +462,7 @@ mod tests {
         let named = format!(
             "{}.{}.sig",
             b64(json!({"alg": "RS256"})),
-            b64(json!({"exp": exp, "sub": "acct-31"}))
+            b64(json!({"exp": exp, "garmin_guid": "acct-31"}))
         );
         server.mock(|when, then| {
             when.method(POST).path(TOKEN_PATH);

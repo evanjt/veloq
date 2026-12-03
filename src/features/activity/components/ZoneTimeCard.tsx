@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, Text } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { useTranslation } from 'react-i18next';
 import { colors, darkColors, typography, spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
 import { ChartErrorBoundary, CardHeader } from '@/shared/ui';
@@ -26,7 +25,6 @@ interface ZoneTimeCardProps {
   notes?: readonly string[] | undefined;
   /** The totals line's label for the time spent in the zones */
   zoneTotalLabel: (duration: string) => string;
-  movingTime: number;
   bands: readonly ZoneTimeBand[];
   /** The range a zone covers with its unit once, the upper edge null for an open top zone */
   formatRange: (min: number, max: number | null) => string;
@@ -39,12 +37,10 @@ export function ZoneTimeCard({
   headerLabel,
   notes,
   zoneTotalLabel,
-  movingTime,
   bands,
   formatRange,
   chartName,
 }: ZoneTimeCardProps) {
-  const { t } = useTranslation();
   const { isDark } = useTheme();
 
   if (bands.length === 0) return null;
@@ -83,9 +79,6 @@ export function ZoneTimeCard({
         <View style={styles.totalsRow}>
           <Text style={[styles.label, isDark && styles.labelDark]}>
             {zoneTotalLabel(formatDurationHuman(zoneTotal))}
-          </Text>
-          <Text style={[styles.label, isDark && styles.labelDark]}>
-            {t('activity.movingTime', { duration: formatDurationHuman(movingTime) })}
           </Text>
         </View>
         <ZoneHistogram title={title} bands={histogram} />

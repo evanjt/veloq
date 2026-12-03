@@ -46,6 +46,7 @@ jest.mock('@/shared/ui', () => {
     useScrollEndInset: () => 0,
     ChartSkeleton: View,
     ErrorState: View,
+    PeriodPicker: () => <View testID="time-range" />,
   };
 });
 jest.mock('@/shared/ui/withScreenBoundary', () => ({
@@ -88,7 +89,6 @@ jest.mock('@/features/fitness', () => {
     WellnessTrendsCard: ({ drawn }: { drawn: boolean }) => (
       <View testID={drawn ? 'wellness-chart-canvas' : 'wellness-chart-shimmer'} />
     ),
-    TimeRangeSelector: () => <View testID="time-range" />,
     SportToggleSelector: () => <View testID="sport-toggle" />,
     BestEffortsHeaderButton: () => null,
     CalendarDayReadout: () => null,
@@ -267,6 +267,7 @@ it('pins the range on the fitness page, the range and the sport row on performan
     expect(pinned.sticky).toEqual([0]);
     expect(pinned.firstIsHeader).toBe(true);
     expect([...new Set(pinned.ids)].filter((id) => id !== 'fitness-pinned-header')).toEqual([
+      'fitness-range',
       'time-range',
       'sport-toggle',
     ]);

@@ -9,8 +9,8 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  PeriodPicker,
   ScreenSafeAreaView,
-  ToggleButtonRow,
   useScrollEndInset,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -233,14 +233,11 @@ function BestEffortsScreenContent() {
       testID="best-efforts-screen"
     >
       <View style={styles.rangeToggleContainer} testID="best-efforts-range-toggle">
-        <ToggleButtonRow
-          options={BEST_EFFORTS_PERIODS.map((option) => ({
-            value: option.id,
-            label: t(option.labelKey as never),
-            testID: `best-efforts-range-${option.id}`,
-          }))}
+        <PeriodPicker
+          testID="best-efforts-range"
           value={period}
-          onValueChange={setPeriod}
+          options={BEST_EFFORTS_PERIODS}
+          onChange={setPeriod}
         />
       </View>
 

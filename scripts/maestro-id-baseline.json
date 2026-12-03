@@ -1,10 +1,14 @@
 {
   "unresolved": [
+    "fitness-range-1y",
+    "fitness-range-3m",
+    "fitness-range-6m",
     "login-apikey-input-reveal",
     "section-rename-button",
     "strength-exercise-0",
     "strength-exercise-1-handle",
     "strength-group-.*-rest-value",
+    "strength-period-6m",
     "strength-set-0-0-add",
     "strength-set-0-0-done",
     "strength-set-0-0-reps-plus",

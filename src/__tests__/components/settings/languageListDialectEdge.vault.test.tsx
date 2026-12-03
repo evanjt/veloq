@@ -86,6 +86,15 @@ describe.each([
     expect(swatchStyle.borderColor).toBe(palette.controlBoundary);
   });
 
+  it('keeps the login button on the faint divider for a language with no dialect', async () => {
+    await act(async () => {
+      useLanguageStore.setState({ language: 'de-DE' });
+    });
+    const screen = await render(<LanguagePicker />);
+    const button = styleOf(screen.getByTestId('login-language-button'));
+    expect(button.borderColor).toBe(palette.border);
+  });
+
   it('marks the login button for a chosen dialect without gold', async () => {
     await act(async () => {
       useLanguageStore.setState({ language: 'en-AU' });

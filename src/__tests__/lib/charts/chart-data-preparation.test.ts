@@ -185,37 +185,38 @@ describe('buildChartData', () => {
 });
 
 describe('laneReadout at rest', () => {
-  const idle = (config: ChartConfig, s: ActivityStreams, isMetric: boolean, gain: number) =>
-    laneReadout(config, config.getStream?.(s) ?? [], null, isMetric, gain);
+  const idle = (config: ChartConfig, s: ActivityStreams, isMetric: boolean) =>
+    laneReadout(config, config.getStream?.(s) ?? [], null, isMetric);
 
   it('computes arithmetic mean for standard metrics', () => {
-    const result = idle(powerConfig(), streams(), true, 0);
+    const result = idle(powerConfig(), streams(), true);
     // mean([100,120,150,180,200,210,220,205,180,160]) = 172.5 → rounds to "173"
     expect(result.value).toBe('173');
     expect(result.unit).toBe('W');
   });
 
-  it('uses the activity gain instead of noisy altitude steps', () => {
-    const result = idle(altitudeConfig(), streams({ altitude: [100, 200, 123, 245] }), true, 145);
-    expect(result.value).toBe('+145');
+  it('reads nothing for elevation, whose climb is in the activity summary', () => {
+    const result = idle(altitudeConfig(), streams({ altitude: [100, 200, 123, 245] }), true);
+    expect(result.value).toBe('');
   });
 
   it('skips NaN and Infinity values', () => {
     const result = idle(
       powerConfig(),
       streams({ watts: [100, NaN, 200, Infinity, -Infinity] }),
-      true,
-      0
+      true
     );
     // Valid values: [100, 200] → mean 150
     expect(result.value).toBe('150');
   });
 
-  vaultIt('applies imperial conversion when isMetric is false', () => {
-    const metric = idle(altitudeConfig(), streams(), true, 42);
-    const imperial = idle(altitudeConfig(), streams(), false, 42);
-    expect(metric.value).toBe('+42');
-    expect(imperial.value).toBe('+138');
+  vaultIt('converts the scrubbed altitude when isMetric is false', () => {
+    const config = altitudeConfig();
+    const data = config.getStream?.(streams({ altitude: [100, 200] })) ?? [];
+    const metric = laneReadout(config, data, 1, true);
+    const imperial = laneReadout(config, data, 1, false);
+    expect(metric.value).toBe('200');
+    expect(imperial.value).toBe('656');
     expect(metric.unit).toBe('m');
     expect(imperial.unit).toBe('ft');
   });

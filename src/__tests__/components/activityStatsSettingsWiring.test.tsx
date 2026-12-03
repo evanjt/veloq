@@ -54,8 +54,15 @@ describe('InsightfulStats', () => {
     };
     const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
     expect(card.getByText('metrics.trainingLoad')).toBeTruthy();
-    expect(card.getByText('activity.stats.fitnessImpact')).toBeTruthy();
-    expect(card.getAllByText('+2.4').length).toBeGreaterThan(0);
+    expect(card.queryByText('activity.stats.fitnessImpact')).toBeNull();
+    const { result } = await renderHook(() =>
+      useActivityStats({ activity, isMetric: true, fitnessImpact: impact })
+    );
+    const load = result.current.stats.find((stat) => stat.title === 'metrics.trainingLoad');
+    expect(load?.details).toContainEqual({
+      label: 'activity.stats.fitnessImpact',
+      value: '+2.4 CTL, +14.3 ATL, -11.9 TSB',
+    });
   });
 
   vaultIt('omits the impact when the engine has no load', async () => {
@@ -88,37 +95,6 @@ describe('InsightfulStats', () => {
     expect(getByText('activity.heartRate')).toBeTruthy();
     expect(queryByText(/percentOf/)).toBeNull();
   });
-});
-
-describe('the fitness impact explanation', () => {
-  const explanation = async (fitnessDays: number, fatigueDays: number) => {
-    const activity = activityRecord({ ...ride, trainingLoad: 100 });
-    const fitnessImpact = {
-      fitness: 100 / fitnessDays,
-      fatigue: 100 / fatigueDays,
-      form: 100 / fitnessDays - 100 / fatigueDays,
-      fitnessDays,
-      fatigueDays,
-    };
-    const { result } = await renderHook(() =>
-      useActivityStats({ activity, isMetric: true, fitnessImpact })
-    );
-    const card = result.current.stats.find((stat) => stat.title === 'activity.stats.fitnessImpact');
-    if (!card) throw new Error('no fitness impact card');
-    return card.explanation;
-  };
-
-  vaultIt.each([
-    [28, 5],
-    [42, 7],
-  ])(
-    'passes no time constants to the copy for %i and %i days',
-    async (fitnessDays, fatigueDays) => {
-      expect(await explanation(fitnessDays, fatigueDays)).toBe(
-        'activity.explanations.fitnessImpact'
-      );
-    }
-  );
 });
 
 describe('the heart rate card over a default max HR', () => {
@@ -156,12 +132,7 @@ describe('HRZonesChart', () => {
 
   it('shows the max HR the heart rate card divides by, from the sport settings', async () => {
     const { getByText } = await render(
-      <HRZonesChart
-        hrZones={hrZones}
-        maxHR={185}
-        maxHrSource={FfiMaxHrSource.SportSettings}
-        movingTime={60}
-      />
+      <HRZonesChart hrZones={hrZones} maxHR={185} maxHrSource={FfiMaxHrSource.SportSettings} />
     );
     expect(getByText('activity.zoneMaxFromSettings:{"value":185}')).toBeTruthy();
     const card = await render(
@@ -172,24 +143,14 @@ describe('HRZonesChart', () => {
 
   vaultIt('names the activity own zones as the source of its max', async () => {
     const { getByText } = await render(
-      <HRZonesChart
-        hrZones={hrZones}
-        maxHR={196}
-        maxHrSource={FfiMaxHrSource.ActivityZones}
-        movingTime={60}
-      />
+      <HRZonesChart hrZones={hrZones} maxHR={196} maxHrSource={FfiMaxHrSource.ActivityZones} />
     );
     expect(getByText('activity.zoneMaxFromActivity:{"value":196}')).toBeTruthy();
   });
 
   it('says no max HR is set rather than showing the default as the athlete own', async () => {
     const { getByText, queryByText } = await render(
-      <HRZonesChart
-        hrZones={hrZones}
-        maxHR={190}
-        maxHrSource={FfiMaxHrSource.Default}
-        movingTime={60}
-      />
+      <HRZonesChart hrZones={hrZones} maxHR={190} maxHrSource={FfiMaxHrSource.Default} />
     );
     expect(getByText('activity.zoneMaxDefault:{"value":190}')).toBeTruthy();
     expect(getByText('activity.zoneMaxDefaultHint')).toBeTruthy();
@@ -198,7 +159,7 @@ describe('HRZonesChart', () => {
   });
 
   vaultIt('claims no max HR before the screen read answers', async () => {
-    const { queryByText } = await render(<HRZonesChart hrZones={hrZones} movingTime={60} />);
+    const { queryByText } = await render(<HRZonesChart hrZones={hrZones} />);
     expect(queryByText(/zoneMax|maxHR/)).toBeNull();
   });
 });

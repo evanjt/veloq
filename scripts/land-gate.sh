@@ -20,7 +20,9 @@
 # `--list-guards` prints the guards a landing on BASE runs and exits, before anything is built.
 # `--list-lanes [BASE]` prints the lanes it runs, one per line, selected by the paths the landing touches,
 # and the Rust command the rust lane runs, the same way.
-# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds; past it the gate refuses.
+# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds; past it the gate refuses. Each other
+# Node step runs bounded the same way, from its own default in seconds, and VELOQ_STEP_TIMEOUT
+# replaces every one of those bounds.
 # DOCKET_LAND_BASE: the head the batch merged onto, set by `docket land`.
 # Unset, the gate runs as a job's: against the commit the branch was created at (the merge base
 # with main when the branch has no reflog), over the
@@ -33,6 +35,24 @@ export LANG=en_AU.UTF-8
 . "$(dirname "$0")/bounded-step.sh"
 trap bounded_reap EXIT
 trap 'exit 1' HUP INT TERM
+
+# step LABEL DEFAULT_SECONDS COMMAND...: one step under its bound. A step that outlives it is
+# killed with everything it started, and the gate refuses naming the step.
+step() {
+  label=$1
+  default=$2
+  shift 2
+  step_bound=${VELOQ_STEP_TIMEOUT:-$default}
+  status=0
+  run_step "$step_bound" "$@" || status=$?
+  case $status in
+    124 | 137)
+      echo "gate: $label timed out after ${step_bound}s, so the gate refuses" >&2
+      return 1
+      ;;
+  esac
+  return "$status"
+}
 
 cd "$(git rev-parse --show-toplevel)"
 landing=${DOCKET_LAND_BASE:+yes}
@@ -91,6 +111,10 @@ RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
 # touches the paths CI's matching job reads.
 ANDROID_PATHS='^modules/[^/]+/android/'
 TRACEMATCH_PATHS='^modules/veloqrs/rust/tracematch'
+# The commands tracematch's own CI runs to judge a detector change: the synthetic suite, and the
+# public-corpus golden in a release build.
+TRACEMATCH_SYNTHETIC_COMMAND='cargo test --features synthetic'
+TRACEMATCH_GOLDEN_COMMAND='cargo test --release --features public-corpus --test geolife_bitwise'
 IOS_PATHS='^(app\.json|app\.config\.js|ios/|src/plugins/)|/ios/'
 # Vault tests run only under VELOQ_VAULT=1 or `--features vault`, and nothing else on the landing path
 # sets either, so a landing that broke one stayed red until the nightly coverage run. The lanes run
@@ -137,7 +161,7 @@ planned_lanes() {
   echo format
   if touches "$RUST_PATHS"; then echo rust; echo nextest; fi
   if touches "$ANDROID_PATHS"; then echo android-jvm; fi
-  if touches "$TRACEMATCH_PATHS"; then echo tracematch-hash-order; fi
+  if touches "$TRACEMATCH_PATHS"; then echo tracematch-hash-order; echo tracematch-tests; fi
   if touches "$IOS_PATHS"; then echo ios-project; fi
   if [ -n "$VAULT_JS_FILES" ]; then echo vault-jest; fi
   if [ -n "$VAULT_RUST_FILTER" ]; then echo vault-rust; fi
@@ -146,6 +170,9 @@ planned_lanes() {
 if [ "${1:-}" = --list-lanes ]; then
   planned_lanes
   if touches "$RUST_PATHS"; then printf 'rust: %s\n' "$RUST_COMMAND"; fi
+  if touches "$TRACEMATCH_PATHS"; then
+    printf 'tracematch-tests: %s\n' "$TRACEMATCH_SYNTHETIC_COMMAND" "$TRACEMATCH_GOLDEN_COMMAND"
+  fi
   if [ -n "$VAULT_JS_FILES" ]; then
     printf 'vault-jest: %s %s\n' "$VAULT_JEST_COMMAND" "$(printf '%s' "$VAULT_JS_FILES" | paste -sd' ' -)"
   fi
@@ -182,7 +209,7 @@ fi
 
 GENERATED='web/connect/methods.json modules/veloqrs/rust/veloqrs/examples/link/vectors.json web/connect/schema.d.ts web/connect/schema.json docs/api/index.html modules/veloqrs/src/generated'
 if touches '^(modules/veloqrs/|web/connect/|Cargo\.lock)'; then
-  node scripts/regenerate-link-files.mjs
+  step 'regenerating the link files' 300 node scripts/regenerate-link-files.mjs
   # shellcheck disable=SC2086
   if [ -n "$landing" ] && [ -n "$(git status --porcelain -- $GENERATED)" ]; then
     # shellcheck disable=SC2086
@@ -210,7 +237,7 @@ lane() {
   echo "$name $!" >>"$logs/.pids"
 }
 
-types() { npx tsc -b && npm run --silent lint; }
+types() { step 'the type check' 900 npx tsc -b && npm run --silent lint; }
 # The guards read the index. A job's work is on disk until the job commits it, so a job stages
 # that work for its guard run and restores the index after. A landing's work is already committed.
 guards() {
@@ -240,7 +267,7 @@ nextest() {
     echo "gate: cargo-nextest is not installed, so the Rust suites cannot run as CI runs them (cargo install cargo-nextest --locked)" >&2
     return 1
   fi
-  node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic
+  step 'the empty test binary check' 900 node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic
   cd modules/veloqrs/rust
   cargo nextest run -p veloqrs --features synthetic --profile ci
 }
@@ -258,13 +285,38 @@ tracematch_hash_order() {
   cd modules/veloqrs/rust/tracematch
   cargo clippy -- -D clippy::iter_over_hash_type
 }
-ios_project() { node scripts/check-ios-project.mjs; }
+ios_project() { step 'the iOS project check' 300 node scripts/check-ios-project.mjs; }
+# The detector's own tests. Moving the pointer lands a detector change, and only these tests read
+# the committed golden, so the lane runs them as tracematch's CI does. The corpus is the gitignored
+# geolife/ directory of the tracematch tree, or of the main checkout when this tree has none, or
+# LAB_GEOLIFE_DIR. Without one the lane refuses, since skipping it would pass what CI refuses.
+tracematch_tests() {
+  tm=$PWD/modules/veloqrs/rust/tracematch
+  corpus=${LAB_GEOLIFE_DIR:-}
+  if [ -z "$corpus" ]; then
+    main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
+    for dir in "$tm" "$main/modules/veloqrs/rust/tracematch"; do
+      if [ -d "$dir/geolife/Geolife Trajectories 1.3/Data" ]; then
+        corpus="$dir/geolife/Geolife Trajectories 1.3/Data"
+        break
+      fi
+    done
+  fi
+  if [ -z "$corpus" ]; then
+    echo "gate: no GeoLife corpus, so the golden cannot run (scripts/fetch_geolife.sh in the tracematch tree, or set LAB_GEOLIFE_DIR)" >&2
+    return 1
+  fi
+  cd "$tm"
+  $TRACEMATCH_SYNTHETIC_COMMAND
+  LAB_GEOLIFE_DIR=$corpus $TRACEMATCH_GOLDEN_COMMAND
+}
 
 for name in $(planned_lanes); do
   case $name in
     nextest) lane nextest nextest ;;
     android-jvm) lane android-jvm android_jvm ;;
     tracematch-hash-order) lane tracematch-hash-order tracematch_hash_order ;;
+    tracematch-tests) lane tracematch-tests tracematch_tests ;;
     ios-project) lane ios-project ios_project ;;
     vault-jest) lane vault-jest vault_jest ;;
     vault-rust) lane vault-rust vault_rust ;;

@@ -360,7 +360,9 @@ export function useChartGestures<T>(options: ChartGestureOptions<T>): ChartGestu
     () =>
       Gesture.Pan()
         .activeOffsetX([-dragSlop, dragSlop])
-        .activeOffsetY([-dragSlop, dragSlop])
+        // A drag claims the horizontal axis only, so a vertical one scrolls the
+        // feed or sheet behind the chart.
+        .failOffsetY([-dragSlop, dragSlop])
         .onStart((e) => {
           'worklet';
           touchX.value = e.x;

@@ -5,7 +5,7 @@
  * Expected behaviour: each stream is a lane of its own, titled with its full
  * name and unit and its value on the same line, with its own lowest and
  * highest value in a gutter beside it. At rest a lane reads its average and
- * elevation the climb's gain, each marked so; a scrub reads the sample with no
+ * elevation nothing, since the climb is in the summary; a scrub reads the sample with no
  * mark. The chips above are one line of toggles, each keyed by a short line in
  * its colour and named in the text colour, with no value.
  */
@@ -61,7 +61,6 @@ describe('the activity stream lanes', () => {
     await render(
       <ActivityStreams
         streams={GLAZE_RIDE}
-        elevationGain={36}
         selectedCharts={['power', 'heartrate', 'elevation']}
         chartConfigs={CHART_CONFIGS}
       />
@@ -105,7 +104,6 @@ describe('each lane title readout', () => {
     await render(
       <ActivityStreams
         streams={GLAZE_RIDE}
-        elevationGain={36}
         selectedCharts={['power', 'heartrate', 'elevation']}
         chartConfigs={CHART_CONFIGS}
       />
@@ -126,10 +124,9 @@ describe('each lane title readout', () => {
     expect(screen.getByTestId('activity-lane-heartrate-average')).toBeTruthy();
   });
 
-  it('reads elevation at rest as the gain, marked so', async () => {
+  it('reads nothing for elevation at rest, the climb being in the summary', async () => {
     await drawLanes();
-    expect(value('elevation')).toBe('gain +36');
-    expect(screen.getByTestId('activity-lane-elevation-gain')).toBeTruthy();
+    expect(value('elevation')).toBe('');
     expect(screen.queryByTestId('activity-lane-elevation-average')).toBeNull();
   });
 
@@ -137,9 +134,6 @@ describe('each lane title readout', () => {
     await drawLanes();
     expect(screen.getByTestId('activity-lane-power-value').props.accessibilityLabel).toBe(
       'Average 245 W'
-    );
-    expect(screen.getByTestId('activity-lane-elevation-value').props.accessibilityLabel).toBe(
-      'gain +36 m'
     );
   });
 
@@ -166,11 +160,10 @@ describe('each lane title readout', () => {
     expect(samples(500, 4)).toContain(value('elevation'));
     expect(screen.queryByTestId('activity-lane-power-average')).toBeNull();
     expect(screen.queryByTestId('activity-lane-heartrate-average')).toBeNull();
-    expect(screen.queryByTestId('activity-lane-elevation-gain')).toBeNull();
 
     await release(pan);
     expect(value('power')).toBe('avg 245');
-    expect(screen.getByTestId('activity-lane-elevation-gain')).toBeTruthy();
+    expect(value('elevation')).toBe('');
   });
 });
 

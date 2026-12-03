@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Temperatura z danych pogodowych lub czujnika urządzenia.",
       "energy": "Szacowany wydatek energetyczny na podstawie tętna, mocy i czasu trwania.",
-      "fitnessImpact": "Ile ta aktywność dodała do Twojej kondycji i zmęczenia w porównaniu z dniem odpoczynku.",
       "heartRate": "Średnie tętno podczas aktywności.",
       "newGround": "Odsetek kafelków mapy, przez które przebiegała ta aktywność, a których żadna wcześniejsza aktywność nie dotknęła. Kafelek ma zależnie od szerokości geograficznej około 150–300 m, więc to pokrycie kafelków, a nie dystans po nowych drogach.",
       "activityEftp": "eFTP to oszacowanie modelu mocy intervals.icu dla tej aktywności.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Temperatura odczuwalna",
       "fitnessCTL": "Kondycja (CTL)",
       "fitnessImpact": "Wpływ na kondycję",
-      "fitnessImpactContext": "W porównaniu z odpoczynkiem",
       "formTSB": "Forma (TSB)",
       "hrRecovery": "Regeneracja HR",
       "hrvThatDay": "HRV tego dnia",
@@ -160,7 +158,6 @@
     "zoneMaxDefaultHint": "Ustaw swoje maks. HR w ustawieniach sportu w intervals.icu",
     "prBadge": "RŻ",
     "chartAverage": "śr.",
-    "chartGain": "przewyż.",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Zaktualizuj z Garmina",

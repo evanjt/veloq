@@ -14,7 +14,7 @@ tags:
 
 # Verify time range selector exists
 - assertVisible:
-    id: "fitness-time-range-selector"
+    id: "fitness-range"
 
 # Switch through available time ranges
 - tapOn:
@@ -26,11 +26,6 @@ tags:
     id: "fitness-range-1y"
     optional: true
 - takeScreenshot: "screenshots/fitness-time-range-1y"
-
-- tapOn:
-    id: "fitness-range-all"
-    optional: true
-- takeScreenshot: "screenshots/fitness-time-range-all"
 
 - tapOn:
     id: "fitness-range-3m"

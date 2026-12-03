@@ -28,17 +28,16 @@ import {
   CardHeader,
   EmptyState,
   ErrorState,
+  PeriodPicker,
+  type PeriodPickerOption,
   Shimmer,
   SkeletonGroup,
   StatTile,
-  ToggleButton,
   type StatTileDelta,
 } from '@/shared/ui';
 import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
 
 type TimeRange = SummaryRange;
-
-const TIME_RANGE_IDS: TimeRange[] = ['week', 'month', '3m', '6m', 'year'];
 
 const RANGE_LABEL_KEYS: Record<TimeRange, { current: ParseKeys; previous: ParseKeys }> = {
   week: { current: 'stats.thisWeek', previous: 'stats.vsLastWeek' },
@@ -57,6 +56,10 @@ const RANGE_BUTTON_KEYS: Record<TimeRange, ParseKeys> = {
   '6m': 'stats.sixCalendarMonths',
   year: 'stats.year',
 };
+
+const RANGE_OPTIONS: PeriodPickerOption<TimeRange>[] = (
+  ['week', 'month', '3m', '6m', 'year'] as const
+).map((id) => ({ id, labelKey: RANGE_BUTTON_KEYS[id] }));
 
 /** The trend metric the engine judged each total as, whose polarity reads its glyph back. */
 const STAT_METRIC: Record<SummaryStat, TrendMetric> = {
@@ -80,10 +83,6 @@ function getTimeRangeLabel(
       ? `${t(keys.current)}: #${getISOWeekNumber(weekStart)} (${formatWeekRange(getMonday(weekStart))})`
       : t(keys.current);
   return { current, previous: t(keys.previous) };
-}
-
-function getTimeRangeButtonLabel(range: TimeRange, t: TFunction): string {
-  return t(RANGE_BUTTON_KEYS[range]);
 }
 
 /** The engine's move for one total, stated as it was judged. */
@@ -176,24 +175,23 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   // handles a period with nothing in it rather than spinning indefinitely.
   const isLoading = isPending;
 
+  const header = (
+    <View style={styles.header}>
+      <CardHeader title={labels.current} subtitle={subtitle} testID="weekly-summary-header" />
+      <PeriodPicker
+        testID="weekly-summary-range"
+        value={timeRange}
+        options={RANGE_OPTIONS}
+        onChange={setTimeRange}
+      />
+    </View>
+  );
+
   // Show empty state if no activities in current period
   if (readError != null || (!isLoading && currentStats.count === 0)) {
     return (
       <View style={styles.container} testID="weekly-summary">
-        <View style={styles.header}>
-          <CardHeader title={labels.current} subtitle={subtitle} testID="weekly-summary-header" />
-          <View style={styles.timeRangeSelector}>
-            {TIME_RANGE_IDS.map((rangeId) => (
-              <ToggleButton
-                key={rangeId}
-                testID={`weekly-summary-range-${rangeId}`}
-                label={getTimeRangeButtonLabel(rangeId, t)}
-                selected={timeRange === rangeId}
-                onPress={() => setTimeRange(rangeId)}
-              />
-            ))}
-          </View>
-        </View>
+        {header}
         {readError != null ? (
           <ErrorState
             variant="inline"
@@ -216,21 +214,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
 
   return (
     <View style={styles.container} testID="weekly-summary">
-      {/* Header with title and time range selector */}
-      <View style={styles.header}>
-        <CardHeader title={labels.current} subtitle={subtitle} testID="weekly-summary-header" />
-        <View style={styles.timeRangeSelector}>
-          {TIME_RANGE_IDS.map((rangeId) => (
-            <ToggleButton
-              key={rangeId}
-              testID={`weekly-summary-range-${rangeId}`}
-              label={getTimeRangeButtonLabel(rangeId, t)}
-              selected={timeRange === rangeId}
-              onPress={() => setTimeRange(rangeId)}
-            />
-          ))}
-        </View>
-      </View>
+      {header}
 
       {isLoading ? (
         <StatsGridSkeleton />
@@ -286,10 +270,6 @@ const styles = StyleSheet.create({
   },
   textDark: {
     color: darkColors.textSecondary,
-  },
-  timeRangeSelector: {
-    flexDirection: 'row',
-    gap: spacing.xs,
   },
   statsGrid: {
     flexDirection: 'row',

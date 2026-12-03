@@ -52,7 +52,6 @@ describe('zone shares', () => {
       <ZoneTimeCard
         title="Zones"
         zoneTotalLabel={(duration) => duration}
-        movingTime={3600}
         bands={THIRDS.map((band, i) => ({ zone: i + 1, min: i * 10, max: i * 10 + 10, ...band }))}
         formatRange={(min, max) => `${min}-${max}`}
         chartName="Zones"

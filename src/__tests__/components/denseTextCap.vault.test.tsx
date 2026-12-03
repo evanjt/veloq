@@ -158,7 +158,6 @@ describe('the dense text cap', () => {
     const lanes = await render(
       <ActivityStreams
         streams={{ time, distance: time.map((t) => t * 8), watts: time.map((t) => 200 + t / 10) }}
-        elevationGain={0}
         selectedCharts={['power']}
         chartConfigs={CHART_CONFIGS}
       />

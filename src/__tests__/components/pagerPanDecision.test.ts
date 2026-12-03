@@ -21,13 +21,15 @@ function decide(
   startX: number,
   translationX: number,
   isRTL = false,
-  scroller?: PagerScrollerEdges
+  scroller?: PagerScrollerEdges,
+  translationY = 0
 ) {
   return pagerPanDecision({
     index,
     tabCount: 3,
     startX,
     translationX,
+    translationY,
     screenWidth: SCREEN,
     isRTL,
     edgeWidth: BACK_SWIPE_EDGE_WIDTH,
@@ -36,6 +38,16 @@ function decide(
 }
 
 describe('pagerPanDecision', () => {
+  it('fails a vertical-dominant move, so a scroll under the pager keeps the touch', () => {
+    expect(decide(1, MID, 12, false, undefined, 60)).toBe('fail');
+    expect(decide(1, MID, 0, false, undefined, 60)).toBe('fail');
+  });
+
+  it('still activates a horizontal move with a little vertical drift', () => {
+    expect(decide(1, MID, 12, false, undefined, 4)).toBe('activate');
+    expect(decide(1, MID, 40, false, undefined, 30)).toBe('activate');
+  });
+
   it('fails a rightward pan at the first tab, so back can take it', () => {
     expect(decide(0, MID, 15)).toBe('fail');
   });
@@ -85,6 +97,7 @@ describe('pagerPanDecision', () => {
         tabCount: 1,
         startX: MID,
         translationX,
+        translationY: 0,
         screenWidth: SCREEN,
         isRTL: false,
         edgeWidth: BACK_SWIPE_EDGE_WIDTH,

@@ -475,16 +475,17 @@ fn the_account_settings_are_read_with_the_token_and_name_the_account() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_account_id_is_the_token_subject_and_costs_no_settings_request() {
+fn the_account_id_is_the_token_guid_and_costs_no_settings_request() {
     let server = MockServer::start();
-    let token = token_with(day().num_seconds(), json!({"sub": "acct-9001"}));
+    let token = token_with(day().num_seconds(), json!({"garmin_guid": "acct-9001"}));
     server.mock(|when, then| {
         when.method(POST).path(TOKEN_PATH);
         then.status(200).body(&token);
     });
     let settings = server.mock(|when, then| {
         when.method(GET).path(SETTINGS_PATH);
-        then.status(200).json_body(json!({"userId": 5}));
+        then.status(200)
+            .json_body(json!({"displayName": "Invented Athlete"}));
     });
     let c = client(&server);
     let id = crate::runtime::block_on(c.account_id(dispatch())).unwrap();
@@ -504,7 +505,7 @@ fn the_account_id_comes_from_the_settings_when_the_token_names_nobody() {
     let settings = server.mock(|when, then| {
         when.method(GET).path(SETTINGS_PATH);
         then.status(200)
-            .json_body(json!({"userId": 5150, "displayName": "Invented Athlete"}));
+            .json_body(json!({"garmin_guid": "5150", "displayName": "Invented Athlete"}));
     });
     let c = client(&server);
     let id = crate::runtime::block_on(c.account_id(dispatch())).unwrap();

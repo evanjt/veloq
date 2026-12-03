@@ -12,7 +12,8 @@ import React from 'react';
 import { render } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
-import { TimeRangeSelector } from '@/features/fitness/components/TimeRangeSelector';
+import { TIME_RANGES } from '@/shared/app/constants';
+import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { GrantAccessButton } from '@/features/recording/components/GrantAccessButton';
 import { SaveErrorBanner } from '@/features/recording/components/SaveErrorBanner';
 import { colors } from '@/theme';
@@ -41,23 +42,20 @@ function flattened(style: unknown): Record<string, unknown> {
   return (StyleSheet.flatten(style as never) ?? {}) as Record<string, unknown>;
 }
 
-it('paints the selected range label in the ink the fill can carry', async () => {
+it('paints the selected period in the ink its segment can carry', async () => {
   const { getByTestId, getByText } = await render(
-    <TimeRangeSelector timeRange="3m" onTimeRangeChange={() => {}} isDark={false} />
+    <PeriodPicker testID="fitness-range" value="3m" options={TIME_RANGES} onChange={() => {}} />
   );
 
-  const pill = getByTestId('fitness-range-3m');
-  const selected = flattened(pill.props.style);
+  const segment = getByTestId('fitness-range-3m');
   const label = flattened(getByText('period.short.3m').props.style);
 
-  expect(selected.backgroundColor).toBe(colors.actionPrimary);
-  expect(label.color).toBe(colors.textOnFill);
-  expect(contrastRatio(label.color as string, selected.backgroundColor as string)).toBeGreaterThan(
-    4.5
-  );
+  expect(segment.props.accessibilityState).toEqual({ selected: true });
+  expect(label.color).toBe(colors.textPrimary);
+  expect(contrastRatio(label.color as string, colors.surface)).toBeGreaterThan(4.5);
 });
 
-describe('filled teal controls outside the range selector', () => {
+describe('filled teal controls', () => {
   const fillOf = (node: { props: { style?: unknown } }) =>
     flattened(node.props.style).backgroundColor as string;
 

@@ -381,7 +381,6 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                       <View style={styles.streamsBody}>
                         <ActivityStreams
                           streams={streams}
-                          elevationGain={activity.elevationGain}
                           engineAverages={laneAverages}
                           selectedCharts={selectedCharts}
                           chartConfigs={effectiveChartConfigs}
@@ -493,12 +492,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 <Card variant="raised" padding="none">
                   <View style={styles.chartBody}>
                     <ComponentErrorBoundary part="hrZonesChart" debugName="HR Zones Chart">
-                      <HRZonesChart
-                        hrZones={hrZones}
-                        maxHR={maxHR}
-                        maxHrSource={maxHrSource}
-                        movingTime={activity.movingTime}
-                      />
+                      <HRZonesChart hrZones={hrZones} maxHR={maxHR} maxHrSource={maxHrSource} />
                     </ComponentErrorBoundary>
                   </View>
                 </Card>
@@ -511,11 +505,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 <Card variant="raised" padding="none">
                   <View style={styles.chartBody}>
                     <ComponentErrorBoundary part="powerZonesChart" debugName="Power Zones Chart">
-                      <PowerZonesChart
-                        powerZones={powerZones}
-                        ftp={activity.ftp}
-                        movingTime={activity.movingTime}
-                      />
+                      <PowerZonesChart powerZones={powerZones} ftp={activity.ftp} />
                     </ComponentErrorBoundary>
                   </View>
                 </Card>
@@ -715,7 +705,6 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 streams && selectedCharts.length > 0 ? (
                   <ActivityStreams
                     streams={streams}
-                    elevationGain={activity.elevationGain}
                     engineAverages={laneAverages}
                     selectedCharts={selectedCharts}
                     chartConfigs={effectiveChartConfigs}

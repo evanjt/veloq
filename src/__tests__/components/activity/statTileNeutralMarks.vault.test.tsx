@@ -66,7 +66,7 @@ describe('the activity stat tiles', () => {
   it('carry no hand-painted gold, success, warning or pink', () => {
     const all = stats();
     expect(all.map((s) => s.title)).toEqual(
-      expect.arrayContaining(['Training load', 'Heart rate', 'Energy', 'Power', 'Fitness impact'])
+      expect.arrayContaining(['Training load', 'Heart rate', 'Energy', 'Power'])
     );
     const painted = all.flatMap(colourValues).map((c) => c.toLowerCase());
     expect(painted.filter((c) => handPainted.includes(c))).toEqual([]);

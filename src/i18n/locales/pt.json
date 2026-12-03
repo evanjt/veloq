@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Temperatura dos dados meteorológicos ou do sensor do seu dispositivo.",
       "energy": "Gasto energético estimado a partir da frequência cardíaca, potência e duração.",
-      "fitnessImpact": "Quanto esta atividade somou à sua condição física e à fadiga, em comparação com um dia de descanso.",
       "heartRate": "Frequência cardíaca média durante a atividade.",
       "newGround": "A parte dos blocos do mapa percorridos por esta atividade que nenhuma atividade anterior tinha percorrido. Um bloco tem cerca de 150 a 300 m, conforme a latitude, por isso mede a cobertura de blocos e não a distância em estradas novas.",
       "activityEftp": "O eFTP é a estimativa do modelo de potência do intervals.icu para esta atividade.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Sensação térmica",
       "fitnessCTL": "Condição (CTL)",
       "fitnessImpact": "Impacto na condição",
-      "fitnessImpactContext": "Em relação ao descanso",
       "formTSB": "Forma (TSB)",
       "hrRecovery": "Recuperação FC",
       "hrvThatDay": "VFC nesse dia",
@@ -157,7 +155,6 @@
     "zoneMaxDefaultHint": "Defina a sua FC máx. nas definições do desporto no intervals.icu",
     "prBadge": "RP",
     "chartAverage": "média",
-    "chartGain": "ganho",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Atualizar a partir do Garmin",

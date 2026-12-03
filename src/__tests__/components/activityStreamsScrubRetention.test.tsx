@@ -62,7 +62,6 @@ async function mountChart(onPointSelect: jest.Mock) {
   const view = await render(
     <ActivityStreams
       streams={streams}
-      elevationGain={0}
       selectedCharts={['power']}
       chartConfigs={CHART_CONFIGS}
       onPointSelect={onPointSelect}

@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "来自天气数据或您设备传感器的温度。",
       "energy": "根据心率、功率和持续时间估算的能量消耗。",
-      "fitnessImpact": "与休息日相比，本次活动使体能和疲劳分别增加了多少。",
       "heartRate": "活动期间的平均心率。",
       "newGround": "本次活动经过的地图图块中，此前任何活动都未经过的比例。图块宽度随纬度约为150至300米，因此衡量的是图块覆盖率，而不是新道路上的距离。",
       "activityEftp": "eFTP 是 intervals.icu 对本次活动的功率模型估算值。",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "体感温度",
       "fitnessCTL": "体能 (CTL)",
       "fitnessImpact": "体能影响",
-      "fitnessImpactContext": "与休息日相比",
       "formTSB": "状态 (TSB)",
       "hrRecovery": "心率恢复",
       "hrvThatDay": "当天心率变异性",
@@ -156,7 +154,6 @@
     "zoneMaxDefaultHint": "请在 intervals.icu 的运动设置中设置最大心率",
     "prBadge": "个人最佳",
     "chartAverage": "平均",
-    "chartGain": "爬升",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "从 Garmin 更新",

@@ -119,6 +119,15 @@ describe.each(CHARTS)('the %s sparkline', (_name, chart) => {
     expect(onTap).not.toHaveBeenCalled();
   });
 
+  it('never takes a vertical move, so the feed keeps scrolling', async () => {
+    const { pan } = await mount();
+
+    expect(configOf(pan)).toMatchObject({
+      failOffsetYStart: -CHART_CONFIG.DRAG_SLOP,
+      failOffsetYEnd: CHART_CONFIG.DRAG_SLOP,
+    });
+  });
+
   it('starts the scrub only past the drag slop, and the tap waits for it to fail', async () => {
     const { pan, tap, attached } = await mount();
 

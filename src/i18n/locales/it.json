@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Temperatura dai dati meteo o dal sensore del tuo dispositivo.",
       "energy": "Dispendio energetico stimato da frequenza cardiaca, potenza e durata.",
-      "fitnessImpact": "Quanto questa attività ha aggiunto alla tua condizione fisica e alla fatica, rispetto a un giorno di riposo.",
       "heartRate": "Frequenza cardiaca media durante l'attività.",
       "newGround": "La quota delle tessere di mappa toccate da questa attività che nessuna attività precedente aveva toccato. Una tessera misura circa 150-300 m in base alla latitudine: è copertura di tessere, non distanza su strade nuove.",
       "activityEftp": "L'eFTP è la stima del modello di potenza di intervals.icu per questa attività.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Temperatura percepita",
       "fitnessCTL": "Forma (CTL)",
       "fitnessImpact": "Impatto sulla forma (CTL)",
-      "fitnessImpactContext": "Rispetto al riposo",
       "formTSB": "Forma (TSB)",
       "hrRecovery": "Recupero FC",
       "hrvThatDay": "HRV quel giorno",
@@ -157,7 +155,6 @@
     "zoneMaxDefaultHint": "Imposta la tua FC max nelle impostazioni sport di intervals.icu",
     "prBadge": "RP",
     "chartAverage": "media",
-    "chartGain": "disl.",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Aggiorna da Garmin",

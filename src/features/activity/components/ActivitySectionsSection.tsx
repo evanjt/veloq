@@ -9,8 +9,7 @@ import {
 import type { ActivityLedgerChange, SectionEncounter } from 'veloqrs';
 import type { LatLng } from '@/shared/geo/polyline';
 import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import * as haptics from '@/shared/ui/haptics';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +32,7 @@ import {
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { duration, spacing } from '@/theme';
 import { debug } from '@/shared/debug/debug';
-import { PREVIEW_HOLD_MS } from '@/shared/ui/holdDurations';
+import type { SectionScrubHandlers } from '@/features/activity/lib/sectionScrubGesture';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 
@@ -132,7 +131,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   );
 
   // ----- Drag-to-scrub state -----
-  // After long-press on a row, pan-drag up/down moves the highlight through rows.
+  // After a hold on a row's plot, pan-drag up/down moves the highlight through rows.
   // FlatList scroll is disabled while scrubbing, and auto-scrolls near the edges.
   //
   // Hit testing is pure arithmetic against row 0's measured pageY and one
@@ -392,31 +391,12 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   );
   const startScrubAtOnJS = useGestureCallback(startScrubAt);
 
-  // Scrub gesture: a Pan that only activates AFTER the user holds their finger
-  // still for PREVIEW_HOLD_MS. Once activated, every finger move fires
-  // onUpdate continuously, so dragging through rows updates the highlight
-  // smoothly. activateAfterLongPress is the canonical RNGH primitive for
-  // "press-and-hold, then drag" and coordinates cleanly with nested Swipeables.
-  const scrubGesture = useMemo(() => {
-    return Gesture.Pan()
-      .activateAfterLongPress(PREVIEW_HOLD_MS)
-      .onStart((e) => {
-        'worklet';
-        runOnJS(startScrubAtOnJS)(e.absoluteY);
-      })
-      .onUpdate((e) => {
-        'worklet';
-        runOnJS(scrubMoveOnJS)(e.absoluteY);
-      })
-      .onEnd(() => {
-        'worklet';
-        runOnJS(scrubEndOnJS)();
-      })
-      .onFinalize(() => {
-        'worklet';
-        runOnJS(scrubEndOnJS)();
-      });
-  }, [startScrubAtOnJS, scrubMoveOnJS, scrubEndOnJS]);
+  // The scrub lives on each row's plot, which builds its own gesture from these
+  // handlers. Relays keep them stable, so a scrub tick re-renders no row.
+  const scrubHandlers = useMemo<SectionScrubHandlers>(
+    () => ({ start: startScrubAtOnJS, move: scrubMoveOnJS, end: scrubEndOnJS }),
+    [startScrubAtOnJS, scrubMoveOnJS, scrubEndOnJS]
+  );
 
   const handleContainerLayout = useCallback((_e: LayoutChangeEvent) => {
     // Capture the list container's window-Y on mount. Scrub start re-measures
@@ -483,6 +463,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
           firstRowRef={handleFirstRowRef}
           renderRightActions={renderSectionSwipeActions}
           actionsFor={sectionActions}
+          scrubHandlers={scrubHandlers}
           swipeableRefs={swipeableRefs}
         />
       );
@@ -499,6 +480,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
       handleFirstRowRef,
       renderSectionSwipeActions,
       sectionActions,
+      scrubHandlers,
       swipeableRefs,
     ]
   );
@@ -544,41 +526,39 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   ]);
 
   return (
-    <GestureDetector gesture={scrubGesture}>
-      <View
-        ref={listContainerRef}
-        style={styles.tabScrollView}
-        onLayout={handleContainerLayout}
-        testID="activity-sections-list"
-      >
-        <FlatList
-          ref={flatListRef}
-          data={groups}
-          keyExtractor={keyExtractor}
-          renderItem={renderEncounterItem}
-          ListEmptyComponent={renderSectionsListEmpty}
-          ListFooterComponent={renderSectionsListFooter}
-          contentContainerStyle={[
-            groups.length === 0 ? styles.tabScrollContentEmpty : styles.tabScrollContent,
-            { paddingBottom: spacing.xl + bottomClearance },
-          ]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          initialNumToRender={4}
-          maxToRenderPerBatch={4}
-          windowSize={3}
-          removeClippedSubviews
-          onLayout={handleListLayout}
-          onScroll={(e) => {
-            scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
-          }}
-          scrollEventThrottle={16}
-          scrollEnabled={!isScrubbing}
-          {...pageScroll}
-          onScrollToIndexFailed={handleScrollToIndexFailed}
-        />
-      </View>
-    </GestureDetector>
+    <View
+      ref={listContainerRef}
+      style={styles.tabScrollView}
+      onLayout={handleContainerLayout}
+      testID="activity-sections-list"
+    >
+      <FlatList
+        ref={flatListRef}
+        data={groups}
+        keyExtractor={keyExtractor}
+        renderItem={renderEncounterItem}
+        ListEmptyComponent={renderSectionsListEmpty}
+        ListFooterComponent={renderSectionsListFooter}
+        contentContainerStyle={[
+          groups.length === 0 ? styles.tabScrollContentEmpty : styles.tabScrollContent,
+          { paddingBottom: spacing.xl + bottomClearance },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={3}
+        removeClippedSubviews
+        onLayout={handleListLayout}
+        onScroll={(e) => {
+          scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+        scrollEnabled={!isScrubbing}
+        {...pageScroll}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
+      />
+    </View>
   );
 });
 

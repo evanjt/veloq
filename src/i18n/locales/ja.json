@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "天気データまたはデバイスセンサーからの温度。",
       "energy": "心拍数、パワー、持続時間から推定されるエネルギー消費量。",
-      "fitnessImpact": "このアクティビティが、休息日と比べてフィットネスと疲労をどれだけ増やしたかです。",
       "heartRate": "アクティビティ中の平均心拍数。",
       "newGround": "このアクティビティが通過した地図タイルのうち、これまでのアクティビティが通過していなかったものの割合です。タイルの幅は緯度により約150〜300 mで、新しい道の距離ではなくタイルの被覆率を示します。",
       "activityEftp": "eFTPは、このアクティビティに対するintervals.icuのパワーモデル推定値です。",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "体感温度",
       "fitnessCTL": "フィットネス（CTL）",
       "fitnessImpact": "フィットネスへの影響",
-      "fitnessImpactContext": "休息日との比較",
       "formTSB": "フォーム（TSB）",
       "hrRecovery": "心拍回復",
       "hrvThatDay": "その日のHRV",
@@ -156,7 +154,6 @@
     "zoneMaxDefaultHint": "intervals.icu のスポーツ設定で最大心拍を設定してください",
     "prBadge": "自己記録",
     "chartAverage": "平均",
-    "chartGain": "獲得",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Garminから更新",

@@ -100,25 +100,18 @@ describe('the lane readout at rest', () => {
     altitude: [100, 130],
   });
 
-  it('is marked as an average, and the climb as its gain', () => {
-    expect(laneReadout(CHART_CONFIGS.power, streams.watts!, null, true, 30).mark).toBe('average');
-    expect(laneReadout(CHART_CONFIGS.elevation, streams.altitude!, null, true, 30).mark).toBe(
-      'gain'
-    );
+  it('is marked as an average, and elevation carries no idle mark', () => {
+    expect(laneReadout(CHART_CONFIGS.power, streams.watts!, null, true).mark).toBe('average');
+    expect(laneReadout(CHART_CONFIGS.elevation, streams.altitude!, null, true).mark).toBeNull();
   });
 
   it('drops the mark while scrubbing', () => {
-    expect(laneReadout(CHART_CONFIGS.power, streams.watts!, 1, true, 30).mark).toBeNull();
+    expect(laneReadout(CHART_CONFIGS.power, streams.watts!, 1, true).mark).toBeNull();
   });
 
   vaultIt('draws and speaks the average mark beside the value', async () => {
     const tree = await render(
-      <ActivityStreams
-        streams={streams}
-        elevationGain={0}
-        selectedCharts={['power']}
-        chartConfigs={CHART_CONFIGS}
-      />
+      <ActivityStreams streams={streams} selectedCharts={['power']} chartConfigs={CHART_CONFIGS} />
     );
     for (const box of tree.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout)) {
       await act(async () => {

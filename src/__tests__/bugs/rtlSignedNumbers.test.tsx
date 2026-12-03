@@ -99,12 +99,7 @@ describe('the grade lane title under a right-to-left layout', () => {
 
   async function drawGradeLane() {
     const tree = await render(
-      <ActivityStreams
-        streams={streams}
-        elevationGain={0}
-        selectedCharts={['grade']}
-        chartConfigs={CHART_CONFIGS}
-      />
+      <ActivityStreams streams={streams} selectedCharts={['grade']} chartConfigs={CHART_CONFIGS} />
     );
     for (const box of tree.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout)) {
       await act(async () => {

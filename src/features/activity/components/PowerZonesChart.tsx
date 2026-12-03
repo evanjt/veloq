@@ -9,10 +9,9 @@ interface PowerZonesChartProps {
   powerZones: PowerZoneBand[];
   /** The FTP the bands were drawn against */
   ftp?: number | null | undefined;
-  movingTime: number;
 }
 
-export function PowerZonesChart({ powerZones, ftp, movingTime }: PowerZonesChartProps) {
+export function PowerZonesChart({ powerZones, ftp }: PowerZonesChartProps) {
   const { t } = useTranslation();
 
   return (
@@ -20,7 +19,6 @@ export function PowerZonesChart({ powerZones, ftp, movingTime }: PowerZonesChart
       title={t('activity.timeInPowerZones')}
       headerLabel={ftp ? t('activity.ftp', { value: formatPower(ftp) }) : undefined}
       zoneTotalLabel={(duration) => t('activity.powerZoneTotal', { duration })}
-      movingTime={movingTime}
       bands={powerZones.map((band) => ({
         zone: band.zone,
         min: band.minWatts,

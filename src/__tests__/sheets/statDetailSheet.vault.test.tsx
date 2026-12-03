@@ -59,7 +59,7 @@ describe('the stat detail sheet', () => {
   it('opens as a route when a stat card is tapped, without drawing its own overlay', async () => {
     const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
     expect(mockPush).not.toHaveBeenCalled();
-    await fireEvent.press(card.getByText('activity.stats.fitnessImpact'));
+    await fireEvent.press(card.getByText('metrics.trainingLoad'));
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush.mock.calls[0][0]).toMatchObject({ pathname: 'sheets/stat-detail' });
     expect(card.queryByTestId('stat-detail-sheet')).toBeNull();
@@ -67,14 +67,13 @@ describe('the stat detail sheet', () => {
 
   it('shows the tapped stat in the route', async () => {
     const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
-    await fireEvent.press(card.getByText('activity.stats.fitnessImpact'));
+    await fireEvent.press(card.getByText('metrics.trainingLoad'));
     mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
     await render(<StatDetailSheet />);
     const sheet = within(screen.getByTestId('stat-detail-sheet'));
+    expect(sheet.getByText('metrics.trainingLoad')).toBeTruthy();
     expect(sheet.getByText('activity.stats.fitnessImpact')).toBeTruthy();
-    expect(sheet.getAllByText('+2.4').length).toBeGreaterThan(0);
-    expect(sheet.getByText('+14.3')).toBeTruthy();
-    expect(sheet.getByText('-11.9')).toBeTruthy();
+    expect(sheet.getByText('+2.4 CTL, +14.3 ATL, -11.9 TSB')).toBeTruthy();
   });
 
   it('shows nothing and goes back when its request is unknown', async () => {

@@ -93,7 +93,7 @@ describe('the activity stat tiles', () => {
 
   vaultIt('print HRV in ms through the one formatter on both cards', () => {
     expect(row('Heart rate', 'HRV that day')).toBe('48 ms');
-    expect(row('Your form', 'HRV')).toBe('48 ms');
+    expect(row('Training load', 'HRV')).toBe('48 ms');
   });
 
   it('print energy in kcal and its rate per hour', () => {
@@ -106,6 +106,6 @@ describe('the activity stat tiles', () => {
   });
 
   vaultIt('print the sleep score as a score, as Health does', () => {
-    expect(row('Your form', 'Sleep score')).toBe('85');
+    expect(row('Training load', 'Sleep score')).toBe('85');
   });
 });

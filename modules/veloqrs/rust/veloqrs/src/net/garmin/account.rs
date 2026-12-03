@@ -18,21 +18,22 @@ pub(crate) fn display_name_in(settings: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// The keys that name the account in a token's claims or in Garmin's settings
-/// answer, most trusted first. A token's subject outranks everything: it is
-/// the claim an issuer keeps fixed for an account.
-const ACCOUNT_ID_KEYS: [&str; 5] = ["sub", "userId", "user_id", "userProfilePk", "userProfileId"];
+/// The top-level key that names the account a Garmin key belongs to, in a
+/// token's claims or in Garmin's settings answer. A Personal key's token
+/// carries it; the settings answer carries no id. The issued key's `client_id`
+/// and the token's `jti` name the key and the token, so neither outlives a
+/// regenerated key and neither is read here.
+const ACCOUNT_ID_KEY: &str = "garmin_guid";
 
-/// The account id the first of [`ACCOUNT_ID_KEYS`] present at the top level
-/// names, as text. A blank string, a zero and a value that is neither text nor
-/// a whole number name nothing, so a placeholder never becomes an identity.
+/// The account id [`ACCOUNT_ID_KEY`] names at the top level, as text. A blank
+/// string, a zero and a value that is neither text nor a whole number name
+/// nothing, so a placeholder never becomes an identity.
 pub(crate) fn account_id_in(value: &serde_json::Value) -> Option<String> {
-    let map = value.as_object()?;
-    ACCOUNT_ID_KEYS.iter().find_map(|key| match map.get(*key)? {
+    match value.as_object()?.get(ACCOUNT_ID_KEY)? {
         serde_json::Value::String(id) if !id.trim().is_empty() => Some(id.trim().to_string()),
         serde_json::Value::Number(id) => id.as_u64().filter(|n| *n > 0).map(|n| n.to_string()),
         _ => None,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -85,25 +86,58 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_account_id_is_the_token_subject_before_any_other_key() {
-        let claims = json!({"sub": " 8f2c-invented ", "userId": 41, "exp": 1});
-        assert_eq!(account_id_in(&claims).as_deref(), Some("8f2c-invented"));
-        assert_eq!(account_id_in(&json!({"userId": 41})).as_deref(), Some("41"));
+    fn the_account_id_is_the_guid_claim_of_a_personal_key_token() {
+        let claims = json!({
+            "managed_status": "invented",
+            "iss": "https://invented.example",
+            "revocation_eligibility": true,
+            "client_type": "invented",
+            "garmin_guid": " 3f1a9c2e-invented-guid ",
+            "client_id": "invented-client",
+            "premium_features": ["invented"],
+            "client_ecosystem": "invented",
+            "scope": "invented",
+            "ldrd": false,
+            "exp": 1,
+            "iat": 0,
+            "jti": "invented-token"
+        });
         assert_eq!(
-            account_id_in(&json!({"userProfilePk": "77"})).as_deref(),
-            Some("77")
+            account_id_in(&claims).as_deref(),
+            Some("3f1a9c2e-invented-guid")
+        );
+        assert_eq!(
+            account_id_in(&json!({"garmin_guid": 41})).as_deref(),
+            Some("41")
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_issued_key_the_token_and_the_guessed_names_name_no_account() {
+        assert_eq!(
+            account_id_in(&json!({"client_id": "invented-client", "jti": "invented-token"})),
+            None
+        );
+        assert_eq!(
+            account_id_in(&json!({"sub": "invented", "userId": 41, "userProfilePk": "77"})),
+            None
+        );
+        assert_eq!(
+            account_id_in(&json!({"displayName": "Invented Athlete", "locale": "en-GB"})),
+            None
         );
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_blank_zero_or_non_scalar_account_id_names_nobody() {
-        assert_eq!(account_id_in(&json!({"sub": "  "})), None);
-        assert_eq!(account_id_in(&json!({"userId": 0})), None);
-        assert_eq!(account_id_in(&json!({"userId": -3})), None);
-        assert_eq!(account_id_in(&json!({"userId": 1.5})), None);
-        assert_eq!(account_id_in(&json!({"userId": {"id": 4}})), None);
-        assert_eq!(account_id_in(&json!(["sub"])), None);
+        assert_eq!(account_id_in(&json!({"garmin_guid": "  "})), None);
+        assert_eq!(account_id_in(&json!({"garmin_guid": 0})), None);
+        assert_eq!(account_id_in(&json!({"garmin_guid": -3})), None);
+        assert_eq!(account_id_in(&json!({"garmin_guid": 1.5})), None);
+        assert_eq!(account_id_in(&json!({"garmin_guid": {"id": 4}})), None);
+        assert_eq!(account_id_in(&json!(["garmin_guid"])), None);
         assert_eq!(account_id_in(&json!(null)), None);
     }
 }

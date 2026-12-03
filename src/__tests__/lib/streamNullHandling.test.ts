@@ -9,19 +9,15 @@ import { laneReadout } from '@/features/stats/lib/combinedPlotData';
 import { streamsFromArrays, type StreamArrays } from '@/features/activity/lib/streams';
 import { ABSENT } from '@/shared/format/absent';
 
-function idle(id: ChartTypeId, streams: StreamArrays, elevationGain = 0) {
+function idle(id: ChartTypeId, streams: StreamArrays) {
   const config = CHART_CONFIGS[id];
   const rawData = config.getStream?.(streamsFromArrays(streams)) ?? [];
-  return laneReadout(config, rawData, null, true, elevationGain);
+  return laneReadout(config, rawData, null, true);
 }
 
 describe('stream null handling', () => {
   it('averages heart rate over the samples the strap recorded', () => {
     expect(idle('heartrate', { heartrate: [NaN, 150, 160, 170] }).value).toBe('160');
-  });
-
-  it('shows the activity gain across a dropout', () => {
-    expect(idle('elevation', { altitude: [100, NaN, 100, 110] }, 10).value).toBe('+10');
   });
 
   it('reads the absent mark when every sample is a dropout', () => {

@@ -185,11 +185,10 @@ function idleChip(
   configs: Record<ChartTypeId, ChartConfig>,
   streams: ReturnType<typeof streamsOf>,
   id: ChartTypeId,
-  isMetric = true,
-  elevationGain = 0
+  isMetric = true
 ) {
   const config = configs[id];
-  return laneReadout(config, config.getStream?.(streams) ?? [], null, isMetric, elevationGain);
+  return laneReadout(config, config.getStream?.(streams) ?? [], null, isMetric);
 }
 
 describe('the idle lane readout formats as the scrub does', () => {
@@ -213,14 +212,6 @@ describe('the idle lane readout formats as the scrub does', () => {
     const chip = idleChip(configs, streamsOf({ heartrate: [150, 150] }), 'heartrate');
     expect(formatScrubValue(blank, 150, true)).toBe(ABSENT);
     expect(chip.value).toBe(ABSENT);
-  });
-
-  it('keeps the + on elevation gain, converted for an imperial athlete', () => {
-    const streams = streamsOf({ altitude: [100, 110, 105, 120] });
-    expect(idleChip(CHART_CONFIGS, streams, 'elevation', true, 25)?.value).toBe('+25');
-    expect(idleChip(CHART_CONFIGS, streams, 'elevation', false, 25)?.value).toBe(
-      `+${formatScrubValue(CHART_CONFIGS.elevation, 25, false)}`
-    );
   });
 });
 

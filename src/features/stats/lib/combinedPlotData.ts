@@ -330,8 +330,8 @@ export function buildChartData(
   };
 }
 
-/** What a lane's readout says its value is: the activity's average, the climb's gain, or a sample. */
-export type LaneReadoutMark = 'average' | 'gain' | null;
+/** What a lane's readout says its value is: the activity's average, or a sample. */
+export type LaneReadoutMark = 'average' | null;
 
 /** The value a lane's title carries, in the athlete's units. */
 export interface LaneReadout {
@@ -344,19 +344,17 @@ export interface LaneReadout {
 
 /**
  * A lane's readout. Idle, a lane reads its stream's average (the engine's
- * when it has one, else the mean of the samples), and elevation
- * reads the activity's gain with a `+`, each with a mark saying so, and the
- * absent mark when the activity stores no gain. Scrubbed, it reads the sample
- * at `sample` with no mark, and the absent mark where the stream has no sample
- * there. Both format through `formatScrubValue`, so an
- * idle value and a scrub of the same value read alike.
+ * when it has one, else the mean of the samples) with a mark saying so, and
+ * elevation reads nothing, since the climb is in the activity summary.
+ * Scrubbed, it reads the sample at `sample` with no mark, and the absent mark
+ * where the stream has no sample there. Both format through
+ * `formatScrubValue`, so an idle value and a scrub of the same value read alike.
  */
 export function laneReadout(
   config: ChartConfig,
   rawData: ArrayLike<number>,
   sample: number | null,
   isMetric: boolean,
-  elevationGain: number | null | undefined,
   engineAverage?: number | null
 ): LaneReadout {
   const unit = seriesUnit(config, isMetric);
@@ -364,13 +362,7 @@ export function laneReadout(
     const raw = sample >= 0 && sample < rawData.length ? rawData[sample] : undefined;
     return { mark: null, value: isolateNumeric(formatScrubValue(config, raw, isMetric)), unit };
   }
-  if (config.defaultMetric === 'gain') {
-    const value =
-      elevationGain != null && Number.isFinite(elevationGain)
-        ? `+${formatScrubValue(config, elevationGain, isMetric)}`
-        : ABSENT;
-    return { mark: 'gain', value: isolateNumeric(value), unit };
-  }
+  if (config.defaultMetric === 'gain') return { mark: null, value: '', unit: '' };
   const average = engineAverage ?? seriesAverage(config, rawData);
   return {
     mark: 'average',

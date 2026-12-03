@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Temperatuur uit weergegevens of je apparaatsensor.",
       "energy": "Geschat energieverbruik uit hartslag, vermogen en duur.",
-      "fitnessImpact": "Hoeveel deze activiteit toevoegde aan je fitheid en vermoeidheid, vergeleken met een rustdag.",
       "heartRate": "Gemiddelde hartslag tijdens de activiteit.",
       "newGround": "Het aandeel kaarttegels van deze activiteit dat geen eerdere activiteit had aangeraakt. Een tegel is afhankelijk van de breedtegraad ongeveer 150 tot 300 m breed, dus dit meet tegeldekking en niet de afstand over nieuwe wegen.",
       "activityEftp": "De eFTP is de schatting van het vermogensmodel van intervals.icu voor deze activiteit.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Voelt als",
       "fitnessCTL": "Fitheid (CTL)",
       "fitnessImpact": "Invloed op fitheid",
-      "fitnessImpactContext": "Vergeleken met rust",
       "formTSB": "Vorm (TSB)",
       "hrRecovery": "HF-herstel",
       "hrvThatDay": "HRV die dag",
@@ -156,7 +154,6 @@
     "zoneMaxDefaultHint": "Stel je max HF in bij je sportinstellingen op intervals.icu",
     "prBadge": "PR",
     "chartAverage": "gem.",
-    "chartGain": "stijging",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Bijwerken vanuit Garmin",

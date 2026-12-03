@@ -13,10 +13,9 @@ interface HRZonesChartProps {
   maxHR?: number | undefined;
   /** Where `maxHR` came from, from the same read */
   maxHrSource?: FfiMaxHrSource | undefined;
-  movingTime: number;
 }
 
-export function HRZonesChart({ hrZones, maxHR, maxHrSource, movingTime }: HRZonesChartProps) {
+export function HRZonesChart({ hrZones, maxHR, maxHrSource }: HRZonesChartProps) {
   const { t } = useTranslation();
 
   if (!hrZones || hrZones.length === 0) {
@@ -43,7 +42,6 @@ export function HRZonesChart({ hrZones, maxHR, maxHrSource, movingTime }: HRZone
       headerLabel={headerLabel}
       notes={notes}
       zoneTotalLabel={(duration) => t('activity.hrZoneTotal', { duration })}
-      movingTime={movingTime}
       bands={hrZones.map((band) => ({
         zone: band.zone,
         min: band.minBpm,

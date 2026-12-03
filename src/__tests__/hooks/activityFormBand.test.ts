@@ -1,10 +1,10 @@
 /**
  * Scenario: one athlete, one day, one TSB, shown on the fitness tab and on the
  * activity card.
- * Expected behaviour: the card shows the zone and the text the engine states
- * for the day, names the zone in words rather than tinting itself, and draws
- * nothing for a day with no stated form. A card with no wellness shows no
- * form stat at all.
+ * Expected behaviour: the Load tile lists the text and zone the engine states
+ * for the day once, names the zone in words rather than tinting itself, and
+ * lists no form for a day with none stated. No wellness, no form rows, and no
+ * separate form tile in any case.
  */
 
 import { renderHook } from '@testing-library/react-native';
@@ -30,40 +30,64 @@ const settings = { isMetric: true, maxHR: 185, maxHrSource: FfiMaxHrSource.Sport
 
 async function formStat(wellness?: WellnessData) {
   const { result } = await renderHook(() => useActivityStats({ activity, wellness, ...settings }));
-  return result.current.stats.find((s) => s.title === 'activity.stats.yourForm');
+  return result.current.stats.find((s) => s.title === 'metrics.trainingLoad');
 }
 
 describe('the activity card form band', () => {
   const stated = (over: Partial<WellnessData>) =>
     ({ id: '2026-09-05', ctl: 50, atl: 45, ...over }) as WellnessData;
 
-  it('prints the form, zone and absolute TSB exactly as the engine stated them', async () => {
+  const rows = (stat?: StatDetail) =>
+    Object.fromEntries((stat?.details ?? []).map((d) => [d.label, d.value]));
+
+  it('lists the form, zone and absolute TSB exactly as the engine stated them', async () => {
     const stat = await formStat(
       stated({ form: 11, formZone: 'fresh', formText: '+22%', tsbText: '+11' })
     );
-    expect(stat?.value).toBe('+22%');
-    expect(stat?.context).toBe(formZoneLabel('fresh'));
-    const details = Object.fromEntries(stat!.details!.map((d) => [d.label, d.value]));
-    expect(details['activity.stats.formTSB']).toBe('+11');
+    expect(rows(stat)['activity.stats.yourForm']).toBe(`+22%, ${formZoneLabel('fresh')}`);
+    expect(rows(stat)['activity.stats.formTSB']).toBe('+11');
     expect(stat?.stream).toBeUndefined();
   });
 
-  it('draws no value and names no zone on a day the engine states no form for', async () => {
+  it('has no separate form tile and lists each fitness figure once', async () => {
+    const { result } = await renderHook(() =>
+      useActivityStats({
+        activity: { ...activity, trainingLoad: 80 },
+        wellness: stated({ formText: '+1', tsbText: '+1' }),
+        fitnessImpact: { fitness: 1, fatigue: 2, form: -1 } as never,
+        ...settings,
+      })
+    );
+    const titles = result.current.stats.map((s) => s.title);
+    expect(titles).not.toContain('activity.stats.yourForm');
+    expect(titles).not.toContain('activity.stats.fitnessImpact');
+    const load = result.current.stats.find((s) => s.title === 'metrics.trainingLoad');
+    const labels = load!.details!.map((d) => d.label);
+    for (const label of [
+      'activity.stats.fitnessThatDay',
+      'activity.stats.fatigueThatDay',
+      'activity.stats.formTSB',
+      'activity.stats.fitnessImpact',
+    ]) {
+      expect(labels.filter((l) => l === label)).toHaveLength(1);
+    }
+  });
+
+  it('draws no value and no zone on a day the engine states no form for', async () => {
     const stat = await formStat(stated({}));
     expect(stat).toBeDefined();
     expect(stat?.value).toBe('');
-    expect(stat?.context).toBeUndefined();
+    expect(rows(stat)['activity.stats.yourForm']).toBeUndefined();
   });
 
-  it.each(['highRisk', 'optimal', 'greyZone', 'fresh', 'transition'] as const)(
-    'names the %s zone in words',
-    async (zone) => {
+  it('names the zone in words, as a row of the Load tile', async () => {
+    for (const zone of ['highRisk', 'optimal', 'greyZone', 'fresh', 'transition'] as const) {
       const stat = await formStat(stated({ formZone: zone, formText: '0' }));
-      expect(stat?.context).toBe(formZoneLabel(zone));
+      expect(rows(stat)['activity.stats.yourForm']).toBe(`0, ${formZoneLabel(zone)}`);
     }
-  );
+  });
 
-  it('shows no form stat without wellness', async () => {
+  it('shows no form rows without wellness', async () => {
     expect(await formStat(undefined)).toBeUndefined();
     expect(await formStat({ ctl: 50 } as WellnessData)).toBeUndefined();
   });

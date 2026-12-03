@@ -155,7 +155,14 @@ describe('chart scrub activation', () => {
   });
 
   it('claims the move before the tab pager around the chart does', () => {
-    const pager = { index: 1, tabCount: 3, startX: 200, screenWidth: 400, isRTL: false };
+    const pager = {
+      index: 1,
+      tabCount: 3,
+      startX: 200,
+      translationY: 0,
+      screenWidth: 400,
+      isRTL: false,
+    };
     expect(pagerPanDecision({ ...pager, translationX: SCRUB_SLOP + 1 })).toBe('wait');
     expect(pagerPanDecision({ ...pager, translationX: -(SCRUB_SLOP + 1) })).toBe('wait');
   });

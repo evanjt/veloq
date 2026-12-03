@@ -28,9 +28,7 @@ const bands = [
 ];
 
 it('renders the engine bands and times as given', async () => {
-  const { getByText, queryByText } = await render(
-    <HRZonesChart hrZones={bands} maxHR={200} movingTime={120} />
-  );
+  const { getByText, queryByText } = await render(<HRZonesChart hrZones={bands} maxHR={200} />);
 
   expect(getByText('Z1')).toBeTruthy();
   expect(getByText('75%')).toBeTruthy();
@@ -42,7 +40,7 @@ it('renders the engine bands and times as given', async () => {
 });
 
 vaultIt('shows the placeholder when the engine has no zone time', async () => {
-  const { getByText } = await render(<HRZonesChart hrZones={[]} maxHR={200} movingTime={120} />);
+  const { getByText } = await render(<HRZonesChart hrZones={[]} maxHR={200} />);
   expect(getByText('activity.noHeartRateData')).toBeTruthy();
 });
 
@@ -51,25 +49,20 @@ vaultIt('shows zone time with heart rate beside a different moving time', async 
     { ...bands[0], seconds: 3000 },
     { ...bands[1], seconds: 985 },
   ];
-  const { getByText } = await render(
-    <HRZonesChart hrZones={differingBands} maxHR={200} movingTime={4090} />
+  const { getByText, queryByText } = await render(
+    <HRZonesChart hrZones={differingBands} maxHR={200} />
   );
 
-  // The total and the moving time are written as the bands are, in hours and
-  // minutes, rather than as a clock beside them.
+  // The total is written as the bands are, in hours and minutes. Moving time
+  // is the peek's line alone, so the card carries no second copy of it.
   expect(getByText('activity.hrZoneTotal:{"duration":"1 h 6 min"}')).toBeTruthy();
-  expect(getByText('activity.movingTime:{"duration":"1 h 8 min"}')).toBeTruthy();
+  expect(queryByText(/activity\.movingTime/)).toBeNull();
   expect(getByText('50 min')).toBeTruthy();
 });
 
 vaultIt('titles the card as a header in the card title role, with the max HR beside it', () => {
   const { getByRole, getByText } = render(
-    <HRZonesChart
-      hrZones={bands}
-      maxHR={200}
-      maxHrSource={FfiMaxHrSource.SportSettings}
-      movingTime={120}
-    />
+    <HRZonesChart hrZones={bands} maxHR={200} maxHrSource={FfiMaxHrSource.SportSettings} />
   );
 
   const title = getByRole('header', { name: 'activity.timeInHRZones' });

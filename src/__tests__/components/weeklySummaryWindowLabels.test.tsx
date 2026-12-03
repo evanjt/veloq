@@ -139,8 +139,10 @@ describe('WeeklySummary calendar windows', () => {
 
       const trailing = trailingPeriodTexts();
       const heading = await waitFor(() => view.getByTestId('weekly-summary-header-title'));
-      const chip = view.getByTestId(`weekly-summary-range-${range}-label`);
-      const texts = [heading, chip].map((node) => String(node.props.children).toLowerCase());
+      const chip = view.getByTestId(`weekly-summary-range-${range}`);
+      const texts = [String(heading.props.children), chip.props.accessibilityLabel].map((text) =>
+        String(text).toLowerCase()
+      );
       for (const text of texts) {
         expect(trailing).not.toContain(text);
         expect(text).not.toMatch(/^last /);

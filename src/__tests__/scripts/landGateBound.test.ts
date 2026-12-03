@@ -89,3 +89,43 @@ describe('land gate bounds provisioning', () => {
     expect(survives(child)).toBe(false);
   });
 });
+
+/**
+ * Scenario: a Node step the gate runs outside the guard runner hangs. The gate has an install, and
+ * the landing touches the engine, so it regenerates the link files first.
+ * Expected behaviour: a step that does not return is killed within its bound with every child it
+ * started, and the gate refuses naming the step.
+ */
+describe('land gate bounds its other steps', () => {
+  it('kills a hung link-file regeneration and its children, and refuses the gate', () => {
+    const { root, pidFile } = fixture();
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    write(
+      root,
+      'scripts/regenerate-link-files.mjs',
+      `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const child = spawn('sleep', ['600'], { stdio: 'ignore' });
+writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+setInterval(() => {}, 1000);
+`
+    );
+    write(root, 'modules/veloqrs/engine.txt', 'changed\n');
+    const started = Date.now();
+    const run = spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_STEP_TIMEOUT: '2' },
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(existsSync(pidFile)).toBe(true);
+    const child = Number(readFileSync(pidFile, 'utf8').trim());
+    children.push(child);
+    expect(run.signal).toBeNull();
+    expect(Date.now() - started).toBeLessThan(25_000);
+    expect(run.status).not.toBe(0);
+    expect(`${run.stdout}${run.stderr}`).toContain('regenerating the link files timed out');
+    expect(survives(child)).toBe(false);
+  });
+});

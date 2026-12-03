@@ -110,6 +110,41 @@ export function useActivityStats({
     const notShared = t('activity.heldBack.title');
     const needsIntervals = t('activity.stats.needsIntervals');
 
+    // One Load tile reads every fitness figure once: the day's own values, then
+    // what this activity added, each figure in a row of its own kind.
+    const loadFigures: ({ label: string; value: string } | null)[] = [
+      wellness?.ctl != null
+        ? { label: t('activity.stats.fitnessThatDay'), value: `${Math.round(wellness.ctl)}` }
+        : null,
+      wellness?.atl != null
+        ? { label: t('activity.stats.fatigueThatDay'), value: `${Math.round(wellness.atl)}` }
+        : null,
+      wellness?.ctl != null && wellness?.atl != null
+        ? { label: t('activity.stats.formTSB'), value: wellness.tsbText ?? '' }
+        : null,
+      wellness?.ctl != null && wellness?.atl != null && wellness.formText
+        ? {
+            label: t('activity.stats.yourForm'),
+            value: wellness.formZone
+              ? `${wellness.formText}, ${formZoneLabel(wellness.formZone)}`
+              : wellness.formText,
+          }
+        : null,
+      fitnessImpact
+        ? {
+            label: t('activity.stats.fitnessImpact'),
+            value: `${formatSigned(fitnessImpact.fitness, 1)} CTL, ${formatSigned(fitnessImpact.fatigue, 1)} ATL, ${formatSigned(fitnessImpact.form, 1)} TSB`,
+          }
+        : null,
+    ];
+
+    const wellnessFigures: ({ label: string; value: string } | null)[] = [
+      wellness?.hrv ? { label: t('metrics.hrv'), value: formatHrv(wellness.hrv) } : null,
+      wellness?.sleepScore
+        ? { label: t('activity.stats.sleepScore'), value: `${Math.round(wellness.sleepScore)}` }
+        : null,
+    ];
+
     // Training Load with context. A held ride has no load to show, so its card
     // says it is not shared rather than printing a zero.
     if (held || (activity.trainingLoad && activity.trainingLoad > 0)) {
@@ -151,34 +186,28 @@ export function useActivityStats({
             : fromGarmin
               ? { label: t('activity.stats.strain'), value: needsIntervals }
               : null,
-          wellness?.ctl
-            ? {
-                label: t('activity.stats.fitnessThatDay'),
-                value: `${Math.round(wellness.ctl)}`,
-              }
-            : null,
-          wellness?.atl
-            ? {
-                label: t('activity.stats.fatigueThatDay'),
-                value: `${Math.round(wellness.atl)}`,
-              }
-            : null,
+          ...loadFigures,
+          ...wellnessFigures,
         ].filter(Boolean) as { label: string; value: string }[],
       });
     }
 
-    if (fitnessImpact) {
+    // A day's form, HRV and sleep ride in the Load tile when there is a load. With
+    // none, they head a tile of their own so wellness is never dropped.
+    const hasForm = wellness?.ctl != null && wellness?.atl != null;
+    const loadShown = held || (activity.trainingLoad != null && activity.trainingLoad > 0);
+    if (!loadShown && (hasForm || fitnessImpact)) {
+      const formZone = wellness?.formZone;
       result.push({
-        title: t('activity.stats.fitnessImpact'),
-        value: formatSigned(fitnessImpact.fitness, 1),
-        icon: 'chart-line',
-        context: t('activity.stats.fitnessImpactContext'),
-        explanation: t('activity.explanations.fitnessImpact'),
-        details: [
-          { label: t('activity.stats.fitnessCTL'), value: formatSigned(fitnessImpact.fitness, 1) },
-          { label: t('activity.stats.fatigueATL'), value: formatSigned(fitnessImpact.fatigue, 1) },
-          { label: t('activity.stats.formTSB'), value: formatSigned(fitnessImpact.form, 1) },
-        ],
+        title: t('metrics.trainingLoad'),
+        value: hasForm ? (wellness?.formText ?? '') : '',
+        icon: METRIC_PRESENTATION.load.icon,
+        context: formZone ? formZoneLabel(formZone) : undefined,
+        explanation: t(METRIC_EXPLANATION_KEYS['Your Form'] as never),
+        details: [...loadFigures, ...wellnessFigures].filter(Boolean) as {
+          label: string;
+          value: string;
+        }[],
       });
     }
 
@@ -434,48 +463,6 @@ export function useActivityStats({
         icon: 'weather-partly-cloudy',
         explanation: t(METRIC_EXPLANATION_KEYS['Conditions'] as never),
         details: [{ label: t('activity.stats.conditions'), value: needsIntervals }],
-      });
-    }
-
-    // Form from wellness (TSB = CTL - ATL)
-    if (wellness?.ctl != null && wellness?.atl != null) {
-      const fitness = Math.round(wellness.ctl);
-      const formZone = wellness.formZone;
-      const formValue = wellness.formText ?? '';
-
-      result.push({
-        title: t('activity.stats.yourForm'),
-        value: formValue,
-        icon: 'account-heart',
-        // The tile carries no zone colour, so the context names the zone.
-        context: formZone ? formZoneLabel(formZone) : undefined,
-        explanation: t(METRIC_EXPLANATION_KEYS['Your Form'] as never),
-        details: [
-          {
-            label: t('activity.stats.formTSB'),
-            value: wellness.tsbText ?? '',
-          },
-          {
-            label: t('activity.stats.fitnessCTL'),
-            value: `${fitness}`,
-          },
-          {
-            label: t('activity.stats.fatigueATL'),
-            value: `${Math.round(wellness.atl)}`,
-          },
-          wellness.hrv
-            ? {
-                label: t('metrics.hrv'),
-                value: formatHrv(wellness.hrv),
-              }
-            : null,
-          wellness.sleepScore
-            ? {
-                label: t('activity.stats.sleepScore'),
-                value: `${Math.round(wellness.sleepScore)}`,
-              }
-            : null,
-        ].filter(Boolean) as { label: string; value: string }[],
       });
     }
 

@@ -62,7 +62,6 @@
     "explanations": {
       "conditions": "Temperatur aus Wetterdaten oder deinem Gerätesensor.",
       "energy": "Geschätzter Energieverbrauch aus Herzfrequenz, Leistung und Dauer.",
-      "fitnessImpact": "Wie viel diese Aktivität im Vergleich zu einem Ruhetag zu deiner Fitness und Ermüdung beigetragen hat.",
       "heartRate": "Durchschnittliche Herzfrequenz während der Aktivität.",
       "newGround": "Der Anteil der Kartenkacheln dieser Aktivität, die keine frühere Aktivität berührt hatte. Eine Kachel ist je nach Breitengrad etwa 150 bis 300 m breit; gemessen wird also die Kachelabdeckung, nicht die Strecke auf neuen Wegen.",
       "activityEftp": "Der eFTP ist die Schätzung des Leistungsmodells von intervals.icu für diese Aktivität.",
@@ -100,7 +99,6 @@
       "feelsLikeLabel": "Gefühlt wie",
       "fitnessCTL": "Fitness (CTL)",
       "fitnessImpact": "Fitnessbeitrag",
-      "fitnessImpactContext": "Im Vergleich zur Ruhe",
       "formTSB": "Form (TSB)",
       "hrRecovery": "HF-Erholung",
       "hrvThatDay": "HRV an dem Tag",
@@ -156,7 +154,6 @@
     "zoneMaxDefaultHint": "Lege deine max. HF in deinen Sporteinstellungen auf intervals.icu fest",
     "prBadge": "PB",
     "chartAverage": "Ø",
-    "chartGain": "Anstieg",
     "gainStat": "↑ {{value}}",
     "stubCard": {
       "update": "Von Garmin aktualisieren",

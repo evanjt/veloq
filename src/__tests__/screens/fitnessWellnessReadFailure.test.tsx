@@ -48,6 +48,7 @@ jest.mock('@/shared/ui', () => {
     useBottomClearance: () => 0,
     useScrollEndInset: () => 0,
     ChartSkeleton: View,
+    PeriodPicker: () => <View testID="time-range" />,
   };
 });
 jest.mock('@/shared/ui/withScreenBoundary', () => ({
@@ -94,7 +95,6 @@ jest.mock('@/features/fitness', () => {
       mockWellnessCardProps.push(props);
       return <View testID="wellness-card" />;
     },
-    TimeRangeSelector: () => <View testID="time-range" />,
     SportToggleSelector: () => <View testID="sport-toggle" />,
     BestEffortsHeaderButton: () => null,
     CalendarDayReadout: () => null,

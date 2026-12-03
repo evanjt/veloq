@@ -12,6 +12,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import FitnessScreen from '@/app/(tabs)/fitness';
+import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
 
 const mockParams: { current: Record<string, string | undefined> } = {
   current: {},
@@ -54,6 +55,7 @@ jest.mock('@/shared/ui', () => {
     useBottomClearance: () => 0,
     useScrollEndInset: () => 0,
     ChartSkeleton: View,
+    PeriodPicker: jest.requireActual('@/shared/ui/PeriodPicker').PeriodPicker,
   };
 });
 jest.mock('@/shared/ui/withScreenBoundary', () => ({
@@ -75,7 +77,7 @@ jest.mock('@/features/stats', () => {
 });
 jest.mock('@/features/fitness', () => {
   const React = require('react');
-  const { Pressable, Text, View } = require('react-native');
+  const { Text, View } = require('react-native');
   return {
     FitnessChartCard: () => <View testID="fitness-chart-canvas" />,
     PerformanceCurveSection: () => <View testID="performance-curves" />,
@@ -85,24 +87,6 @@ jest.mock('@/features/fitness', () => {
     },
     FitnessDefinitionsCard: () => <View testID="fitness-definitions" />,
     WellnessTrendsCard: () => <View testID="wellness-card" />,
-    TimeRangeSelector: ({
-      timeRange,
-      onTimeRangeChange,
-    }: {
-      timeRange: string;
-      onTimeRangeChange: (range: string) => void;
-    }) => (
-      <View testID="fitness-time-range-selector">
-        {['1m', '3m'].map((range) => (
-          <Pressable
-            key={range}
-            testID={`fitness-range-${range}`}
-            accessibilityState={{ selected: timeRange === range }}
-            onPress={() => onTimeRangeChange(range)}
-          />
-        ))}
-      </View>
-    ),
     SportToggleSelector: ({ sportMode }: { sportMode: string }) => (
       <View testID="fitness-sport-toggle">
         <Text>{sportMode}</Text>
@@ -218,7 +202,9 @@ describe('the fitness tab places', () => {
     expect(page.getByTestId('fitness-chart-canvas')).toBeTruthy();
     expect(page.getByTestId('wellness-trends-chart')).toBeTruthy();
     expect(page.getByTestId('fitness-definitions')).toBeTruthy();
-    expect(page.getByTestId('fitness-time-range-selector')).toBeTruthy();
+    expect(screen.UNSAFE_queryAllByType(SegmentedSwitch).map((n) => n.props.testID)).toContain(
+      'fitness-range'
+    );
     expect(page.queryByTestId('fitness-sport-toggle')).toBeNull();
     expect(page.queryByTestId('weekly-summary')).toBeNull();
     expect(page.queryByTestId('performance-curves')).toBeNull();
@@ -232,7 +218,7 @@ describe('the fitness tab places', () => {
     expect(page.getByTestId('weekly-summary')).toBeTruthy();
     expect(page.getByTestId('activity-heatmap')).toBeTruthy();
     expect(page.getByTestId('season-comparison')).toBeTruthy();
-    expect(page.queryByTestId('fitness-time-range-selector')).toBeNull();
+    expect(page.queryByTestId('fitness-range')).toBeNull();
     expect(page.queryByTestId('fitness-sport-toggle')).toBeNull();
   });
 
@@ -240,13 +226,13 @@ describe('the fitness tab places', () => {
     await mountScreen();
 
     const performance = await visit('performance');
-    expect(performance.getByTestId('fitness-time-range-selector')).toBeTruthy();
+    expect(performance.getByTestId('fitness-range')).toBeTruthy();
     expect(performance.getByTestId('fitness-sport-toggle')).toBeTruthy();
     expect(performance.getByTestId('performance-curves')).toBeTruthy();
     expect(performance.queryByTestId('fitness-trends')).toBeNull();
 
     const trends = await visit('trends');
-    expect(trends.getByTestId('fitness-time-range-selector')).toBeTruthy();
+    expect(trends.getByTestId('fitness-range')).toBeTruthy();
     expect(trends.getByTestId('fitness-sport-toggle')).toBeTruthy();
     expect(trends.getByTestId('fitness-trends')).toBeTruthy();
     expect(trends.queryByTestId('performance-curves')).toBeNull();

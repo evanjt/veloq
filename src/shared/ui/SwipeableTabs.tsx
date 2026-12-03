@@ -182,6 +182,7 @@ export function SwipeableTabs({
   // Where the current touch began, in window coordinates, and whether the
   // pager has taken it
   const touchStartX = useSharedValue(0);
+  const touchStartY = useSharedValue(0);
   const panTaken = useSharedValue(false);
   const isRTL = I18nManager.isRTL;
 
@@ -284,6 +285,7 @@ export function SwipeableTabs({
           const touch = e.allTouches[0];
           if (!touch || e.allTouches.length > 1) return;
           touchStartX.value = touch.absoluteX;
+          touchStartY.value = touch.absoluteY;
           panTaken.value = false;
         })
         .onTouchesMove((e, mgr) => {
@@ -299,6 +301,7 @@ export function SwipeableTabs({
             tabCount,
             startX: touchStartX.value,
             translationX: touch.absoluteX - touchStartX.value,
+            translationY: touch.absoluteY - touchStartY.value,
             // The touch is in window coordinates, and so is the system's back-swipe edge.
             screenWidth: windowWidth,
             isRTL,
@@ -349,6 +352,7 @@ export function SwipeableTabs({
     [
       translateX,
       indicatorProgress,
+      touchStartY,
       activeTabIndex,
       touchStartX,
       panTaken,
