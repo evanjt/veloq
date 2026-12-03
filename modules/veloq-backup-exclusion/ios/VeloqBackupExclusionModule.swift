@@ -43,6 +43,27 @@ public final class VeloqBackupExclusionModule: Module {
       return try Self.exclude(url)
     }
 
+    // The platform key for a sealed backup, in the synced keychain. No public
+    // call says whether iCloud Keychain is on, so the store reports available
+    // and a restore that finds no key asks for the recovery key.
+    AsyncFunction("platformKeyAvailable") { () -> Bool in true }
+
+    AsyncFunction("readPlatformKey") { (keyId: String) throws -> String? in
+      try PlatformKeychain.read(keyId)
+    }
+
+    AsyncFunction("writePlatformKey") { (keyId: String, valueHex: String) -> Bool in
+      PlatformKeychain.write(keyId, valueHex)
+    }
+
+    AsyncFunction("deletePlatformKey") { (keyId: String) throws in
+      if !PlatformKeychain.delete(keyId) {
+        throw Exception(
+          name: "PlatformKeyDelete", description: "the keychain refused the delete",
+          code: "ERR_PLATFORM_KEY_DELETE")
+      }
+    }
+
     // A backup folder the athlete picked, held by a bookmark from one launch to
     // the next. Every call that takes the bookmark answers with `bookmark` set
     // only when the system reported it stale, and the caller keeps that one.

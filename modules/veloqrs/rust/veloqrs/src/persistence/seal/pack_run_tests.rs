@@ -1,0 +1,469 @@
+//! Scenario: an athlete's library is sealed into one pack per calendar month and
+//! a manifest listing them, run after run, and a run rewrites only the months
+//! whose rides or bytes changed.
+//!
+//! Expected behaviour: a first run stages every month and the manifest, a run
+//! on an unchanged library stages the manifest alone, a new ride restages its
+//! month alone, a key change restages every month and names the objects it
+//! leaves behind, a month that empties is dropped from the manifest, every
+//! staged pack reads back to the bytes `packed_entries` gives, and a stopped
+//! run leaves the state as it was.
+
+use std::path::Path;
+
+use rusqlite::{Connection, params};
+
+use super::super::tests::{Counter, cheap_sealing};
+use super::*;
+use crate::persistence::PersistentEngine;
+use crate::persistence::originals::keep_original;
+use crate::persistence::seal::layout::KEY_ID_LEN;
+use crate::persistence::seal::pack::{
+    EntryKind, Month, manifest_name, pack_name, read_manifest, read_pack,
+};
+use crate::persistence::seal::ride_bytes::packed_entries;
+
+/// 2023-11-14 08:20 on the athlete's wall clock.
+const NOVEMBER_EARLY: i64 = 1_699_950_000;
+/// 2023-11-14 11:06.
+const NOVEMBER_LATE: i64 = 1_699_960_000;
+/// 2023-12-05 12:00.
+const DECEMBER: i64 = 1_701_777_600;
+
+fn never() -> Option<String> {
+    None
+}
+
+fn seed_ride(db: &Connection, key: &str, date: i64) {
+    db.execute(
+        "INSERT INTO activities
+            (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date, name)
+         VALUES (?1, 'Ride', 0, 0, 0, 0, ?2, 'Spin')",
+        params![key, date],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, '{\"type\":\"Ride\"}')",
+        params![key, date],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO time_streams (activity_id, times, point_count) VALUES (?1, ?2, 3)",
+        params![key, vec![1u8, 2, 3, date as u8]],
+    )
+    .unwrap();
+}
+
+fn seeded() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("in-memory engine");
+    seed_ride(&engine.db, "a", NOVEMBER_EARLY);
+    seed_ride(&engine.db, "b", NOVEMBER_LATE);
+    seed_ride(&engine.db, "c", DECEMBER);
+    engine
+}
+
+fn run(engine: &PersistentEngine, dir: &Path, sealing: &Sealing) -> PackRun {
+    run_pack_backup(&engine.db, dir, sealing, &mut Counter(40), &never).expect("the run")
+}
+
+fn names(run: &PackRun) -> Vec<&str> {
+    run.staged
+        .iter()
+        .map(|object| object.name.as_str())
+        .collect()
+}
+
+fn month(text: &str) -> Month {
+    text.parse().unwrap()
+}
+
+#[test]
+fn a_first_run_stages_each_month_and_a_manifest_naming_the_rides() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+
+    let first = run(&engine, dir.path(), &sealing);
+
+    let november = pack_name(&sealing.key_id, month("2023-11"));
+    let december = pack_name(&sealing.key_id, month("2023-12"));
+    let manifest = manifest_name(&sealing.key_id);
+    assert_eq!(
+        names(&first),
+        [november.as_str(), december.as_str(), manifest.as_str()]
+    );
+    assert_eq!((first.months, first.rides), (2, 3));
+    let on_disk: u64 = first
+        .staged
+        .iter()
+        .map(|object| {
+            std::fs::metadata(dir.path().join(&object.name))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    assert_eq!(first.bytes, on_disk as f64);
+
+    let listing = read_manifest(
+        &std::fs::read(dir.path().join(&manifest)).unwrap(),
+        &sealing.dek,
+    )
+    .unwrap();
+    let listed: Vec<(String, Vec<String>)> = listing
+        .packs
+        .iter()
+        .map(|pack| (pack.month.to_string(), pack.keys.clone()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (
+                "2023-11".to_string(),
+                vec!["a".to_string(), "b".to_string()]
+            ),
+            ("2023-12".to_string(), vec!["c".to_string()]),
+        ]
+    );
+    for pack in &listing.packs {
+        let bytes = std::fs::read(dir.path().join(&pack.name)).unwrap();
+        pack.verify_pack(
+            &read_pack(&bytes, &sealing.dek).unwrap(),
+            bytes.len() as u64,
+        )
+        .expect("the manifest describes the pack");
+    }
+}
+
+#[test]
+fn every_staged_ride_reads_back_to_the_bytes_the_library_packs() {
+    let engine = seeded();
+    let fit = crate::fit::recorded_ride_fit();
+    keep_original(&engine.db, "b", "import", "fit", &fit, 10).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    for (month_text, keys) in [("2023-11", vec!["a", "b"]), ("2023-12", vec!["c"])] {
+        let name = pack_name(&sealing.key_id, month(month_text));
+        let pack = read_pack(&std::fs::read(dir.path().join(name)).unwrap(), &sealing.dek).unwrap();
+        assert_eq!(
+            pack.rides
+                .iter()
+                .map(|r| r.key.as_str())
+                .collect::<Vec<_>>(),
+            keys
+        );
+        for ride in &pack.rides {
+            let packed = packed_entries(&engine.db, &ride.key).unwrap();
+            let staged: Vec<(EntryKind, Vec<u8>)> = ride
+                .entries
+                .iter()
+                .map(|entry| (entry.kind, entry.bytes.clone()))
+                .collect();
+            assert_eq!(staged, packed, "ride {}", ride.key);
+        }
+    }
+    let pack = read_pack(
+        &std::fs::read(
+            dir.path()
+                .join(pack_name(&sealing.key_id, month("2023-11"))),
+        )
+        .unwrap(),
+        &sealing.dek,
+    )
+    .unwrap();
+    let kept = pack.rides.iter().find(|ride| ride.key == "b").unwrap();
+    assert_eq!(kept.source, "import");
+    let original = kept
+        .entries
+        .iter()
+        .find(|e| e.kind == EntryKind::OriginalFit)
+        .unwrap();
+    assert_eq!(original.bytes, fit);
+}
+
+#[test]
+fn a_run_on_an_unchanged_library_stages_the_manifest_alone() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    let second = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(names(&second), [manifest_name(&sealing.key_id)]);
+    assert!(second.removed.is_empty());
+    assert_eq!((second.months, second.rides), (2, 3));
+}
+
+#[test]
+fn a_new_ride_restages_its_month_and_the_manifest_only() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    seed_ride(&engine.db, "d", NOVEMBER_LATE + 60);
+    let next = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(
+        names(&next),
+        [
+            pack_name(&sealing.key_id, month("2023-11")).as_str(),
+            manifest_name(&sealing.key_id).as_str()
+        ]
+    );
+    let listing = read_manifest(
+        &std::fs::read(dir.path().join(manifest_name(&sealing.key_id))).unwrap(),
+        &sealing.dek,
+    )
+    .unwrap();
+    assert_eq!(listing.packs[0].keys, ["a", "b", "d"]);
+    assert_eq!(listing.packs[1].keys, ["c"]);
+}
+
+#[test]
+fn a_changed_byte_of_a_ride_restages_its_month() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    engine
+        .db
+        .execute(
+            "UPDATE time_streams SET times = x'090909' WHERE activity_id = 'c'",
+            [],
+        )
+        .unwrap();
+    let next = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(
+        names(&next),
+        [
+            pack_name(&sealing.key_id, month("2023-12")).as_str(),
+            manifest_name(&sealing.key_id).as_str()
+        ]
+    );
+}
+
+#[test]
+fn a_new_data_key_restages_every_month_and_names_what_it_leaves_behind() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    let mut other = cheap_sealing(b"1234");
+    other.key_id = [9; KEY_ID_LEN];
+    let next = run(&engine, dir.path(), &other);
+
+    assert_eq!(next.staged.len(), 3);
+    assert_eq!(
+        next.removed,
+        [
+            pack_name(&sealing.key_id, month("2023-11")),
+            pack_name(&sealing.key_id, month("2023-12")),
+        ]
+    );
+}
+
+#[test]
+fn a_month_that_empties_leaves_the_manifest_and_is_named_removed() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    engine
+        .db
+        .execute("DELETE FROM activity_bodies WHERE activity_id = 'c'", [])
+        .unwrap();
+    let next = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(names(&next), [manifest_name(&sealing.key_id)]);
+    assert_eq!(next.removed, [pack_name(&sealing.key_id, month("2023-12"))]);
+    let listing = read_manifest(
+        &std::fs::read(dir.path().join(manifest_name(&sealing.key_id))).unwrap(),
+        &sealing.dek,
+    )
+    .unwrap();
+    assert_eq!(listing.packs.len(), 1);
+    let rows: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM pack_state", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+}
+
+#[test]
+fn an_empty_library_stages_an_empty_manifest() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+
+    let first = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(names(&first), [manifest_name(&sealing.key_id)]);
+    assert_eq!((first.months, first.rides), (0, 0));
+}
+
+#[test]
+fn a_stopped_run_stages_no_manifest_and_leaves_the_state_as_it_was() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    let stopped = || Some("stopped".to_string());
+
+    let outcome = run_pack_backup(&engine.db, dir.path(), &sealing, &mut Counter(40), &stopped);
+
+    assert_eq!(outcome.unwrap_err(), "stopped");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    let rows: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM pack_state", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    let first = run(&engine, dir.path(), &sealing);
+    assert_eq!(first.staged.len(), 3);
+}
+
+#[test]
+fn a_ride_belongs_to_the_month_its_wall_clock_start_falls_in() {
+    assert_eq!(month_of(1_701_388_799).unwrap().to_string(), "2023-11");
+    assert_eq!(month_of(1_701_388_800).unwrap().to_string(), "2023-12");
+    assert_eq!(month_of(0).unwrap().to_string(), "1970-01");
+}
+
+#[test]
+fn the_state_row_of_a_month_carries_its_ride_count_and_object_length() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    let (rides, bytes): (i64, i64) = engine
+        .db
+        .query_row(
+            "SELECT rides, object_bytes FROM pack_state WHERE month = '2023-11'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let object = dir
+        .path()
+        .join(pack_name(&sealing.key_id, month("2023-11")));
+    assert_eq!(
+        (rides, bytes as u64),
+        (2, std::fs::metadata(object).unwrap().len())
+    );
+}
+
+fn mark_carried(engine: &PersistentEngine, month: &str) {
+    engine
+        .db
+        .execute(
+            "UPDATE pack_state SET carried = 1 WHERE month = ?1",
+            params![month],
+        )
+        .unwrap();
+}
+
+fn carried_months(engine: &PersistentEngine) -> Vec<String> {
+    let mut statement = engine
+        .db
+        .prepare("SELECT month FROM pack_state WHERE carried = 1 ORDER BY month")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Scenario: a run on an unchanged library, and one after a ride joins a month,
+/// follow a run whose November pack the destination took.
+///
+/// Expected behaviour: a month the run left alone stays carried, and a month it
+/// sealed again is owed to the destination until it is carried again.
+#[test]
+fn a_carried_month_stays_carried_until_a_run_seals_it_again() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+    mark_carried(&engine, "2023-11");
+    mark_carried(&engine, "2023-12");
+
+    run(&engine, dir.path(), &sealing);
+    assert_eq!(carried_months(&engine), ["2023-11", "2023-12"]);
+
+    seed_ride(&engine.db, "d", NOVEMBER_EARLY + 60);
+    run(&engine, dir.path(), &sealing);
+    assert_eq!(carried_months(&engine), ["2023-12"]);
+}
+
+/// Scenario: a library of three rides in two months, a record stamp, two
+/// destination stamps and one month carried.
+///
+/// Expected behaviour: the backup screen read gives the stamp, both
+/// destinations, the library's rides, the carried month's rides and the month
+/// still owed; with no pack run it is not sealed and every month is owed.
+#[test]
+fn the_backup_screen_read_gives_the_status_line() {
+    use crate::persistence::settings::set_settings_on;
+    let engine = seeded();
+    let before = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!(
+        (
+            before.sealed,
+            before.rides_total,
+            before.rides_backed_up,
+            before.months_pending
+        ),
+        (false, 3, 0, 2)
+    );
+    assert_eq!(before.last_backup_at, None);
+    assert!(before.destinations.is_empty());
+
+    set_settings_on(
+        &engine.db,
+        &[
+            ("__last_auto_backup".to_string(), "1700000000000".to_string()),
+            (
+                "__last_backup_by_destination".to_string(),
+                r#"{"folder":{"at":1699999000000,"to":"x"},"webdav":{"at":1700000000000,"to":"y"}}"#
+                    .to_string(),
+            ),
+        ],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    run(&engine, dir.path(), &cheap_sealing(b"1234"));
+    mark_carried(&engine, "2023-11");
+
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!(screen.last_backup_at, Some(1_700_000_000_000.0));
+    let destinations: Vec<(String, f64)> = screen
+        .destinations
+        .iter()
+        .map(|d| (d.id.clone(), d.last_at))
+        .collect();
+    assert_eq!(
+        destinations,
+        [
+            ("folder".to_string(), 1_699_999_000_000.0),
+            ("webdav".to_string(), 1_700_000_000_000.0)
+        ]
+    );
+    assert_eq!(
+        (
+            screen.sealed,
+            screen.rides_total,
+            screen.rides_backed_up,
+            screen.months_pending
+        ),
+        (true, 3, 2, 1)
+    );
+}

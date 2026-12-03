@@ -2,7 +2,7 @@
  * The top of a section's card in its map sheet, which is what Peek shows: the name, tap to
  * rename, with Accept beside it while the section is offered, the date line, and one line of the
  * distance, the climbing, the grades, the traversals and the best time, then each direction's
- * average. The kept state and the lift flag are words beside the date line.
+ * best and average. The kept state and the lift flag are words beside the date line.
  */
 
 import React from 'react';
@@ -17,7 +17,7 @@ import { FitText } from '@/shared/ui/FitText';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { SectionNameEditor } from './SectionNameEditor';
-import { DirectionAverages } from './DirectionAverages';
+import { DirectionLines } from './DirectionLines';
 import type { AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
 import { sectionElevation } from '@/features/routes/lib/sectionElevation';
@@ -30,7 +30,8 @@ import { sectionGradeStats } from '@/features/routes/lib/heroStats';
 import type { SectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import type { NameSaveOutcome } from '@/features/routes/lib/sectionRenameFailure';
 import { iconSize, slopToMinTapTarget, spacing, themePalette, typography } from '@/theme';
-import type { DirectionStats, FrequentSection } from '@/types';
+import type { FrequentSection } from '@/types';
+import type { FfiDirectionLine } from 'veloqrs';
 import type { Period } from '@/shared/app/period';
 
 /** The separator a Peek line draws between its parts. */
@@ -48,16 +49,13 @@ export interface SectionHeaderProps {
   sportsOffered?: number | undefined;
   /** The range the count is over, left off for all time. */
   scopeRange?: Period | undefined;
-  /** The fastest traversal's time, in seconds, absent until the lap times are read. */
-  bestTimeSecs?: number | undefined;
-  bestTimeIsRecord?: boolean | undefined;
   /** The first and the last traversal in the range. */
   firstDate?: Date | null | undefined;
   lastDate?: Date | null | undefined;
-  /** Each direction's stats, read with the attempts; the averages draw once one is read. */
-  forwardStats?: DirectionStats | null | undefined;
-  reverseStats?: DirectionStats | null | undefined;
-  /** What the averages read as, the basis the chart plots on. */
+  /** Each direction's best and average, read with the attempts; a line draws once one is read. */
+  forwardLine?: FfiDirectionLine | null | undefined;
+  reverseLine?: FfiDirectionLine | null | undefined;
+  /** What the lines read as, the basis the chart plots on. */
   basis?: AttemptBasis | undefined;
   /** Which kept state shows, as `sectionActionChips` decides it. */
   chips?: SectionActionChips | undefined;
@@ -89,12 +87,10 @@ export function SectionHeader({
   scopeSport,
   sportsOffered = 0,
   scopeRange,
-  bestTimeSecs,
-  bestTimeIsRecord,
   firstDate = null,
   lastDate = null,
-  forwardStats = null,
-  reverseStats = null,
+  forwardLine = null,
+  reverseLine = null,
   basis = 'time',
   chips,
   partlyExcluded = false,
@@ -117,8 +113,6 @@ export function SectionHeader({
       sportsOffered,
       range: scopeRange ?? 'all',
     },
-    bestTimeSecs,
-    bestTimeIsRecord,
     firstDate,
     lastDate,
   };
@@ -203,7 +197,7 @@ export function SectionHeader({
         testID="section-detail-stats"
         stats={[...detailPeekStats(peek, t, isMetric), ...sectionGradeStats(section, t)]}
       />
-      <DirectionAverages forwardStats={forwardStats} reverseStats={reverseStats} basis={basis} />
+      <DirectionLines forwardLine={forwardLine} reverseLine={reverseLine} basis={basis} />
     </View>
   );
 }

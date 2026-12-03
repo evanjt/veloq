@@ -350,6 +350,17 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_func_is_cutover_held(
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_func_make_backup_key(
+    platformKey: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_make_recovery_key(
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_pack_manifest_name(
+    seal: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_func_pause_elevation_backfill(
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
@@ -357,6 +368,11 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
   ubrn_uniffi_veloqrs_fn_func_retry_downloads_now(
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_rewrap_backup_key(
+    seal: Uint8Array,
+    recoveryKey: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_func_set_engine_log_level(
@@ -396,6 +412,11 @@ interface NativeModuleInterface {
     method: Uint8Array,
     secret: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_func_wrap_backup_key(
+    seal: Uint8Array,
+    platformKey: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_constructor_activitymanager_new(
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
@@ -1912,6 +1933,11 @@ interface NativeModuleInterface {
     source: Uint8Array,
     secret: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_check_record_with_platform_key(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    platformKey: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_clear_observer(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1955,6 +1981,11 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_import_pack(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    seal: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_init_outcome(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1975,6 +2006,10 @@ interface NativeModuleInterface {
     heatmapTilesPath: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_make_platform_key(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_maps(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1983,6 +2018,17 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_read_pack_offer(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    seal: Uint8Array,
+  ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_read_record_seal(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    secret: Uint8Array,
+    platformKey: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_recordings(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2003,6 +2049,11 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     path: Uint8Array,
     secret: Uint8Array,
+  ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip_with_platform_key(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    platformKey: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_routes(
     uniffiSelf: bigint,
@@ -2025,11 +2076,20 @@ interface NativeModuleInterface {
     destPath: Uint8Array,
     options: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_run_pack_backup(
+    uniffiSelf: bigint,
+    stagingDir: Uint8Array,
+    seal: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_run_record_backup(
     uniffiSelf: bigint,
     destPath: Uint8Array,
     scope: Uint8Array,
     seal: Uint8Array,
+  ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_sealed_key_id(
+    uniffiSelf: bigint,
+    path: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_sections(
     uniffiSelf: bigint,
@@ -2062,6 +2122,12 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_wrap_platform_key(
+    uniffiSelf: bigint,
+    seal: Uint8Array,
+    platformKey: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_write_clear_snapshot(
     uniffiSelf: bigint,
     destPath: Uint8Array,
@@ -2077,9 +2143,13 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_get_fetch_run_progress(): number;
   ubrn_uniffi_veloqrs_checksum_func_get_routes_status_data(): number;
   ubrn_uniffi_veloqrs_checksum_func_is_cutover_held(): number;
+  ubrn_uniffi_veloqrs_checksum_func_make_backup_key(): number;
+  ubrn_uniffi_veloqrs_checksum_func_make_recovery_key(): number;
+  ubrn_uniffi_veloqrs_checksum_func_pack_manifest_name(): number;
   ubrn_uniffi_veloqrs_checksum_func_pause_elevation_backfill(): number;
   ubrn_uniffi_veloqrs_checksum_func_resume_elevation_backfill(): number;
   ubrn_uniffi_veloqrs_checksum_func_retry_downloads_now(): number;
+  ubrn_uniffi_veloqrs_checksum_func_rewrap_backup_key(): number;
   ubrn_uniffi_veloqrs_checksum_func_set_engine_log_level(): number;
   ubrn_uniffi_veloqrs_checksum_func_set_interacting(): number;
   ubrn_uniffi_veloqrs_checksum_func_set_network_online(): number;
@@ -2089,6 +2159,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_take_fetch_and_store_result(): number;
   ubrn_uniffi_veloqrs_checksum_func_take_quarantine_report(): number;
   ubrn_uniffi_veloqrs_checksum_func_validate_credentials(): number;
+  ubrn_uniffi_veloqrs_checksum_func_wrap_backup_key(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_activitymanager_new(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_activity_notification(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_add(): number;
@@ -2389,6 +2460,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_activities(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_bulk_export_progress(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record_with_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_clear_observer(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_dashboard_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_destroy(): number;
@@ -2400,23 +2472,30 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_get_stats(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_get_unplaced_backup_records(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_heatmap(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_pack(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_outcome(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_storage_shortfall(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_is_initialized(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_launch_data(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_make_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_maps(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_mark_for_recomputation(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_read_pack_offer(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_read_record_seal(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_recordings(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_release_memory(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_remote(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_json(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_routes(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_bulk_export(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_all(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_derived(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_library_export(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_pack_backup(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_record_backup(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_sealed_key_id(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_sections(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_set_name_translations(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_set_observer(): number;
@@ -2424,6 +2503,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_strength(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_sync(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_take_external_writes(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_wrap_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_write_clear_snapshot(): number;
   ubrn_uniffi_internal_fn_method_activitymanager_ffi__bless_pointer(
     pointer: bigint,

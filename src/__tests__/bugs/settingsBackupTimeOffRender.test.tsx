@@ -15,9 +15,14 @@ import {
   useAutoBackupEnabled,
   useLastBackupTimestamp,
 } from '@/features/settings/hooks/useLastBackupTimestamp';
-import { getLastBackupTimestamp, isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
+import { isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
+import { settings } from '../__shared__/veloqrsStub';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
+jest.mock('veloqrs', () =>
+  require('../__shared__/veloqrsStub').withOverrides({
+    settings: require('../__shared__/veloqrsStub').settings,
+  })
+);
 
 let focusCallback: (() => void) | null = null;
 jest.mock('expo-router', () => ({
@@ -26,16 +31,20 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/features/settings/lib/autobackup', () => ({
-  getLastBackupTimestamp: jest.fn(() => 1_700_000_000_000),
   isAutoBackupEnabled: jest.fn(() => true),
 }));
 
-const mockRead = getLastBackupTimestamp as jest.MockedFunction<typeof getLastBackupTimestamp>;
+const mockScreen = settings.getBackupScreenData as jest.Mock;
+const mockRead = {
+  mockReturnValue: (at: number | null) =>
+    mockScreen.mockReturnValue({ lastBackupAt: at ?? undefined }),
+};
 const mockEnabled = isAutoBackupEnabled as jest.MockedFunction<typeof isAutoBackupEnabled>;
 
 beforeEach(() => {
   jest.clearAllMocks();
   focusCallback = null;
+  mockRead.mockReturnValue(1_700_000_000_000);
   // Stand in for the navigator. The real one runs the callback in an effect
   // after the focus, so running it during render would be a different hook.
   (useFocusEffect as jest.Mock).mockImplementation((cb: () => void) => {
@@ -51,7 +60,7 @@ describe('the settings backup time is read on focus', () => {
 
     for (let render = 0; render < 20; render++) await rerender(undefined);
 
-    expect(mockRead).toHaveBeenCalledTimes(1);
+    expect(mockScreen).toHaveBeenCalledTimes(1);
   });
 
   it('reads again when the screen is focused after a backup elsewhere', async () => {

@@ -51,6 +51,9 @@ const mockEngine = {
   getBackupMetadata: jest.fn().mockReturnValue({ newest_date: 1_760_000_000 }),
   runRecordBackup: jest.fn().mockResolvedValue(undefined),
   checkRecordZip: jest.fn().mockResolvedValue({}),
+  checkRecordZipWithPlatformKey: jest.fn().mockResolvedValue({}),
+  sealedKeyId: jest.fn().mockResolvedValue(undefined),
+  restoreRecordZipWithPlatformKey: jest.fn(),
   restoreRecordZip: jest.fn().mockResolvedValue({
     placed: 2,
     unplaced: 1,
@@ -103,6 +106,28 @@ jest.mock('expo-file-system/legacy', () => ({
   deleteAsync: jest.fn().mockResolvedValue(undefined),
   readDirectoryAsync: jest.fn().mockResolvedValue([]),
 }));
+
+const mockPlatformKeys = new Map<string, string>();
+jest.mock('@/features/settings/lib/platformKey', () => {
+  const actual = jest.requireActual('@/features/settings/lib/platformKey');
+  return {
+    ...actual,
+    platformKey: actual.createPlatformKeyOwner(
+      {
+        isAvailable: async () => true,
+        read: async (id: string) => mockPlatformKeys.get(id) ?? null,
+        write: async (id: string, hex: string) => {
+          mockPlatformKeys.set(id, hex);
+          return true;
+        },
+        remove: async (id: string) => {
+          mockPlatformKeys.delete(id);
+        },
+      },
+      (length: number) => new Uint8Array(length)
+    ),
+  };
+});
 
 jest.mock('@/shared/query/QueryProvider', () => ({
   queryClient: { invalidateQueries: jest.fn() },
@@ -203,6 +228,8 @@ beforeEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
   mockSettings.clear();
+  mockPlatformKeys.clear();
+  mockEngine.sealedKeyId.mockResolvedValue(undefined);
   mockEngineState.ready = true;
   mockEngineState.reader = true;
   mockEngine.getActivityCount.mockReturnValue(0);
@@ -292,6 +319,58 @@ describe('record backup import', () => {
     );
     await restoreRecordBackup('content://picked/backup.zip');
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('veloq-theme-preference', 'dark');
+  });
+
+  describe('a sealed file', () => {
+    const keyId = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
+    const result = {
+      placed: 2,
+      unplaced: 0,
+      missingActivityIds: [],
+      notRestored: 0,
+      namesNotRestored: 0,
+    };
+
+    it('restores with the held platform key and no typed secret', async () => {
+      mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
+      mockEngine.sealedKeyId.mockResolvedValue(keyId);
+      mockEngine.restoreRecordZipWithPlatformKey.mockResolvedValue(result);
+
+      await expect(restoreRecordBackup('content://picked/backup.sealed')).resolves.toEqual(result);
+
+      const [, key] = mockEngine.restoreRecordZipWithPlatformKey.mock.calls[0];
+      expect(Array.from(new Uint8Array(key as ArrayBuffer))).toEqual(Array(32).fill(7));
+      expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+    });
+
+    it('checks with the held platform key too', async () => {
+      mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
+      mockEngine.sealedKeyId.mockResolvedValue(keyId);
+
+      await checkRecordBackup('content://picked/backup.sealed');
+
+      expect(mockEngine.checkRecordZipWithPlatformKey).toHaveBeenCalledTimes(1);
+      expect(mockEngine.checkRecordZip).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the engine without a key when none is held or the held one opens nothing', async () => {
+      mockEngine.sealedKeyId.mockResolvedValue(keyId);
+      await restoreRecordBackup('content://picked/backup.sealed');
+      expect(mockEngine.restoreRecordZipWithPlatformKey).not.toHaveBeenCalled();
+      expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
+
+      mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
+      mockEngine.restoreRecordZipWithPlatformKey.mockRejectedValueOnce(new Error('wrong secret'));
+      await restoreRecordBackup('content://picked/backup.sealed');
+      expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not look for a key for a plain zip', async () => {
+      mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
+      await restoreRecordBackup('content://picked/backup.zip');
+      expect(mockEngine.restoreRecordZipWithPlatformKey).not.toHaveBeenCalled();
+      expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('hands owed source activities to a sync rather than holding the import on them', async () => {

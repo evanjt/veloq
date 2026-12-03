@@ -807,6 +807,17 @@ function performanceData(
     efficiencyTrend: null,
     scatterFocus: { forward: null, reverse: null },
     recordProgression: { forward: progression, reverse: [] },
+    forwardLine: best
+      ? {
+          bestTimeSecs: best.bestTime,
+          bestEstimated: false,
+          bestIsRecord: attempts.length > 1,
+          bestPaceText: null,
+          avgTimeSecs: average,
+          avgPaceText: null,
+        }
+      : null,
+    reverseLine: null,
   };
 }
 

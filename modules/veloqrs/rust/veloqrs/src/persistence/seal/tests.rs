@@ -71,7 +71,7 @@ pub(super) fn text(dir: &Path, name: &str) -> String {
 
 /// A derivation at the format's floor, so a test that seals or opens many
 /// archives does not pay the production cost for each.
-fn cheap_kdf() -> KdfParams {
+pub(super) fn cheap_kdf() -> KdfParams {
     KdfParams {
         alg: KdfAlg::Argon2id,
         version: 19,
@@ -603,4 +603,43 @@ fn the_derivation_matches_an_independent_argon2id() {
         kek.as_slice(),
         unhex("fe525ab59ed3b936920e320c0c812a4721c7e8213b4bd4b960c9f15b409c9540")
     );
+}
+
+/// Scenario: a secret typed on one keyboard is composed (`é` as one scalar) and
+/// the same secret typed on another is decomposed (`e` and a combining acute).
+///
+/// Expected behaviour: both derive the same key, so either opens a backup
+/// sealed under the other.
+#[test]
+fn secrets_that_differ_only_in_unicode_normal_form_open_the_same_backup() {
+    let composed = "caf\u{e9}-m\u{e9}lange".as_bytes();
+    let decomposed = "cafe\u{301}-me\u{301}lange".as_bytes();
+    assert_ne!(composed, decomposed);
+
+    let archive = seal(
+        b"payload",
+        Kind::Record,
+        &cheap_sealing(composed),
+        &mut Counter(40),
+    )
+    .unwrap();
+    assert_eq!(open(&archive, decomposed).unwrap().plaintext, b"payload");
+    assert_eq!(
+        open(&archive, "cafe-melange".as_bytes()).unwrap_err(),
+        SealError::WrongSecret
+    );
+}
+
+/// Whitespace is part of the secret: it is never trimmed.
+#[test]
+fn a_secret_keeps_its_surrounding_whitespace() {
+    let archive = seal(
+        b"payload",
+        Kind::Record,
+        &cheap_sealing(b" 1234 "),
+        &mut Counter(41),
+    )
+    .unwrap();
+    assert_eq!(open(&archive, b" 1234 ").unwrap().plaintext, b"payload");
+    assert_eq!(open(&archive, b"1234").unwrap_err(), SealError::WrongSecret);
 }

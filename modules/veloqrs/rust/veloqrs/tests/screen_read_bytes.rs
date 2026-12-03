@@ -280,6 +280,8 @@ fn performance(v: FfiSectionPerformanceData) -> Lowered {
         record_progression => |v: &FfiSectionPerformanceData| {
             v.record_progression.forward.len() + v.record_progression.reverse.len()
         },
+        forward_line,
+        reverse_line,
     )
 }
 

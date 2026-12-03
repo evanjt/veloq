@@ -63,12 +63,14 @@ pub enum Cipher {
     Aes256Gcm,
 }
 
-/// Which secret opens a wrap.
+/// Which key opens a wrap: a typed secret, the recovery key, or the 32-byte
+/// key the platform keeps for the athlete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WrapBy {
     Secret,
     Recovery,
+    Platform,
 }
 
 impl WrapBy {
@@ -78,6 +80,7 @@ impl WrapBy {
         match self {
             WrapBy::Secret => b"secret",
             WrapBy::Recovery => b"recovery",
+            WrapBy::Platform => b"platform",
         }
     }
 }

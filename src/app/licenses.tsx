@@ -347,6 +347,12 @@ const LICENSE_DATA: LicenseSection[] = [
         description: 'Clears backup keys from memory.',
       },
       {
+        name: 'unicode-normalization',
+        license: 'MIT OR Apache-2.0',
+        repository: 'https://github.com/unicode-rs/unicode-normalization',
+        description: 'Puts a typed backup secret in one Unicode form.',
+      },
+      {
         name: 'chrono',
         license: 'MIT OR Apache-2.0',
         repository: 'https://github.com/chronotope/chrono',

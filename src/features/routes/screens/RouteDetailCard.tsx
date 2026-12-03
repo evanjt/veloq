@@ -15,7 +15,7 @@ import {
 } from '../components';
 import {
   DetailCardLinks,
-  DirectionAverages,
+  DirectionLines,
   SectionContentArea,
   sectionStreamsState,
 } from '../components/section';
@@ -195,10 +195,9 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const { showExcluded, handleExcludeActivity, handleIncludeActivity, handleToggleShowExcluded } =
     useExcludedActivities(id, refreshDetail);
 
-  const { chartData, bestTimeValue, bestTimeIsRecord, firstActivityDate, lastActivityDate } =
-    useSectionChartData({
-      preComputedChart: performance?.chartData ?? null,
-    });
+  const { chartData, bestTimeValue, firstActivityDate, lastActivityDate } = useSectionChartData({
+    preComputedChart: performance?.chartData ?? null,
+  });
   const excludedPoints = performance?.excludedPoints ?? EMPTY_EXCLUDED_POINTS;
   const { combinedChartData } = useSectionChartDataEnriched({
     chartData,
@@ -264,8 +263,6 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
       sportsOffered: sportCounts.length,
       range: routeTimeRange,
     },
-    bestTimeSecs: bestTimeValue,
-    bestTimeIsRecord,
     firstDate: firstActivityDate,
     lastDate: lastActivityDate,
   };
@@ -310,9 +307,9 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             testID="route-detail-stats"
             stats={detailPeekStats(peekInput, t, isMetric)}
           />
-          <DirectionAverages
-            forwardStats={forwardStats}
-            reverseStats={reverseStats}
+          <DirectionLines
+            forwardLine={performance?.forwardLine}
+            reverseLine={performance?.reverseLine}
             basis={attemptBasis(effectiveSportType, true)}
           />
         </View>

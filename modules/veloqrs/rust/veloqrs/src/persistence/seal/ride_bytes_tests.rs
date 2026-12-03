@@ -19,12 +19,16 @@ use rusqlite::params;
 
 const ATHLETE: &str = "i-athlete";
 
-fn engine() -> PersistentEngine {
+pub(in crate::persistence::seal) fn engine() -> PersistentEngine {
     PersistentEngine::in_memory().expect("in-memory engine")
 }
 
 /// An intervals.icu ride holding every kind of row a ride can have.
-fn seed_synced_ride(engine: &PersistentEngine, key: &str, sync_date: &str) {
+pub(in crate::persistence::seal) fn seed_synced_ride(
+    engine: &PersistentEngine,
+    key: &str,
+    sync_date: &str,
+) {
     let db = &engine.db;
     db.execute(
         "INSERT INTO activities
@@ -87,7 +91,10 @@ fn seed_synced_ride(engine: &PersistentEngine, key: &str, sync_date: &str) {
 }
 
 /// An imported ride: no connector id, no census row, a kept original.
-fn seed_imported_ride(engine: &PersistentEngine, key: &str) -> Vec<u8> {
+pub(in crate::persistence::seal) fn seed_imported_ride(
+    engine: &PersistentEngine,
+    key: &str,
+) -> Vec<u8> {
     let db = &engine.db;
     db.execute(
         "INSERT INTO activities
@@ -125,11 +132,15 @@ fn rows_entry(entries: &[(EntryKind, Vec<u8>)]) -> &[u8] {
         .1
 }
 
-fn census_owed(engine: &PersistentEngine) -> u32 {
+pub(in crate::persistence::seal) fn census_owed(engine: &PersistentEngine) -> u32 {
     census_owed_count(&engine.db, ATHLETE, "2000-01-01", "2100-01-01").unwrap()
 }
 
-fn census_pull(engine: &mut PersistentEngine, key: &str, sync_date: &str) {
+pub(in crate::persistence::seal) fn census_pull(
+    engine: &mut PersistentEngine,
+    key: &str,
+    sync_date: &str,
+) {
     engine
         .record_activity_census(
             ATHLETE,

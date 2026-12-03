@@ -1,7 +1,7 @@
 export { SectionHeader, sectionHeroName } from './SectionHeader';
 export { sectionStreamsState } from './SectionPerformanceSection';
 export { PerformanceChartPanel } from './PerformanceChartPanel';
-export { DirectionAverages } from './DirectionAverages';
+export { DirectionLines } from './DirectionLines';
 export { SectionOverflowMenu } from './SectionOverflowMenu';
 export { SectionContentArea } from './SectionContentArea';
 export { SectionDebugPanel } from './SectionDebugPanel';

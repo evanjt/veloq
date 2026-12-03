@@ -20,25 +20,20 @@ const loaded: DetailPeekInput = {
   kind: 'route',
   distanceMeters: 12_400,
   scope: { count: 9, sport: 'Ride', sportsOffered: 1, range: 'all' },
-  bestTimeSecs: 1_845,
-  bestTimeIsRecord: true,
   firstDate: new Date(2024, 2, 3),
   lastDate: new Date(2026, 9, 2),
 };
 
 describe('a route card at Peek', () => {
-  vaultIt('shows the distance, the visits and the best time, in that order', () => {
+  vaultIt('shows the distance and the visits, in that order', () => {
     const stats = detailPeekStats(loaded, t);
 
-    expect(stats.map((stat) => stat.text)).toEqual(['12.4 km', '9 activities', 'PR 30:45']);
+    expect(stats.map((stat) => stat.text)).toEqual(['12.4 km', '9 activities']);
     expect(stats[0]?.label).toBe('Distance: 12.4 km');
   });
 
   vaultIt('shows only the distance until the attempts are read', () => {
-    const stats = detailPeekStats(
-      { ...loaded, scope: { ...loaded.scope, count: undefined }, bestTimeSecs: undefined },
-      t
-    );
+    const stats = detailPeekStats({ ...loaded, scope: { ...loaded.scope, count: undefined } }, t);
 
     expect(stats.map((stat) => stat.text)).toEqual(['12.4 km']);
   });
@@ -47,8 +42,8 @@ describe('a route card at Peek', () => {
     expect(detailDateLine(loaded, t)).toBe('3 Mar 2024 – 2 Oct 2026');
   });
 
-  vaultIt('keeps three figures with no elevation', () => {
-    expect(detailPeekStats(loaded, t)).toHaveLength(3);
+  vaultIt('keeps two figures with no elevation', () => {
+    expect(detailPeekStats(loaded, t)).toHaveLength(2);
   });
 
   vaultIt(
@@ -73,39 +68,31 @@ describe('a route card at Peek', () => {
 });
 
 describe('a section card at Peek', () => {
-  vaultIt('counts traversals in its own word between the distance and the best time', () => {
+  vaultIt('counts traversals in its own word after the distance', () => {
     const stats = detailPeekStats({ ...loaded, kind: 'section', distanceMeters: 1_200 }, t);
 
-    expect(stats.map((stat) => stat.text)).toEqual(['1.2 km', '9 traversals', 'PR 30:45']);
+    expect(stats.map((stat) => stat.text)).toEqual(['1.2 km', '9 traversals']);
   });
 
   const section: DetailPeekInput = {
     kind: 'section',
     distanceMeters: 1_400,
     scope: { count: 26, sport: 'Run', sportsOffered: 2, range: '6m' },
-    bestTimeSecs: 409,
-    bestTimeIsRecord: true,
     firstDate: new Date(2026, 6, 22),
     lastDate: new Date(2026, 9, 3),
   };
 
-  it("calls a range's best 'best' unless it is the record", () => {
-    const stats = detailPeekStats({ ...section, bestTimeIsRecord: false }, t);
-
-    expect(stats.map((stat) => stat.text)).toEqual(['1.4 km', '26 traversals', '6:49 best']);
-  });
-
   it("puts a descent's loss second, signed, on the one stats line", () => {
     const stats = detailPeekStats({ ...section, elevation: { metres: 37, direction: 'loss' } }, t);
 
-    expect(stats.map((stat) => stat.text)).toEqual(['1.4 km', '-37 m', '26 traversals', 'PR 6:49']);
+    expect(stats.map((stat) => stat.text)).toEqual(['1.4 km', '-37 m', '26 traversals']);
     expect(stats[1]?.label).toBe('Elevation: -37 m');
   });
 
   it("puts a climb's gain second, unsigned", () => {
     const stats = detailPeekStats({ ...section, elevation: { metres: 37, direction: 'gain' } }, t);
 
-    expect(stats.map((stat) => stat.text)).toEqual(['1.4 km', '37 m', '26 traversals', 'PR 6:49']);
+    expect(stats.map((stat) => stat.text)).toEqual(['1.4 km', '37 m', '26 traversals']);
   });
 
   vaultIt('reads the sport, the range and the span on one line', () => {

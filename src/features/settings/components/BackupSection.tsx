@@ -30,7 +30,6 @@ import {
   isAutoBackupEnabled,
   setAutoBackupEnabled,
   turnOnAutoBackup,
-  getLastBackupTimestamp,
   getDestinationLastBackup,
   getUnplacedBackupRecords,
   getBackupFailures,
@@ -81,6 +80,7 @@ import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
 import { formatFullDate } from '@/shared/format/format';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { restoreDropLines, showRestoreNotice } from '@/features/settings/lib/restoreNotice';
+import { BackupStatusLine } from './BackupStatusLine';
 import { carrierName } from '@/features/settings/lib/restorePoints';
 import { router } from 'expo-router';
 
@@ -257,10 +257,6 @@ export function BackupSection() {
       ? syncStatus.stepItemsTotal
       : 0;
   const fetchDone = Math.min(syncStatus?.stepItemsDone ?? 0, fetchTotal);
-  const lastBackupTs = useMemo(
-    () => readBackupState(() => getLastBackupTimestamp()) ?? null,
-    [readBackupState]
-  );
   const destinationStamps = useMemo<Record<Exclude<BackupDestination, 'device'>, number | null>>(
     () =>
       readBackupState(() => ({
@@ -568,9 +564,10 @@ export function BackupSection() {
 
   const totalActivities = useActivityCount();
 
-  const lastBackupText = lastBackupTs
-    ? t('backup.lastBackup', { date: formatFullDate(new Date(lastBackupTs)) })
-    : t('backup.lastBackupNever');
+  const backupStatus = useMemo(
+    () => readBackupState(() => settings.getBackupScreenData()),
+    [readBackupState]
+  );
 
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
   const labelStyle = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
@@ -602,9 +599,11 @@ export function BackupSection() {
         <Row>
           <Icon name="history" size={iconSize.lg} color={iconColor} />
           <View style={styles.fill}>
-            <Text testID="backup-last-run-text" style={labelStyle}>
-              {lastBackupText}
-            </Text>
+            <BackupStatusLine
+              testID="backup-last-run-text"
+              status={backupStatus}
+              running={backingUp}
+            />
             {carrierFailures.device ? (
               <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
             ) : null}

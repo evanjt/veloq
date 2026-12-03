@@ -1004,6 +1004,20 @@ export type FfiBackgroundJobsData = {
   stagedHistory: FfiStagedHistory | null;
 };
 
+/**
+ * When one backup destination last took a backup.
+ */
+export type FfiBackupDestination = {
+  /**
+   * The destination: `device`, `webdav`, `folder`, `googleDrive` or `icloud`.
+   */
+  id: string;
+  /**
+   * Unit: epoch_millisecond.
+   */
+  lastAt: number;
+};
+
 export type FfiBackupScreenData = {
   homeLat: string | null;
   homeLng: string | null;
@@ -1027,6 +1041,35 @@ export type FfiBackupScreenData = {
    * Unit: identifier.
    */
   recordBackupRun: number | null;
+  /**
+   * When the last backup ran, in milliseconds since the epoch, or nothing
+   * before the first.
+   * Unit: epoch_millisecond.
+   */
+  lastBackupAt: number | null;
+  /**
+   * Each destination that has taken a backup, by id, in id order.
+   */
+  destinations: FfiBackupDestination[];
+  /**
+   * Whether the library has been sealed under a backup key.
+   */
+  sealed: boolean;
+  /**
+   * Rides the library holds a body for.
+   * Unit: count.
+   */
+  ridesTotal: number;
+  /**
+   * Rides in the months the destination holds sealed.
+   * Unit: count.
+   */
+  ridesBackedUp: number;
+  /**
+   * Months with a ride that the destination does not hold sealed.
+   * Unit: count.
+   */
+  monthsPending: number;
 };
 
 export type FfiBestEffort = {
@@ -1628,6 +1671,43 @@ export type FfiDirectionDeltas = {
    * the highlighted attempt is the record and so level with itself.
    */
   defaultReference: FfiReferenceSource;
+};
+
+/**
+ * One direction's line under a section or route card's stats: its quickest
+ * counted attempt and its average over the range, so each direction states
+ * its own best beside its own average.
+ */
+export type FfiDirectionLine = {
+  /**
+   * The quickest counted attempt in this direction over the range. An
+   * estimated lap is the best only when no lap timed on the ground stands.
+   * Unit: second.
+   */
+  bestTimeSecs: number;
+  /**
+   * `best_time_secs` was projected to a gate rather than timed on the ground.
+   */
+  bestEstimated: boolean;
+  /**
+   * The best is the lap this direction's record stands on, judged over
+   * every included traversal. A range's best that is not is only the best
+   * of the range.
+   */
+  bestIsRecord: boolean;
+  /**
+   * The best as pace text, for a sport read as a pace.
+   */
+  bestPaceText: FfiPaceText | null;
+  /**
+   * The average over the counted attempts in this direction.
+   * Unit: second.
+   */
+  avgTimeSecs: number | null;
+  /**
+   * The average as pace text, for a sport read as a pace.
+   */
+  avgPaceText: FfiPaceText | null;
 };
 
 /**
@@ -8406,6 +8486,15 @@ export type FfiSectionPerformanceData = {
    * carries the level in from before it.
    */
   recordProgression: FfiRecordProgressions;
+  /**
+   * The forward line under the card's stats, `None` with no counted
+   * forward attempt in the range.
+   */
+  forwardLine: FfiDirectionLine | null;
+  /**
+   * The same for the reverse direction.
+   */
+  reverseLine: FfiDirectionLine | null;
 };
 
 /**

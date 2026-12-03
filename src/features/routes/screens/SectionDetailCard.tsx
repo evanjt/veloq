@@ -240,10 +240,9 @@ function SectionDetailCardContent({
     [performance]
   );
 
-  const { chartData, bestTimeValue, bestTimeIsRecord, firstActivityDate, lastActivityDate } =
-    useSectionChartData({
-      preComputedChart: performance?.chartData ?? null,
-    });
+  const { chartData, firstActivityDate, lastActivityDate } = useSectionChartData({
+    preComputedChart: performance?.chartData ?? null,
+  });
 
   const excludedPoints = performance?.excludedPoints ?? EMPTY_EXCLUDED_POINTS;
   const { combinedChartData } = useSectionChartDataEnriched({
@@ -399,12 +398,10 @@ function SectionDetailCardContent({
           scopeSport={effectiveSportType}
           sportsOffered={sportCounts.length}
           scopeRange={sectionTimeRange}
-          bestTimeSecs={bestTimeValue}
-          bestTimeIsRecord={bestTimeIsRecord}
           firstDate={firstActivityDate}
           lastDate={lastActivityDate}
-          forwardStats={forwardStats}
-          reverseStats={reverseStats}
+          forwardLine={performance?.forwardLine}
+          reverseLine={performance?.reverseLine}
           basis={attemptBasis(effectiveSportType, false)}
           chips={chips}
           partlyExcluded={partlyExcluded}

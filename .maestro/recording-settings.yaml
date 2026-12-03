@@ -81,9 +81,12 @@ onFlowComplete:
 - tapOn:
     id: "settings-auto-pause"
 
-# Verify threshold controls are visible (cycling threshold row)
-- assertVisible:
-    id: "settings-threshold-cycling"
+# The thresholds sit under the auto-pause switch on the hub, below the fold on
+# a phone, so the stepper is scrolled into view before its button is tapped.
+- scrollUntilVisible:
+    element:
+      id: "settings-threshold-cycling-plus"
+    direction: DOWN
 
 # Tap threshold plus button to increase cycling threshold
 - tapOn:
@@ -91,7 +94,12 @@ onFlowComplete:
 
 - takeScreenshot: "screenshots/recording-settings-threshold-adjusted"
 
-# The data fields page is still its own screen, opened from the hub.
+# The data fields page is still its own screen, opened from the foot of the hub.
+- scrollUntilVisible:
+    element:
+      id: "settings-data-fields-link"
+    direction: DOWN
+
 - tapOn:
     id: "settings-data-fields-link"
 

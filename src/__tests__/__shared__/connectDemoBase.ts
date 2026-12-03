@@ -1152,6 +1152,12 @@ export function baseResults() {
       notRestored: 0,
       namesNotRestored: 0,
       recordBackupRun: null,
+      lastBackupAt: null,
+      destinations: [],
+      sealed: false,
+      ridesTotal: 0,
+      ridesBackedUp: 0,
+      monthsPending: 0,
     },
     'status.backgroundJobs': {
       runs: [],

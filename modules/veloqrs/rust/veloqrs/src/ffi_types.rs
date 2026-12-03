@@ -1402,6 +1402,33 @@ pub struct FfiBackupScreenData {
     /// Read from the job, not the database: a backup is single-flight.
     /// Unit: identifier.
     pub record_backup_run: Option<f64>,
+    /// When the last backup ran, in milliseconds since the epoch, or nothing
+    /// before the first.
+    /// Unit: epoch_millisecond.
+    pub last_backup_at: Option<f64>,
+    /// Each destination that has taken a backup, by id, in id order.
+    pub destinations: Vec<FfiBackupDestination>,
+    /// Whether the library has been sealed under a backup key.
+    pub sealed: bool,
+    /// Rides the library holds a body for.
+    /// Unit: count.
+    pub rides_total: u32,
+    /// Rides in the months the destination holds sealed.
+    /// Unit: count.
+    pub rides_backed_up: u32,
+    /// Months with a ride that the destination does not hold sealed.
+    /// Unit: count.
+    pub months_pending: u32,
+}
+
+/// When one backup destination last took a backup.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiBackupDestination {
+    /// The destination: `device`, `webdav`, `folder`, `googleDrive` or `icloud`.
+    pub id: String,
+    /// Unit: epoch_millisecond.
+    pub last_at: f64,
 }
 
 /// What the record screen offers before a recording starts.
@@ -2726,6 +2753,31 @@ pub struct FfiSectionChartData {
     pub last_activity_date: Option<f64>,
     /// Unit: count.
     pub total_activities: u32,
+}
+
+/// One direction's line under a section or route card's stats: its quickest
+/// counted attempt and its average over the range, so each direction states
+/// its own best beside its own average.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiDirectionLine {
+    /// The quickest counted attempt in this direction over the range. An
+    /// estimated lap is the best only when no lap timed on the ground stands.
+    /// Unit: second.
+    pub best_time_secs: f64,
+    /// `best_time_secs` was projected to a gate rather than timed on the ground.
+    pub best_estimated: bool,
+    /// The best is the lap this direction's record stands on, judged over
+    /// every included traversal. A range's best that is not is only the best
+    /// of the range.
+    pub best_is_record: bool,
+    /// The best as pace text, for a sport read as a pace.
+    pub best_pace_text: Option<FfiPaceText>,
+    /// The average over the counted attempts in this direction.
+    /// Unit: second.
+    pub avg_time_secs: Option<f64>,
+    /// The average as pace text, for a sport read as a pace.
+    pub avg_pace_text: Option<FfiPaceText>,
 }
 
 /// Enriched workout section for the home-screen "Sections for you" list.
@@ -4203,6 +4255,11 @@ pub struct FfiSectionPerformanceData {
     /// whatever the range: the screen draws the steps inside the range and
     /// carries the level in from before it.
     pub record_progression: FfiRecordProgressions,
+    /// The forward line under the card's stats, `None` with no counted
+    /// forward attempt in the range.
+    pub forward_line: Option<FfiDirectionLine>,
+    /// The same for the reverse direction.
+    pub reverse_line: Option<FfiDirectionLine>,
 }
 
 /// Whose attempts a performance read answers: a section's laps, or a route's

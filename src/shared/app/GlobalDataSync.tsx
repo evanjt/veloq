@@ -17,6 +17,7 @@ import {
 } from '@/features/activity/hooks/useMapPreviewCoordinates';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { onBackupReconnect, onSyncComplete } from '@/features/settings/lib/autobackup';
+import { installBackupKey } from '@/features/settings/lib/backupKey';
 
 import { SyncState } from 'veloqrs';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -69,6 +70,10 @@ export function GlobalDataSync() {
   // what the flag follows. It used to follow `isFetching` above, which is a
   // SQLite read settling in milliseconds against a download taking seconds.
   const isEngineSyncing = useSyncState() === SyncState.Syncing;
+  // Every record run seals under the held backup key, made on the first run.
+  useEffect(() => {
+    installBackupKey();
+  }, []);
   useEffect(() => {
     syncStateChanged(isEngineSyncing);
   }, [isEngineSyncing, syncStateChanged]);

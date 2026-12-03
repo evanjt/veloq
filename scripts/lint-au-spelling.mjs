@@ -61,6 +61,10 @@ const EXEMPT = [
   'is_initialized',
   // android_logger's own error variant, quoted in a comment.
   'alreadyinitialized',
+  // The unicode-normalization crate's name and its trait.
+  'unicode-normalization',
+  'unicode_normalization',
+  'unicodenormalization',
   // The tracematch submodule's own module path.
   'sections::optimized',
   // A phase token that crosses the FFI as data and is keyed on in

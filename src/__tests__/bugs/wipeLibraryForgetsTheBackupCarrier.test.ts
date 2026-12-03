@@ -247,6 +247,7 @@ const mockEngine = {
     mockFiles.set(`file://${path}`, 'zip');
   }),
   getActivityCount: () => 0,
+  sealedKeyId: jest.fn(async () => undefined),
   restoreRecordZip: jest.fn(async () => ({ unplaced: 0, missingActivityIds: [] as string[] })),
   checkRecordZip: jest.fn(async () => ({
     namesAccount: true,
@@ -983,6 +984,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/settings/lib/shareFile.ts',
       'src/features/settings/lib/bulkExport.ts',
       `${RUST}/persistence/library_export.rs`,
+      `${RUST}/persistence/seal/pack_run.rs`,
       'src/features/settings/lib/autobackup/autoBackup.ts',
     ],
     holds:
@@ -1378,6 +1380,13 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: ['backupSetup'],
+    where: 'the backup key entry in SecureStore: data key, wraps and recovery key',
+    writers: ['src/features/settings/lib/backupKey.ts'],
+    holds: "the key every backup of the athlete's library is sealed under",
+    wiped: { keychain: ['backup_key'] },
+  },
+  {
+    confirm: ['backupSetup'],
     where: 'the Google account the Drive carrier writes to, in SecureStore',
     writers: ['src/features/settings/lib/autobackup/googleDriveAccount.ts'],
     holds: "the address of the athlete's Google account",
@@ -1408,6 +1417,23 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: ['src/shared/native/backupFolder.ts'],
     holds: "where on the athlete's own storage their records are copied",
     wiped: { engineSettings: ['__backup_folder', '__backup_folder_name', '__backup_folder_off'] },
+  },
+  {
+    confirm: ['backupSetup'],
+    where:
+      'Documents/veloq-ride-packs/, the sealed month packs and manifest staged for the carriers, and the objects each carrier is still owed',
+    writers: [
+      'src/features/settings/lib/autobackup/ridePacks.ts',
+      `${RUST}/persistence/seal/pack_run.rs`,
+    ],
+    holds: "every ride of the athlete's, sealed, until each carrier has taken it",
+    wiped: {
+      files: [
+        'file:///docs/veloq-ride-packs/2026-03.pack',
+        'file:///docs/veloq-ride-packs/manifest.bin',
+      ],
+      engineSettings: ['__backup_owed_objects'],
+    },
   },
   {
     confirm: [],
@@ -1553,6 +1579,13 @@ const DEVICE_WRITES: DeviceWrite[] = [
     ],
     holds: 'a file attribute',
     kept: 'no data',
+  },
+  {
+    confirm: [],
+    where: 'the platform key for a sealed backup, in the synced keychain',
+    writers: ['modules/veloq-backup-exclusion/ios/PlatformKeychain.swift'],
+    holds: 'a random 32-byte key and no athlete data, which opens a sealed backup',
+    kept: 'the wipe leaves the sealed backups it opens in place, and a restore after a wipe opens them without a typed secret',
   },
   {
     confirm: [],

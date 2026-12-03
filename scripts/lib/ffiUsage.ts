@@ -445,9 +445,19 @@ export const CLIENT_UNREACHED_ALLOWED: Record<string, string> = {
   notify: 'a DelegateHost member, called by the write delegates to announce a change',
   notifyAll: 'a DelegateHost member, called by the write delegates to announce several changes',
 
+  // The restore screen reads the key out of the restored record to open the packs beside it.
+  readRecordSeal: 'called by the restore screen once it offers the rides held in packs',
+
   // Read by tests, which are not callers, and by nothing in the app.
   isInitialized: 'no production caller; the engine tests read it to see that an open landed',
   getBackupMetadata: 'no production caller; the backup tests read it',
+
+  // The backup key lifecycle makes and wraps the platform key when it seals; the
+  // restore path reads the key only.
+  makePlatformKey:
+    'no production caller until the backup key lifecycle makes the key it seals under',
+  wrapPlatformKey:
+    'no production caller until the backup key lifecycle adds the platform wrap to its seal',
 };
 
 /**

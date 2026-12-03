@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 
-import { formatDateSpan, formatDistance, formatDuration } from '@/shared/format/format';
+import { formatDateSpan, formatDistance } from '@/shared/format/format';
 import type { HeroStat } from '@/shared/ui/DetailHero';
 import { elevationStat, scopeLabels, type HeroScope } from './heroStats';
 import type { SectionElevation } from './sectionElevation';
@@ -16,10 +16,6 @@ export interface DetailPeekInput {
   elevation?: SectionElevation | undefined;
   /** What the attempts are narrowed to, with their count, absent until they are read. */
   scope: HeroScope;
-  /** The fastest attempt's time, in seconds, absent until the attempts are read. */
-  bestTimeSecs: number | undefined;
-  /** The fastest attempt is the record over the whole history; a range's own best is not. */
-  bestTimeIsRecord?: boolean | undefined;
   /** The oldest and newest attempt in the range. */
   firstDate: Date | null;
   lastDate: Date | null;
@@ -40,8 +36,9 @@ export function detailDateLine(input: DetailPeekInput, t: TFunction): string {
 
 /**
  * The numbers a card's Peek row shows on one line: the distance, the vertical when the input
- * carries one, the attempts the chart plots and the fastest of them. The two read with the
- * attempts are left out until they are read. Each carries the words a screen reader says for it.
+ * carries one and the attempts the chart plots, left out until they are read. Each direction's
+ * best sits on its own line beside its average, never here. Each carries the words a screen
+ * reader says for it.
  */
 export function detailPeekStats(input: DetailPeekInput, t: TFunction, isMetric = true): HeroStat[] {
   const distance = formatDistance(input.distanceMeters, isMetric);
@@ -51,13 +48,6 @@ export function detailPeekStats(input: DetailPeekInput, t: TFunction, isMetric =
     const countKey = input.kind === 'section' ? 'sections.traversalsCount' : 'maps.activitiesCount';
     const visits = t(countKey, { count: input.scope.count });
     stats.push({ text: visits, label: visits });
-  }
-  if (input.bestTimeSecs != null) {
-    const time = formatDuration(input.bestTimeSecs);
-    const best = input.bestTimeIsRecord
-      ? t('routes.prTime', { time })
-      : t('sections.bestValue', { value: time });
-    stats.push({ text: best, label: best });
   }
   return stats;
 }

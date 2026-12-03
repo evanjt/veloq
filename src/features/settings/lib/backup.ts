@@ -11,6 +11,7 @@ import { inBackupSlot } from '@/features/settings/lib/backupSlot';
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { sweepBackupFiles } from './backupCache';
 import { readBackupSeal } from '@/features/settings/lib/backupSeal';
+import { platformKey } from '@/features/settings/lib/platformKey';
 import { backupFileName } from '@/features/settings/lib/autobackup/backends/backupName';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../stores/summaryCardPreferences';
@@ -265,14 +266,41 @@ function restoreCheck(check: Awaited<ReturnType<RecordEngine['checkRecordZip']>>
 
 type RecordEngine = ReturnType<typeof openEngineForImport>;
 
+function hexOf(bytes: ArrayBuffer): string {
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Open a record file. A sealed one is tried with the platform key held for its
+ * key id before anything asks for a typed secret, and `withoutKey` runs for a
+ * plain zip, for a sealed file with no key held, and when the held key opens
+ * nothing, where the engine's own refusal says the secret is needed.
+ */
+async function openRecordFile<T>(
+  engine: RecordEngine,
+  path: string,
+  openers: { withPlatformKey: (key: ArrayBuffer) => Promise<T>; withoutKey: () => Promise<T> }
+): Promise<T> {
+  const keyId = await engine.sealedKeyId(path);
+  if (!keyId) return openers.withoutKey();
+  return platformKey.openSealedBackup(hexOf(keyId), {
+    withPlatformKey: (key) => openers.withPlatformKey(Uint8Array.from(key).buffer),
+    withRecoveryKey: openers.withoutKey,
+  });
+}
+
 /**
  * Run the checks `restoreRecordBackup` would run on a record zip, and restore
  * nothing. Rejects with the restore's own refusal.
  */
 export async function checkRecordBackup(fileUri: string): Promise<RestoreCheck> {
   const engine = openEngineForImport();
+  const path = fileUri.startsWith('file://') ? fileUri.slice(7) : fileUri;
   return restoreCheck(
-    await engine.checkRecordZip(fileUri.startsWith('file://') ? fileUri.slice(7) : fileUri)
+    await openRecordFile(engine, path, {
+      withPlatformKey: (key) => engine.checkRecordZipWithPlatformKey(path, key),
+      withoutKey: () => engine.checkRecordZip(path),
+    })
   );
 }
 
@@ -297,7 +325,10 @@ export async function restoreRecordBackup(fileUri: string): Promise<RecordRestor
   try {
     await FileSystem.copyAsync({ from: fileUri, to: copyUri });
     const path = copyUri.startsWith('file://') ? copyUri.slice(7) : copyUri;
-    const result = await engine.restoreRecordZip(path);
+    const result = await openRecordFile(engine, path, {
+      withPlatformKey: (key) => engine.restoreRecordZipWithPlatformKey(path, key),
+      withoutKey: () => engine.restoreRecordZip(path),
+    });
     requestRecordActivities(result);
     await mirrorRestoredPreferences();
     await reinitialiseAllStores();

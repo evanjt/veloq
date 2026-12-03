@@ -66,25 +66,48 @@ struct TraversalRow {
 /// its direction. The third value is whether that lap is the one the section's
 /// record stands on, as `stamp_records` rang it over every included traversal.
 fn best_time_secs(points: &[crate::FfiSectionChartPoint]) -> (Option<f64>, bool, bool) {
-    let quickest = |forward_only: bool| {
-        let counted: Vec<_> = points
-            .iter()
-            .filter(|p| {
-                p.section_time > 0
-                    && !p.outside_distance_band
-                    && (!forward_only || p.direction != "reverse")
-            })
-            .collect();
-        crate::persistence::records::standing_tier(counted, |p| p.estimated)
-            .into_iter()
-            .min_by_key(|p| p.section_time)
-            .map(|p| (f64::from(p.section_time), p.estimated, p.is_best))
-    };
-    quickest(true)
-        .or_else(|| quickest(false))
-        .map_or((None, false, false), |(time, estimated, is_record)| {
-            (Some(time), estimated, is_record)
+    quickest_of(points, |p| p.direction != "reverse")
+        .or_else(|| quickest_of(points, |_| true))
+        .map_or((None, false, false), |p| {
+            (Some(f64::from(p.section_time)), p.estimated, p.is_best)
         })
+}
+
+/// The quickest counted attempt among the points `keep` admits. An attempt
+/// outside a route's distance band is never counted, and an estimated lap
+/// stands only when no lap timed on the ground does.
+fn quickest_of(
+    points: &[crate::FfiSectionChartPoint],
+    keep: impl Fn(&crate::FfiSectionChartPoint) -> bool,
+) -> Option<&crate::FfiSectionChartPoint> {
+    let counted: Vec<_> = points
+        .iter()
+        .filter(|p| p.section_time > 0 && !p.outside_distance_band && keep(p))
+        .collect();
+    crate::persistence::records::standing_tier(counted, |p| p.estimated)
+        .into_iter()
+        .min_by_key(|p| p.section_time)
+}
+
+/// One direction's line under a card's stats: the quickest counted attempt
+/// in that direction among the range's chart points, by the headline best's
+/// rule, beside that direction's average. `None` when the direction has no
+/// counted attempt. Read after the pace text is stamped, so both figures
+/// carry it.
+pub(crate) fn direction_line(
+    points: &[crate::FfiSectionChartPoint],
+    stats: Option<&crate::DirectionStats>,
+    reverse: bool,
+) -> Option<crate::FfiDirectionLine> {
+    let best = quickest_of(points, |p| (p.direction == "reverse") == reverse)?;
+    Some(crate::FfiDirectionLine {
+        best_time_secs: f64::from(best.section_time),
+        best_estimated: best.estimated,
+        best_is_record: best.is_best,
+        best_pace_text: best.speed_pace.clone(),
+        avg_time_secs: stats.and_then(|s| s.avg_time),
+        avg_pace_text: stats.and_then(|s| s.avg_pace_text.clone()),
+    })
 }
 
 /// Rings the lap holding the section's record in each direction, judged on

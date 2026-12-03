@@ -54,9 +54,13 @@ fn an_upgrade_owes_rows_with_time_above_the_athletes_last_power_zone() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("routes.db");
-    let scripts = PersistentEngine::migration_scripts().len() as u32;
+    let overflow = include_str!("../src/migrations/m20261120_143732_power_zone_overflow.sql");
+    let before_overflow = PersistentEngine::migration_scripts()
+        .iter()
+        .position(|script| *script == overflow)
+        .expect("the migration is listed") as u32;
     {
-        let conn = seed_at_version(&path, scripts - 1);
+        let conn = seed_at_version(&path, before_overflow);
         let settings = r#"[
             {"types":["Ride"],"power_zones":[55,75,90,105,120,999]},
             {"types":["VirtualRide"],"power_zones":[55,75,90,105,120,150,999]},

@@ -19,11 +19,26 @@
 //!
 //! A random data key (DEK) seals the payload. Each wrap holds the DEK under a
 //! key derived from one secret, so changing the secret rewraps the DEK and
-//! re-encrypts nothing. A wrap is bound to the key id and its role as
+//! re-encrypts nothing. The `platform` wrap is the exception: its key is the
+//! 32-byte key the platform keeps, put through HKDF-SHA256 (`platform`), with no
+//! Argon2id. A role is wrapped at most once. A wrap is bound to the key id and its role as
 //! associated data, and the whole header is the payload's associated data, so
 //! an edit to any field fails authentication before a byte of payload is read.
 //! A pack and a manifest are sealed under the DEK alone and carry no wrap: the
-//! wraps live in the key file.
+//! wraps live in the key file, and a record of the same key id holds them too.
+//!
+//! A typed secret, a PIN or a recovery key, is hashed as its UTF-8 bytes in
+//! Unicode normal form C with nothing trimmed (`secret_bytes`), so a composed
+//! and a decomposed spelling derive the same key. The Argon2id parameters are
+//! the header's `m_kib`, `t` and `p`, version 0x13, a 32-byte output, no secret
+//! key and no associated data. The `platform` wrap derives its key with HKDF
+//! instead (`platform`).
+//!
+//! The container, every header field, the three wrap roles, the pack zip with
+//! its entry kinds and the manifest are specified in the header of
+//! `scripts/unseal-reference.py`, which opens the golden vectors from that text
+//! alone; `src/__tests__/scripts/unsealReference.test.ts` runs it. A change to
+//! the format changes that header in the same commit.
 //!
 //! Rules that hold for every later release: a reader dispatches on the version
 //! and on every header field and never on a default; the version 1 reader stays
@@ -33,17 +48,28 @@
 //! `sealed_vectors_from_every_version_open` fails when one stops opening.
 
 mod aead;
+mod backup_key;
 mod layout;
 pub mod pack;
+pub mod pack_restore;
+pub mod pack_run;
+mod platform;
 pub mod ride_bytes;
 pub mod ride_fit;
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use zeroize::Zeroizing;
 
+pub use backup_key::{
+    make_backup_key_with, make_recovery_key, normalise_recovery_key, open_with_recovery_key,
+    rewrap_recovery_key,
+};
 pub use layout::ARGON2_VERSION;
 pub use layout::{Cipher, Encoding, Header, KdfAlg, KdfParams, Kind, PayloadParams, Wrap, WrapBy};
 use layout::{KEY_ID_LEN, KEY_LEN, NONCE_LEN, SALT_LEN, TAG_LEN, WRAPPED_LEN};
+pub use platform::{
+    PlatformKey, make_platform_key, open_with_platform_key, rewrap_platform, wrap_platform,
+};
 
 pub const MAGIC: &[u8; 8] = b"VQSEALED";
 pub const FORMAT_VERSION: u16 = 1;
@@ -81,6 +107,8 @@ pub enum SealError {
     Damaged,
     #[error("A secret is required")]
     EmptySecret,
+    #[error("The platform key is not {KEY_LEN} bytes")]
+    BadPlatformKey,
     #[error("The key derivation failed: {0}")]
     Derivation(String),
     #[error("No random bytes were available: {0}")]
@@ -198,11 +226,23 @@ impl Sealing {
     }
 }
 
+/// The bytes a secret is hashed as: UTF-8, in Unicode normal form C, with
+/// nothing trimmed. Text that is not valid UTF-8 has no normal form and is
+/// used as given.
+fn secret_bytes(secret: &[u8]) -> Zeroizing<Vec<u8>> {
+    use unicode_normalization::UnicodeNormalization;
+    match std::str::from_utf8(secret) {
+        Ok(text) => Zeroizing::new(text.nfc().collect::<String>().into_bytes()),
+        Err(_) => Zeroizing::new(secret.to_vec()),
+    }
+}
+
 /// The 32-byte key an Argon2id derivation gives for a secret.
 fn derive_kek(secret: &[u8], kdf: &KdfParams) -> Result<Zeroizing<[u8; KEY_LEN]>, SealError> {
     if secret.is_empty() {
         return Err(SealError::EmptySecret);
     }
+    let secret = secret_bytes(secret);
     let params = Params::new(kdf.m_kib, kdf.t, kdf.p, Some(KEY_LEN))
         .map_err(|e| SealError::Derivation(e.to_string()))?;
     // Lanes are computed one after another, so a phone with one free core
@@ -210,7 +250,7 @@ fn derive_kek(secret: &[u8], kdf: &KdfParams) -> Result<Zeroizing<[u8; KEY_LEN]>
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut kek = Zeroizing::new([0u8; KEY_LEN]);
     argon
-        .hash_password_into(secret, &kdf.salt, kek.as_mut())
+        .hash_password_into(&secret, &kdf.salt, kek.as_mut())
         .map_err(|e| SealError::Derivation(e.to_string()))?;
     Ok(kek)
 }
@@ -382,9 +422,18 @@ pub struct Opened {
 
 fn unwrap_dek(header: &Header, secret: &[u8]) -> Result<Dek, SealError> {
     let kek = derive_kek(secret, &header.kdf)?;
-    for wrap in &header.wraps {
+    open_wrap(header, &kek, |by| by != WrapBy::Platform)
+}
+
+/// The data key from the first wrap of an accepted role that `kek` opens.
+fn open_wrap(
+    header: &Header,
+    kek: &[u8; KEY_LEN],
+    accepts: impl Fn(WrapBy) -> bool,
+) -> Result<Dek, SealError> {
+    for wrap in header.wraps.iter().filter(|wrap| accepts(wrap.by)) {
         let opened = aead::decrypt(
-            &kek,
+            kek,
             &wrap.nonce,
             &wrap_aad(header.key_id, wrap.by),
             &wrap.wrapped,

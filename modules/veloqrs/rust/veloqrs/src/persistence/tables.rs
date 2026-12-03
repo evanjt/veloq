@@ -381,6 +381,11 @@ static TABLES: &[Table] = &[
         "the record count of an imported file of a synced ride against the server's, which says whether the file's track stands in for the download; rebuilt when the file is read again",
     ),
     t(
+        "pack_state",
+        Derived,
+        "what the last ride pack run sealed for each month, the digest of its bytes and the rides it listed; a month with no row is sealed again",
+    ),
+    t(
         "remote_spent",
         Device,
         "the pairing secrets this phone has spent, each until its invitation \

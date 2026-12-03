@@ -952,6 +952,26 @@ const CONTRACTS: Contract[] = [
     },
     b: { file: 'src/shared/native/googleDrive.ts', has: `'${code}'` },
   })),
+  ...['platformKeyAvailable', 'readPlatformKey', 'writePlatformKey', 'deletePlatformKey'].flatMap(
+    (name) => [
+      {
+        agree: `the Android backup module defines ${name}, which the platform key bridge calls`,
+        a: {
+          file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+          has: `AsyncFunction("${name}")`,
+        },
+        b: { file: 'src/shared/native/platformKey.ts', has: `mod.${name}(` },
+      },
+      {
+        agree: `the iOS backup module defines ${name}, which the platform key bridge calls`,
+        a: {
+          file: 'modules/veloq-backup-exclusion/ios/VeloqBackupExclusionModule.swift',
+          has: `AsyncFunction("${name}")`,
+        },
+        b: { file: 'src/shared/native/platformKey.ts', has: `mod.${name}(` },
+      },
+    ]
+  ),
   {
     agree: 'the Android backup module is registered under the name the bridge asks for',
     a: {

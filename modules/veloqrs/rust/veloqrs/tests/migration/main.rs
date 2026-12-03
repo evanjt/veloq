@@ -41,6 +41,8 @@ mod migration_linked_devices;
 
 #[path = "../migration_file_track_checks.rs"]
 mod migration_file_track_checks;
+#[path = "../migration_pack_state.rs"]
+mod migration_pack_state;
 #[path = "../migration_remote_spent.rs"]
 mod migration_remote_spent;
 

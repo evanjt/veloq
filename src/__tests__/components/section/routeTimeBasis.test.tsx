@@ -13,7 +13,7 @@ import { fireEvent, render, within } from '@testing-library/react-native';
 
 import { initialiseI18n } from '@/i18n';
 import { SectionContentArea } from '@/features/routes/components/section/SectionContentArea';
-import { DirectionAverages } from '@/features/routes/components/section/DirectionAverages';
+import { DirectionLines } from '@/features/routes/components/section/DirectionLines';
 import { SelectedAttemptCard } from '@/features/routes/components/section/SelectedAttemptCard';
 import type { CalendarSummary } from '@/features/routes/components/section/SectionStatsCards';
 import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
@@ -216,26 +216,27 @@ describe('the route attempt card', () => {
   });
 });
 
-describe('the hero averages', () => {
+describe('the hero direction line', () => {
   const forward = {
-    avgTime: 1600,
-    avgSpeed: DISTANCE / 1600,
+    bestTimeSecs: 1600,
+    bestEstimated: false,
+    bestIsRecord: true,
+    bestPaceText: PACE_1600,
+    avgTimeSecs: 1600,
     avgPaceText: PACE_1600,
-    count: 3,
-    lastActivity: null,
-    outsideBandCount: 0,
   };
 
-  it('read a route in moving time and a section of the same sport in pace', async () => {
+  it('reads a route in moving time and a section of the same sport in pace', async () => {
     const route = await render(
-      <DirectionAverages forwardStats={forward} reverseStats={null} basis="time" />
+      <DirectionLines forwardLine={forward} reverseLine={null} basis="time" />
     );
-    expect(route.getByTestId('section-avg-forward')).toHaveTextContent('26:40');
+    expect(route.getByTestId('section-direction-line-forward')).toHaveTextContent(/26:40/);
+    expect(route.queryByText(/\/mi/)).toBeNull();
     await route.unmount();
 
     const section = await render(
-      <DirectionAverages forwardStats={forward} reverseStats={null} basis="pace" />
+      <DirectionLines forwardLine={forward} reverseLine={null} basis="pace" />
     );
-    expect(section.getByTestId('section-avg-forward')).toHaveTextContent('8:36 /mi');
+    expect(section.getByTestId('section-direction-line-forward')).toHaveTextContent(/8:36 \/mi/);
   });
 });

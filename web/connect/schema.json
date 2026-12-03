@@ -3364,6 +3364,25 @@
       "additionalProperties": false,
       "description": "What the background jobs have done and still owe, read once each time a job\nsettles or activities land. The running progress is not here: it moves on\nevery item and stays on the routes status poll."
     },
+    "FfiBackupDestination": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The destination: `device`, `webdav`, `folder`, `googleDrive` or `icloud`."
+        },
+        "lastAt": {
+          "type": "number",
+          "unit": "epoch_millisecond"
+        }
+      },
+      "required": [
+        "id",
+        "lastAt"
+      ],
+      "additionalProperties": false,
+      "description": "When one backup destination last took a backup."
+    },
     "FfiBackupScreenData": {
       "type": "object",
       "properties": {
@@ -3428,6 +3447,44 @@
           ],
           "description": "The running record backup's id, for `cancel_run`, or nothing running.\nRead from the job, not the database: a backup is single-flight.",
           "unit": "identifier"
+        },
+        "lastBackupAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the last backup ran, in milliseconds since the epoch, or nothing\nbefore the first.",
+          "unit": "epoch_millisecond"
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiBackupDestination"
+          },
+          "description": "Each destination that has taken a backup, by id, in id order."
+        },
+        "sealed": {
+          "type": "boolean",
+          "description": "Whether the library has been sealed under a backup key."
+        },
+        "ridesTotal": {
+          "type": "number",
+          "description": "Rides the library holds a body for.",
+          "unit": "count"
+        },
+        "ridesBackedUp": {
+          "type": "number",
+          "description": "Rides in the months the destination holds sealed.",
+          "unit": "count"
+        },
+        "monthsPending": {
+          "type": "number",
+          "description": "Months with a ride that the destination does not hold sealed.",
+          "unit": "count"
         }
       },
       "required": [
@@ -3437,7 +3494,13 @@
         "suggestion",
         "notRestored",
         "namesNotRestored",
-        "recordBackupRun"
+        "recordBackupRun",
+        "lastBackupAt",
+        "destinations",
+        "sealed",
+        "ridesTotal",
+        "ridesBackedUp",
+        "monthsPending"
       ],
       "additionalProperties": false
     },
@@ -4672,6 +4735,68 @@
       ],
       "additionalProperties": false,
       "description": "One direction's laps measured against its reference, on an axis running\nin the direction of travel."
+    },
+    "FfiDirectionLine": {
+      "type": "object",
+      "properties": {
+        "bestTimeSecs": {
+          "type": "number",
+          "description": "The quickest counted attempt in this direction over the range. An\nestimated lap is the best only when no lap timed on the ground stands.",
+          "unit": "second"
+        },
+        "bestEstimated": {
+          "type": "boolean",
+          "description": "`best_time_secs` was projected to a gate rather than timed on the ground."
+        },
+        "bestIsRecord": {
+          "type": "boolean",
+          "description": "The best is the lap this direction's record stands on, judged over\nevery included traversal. A range's best that is not is only the best\nof the range."
+        },
+        "bestPaceText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPaceText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The best as pace text, for a sport read as a pace."
+        },
+        "avgTimeSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The average over the counted attempts in this direction.",
+          "unit": "second"
+        },
+        "avgPaceText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPaceText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The average as pace text, for a sport read as a pace."
+        }
+      },
+      "required": [
+        "bestTimeSecs",
+        "bestEstimated",
+        "bestIsRecord",
+        "bestPaceText",
+        "avgTimeSecs",
+        "avgPaceText"
+      ],
+      "additionalProperties": false,
+      "description": "One direction's line under a section or route card's stats: its quickest\ncounted attempt and its average over the range, so each direction states\nits own best beside its own average."
     },
     "FfiDirectionStats": {
       "type": "object",
@@ -17440,6 +17565,28 @@
         "recordProgression": {
           "$ref": "#/$defs/FfiRecordProgressions",
           "description": "Each direction's record progression over the whole included history,\nwhatever the range: the screen draws the steps inside the range and\ncarries the level in from before it."
+        },
+        "forwardLine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiDirectionLine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The forward line under the card's stats, `None` with no counted\nforward attempt in the range."
+        },
+        "reverseLine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiDirectionLine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same for the reverse direction."
         }
       },
       "required": [
@@ -17460,7 +17607,9 @@
         "curvesPending",
         "efficiencyTrend",
         "scatterFocus",
-        "recordProgression"
+        "recordProgression",
+        "forwardLine",
+        "reverseLine"
       ],
       "additionalProperties": false,
       "description": "The section detail reads that need lap times, all for one sport and one\nrange, so no two figures on the screen disagree about which laps count."

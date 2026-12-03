@@ -3248,6 +3248,7 @@ impl PersistentEngine {
              DELETE FROM exercise_sets;
              DELETE FROM ride_originals;
              DELETE FROM file_track_checks;
+             DELETE FROM pack_state;
              DELETE FROM ride_identity;
              DELETE FROM exercise_usage;
              DELETE FROM exercise_followers;

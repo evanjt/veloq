@@ -154,6 +154,8 @@ const mockEngine = {
     correlations: [],
     correlationFloor: 0,
     curvesPending: false,
+    forwardLine: { bestTimeSecs: 600, bestEstimated: false, bestIsRecord: true, avgTimeSecs: 610 },
+    reverseLine: { bestTimeSecs: 640, bestEstimated: false, bestIsRecord: true, avgTimeSecs: 650 },
   })),
   loadRouteDetailPerformance: jest.fn(),
   excludeActivityFromRoute: jest.fn(),
@@ -174,10 +176,10 @@ function chipMark(screen: Screen): unknown {
     .backgroundColor;
 }
 
-function averagesArrowColour(screen: Screen): unknown {
-  const [arrow] = within(screen.getByTestId('section-avg-forward-cue')).UNSAFE_getAllByType(
-    MaterialCommunityIcons
-  );
+function directionLineArrowColour(screen: Screen): unknown {
+  const [arrow] = within(
+    screen.getByTestId('section-direction-line-forward-cue')
+  ).UNSAFE_getAllByType(MaterialCommunityIcons);
   return arrow.props.color;
 }
 
@@ -196,7 +198,7 @@ describe('route page forward colour', () => {
       const screen = await render(<RouteDetailScreen />);
 
       expect(chipMark(screen)).toBe(forward);
-      expect(averagesArrowColour(screen)).toBe(forward);
+      expect(directionLineArrowColour(screen)).toBe(forward);
       expect(forward).not.toBe(sportMarkColour('Ride', scheme === 'dark'));
     }
   );

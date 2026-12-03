@@ -30,7 +30,14 @@ pub fn backup_screen_data(
     let count = |key| -> Result<u32, VeloqError> {
         Ok(setting(key)?.and_then(|raw| raw.parse().ok()).unwrap_or(0))
     };
+    let status = backup_status(conn)?;
     Ok(crate::FfiBackupScreenData {
+        last_backup_at: status.last_backup_at,
+        destinations: status.destinations,
+        sealed: status.sealed,
+        rides_total: status.rides_total,
+        rides_backed_up: status.rides_backed_up,
+        months_pending: status.months_pending,
         home_lat,
         home_lng,
         radius_m,
@@ -38,6 +45,65 @@ pub fn backup_screen_data(
         not_restored: count(crate::persistence::record_restore::NOT_RESTORED_KEY)?,
         names_not_restored: count(crate::persistence::record_restore::NAMES_NOT_RESTORED_KEY)?,
         record_backup_run: crate::objects::record_backup_run().map(|run| run as f64),
+    })
+}
+
+struct BackupStatus {
+    last_backup_at: Option<f64>,
+    destinations: Vec<crate::FfiBackupDestination>,
+    sealed: bool,
+    rides_total: u32,
+    rides_backed_up: u32,
+    months_pending: u32,
+}
+
+/// The one line the backup screen shows: the stamp the last backup left, the
+/// destinations that took one, and how much of the library the destination
+/// holds sealed.
+fn backup_status(
+    conn: &rusqlite::Connection,
+) -> Result<BackupStatus, crate::objects::error::VeloqError> {
+    let database =
+        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+    let setting =
+        |key: &str| crate::persistence::settings::setting_from(conn, key).map_err(database);
+    let last_backup_at = setting("__last_auto_backup")?.and_then(|raw| raw.parse::<f64>().ok());
+    let destinations = setting("__last_backup_by_destination")?
+        .and_then(|raw| {
+            serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(&raw).ok()
+        })
+        .map(|stamps| {
+            stamps
+                .into_iter()
+                .filter_map(|(id, stamp)| {
+                    let last_at = stamp.get("at")?.as_f64()?;
+                    Some(crate::FfiBackupDestination { id, last_at })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = |sql: &str| -> Result<u32, crate::objects::error::VeloqError> {
+        conn.query_row(sql, [], |row| row.get::<_, i64>(0))
+            .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+            .map_err(database)
+    };
+    let rides_total = count("SELECT COUNT(*) FROM activity_bodies")?;
+    let sealed = count("SELECT COUNT(*) FROM pack_state")? > 0;
+    let rides_backed_up =
+        count("SELECT COALESCE(SUM(rides), 0) FROM pack_state WHERE carried = 1")?;
+    let months_pending = count(
+        "SELECT COUNT(*) FROM (
+             SELECT DISTINCT strftime('%Y-%m', date, 'unixepoch') AS month FROM activity_bodies
+         ) m
+         WHERE m.month NOT IN (SELECT month FROM pack_state WHERE carried = 1)",
+    )?;
+    Ok(BackupStatus {
+        last_backup_at,
+        destinations,
+        sealed,
+        rides_total,
+        rides_backed_up,
+        months_pending,
     })
 }
 
@@ -2119,8 +2185,20 @@ where
         efficiency_trend,
         scatter_focus,
         record_progression,
+        forward_line: None,
+        reverse_line: None,
     };
     crate::persistence::sections::pace_text::stamp_detail(&mut data);
+    data.forward_line = crate::persistence::sections::ranking::direction_line(
+        &data.chart_data.points,
+        data.performances.forward_stats.as_ref(),
+        false,
+    );
+    data.reverse_line = crate::persistence::sections::ranking::direction_line(
+        &data.chart_data.points,
+        data.performances.reverse_stats.as_ref(),
+        true,
+    );
     data
 }
 

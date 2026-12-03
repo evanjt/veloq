@@ -494,7 +494,7 @@ describe('route page below the chart', () => {
     };
   });
 
-  it('shows the name, a date line and three numbers at Peek, above the rest of the card', async () => {
+  it('shows the name, a date line and two numbers at Peek, above the rest of the card', async () => {
     const screen = await render(<RouteDetailScreen />);
 
     const peek = within(screen.getByTestId('route-card-peek'));
@@ -503,7 +503,7 @@ describe('route page below the chart', () => {
       /^Jan 15, 2024 – May 28, 2026$/
     );
     const stats = peek.getByTestId('route-detail-stats');
-    expect(stats).toHaveTextContent(/^1\.9 mi·maps\.activitiesCount·sections\.bestValue$/);
+    expect(stats).toHaveTextContent(/^1\.9 mi·maps\.activitiesCount$/);
     expect(peek.queryByTestId('section-calendar')).toBeNull();
   });
 

@@ -365,6 +365,12 @@
     "title": "Backup e restauração",
     "lastBackup": "Último backup: {{date}}",
     "lastBackupNever": "Nunca realizado",
+    "statusBackedUp": "Backup feito em {{date}} para {{destinations}}",
+    "statusDevice": "este dispositivo",
+    "statusEncrypted": "criptografado",
+    "statusRides_one": "{{count}} pedalada",
+    "statusRides_other": "{{count}} pedaladas",
+    "statusUploading": "enviando pedaladas, {{done}} de {{total}}",
     "backupNow": "Fazer backup agora",
     "backendWebdav": "WebDAV / Nextcloud",
     "carrierFolder": "Pasta",
@@ -2122,6 +2128,7 @@
     "changeFailedTitle": "Seção não alterada",
     "bestLapValue": "Melhor volta {{time}}",
     "bestValue": "{{value}} Melhor",
+    "directionAvgValue": "{{value}} Méd",
     "maxGradeValue": "Inclinação máx. {{grade}}"
   },
   "thresholds": {

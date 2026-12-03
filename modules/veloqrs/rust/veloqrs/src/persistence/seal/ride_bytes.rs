@@ -593,4 +593,4 @@ pub fn store_packed_ride(conn: &Connection, ride: &PackedRide) -> Result<bool, R
 
 #[cfg(test)]
 #[path = "ride_bytes_tests.rs"]
-mod tests;
+pub(super) mod tests;

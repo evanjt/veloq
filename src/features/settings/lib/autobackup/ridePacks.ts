@@ -1,0 +1,246 @@
+/**
+ * Carrying the month packs and the manifest the engine stages beside the record.
+ *
+ * The record decides whether a backup is safe, so a run writes, carries and
+ * stamps it first. Only then does the engine stage one sealed pack per changed
+ * month and the manifest, and each staged object goes to every carrier that
+ * took the record, the manifest last. An object a carrier did not take is owed
+ * to it and sent alone on a later trigger, from the staged file, which stays
+ * until no carrier owes it. The engine counts an object staged once it is
+ * written, so nothing is staged again for a carrier that missed it.
+ */
+
+import * as FileSystem from 'expo-file-system/legacy';
+import { settings, type FfiSeal } from 'veloqrs';
+import { debug } from '@/shared/debug/debug';
+import { errorMessage } from '@/shared/format/errorMessage';
+import type { BackupBackend } from './backends/types';
+
+const log = debug.create('RidePacks');
+
+/** The objects each carrier is owed, as JSON keyed by carrier id. */
+const SETTING_OWED_OBJECTS = '__backup_owed_objects';
+
+const STAGING_DIRECTORY = 'veloq-ride-packs';
+
+/** The directory the engine stages packs in, with its trailing slash, or null. */
+export function ridePackStagingUri(): string | null {
+  const docDir = FileSystem.documentDirectory;
+  return docDir ? `${docDir}${STAGING_DIRECTORY}/` : null;
+}
+
+/** The objects one carrier is owed: month packs, and the manifest that lists them. */
+interface OwedObjects {
+  packs: string[];
+  manifest: string | null;
+}
+
+type OwedByCarrier = Record<string, OwedObjects>;
+
+function readOwed(): OwedByCarrier {
+  const raw = settings.getSetting(SETTING_OWED_OBJECTS);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, Partial<OwedObjects>>;
+    const owed: OwedByCarrier = {};
+    for (const [id, value] of Object.entries(parsed ?? {})) {
+      const packs = Array.isArray(value?.packs)
+        ? value.packs.filter((n): n is string => typeof n === 'string')
+        : [];
+      const manifest = typeof value?.manifest === 'string' ? value.manifest : null;
+      if (packs.length > 0 || manifest) owed[id] = { packs, manifest };
+    }
+    return owed;
+  } catch {
+    return {};
+  }
+}
+
+function writeOwed(owed: OwedByCarrier): void {
+  const value = Object.keys(owed).length === 0 ? '' : JSON.stringify(owed);
+  if ((settings.getSetting(SETTING_OWED_OBJECTS) ?? '') === value) return;
+  settings.setSetting(SETTING_OWED_OBJECTS, value);
+}
+
+/** The carrier ids that still owe objects, for the triggers that retry them. */
+export function carriersOwedObjects(): string[] {
+  return Object.keys(readOwed());
+}
+
+/** Forget every owed object, as the wipe forgets the carriers. */
+export function forgetOwedObjects(): void {
+  settings.deleteSetting(SETTING_OWED_OBJECTS);
+}
+
+/** Delete the staged packs and the manifest, as the wipe takes the library. */
+export async function deleteStagedRidePacks(): Promise<void> {
+  const dir = ridePackStagingUri();
+  if (dir) await FileSystem.deleteAsync(dir, { idempotent: true });
+}
+
+/** Months carried of months to carry, while a run is putting packs. */
+interface RidePackProgress {
+  done: number;
+  total: number;
+}
+
+let progress: RidePackProgress | null = null;
+
+/** The run's progress, or null when no pack is being carried. */
+export function getRidePackProgress(): RidePackProgress | null {
+  return progress;
+}
+
+function setProgress(next: RidePackProgress | null): void {
+  progress = next;
+}
+
+/** What the engine staged, by the one call the run makes. */
+interface Staging {
+  staged: { name: string }[];
+}
+
+/** The engine call that stages the packs, off the JS thread. */
+type StagePacks = (stagingDir: string, seal: FfiSeal) => Promise<Staging>;
+
+function mergeOwed(owed: OwedObjects | undefined, packs: string[], manifest: string | null) {
+  const merged = [...(owed?.packs ?? [])];
+  for (const name of packs) if (!merged.includes(name)) merged.push(name);
+  return { packs: merged, manifest: manifest ?? owed?.manifest ?? null };
+}
+
+/**
+ * Stage the packs for a run whose record has been carried, and carry them to
+ * `recipients`, the carriers that took the record. `absent` names the other
+ * carriers that are set up, which are owed the new objects and get them on the
+ * run that next reaches them. A failure here never reaches the caller: the
+ * record's outcome stands.
+ */
+export async function carryStagedPacks(
+  stage: StagePacks,
+  seal: FfiSeal,
+  recipients: BackupBackend[],
+  absent: string[],
+  stillCurrent: () => boolean
+): Promise<void> {
+  const dir = ridePackStagingUri();
+  if (!dir) return;
+  let run: Staging;
+  try {
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
+    run = await stage(dir, seal);
+  } catch (error) {
+    log.warn('Staging the ride packs failed:', errorMessage(error));
+    return;
+  }
+  if (!stillCurrent()) return;
+  // The engine stages the months in order and the manifest last.
+  const names = run.staged.map((object) => object.name);
+  const manifest = names.at(-1) ?? null;
+  await carry(dir, recipients, absent, names.slice(0, -1), manifest, stillCurrent);
+}
+
+/**
+ * Send what carriers in `recipients` are still owed, from the files already
+ * staged. A run with no new record calls this alone.
+ */
+export async function carryOwedObjects(
+  recipients: BackupBackend[],
+  stillCurrent: () => boolean
+): Promise<void> {
+  const dir = ridePackStagingUri();
+  if (!dir) return;
+  await carry(dir, recipients, [], [], null, stillCurrent);
+}
+
+async function carry(
+  dir: string,
+  recipients: BackupBackend[],
+  absent: string[],
+  newPacks: string[],
+  newManifest: string | null,
+  stillCurrent: () => boolean
+): Promise<void> {
+  const owed = readOwed();
+  // A carrier not reached keeps what it was owed, and a new object is owed to
+  // every carrier a run staged it for, so an absent one is sent it later.
+  const plans = new Map<string, OwedObjects>();
+  for (const carrier of recipients) {
+    plans.set(carrier.id, mergeOwed(owed[carrier.id], newPacks, newManifest));
+  }
+  const allPacks: string[] = [];
+  for (const plan of plans.values()) {
+    for (const name of plan.packs) if (!allPacks.includes(name)) allPacks.push(name);
+  }
+  for (const id of absent) {
+    if (!plans.has(id)) plans.set(id, mergeOwed(owed[id], newPacks, newManifest));
+  }
+  if (plans.size === 0) return;
+
+  const remaining = new Map<string, OwedObjects>();
+  for (const [id, plan] of plans) {
+    const absentNow = !recipients.some((c) => c.id === id);
+    remaining.set(id, { packs: [...plan.packs], manifest: absentNow ? plan.manifest : null });
+  }
+  const dead = new Set<string>();
+  let done = 0;
+  setProgress({ done, total: allPacks.length });
+  try {
+    for (const name of allPacks) {
+      for (const carrier of recipients) {
+        const left = remaining.get(carrier.id);
+        if (!left || !left.packs.includes(name) || dead.has(carrier.id)) continue;
+        if (!stillCurrent()) return;
+        try {
+          await carrier.putObject(name, `${dir}${name}`);
+          left.packs = left.packs.filter((n) => n !== name);
+        } catch (error) {
+          log.warn(`Carrying ${name} to ${carrier.id} failed:`, errorMessage(error));
+          dead.add(carrier.id);
+        }
+      }
+      done += 1;
+      setProgress({ done, total: allPacks.length });
+    }
+    for (const carrier of recipients) {
+      const plan = plans.get(carrier.id);
+      const left = remaining.get(carrier.id);
+      if (!plan || !left) continue;
+      if (!plan.manifest) continue;
+      if (left.packs.length > 0 || dead.has(carrier.id) || !stillCurrent()) {
+        left.manifest = plan.manifest;
+        continue;
+      }
+      try {
+        await carrier.putObject(plan.manifest, `${dir}${plan.manifest}`);
+      } catch (error) {
+        log.warn(`Carrying ${plan.manifest} to ${carrier.id} failed:`, errorMessage(error));
+        left.manifest = plan.manifest;
+      }
+    }
+  } finally {
+    setProgress(null);
+  }
+
+  const next: OwedByCarrier = { ...owed };
+  for (const [id, left] of remaining) {
+    if (left.packs.length > 0 || left.manifest) next[id] = left;
+    else delete next[id];
+  }
+  writeOwed(next);
+  await deleteUnowed(dir, [...allPacks, ...[...plans.values()].map((p) => p.manifest)], next);
+}
+
+/** Delete each staged file that no carrier is owed any longer. */
+async function deleteUnowed(dir: string, names: (string | null)[], owed: OwedByCarrier) {
+  const stillOwed = new Set<string>();
+  for (const entry of Object.values(owed)) {
+    for (const name of entry.packs) stillOwed.add(name);
+    if (entry.manifest) stillOwed.add(entry.manifest);
+  }
+  const unique = new Set(names.filter((n): n is string => n !== null));
+  for (const name of unique) {
+    if (stillOwed.has(name)) continue;
+    await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true }).catch(() => {});
+  }
+}

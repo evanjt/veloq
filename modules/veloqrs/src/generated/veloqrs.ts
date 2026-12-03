@@ -327,6 +327,82 @@ export function isCutoverHeld(): boolean {
 }
 
 /**
+ * Make the data key and key id, with the recovery wrap and, when a platform
+ * key is given, the platform wrap.
+ */
+export function makeBackupKey(
+  platformKey: ArrayBuffer | undefined,
+): FfiBackupKey /*throws*/ {
+  const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+    /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+      FfiConverterTypeVeloqError,
+    ),
+    /*caller:*/ (callStatus) => {
+      return nativeModule().ubrn_uniffi_veloqrs_fn_func_make_backup_key(
+        FfiConverterOptionalBytes.lower(
+          platformKey,
+          nativeModule().rustbuffer_alloc,
+        ),
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+  try {
+    return FfiConverterTypeFfiBackupKey.lift(__rb);
+  } finally {
+    nativeModule().rustbuffer_free(__rb);
+  }
+}
+
+/**
+ * A new recovery key, as 26 base32 characters. It opens nothing until
+ * `rewrap_backup_key` wraps the data key under it.
+ */
+export function makeRecoveryKey(): string /*throws*/ {
+  const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+    /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+      FfiConverterTypeVeloqError,
+    ),
+    /*caller:*/ (callStatus) => {
+      return nativeModule().ubrn_uniffi_veloqrs_fn_func_make_recovery_key(
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+  try {
+    return FfiConverterString.lift(__rb);
+  } finally {
+    nativeModule().rustbuffer_free(__rb);
+  }
+}
+
+/**
+ * The name of the manifest object the library sealed under `seal` keeps at a
+ * carrier, which a restore lists to find its packs.
+ */
+export function packManifestName(seal: FfiSeal): string /*throws*/ {
+  const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+    /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+      FfiConverterTypeVeloqError,
+    ),
+    /*caller:*/ (callStatus) => {
+      return nativeModule().ubrn_uniffi_veloqrs_fn_func_pack_manifest_name(
+        FfiConverterTypeFfiSeal.lower(seal, nativeModule().rustbuffer_alloc),
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+  try {
+    return FfiConverterString.lift(__rb);
+  } finally {
+    nativeModule().rustbuffer_free(__rb);
+  }
+}
+
+/**
  * Pause the elevation backfill for the rest of this process.
  *
  * The pass in flight ends at its next batch and reports `paused`, and no
@@ -382,6 +458,34 @@ export function retryDownloadsNow(): FfiRetryNow {
   );
   try {
     return FfiConverterTypeFfiRetryNow.lift(__rb);
+  } finally {
+    nativeModule().rustbuffer_free(__rb);
+  }
+}
+
+/**
+ * The same data key under a new recovery key. Archives sealed before still
+ * open with the old one; the next archive carries the new wrap.
+ */
+export function rewrapBackupKey(
+  seal: FfiSeal,
+  recoveryKey: string,
+): FfiSeal /*throws*/ {
+  const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+    /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+      FfiConverterTypeVeloqError,
+    ),
+    /*caller:*/ (callStatus) => {
+      return nativeModule().ubrn_uniffi_veloqrs_fn_func_rewrap_backup_key(
+        FfiConverterTypeFfiSeal.lower(seal, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(recoveryKey, nativeModule().rustbuffer_alloc),
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+  try {
+    return FfiConverterTypeFfiSeal.lift(__rb);
   } finally {
     nativeModule().rustbuffer_free(__rb);
   }
@@ -641,6 +745,37 @@ export async function validateCredentials(
       __error.stack = __stack;
     }
     throw __error;
+  }
+}
+
+/**
+ * The same data key with a platform wrap under `platform_key`, replacing any
+ * platform wrap it carried.
+ */
+export function wrapBackupKey(
+  seal: FfiSeal,
+  platformKey: ArrayBuffer,
+): FfiSeal /*throws*/ {
+  const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+    /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+      FfiConverterTypeVeloqError,
+    ),
+    /*caller:*/ (callStatus) => {
+      return nativeModule().ubrn_uniffi_veloqrs_fn_func_wrap_backup_key(
+        FfiConverterTypeFfiSeal.lower(seal, nativeModule().rustbuffer_alloc),
+        FfiConverterArrayBuffer.lower(
+          platformKey,
+          nativeModule().rustbuffer_alloc,
+        ),
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+  try {
+    return FfiConverterTypeFfiSeal.lift(__rb);
+  } finally {
+    nativeModule().rustbuffer_free(__rb);
   }
 }
 
@@ -7683,6 +7818,237 @@ const FfiConverterTypeFfiBackgroundJobsData = (() => {
 })();
 
 /**
+ * When one backup destination last took a backup.
+ */
+export type FfiBackupDestination = {
+  /**
+   * The destination: `device`, `webdav`, `folder`, `googleDrive` or `icloud`.
+   */
+  id: string;
+  /**
+   * Unit: epoch_millisecond.
+   */
+  lastAt: number;
+};
+
+/**
+ * Generated factory for {@link FfiBackupDestination} record objects.
+ */
+export const FfiBackupDestination = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiBackupDestination,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiBackupDestination>,
+  });
+})();
+
+const FfiConverterTypeFfiBackupDestination = (() => {
+  type TypeName = FfiBackupDestination;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        lastAt: FfiConverterFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterFloat64.writeIntoCursor(value.lastAt, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterFloat64.allocationSize(value.lastAt)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One wrap of the data key in a seal: which secret opens it, its nonce and
+ * the wrapped key.
+ */
+export type FfiSealWrap = {
+  /**
+   * `secret`, `recovery` or `platform`.
+   */
+  by: string;
+  nonce: ArrayBuffer;
+  wrapped: ArrayBuffer;
+};
+
+/**
+ * Generated factory for {@link FfiSealWrap} record objects.
+ */
+export const FfiSealWrap = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSealWrap, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSealWrap>,
+  });
+})();
+
+const FfiConverterTypeFfiSealWrap = (() => {
+  type TypeName = FfiSealWrap;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        by: FfiConverterString.readFromCursor(c),
+        nonce: FfiConverterArrayBuffer.readFromCursor(c),
+        wrapped: FfiConverterArrayBuffer.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.by, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.nonce, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.wrapped, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.by) +
+        FfiConverterArrayBuffer.allocationSize(value.nonce) +
+        FfiConverterArrayBuffer.allocationSize(value.wrapped)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a run needs to write a sealed record: the data key, its id, the
+ * derivation its wraps share and the wraps. Held in the keychain by the app,
+ * and never logged.
+ */
+export type FfiSeal = {
+  dek: ArrayBuffer;
+  keyId: ArrayBuffer;
+  kdfMKib: number;
+  kdfT: number;
+  kdfP: number;
+  kdfSalt: ArrayBuffer;
+  wraps: Array<FfiSealWrap>;
+};
+
+/**
+ * Generated factory for {@link FfiSeal} record objects.
+ */
+export const FfiSeal = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSeal, ReturnType<typeof defaults>>(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSeal>,
+  });
+})();
+
+const FfiConverterTypeFfiSeal = (() => {
+  type TypeName = FfiSeal;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        dek: FfiConverterArrayBuffer.readFromCursor(c),
+        keyId: FfiConverterArrayBuffer.readFromCursor(c),
+        kdfMKib: FfiConverterUInt32.readFromCursor(c),
+        kdfT: FfiConverterUInt32.readFromCursor(c),
+        kdfP: FfiConverterUInt32.readFromCursor(c),
+        kdfSalt: FfiConverterArrayBuffer.readFromCursor(c),
+        wraps: FfiConverterSequenceTypeFfiSealWrap.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterArrayBuffer.writeIntoCursor(value.dek, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.keyId, c);
+      FfiConverterUInt32.writeIntoCursor(value.kdfMKib, c);
+      FfiConverterUInt32.writeIntoCursor(value.kdfT, c);
+      FfiConverterUInt32.writeIntoCursor(value.kdfP, c);
+      FfiConverterArrayBuffer.writeIntoCursor(value.kdfSalt, c);
+      FfiConverterSequenceTypeFfiSealWrap.writeIntoCursor(value.wraps, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterArrayBuffer.allocationSize(value.dek) +
+        FfiConverterArrayBuffer.allocationSize(value.keyId) +
+        FfiConverterUInt32.allocationSize(value.kdfMKib) +
+        FfiConverterUInt32.allocationSize(value.kdfT) +
+        FfiConverterUInt32.allocationSize(value.kdfP) +
+        FfiConverterArrayBuffer.allocationSize(value.kdfSalt) +
+        FfiConverterSequenceTypeFfiSealWrap.allocationSize(value.wraps)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A new backup key: what a run seals with, and the recovery key to show the
+ * athlete. Both are held by the app and never logged.
+ */
+export type FfiBackupKey = {
+  seal: FfiSeal;
+  /**
+   * 26 base32 characters.
+   */
+  recoveryKey: string;
+};
+
+/**
+ * Generated factory for {@link FfiBackupKey} record objects.
+ */
+export const FfiBackupKey = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiBackupKey, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiBackupKey>,
+  });
+})();
+
+const FfiConverterTypeFfiBackupKey = (() => {
+  type TypeName = FfiBackupKey;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        seal: FfiConverterTypeFfiSeal.readFromCursor(c),
+        recoveryKey: FfiConverterString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiSeal.writeIntoCursor(value.seal, c);
+      FfiConverterString.writeIntoCursor(value.recoveryKey, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiSeal.allocationSize(value.seal) +
+        FfiConverterString.allocationSize(value.recoveryKey)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * A home the athlete can confirm, and how sure the guess is.
  */
 export type SuggestedHome = {
@@ -7775,6 +8141,35 @@ export type FfiBackupScreenData = {
    * Unit: identifier.
    */
   recordBackupRun?: number;
+  /**
+   * When the last backup ran, in milliseconds since the epoch, or nothing
+   * before the first.
+   * Unit: epoch_millisecond.
+   */
+  lastBackupAt?: number;
+  /**
+   * Each destination that has taken a backup, by id, in id order.
+   */
+  destinations: Array<FfiBackupDestination>;
+  /**
+   * Whether the library has been sealed under a backup key.
+   */
+  sealed: boolean;
+  /**
+   * Rides the library holds a body for.
+   * Unit: count.
+   */
+  ridesTotal: number;
+  /**
+   * Rides in the months the destination holds sealed.
+   * Unit: count.
+   */
+  ridesBackedUp: number;
+  /**
+   * Months with a ride that the destination does not hold sealed.
+   * Unit: count.
+   */
+  monthsPending: number;
 };
 
 /**
@@ -7806,6 +8201,13 @@ const FfiConverterTypeFfiBackupScreenData = (() => {
         notRestored: FfiConverterUInt32.readFromCursor(c),
         namesNotRestored: FfiConverterUInt32.readFromCursor(c),
         recordBackupRun: FfiConverterOptionalFloat64.readFromCursor(c),
+        lastBackupAt: FfiConverterOptionalFloat64.readFromCursor(c),
+        destinations:
+          FfiConverterSequenceTypeFfiBackupDestination.readFromCursor(c),
+        sealed: FfiConverterBool.readFromCursor(c),
+        ridesTotal: FfiConverterUInt32.readFromCursor(c),
+        ridesBackedUp: FfiConverterUInt32.readFromCursor(c),
+        monthsPending: FfiConverterUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -7819,6 +8221,15 @@ const FfiConverterTypeFfiBackupScreenData = (() => {
       FfiConverterUInt32.writeIntoCursor(value.notRestored, c);
       FfiConverterUInt32.writeIntoCursor(value.namesNotRestored, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.recordBackupRun, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lastBackupAt, c);
+      FfiConverterSequenceTypeFfiBackupDestination.writeIntoCursor(
+        value.destinations,
+        c,
+      );
+      FfiConverterBool.writeIntoCursor(value.sealed, c);
+      FfiConverterUInt32.writeIntoCursor(value.ridesTotal, c);
+      FfiConverterUInt32.writeIntoCursor(value.ridesBackedUp, c);
+      FfiConverterUInt32.writeIntoCursor(value.monthsPending, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -7828,7 +8239,15 @@ const FfiConverterTypeFfiBackupScreenData = (() => {
         FfiConverterOptionalTypeSuggestedHome.allocationSize(value.suggestion) +
         FfiConverterUInt32.allocationSize(value.notRestored) +
         FfiConverterUInt32.allocationSize(value.namesNotRestored) +
-        FfiConverterOptionalFloat64.allocationSize(value.recordBackupRun)
+        FfiConverterOptionalFloat64.allocationSize(value.recordBackupRun) +
+        FfiConverterOptionalFloat64.allocationSize(value.lastBackupAt) +
+        FfiConverterSequenceTypeFfiBackupDestination.allocationSize(
+          value.destinations,
+        ) +
+        FfiConverterBool.allocationSize(value.sealed) +
+        FfiConverterUInt32.allocationSize(value.ridesTotal) +
+        FfiConverterUInt32.allocationSize(value.ridesBackedUp) +
+        FfiConverterUInt32.allocationSize(value.monthsPending)
       );
     }
   }
@@ -10864,6 +11283,98 @@ const FfiConverterTypeFfiDirectionDeltas = (() => {
         FfiConverterTypeFfiReferenceSource.allocationSize(
           value.defaultReference,
         )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One direction's line under a section or route card's stats: its quickest
+ * counted attempt and its average over the range, so each direction states
+ * its own best beside its own average.
+ */
+export type FfiDirectionLine = {
+  /**
+   * The quickest counted attempt in this direction over the range. An
+   * estimated lap is the best only when no lap timed on the ground stands.
+   * Unit: second.
+   */
+  bestTimeSecs: number;
+  /**
+   * `best_time_secs` was projected to a gate rather than timed on the ground.
+   */
+  bestEstimated: boolean;
+  /**
+   * The best is the lap this direction's record stands on, judged over
+   * every included traversal. A range's best that is not is only the best
+   * of the range.
+   */
+  bestIsRecord: boolean;
+  /**
+   * The best as pace text, for a sport read as a pace.
+   */
+  bestPaceText?: FfiPaceText;
+  /**
+   * The average over the counted attempts in this direction.
+   * Unit: second.
+   */
+  avgTimeSecs?: number;
+  /**
+   * The average as pace text, for a sport read as a pace.
+   */
+  avgPaceText?: FfiPaceText;
+};
+
+/**
+ * Generated factory for {@link FfiDirectionLine} record objects.
+ */
+export const FfiDirectionLine = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiDirectionLine, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiDirectionLine>,
+  });
+})();
+
+const FfiConverterTypeFfiDirectionLine = (() => {
+  type TypeName = FfiDirectionLine;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        bestTimeSecs: FfiConverterFloat64.readFromCursor(c),
+        bestEstimated: FfiConverterBool.readFromCursor(c),
+        bestIsRecord: FfiConverterBool.readFromCursor(c),
+        bestPaceText: FfiConverterOptionalTypeFfiPaceText.readFromCursor(c),
+        avgTimeSecs: FfiConverterOptionalFloat64.readFromCursor(c),
+        avgPaceText: FfiConverterOptionalTypeFfiPaceText.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterFloat64.writeIntoCursor(value.bestTimeSecs, c);
+      FfiConverterBool.writeIntoCursor(value.bestEstimated, c);
+      FfiConverterBool.writeIntoCursor(value.bestIsRecord, c);
+      FfiConverterOptionalTypeFfiPaceText.writeIntoCursor(
+        value.bestPaceText,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.avgTimeSecs, c);
+      FfiConverterOptionalTypeFfiPaceText.writeIntoCursor(value.avgPaceText, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterFloat64.allocationSize(value.bestTimeSecs) +
+        FfiConverterBool.allocationSize(value.bestEstimated) +
+        FfiConverterBool.allocationSize(value.bestIsRecord) +
+        FfiConverterOptionalTypeFfiPaceText.allocationSize(value.bestPaceText) +
+        FfiConverterOptionalFloat64.allocationSize(value.avgTimeSecs) +
+        FfiConverterOptionalTypeFfiPaceText.allocationSize(value.avgPaceText)
       );
     }
   }
@@ -32256,6 +32767,68 @@ const FfiConverterTypeFfiNextTurn = (() => {
 })();
 
 /**
+ * One pack the manifest lists, as the restore screen shows it.
+ */
+export type FfiOfferedPack = {
+  /**
+   * The object's name at the carrier.
+   */
+  name: string;
+  /**
+   * The calendar month it holds, `YYYY-MM`.
+   */
+  month: string;
+  bytes: number;
+  rides: number;
+};
+
+/**
+ * Generated factory for {@link FfiOfferedPack} record objects.
+ */
+export const FfiOfferedPack = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiOfferedPack, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiOfferedPack>,
+  });
+})();
+
+const FfiConverterTypeFfiOfferedPack = (() => {
+  type TypeName = FfiOfferedPack;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        name: FfiConverterString.readFromCursor(c),
+        month: FfiConverterString.readFromCursor(c),
+        bytes: FfiConverterFloat64.readFromCursor(c),
+        rides: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.name, c);
+      FfiConverterString.writeIntoCursor(value.month, c);
+      FfiConverterFloat64.writeIntoCursor(value.bytes, c);
+      FfiConverterUInt32.writeIntoCursor(value.rides, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.name) +
+        FfiConverterString.allocationSize(value.month) +
+        FfiConverterFloat64.allocationSize(value.bytes) +
+        FfiConverterUInt32.allocationSize(value.rides)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Where the off-thread open stands.
  *
  * The wire carries the variant's position, so the order here is the contract:
@@ -32529,6 +33102,250 @@ const FfiConverterTypeFfiPaceGap = (() => {
       return (
         FfiConverterFloat64.allocationSize(value.metric) +
         FfiConverterFloat64.allocationSize(value.imperial)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What one pack did to the library.
+ */
+export type FfiPackImport = {
+  /**
+   * Rides written.
+   */
+  stored: number;
+  /**
+   * Rides the library already held, left as they were.
+   */
+  skipped: number;
+  /**
+   * Rides the pack carries that this build could not store.
+   */
+  refused: number;
+};
+
+/**
+ * Generated factory for {@link FfiPackImport} record objects.
+ */
+export const FfiPackImport = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiPackImport, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiPackImport>,
+  });
+})();
+
+const FfiConverterTypeFfiPackImport = (() => {
+  type TypeName = FfiPackImport;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        stored: FfiConverterUInt32.readFromCursor(c),
+        skipped: FfiConverterUInt32.readFromCursor(c),
+        refused: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.stored, c);
+      FfiConverterUInt32.writeIntoCursor(value.skipped, c);
+      FfiConverterUInt32.writeIntoCursor(value.refused, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.stored) +
+        FfiConverterUInt32.allocationSize(value.skipped) +
+        FfiConverterUInt32.allocationSize(value.refused)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a restore would fetch: every pack the manifest lists, newest month
+ * first, and their totals.
+ */
+export type FfiPackOffer = {
+  packs: Array<FfiOfferedPack>;
+  rides: number;
+  bytes: number;
+};
+
+/**
+ * Generated factory for {@link FfiPackOffer} record objects.
+ */
+export const FfiPackOffer = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiPackOffer, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiPackOffer>,
+  });
+})();
+
+const FfiConverterTypeFfiPackOffer = (() => {
+  type TypeName = FfiPackOffer;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        packs: FfiConverterSequenceTypeFfiOfferedPack.readFromCursor(c),
+        rides: FfiConverterUInt32.readFromCursor(c),
+        bytes: FfiConverterFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiOfferedPack.writeIntoCursor(value.packs, c);
+      FfiConverterUInt32.writeIntoCursor(value.rides, c);
+      FfiConverterFloat64.writeIntoCursor(value.bytes, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiOfferedPack.allocationSize(value.packs) +
+        FfiConverterUInt32.allocationSize(value.rides) +
+        FfiConverterFloat64.allocationSize(value.bytes)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One object a run left in the staging directory, by the name it is carried
+ * under.
+ */
+export type FfiStagedObject = {
+  name: string;
+  /**
+   * Its length in bytes.
+   */
+  bytes: number;
+};
+
+/**
+ * Generated factory for {@link FfiStagedObject} record objects.
+ */
+export const FfiStagedObject = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiStagedObject, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiStagedObject>,
+  });
+})();
+
+const FfiConverterTypeFfiStagedObject = (() => {
+  type TypeName = FfiStagedObject;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        name: FfiConverterString.readFromCursor(c),
+        bytes: FfiConverterFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.name, c);
+      FfiConverterFloat64.writeIntoCursor(value.bytes, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.name) +
+        FfiConverterFloat64.allocationSize(value.bytes)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a run staged: the objects to carry, and the ones an earlier run
+ * carried that the manifest no longer lists.
+ */
+export type FfiPackRun = {
+  /**
+   * The objects written this run, the months that changed in month order
+   * and the manifest last.
+   */
+  staged: Array<FfiStagedObject>;
+  /**
+   * Objects an earlier run listed that this manifest no longer lists: a
+   * month that emptied, or a month sealed again under another key.
+   */
+  removed: Array<string>;
+  /**
+   * Months the manifest lists.
+   */
+  months: number;
+  /**
+   * Rides the manifest lists.
+   */
+  rides: number;
+  /**
+   * The staged objects' total length in bytes.
+   */
+  bytes: number;
+};
+
+/**
+ * Generated factory for {@link FfiPackRun} record objects.
+ */
+export const FfiPackRun = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiPackRun, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiPackRun>,
+  });
+})();
+
+const FfiConverterTypeFfiPackRun = (() => {
+  type TypeName = FfiPackRun;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        staged: FfiConverterSequenceTypeFfiStagedObject.readFromCursor(c),
+        removed: FfiConverterSequenceString.readFromCursor(c),
+        months: FfiConverterUInt32.readFromCursor(c),
+        rides: FfiConverterUInt32.readFromCursor(c),
+        bytes: FfiConverterFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiStagedObject.writeIntoCursor(value.staged, c);
+      FfiConverterSequenceString.writeIntoCursor(value.removed, c);
+      FfiConverterUInt32.writeIntoCursor(value.months, c);
+      FfiConverterUInt32.writeIntoCursor(value.rides, c);
+      FfiConverterFloat64.writeIntoCursor(value.bytes, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiStagedObject.allocationSize(value.staged) +
+        FfiConverterSequenceString.allocationSize(value.removed) +
+        FfiConverterUInt32.allocationSize(value.months) +
+        FfiConverterUInt32.allocationSize(value.rides) +
+        FfiConverterFloat64.allocationSize(value.bytes)
       );
     }
   }
@@ -36938,130 +37755,6 @@ const FfiConverterTypeFfiScatterFocus = (() => {
 })();
 
 /**
- * One wrap of the data key in a seal: which secret opens it, its nonce and
- * the wrapped key.
- */
-export type FfiSealWrap = {
-  /**
-   * `secret` or `recovery`.
-   */
-  by: string;
-  nonce: ArrayBuffer;
-  wrapped: ArrayBuffer;
-};
-
-/**
- * Generated factory for {@link FfiSealWrap} record objects.
- */
-export const FfiSealWrap = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiSealWrap, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiSealWrap>,
-  });
-})();
-
-const FfiConverterTypeFfiSealWrap = (() => {
-  type TypeName = FfiSealWrap;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        by: FfiConverterString.readFromCursor(c),
-        nonce: FfiConverterArrayBuffer.readFromCursor(c),
-        wrapped: FfiConverterArrayBuffer.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterString.writeIntoCursor(value.by, c);
-      FfiConverterArrayBuffer.writeIntoCursor(value.nonce, c);
-      FfiConverterArrayBuffer.writeIntoCursor(value.wrapped, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterString.allocationSize(value.by) +
-        FfiConverterArrayBuffer.allocationSize(value.nonce) +
-        FfiConverterArrayBuffer.allocationSize(value.wrapped)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * What a run needs to write a sealed record: the data key, its id, the
- * derivation its wraps share and the wraps. Held in the keychain by the app,
- * and never logged.
- */
-export type FfiSeal = {
-  dek: ArrayBuffer;
-  keyId: ArrayBuffer;
-  kdfMKib: number;
-  kdfT: number;
-  kdfP: number;
-  kdfSalt: ArrayBuffer;
-  wraps: Array<FfiSealWrap>;
-};
-
-/**
- * Generated factory for {@link FfiSeal} record objects.
- */
-export const FfiSeal = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiSeal, ReturnType<typeof defaults>>(defaults);
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiSeal>,
-  });
-})();
-
-const FfiConverterTypeFfiSeal = (() => {
-  type TypeName = FfiSeal;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        dek: FfiConverterArrayBuffer.readFromCursor(c),
-        keyId: FfiConverterArrayBuffer.readFromCursor(c),
-        kdfMKib: FfiConverterUInt32.readFromCursor(c),
-        kdfT: FfiConverterUInt32.readFromCursor(c),
-        kdfP: FfiConverterUInt32.readFromCursor(c),
-        kdfSalt: FfiConverterArrayBuffer.readFromCursor(c),
-        wraps: FfiConverterSequenceTypeFfiSealWrap.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterArrayBuffer.writeIntoCursor(value.dek, c);
-      FfiConverterArrayBuffer.writeIntoCursor(value.keyId, c);
-      FfiConverterUInt32.writeIntoCursor(value.kdfMKib, c);
-      FfiConverterUInt32.writeIntoCursor(value.kdfT, c);
-      FfiConverterUInt32.writeIntoCursor(value.kdfP, c);
-      FfiConverterArrayBuffer.writeIntoCursor(value.kdfSalt, c);
-      FfiConverterSequenceTypeFfiSealWrap.writeIntoCursor(value.wraps, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterArrayBuffer.allocationSize(value.dek) +
-        FfiConverterArrayBuffer.allocationSize(value.keyId) +
-        FfiConverterUInt32.allocationSize(value.kdfMKib) +
-        FfiConverterUInt32.allocationSize(value.kdfT) +
-        FfiConverterUInt32.allocationSize(value.kdfP) +
-        FfiConverterArrayBuffer.allocationSize(value.kdfSalt) +
-        FfiConverterSequenceTypeFfiSealWrap.allocationSize(value.wraps)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
  * An activity row in the section detail read.
  */
 export type FfiSectionActivityRow = {
@@ -38893,6 +39586,15 @@ export type FfiSectionPerformanceData = {
    * carries the level in from before it.
    */
   recordProgression: FfiRecordProgressions;
+  /**
+   * The forward line under the card's stats, `None` with no counted
+   * forward attempt in the range.
+   */
+  forwardLine?: FfiDirectionLine;
+  /**
+   * The same for the reverse direction.
+   */
+  reverseLine?: FfiDirectionLine;
 };
 
 /**
@@ -38945,6 +39647,8 @@ const FfiConverterTypeFfiSectionPerformanceData = (() => {
         scatterFocus: FfiConverterTypeFfiScatterFocus.readFromCursor(c),
         recordProgression:
           FfiConverterTypeFfiRecordProgressions.readFromCursor(c),
+        forwardLine: FfiConverterOptionalTypeFfiDirectionLine.readFromCursor(c),
+        reverseLine: FfiConverterOptionalTypeFfiDirectionLine.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -38996,6 +39700,14 @@ const FfiConverterTypeFfiSectionPerformanceData = (() => {
         value.recordProgression,
         c,
       );
+      FfiConverterOptionalTypeFfiDirectionLine.writeIntoCursor(
+        value.forwardLine,
+        c,
+      );
+      FfiConverterOptionalTypeFfiDirectionLine.writeIntoCursor(
+        value.reverseLine,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -39036,6 +39748,12 @@ const FfiConverterTypeFfiSectionPerformanceData = (() => {
         FfiConverterTypeFfiScatterFocus.allocationSize(value.scatterFocus) +
         FfiConverterTypeFfiRecordProgressions.allocationSize(
           value.recordProgression,
+        ) +
+        FfiConverterOptionalTypeFfiDirectionLine.allocationSize(
+          value.forwardLine,
+        ) +
+        FfiConverterOptionalTypeFfiDirectionLine.allocationSize(
+          value.reverseLine,
         )
       );
     }
@@ -57354,6 +58072,15 @@ export interface VeloqEngineLike {
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiRecordCheck>;
   /**
+   * `check_record` of a record file opened with the platform key in place
+   * of a typed secret.
+   */
+  checkRecordWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiRecordCheck>;
+  /**
    * Drop the registered listener. `EngineClient.ts` calls it on its own
    * thread from its two destroy paths, when the engine is wiped or replaced,
    * and it returns without waiting for a delivery in flight.
@@ -57413,6 +58140,16 @@ export interface VeloqEngineLike {
   }) /*throws*/ : Promise<Array<FfiUnplacedRecord>>;
   heatmap(): HeatmapManagerLike;
   /**
+   * Store the rides of the sealed pack at `path`, skipping those the
+   * library already holds. A pack that does not authenticate is refused
+   * whole and writes nothing. Off the JS thread, on a connection of its own.
+   */
+  importPack(
+    path: string,
+    seal: FfiSeal,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiPackImport>;
+  /**
    * How the last init in this process ended.
    *
    * `is_initialized` says whether the engine is usable, which is what the
@@ -57444,8 +58181,33 @@ export interface VeloqEngineLike {
     athleteId: string | undefined,
     heatmapTilesPath: string | undefined,
   ) /*throws*/ : PersistentEngineStats;
+  /**
+   * A new random 32-byte platform key, for the operating system's key store.
+   */
+  makePlatformKey() /*throws*/ : ArrayBuffer;
   maps(): MapManagerLike;
   markForRecomputation() /*throws*/ : void;
+  /**
+   * What the sealed manifest at `path` lists: the packs, newest month
+   * first, with the ride count and the bytes a restore would fetch.
+   */
+  readPackOffer(
+    path: string,
+    seal: FfiSeal,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiPackOffer>;
+  /**
+   * The data key a sealed record file holds, opened with `secret` or, when
+   * none is given, with the platform key. It opens the ride packs sealed
+   * beside the record. A plain zip holds no key and is refused. Off the JS
+   * thread, since a typed secret costs a key derivation.
+   */
+  readRecordSeal(
+    path: string,
+    secret: ArrayBuffer | undefined,
+    platformKey: ArrayBuffer | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiSeal>;
   recordings(): RecordingManagerLike;
   /**
    * Give back what the engine holds in memory and can rebuild, when the OS
@@ -57477,6 +58239,15 @@ export interface VeloqEngineLike {
   restoreRecordZip(
     path: string,
     secret: ArrayBuffer | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiRecordRestoreResult>;
+  /**
+   * `restore_record_zip` of a record file opened with the platform key in
+   * place of a typed secret.
+   */
+  restoreRecordZipWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiRecordRestoreResult>;
   routes(): RouteManagerLike;
@@ -57536,6 +58307,22 @@ export interface VeloqEngineLike {
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiLibraryExportResult>;
   /**
+   * Seal every ride into one pack per calendar month, and a manifest naming
+   * them, into `staging_dir`, and resolve with what was staged.
+   *
+   * Only a month whose rides or bytes changed since the last run is sealed
+   * again, so a run on an unchanged library stages the manifest alone. The
+   * first run seals the whole library, so it runs on a thread and connection
+   * of its own and the call resolves when it ends. The caller carries each
+   * staged object and calls only for a library sealed under `seal`. A stopped
+   * run answers `Cancelled`, stages nothing and leaves the state as it was.
+   */
+  runPackBackup(
+    stagingDir: string,
+    seal: FfiSeal,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiPackRun>;
+  /**
    * Write the athlete record as a compressed backup off the JS thread.
    *
    * The backup screen's read names the run while it goes, for `cancel_run`.
@@ -57551,6 +58338,15 @@ export interface VeloqEngineLike {
     seal: FfiSeal | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<void>;
+  /**
+   * The id of the data key a sealed file is sealed under, which names the
+   * platform key to try, or `None` for a file that is not sealed. Off the
+   * JS thread, since it reads the file.
+   */
+  sealedKeyId(
+    path: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<ArrayBuffer | undefined>;
   sections(): SectionManagerLike;
   setNameTranslations(routeWord: string, sectionWord: string): void;
   /**
@@ -57587,6 +58383,11 @@ export interface VeloqEngineLike {
    * other change.
    */
   takeExternalWrites(): boolean;
+  /**
+   * The same data key with its platform wrap made or replaced under
+   * `platform_key`, every other wrap kept.
+   */
+  wrapPlatformKey(seal: FfiSeal, platformKey: ArrayBuffer) /*throws*/ : FfiSeal;
   /**
    * Copy the database to `dest_path` as the rollback a destructive clear
    * stands on, off the JS thread.
@@ -57696,6 +58497,66 @@ export class VeloqEngine
             ),
             FfiConverterOptionalBytes.lower(
               secret,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiRecordCheck.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * `check_record` of a record file opened with the platform key in place
+   * of a typed secret.
+   */
+  async checkRecordWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiRecordCheck> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_check_record_with_platform_key(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterArrayBuffer.lower(
+              platformKey,
               nativeModule().rustbuffer_alloc,
             ),
           );
@@ -58007,6 +58868,67 @@ export class VeloqEngine
   }
 
   /**
+   * Store the rides of the sealed pack at `path`, skipping those the
+   * library already holds. A pack that does not authenticate is refused
+   * whole and writes nothing. Off the JS thread, on a connection of its own.
+   */
+  async importPack(
+    path: string,
+    seal: FfiSeal,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiPackImport> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_import_pack(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterTypeFfiSeal.lower(
+              seal,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiPackImport.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
    * How the last init in this process ended.
    *
    * `is_initialized` says whether the engine is usable, which is what the
@@ -58115,6 +59037,29 @@ export class VeloqEngine
     }
   }
 
+  /**
+   * A new random 32-byte platform key, for the operating system's key store.
+   */
+  makePlatformKey(): ArrayBuffer /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_make_platform_key(
+          uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterArrayBuffer.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
   maps(): MapManagerLike {
     return FfiConverterTypeMapManager.lift(
       uniffiCaller.rustCall(
@@ -58142,6 +59087,133 @@ export class VeloqEngine
       },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+  }
+
+  /**
+   * What the sealed manifest at `path` lists: the packs, newest month
+   * first, with the ride count and the bytes a restore would fetch.
+   */
+  async readPackOffer(
+    path: string,
+    seal: FfiSeal,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiPackOffer> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_read_pack_offer(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterTypeFfiSeal.lower(
+              seal,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiPackOffer.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * The data key a sealed record file holds, opened with `secret` or, when
+   * none is given, with the platform key. It opens the ride packs sealed
+   * beside the record. A plain zip holds no key and is refused. Off the JS
+   * thread, since a typed secret costs a key derivation.
+   */
+  async readRecordSeal(
+    path: string,
+    secret: ArrayBuffer | undefined,
+    platformKey: ArrayBuffer | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiSeal> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_read_record_seal(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterOptionalBytes.lower(
+              secret,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterOptionalBytes.lower(
+              platformKey,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiSeal.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
   }
 
   recordings(): RecordingManagerLike {
@@ -58287,6 +59359,66 @@ export class VeloqEngine
             FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
             FfiConverterOptionalBytes.lower(
               secret,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiRecordRestoreResult.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * `restore_record_zip` of a record file opened with the platform key in
+   * place of a typed secret.
+   */
+  async restoreRecordZipWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiRecordRestoreResult> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip_with_platform_key(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterArrayBuffer.lower(
+              platformKey,
               nativeModule().rustbuffer_alloc,
             ),
           );
@@ -58579,6 +59711,76 @@ export class VeloqEngine
   }
 
   /**
+   * Seal every ride into one pack per calendar month, and a manifest naming
+   * them, into `staging_dir`, and resolve with what was staged.
+   *
+   * Only a month whose rides or bytes changed since the last run is sealed
+   * again, so a run on an unchanged library stages the manifest alone. The
+   * first run seals the whole library, so it runs on a thread and connection
+   * of its own and the call resolves when it ends. The caller carries each
+   * staged object and calls only for a library sealed under `seal`. A stopped
+   * run answers `Cancelled`, stages nothing and leaves the state as it was.
+   */
+  async runPackBackup(
+    stagingDir: string,
+    seal: FfiSeal,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiPackRun> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_run_pack_backup(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(
+              stagingDir,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterTypeFfiSeal.lower(
+              seal,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiPackRun.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
    * Write the athlete record as a compressed backup off the JS thread.
    *
    * The backup screen's read names the run while it goes, for `cancel_run`.
@@ -58618,6 +59820,62 @@ export class VeloqEngine
           .ubrn_ffi_veloqrs_rust_future_complete_void,
         /*freeFunc:*/ nativeModule().ubrn_ffi_veloqrs_rust_future_free_void,
         /*liftFunc:*/ (_v) => {},
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * The id of the data key a sealed file is sealed under, which names the
+   * platform key to try, or `None` for a file that is not sealed. Off the
+   * JS thread, since it reads the file.
+   */
+  async sealedKeyId(
+    path: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<ArrayBuffer | undefined> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_sealed_key_id(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterOptionalBytes.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
         /*asyncOpts:*/ asyncOpts_,
         /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
@@ -58762,6 +60020,35 @@ export class VeloqEngine
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       ),
     );
+  }
+
+  /**
+   * The same data key with its platform wrap made or replaced under
+   * `platform_key`, every other wrap kept.
+   */
+  wrapPlatformKey(seal: FfiSeal, platformKey: ArrayBuffer): FfiSeal /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_wrap_platform_key(
+          uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+          FfiConverterTypeFfiSeal.lower(seal, nativeModule().rustbuffer_alloc),
+          FfiConverterArrayBuffer.lower(
+            platformKey,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiSeal.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
   }
 
   /**
@@ -59177,9 +60464,19 @@ const FfiConverterOptionalTypeFfiStagedHistory = new FfiConverterOptional(
   FfiConverterTypeFfiStagedHistory,
 );
 
+// FfiConverter for Array<FfiSealWrap>
+const FfiConverterSequenceTypeFfiSealWrap = new FfiConverterArray(
+  FfiConverterTypeFfiSealWrap,
+);
+
 // FfiConverter for SuggestedHome | undefined
 const FfiConverterOptionalTypeSuggestedHome = new FfiConverterOptional(
   FfiConverterTypeSuggestedHome,
+);
+
+// FfiConverter for Array<FfiBackupDestination>
+const FfiConverterSequenceTypeFfiBackupDestination = new FfiConverterArray(
+  FfiConverterTypeFfiBackupDestination,
 );
 
 // FfiConverter for FfiActivityName | undefined
@@ -59896,6 +61193,16 @@ const FfiConverterOptionalTypeFfiInitOutcome = new FfiConverterOptional(
   FfiConverterTypeFfiInitOutcome,
 );
 
+// FfiConverter for Array<FfiOfferedPack>
+const FfiConverterSequenceTypeFfiOfferedPack = new FfiConverterArray(
+  FfiConverterTypeFfiOfferedPack,
+);
+
+// FfiConverter for Array<FfiStagedObject>
+const FfiConverterSequenceTypeFfiStagedObject = new FfiConverterArray(
+  FfiConverterTypeFfiStagedObject,
+);
+
 // FfiConverter for Array<FfiPreviewSection>
 const FfiConverterSequenceTypeFfiPreviewSection = new FfiConverterArray(
   FfiConverterTypeFfiPreviewSection,
@@ -60024,11 +61331,6 @@ const FfiConverterOptionalTypeFfiFocusRange = new FfiConverterOptional(
   FfiConverterTypeFfiFocusRange,
 );
 
-// FfiConverter for Array<FfiSealWrap>
-const FfiConverterSequenceTypeFfiSealWrap = new FfiConverterArray(
-  FfiConverterTypeFfiSealWrap,
-);
-
 // FfiConverter for Array<FfiSectionChartPoint>
 const FfiConverterSequenceTypeFfiSectionChartPoint = new FfiConverterArray(
   FfiConverterTypeFfiSectionChartPoint,
@@ -60095,6 +61397,11 @@ const FfiConverterOptionalTypeFfiSectionLapCurves = new FfiConverterOptional(
 // FfiConverter for FfiEfficiencyTrend | undefined
 const FfiConverterOptionalTypeFfiEfficiencyTrend = new FfiConverterOptional(
   FfiConverterTypeFfiEfficiencyTrend,
+);
+
+// FfiConverter for FfiDirectionLine | undefined
+const FfiConverterOptionalTypeFfiDirectionLine = new FfiConverterOptional(
+  FfiConverterTypeFfiDirectionLine,
 );
 
 // FfiConverter for Array<SectionSummary>
@@ -60462,6 +61769,29 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_make_backup_key() !== 20456
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_make_backup_key",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_make_recovery_key() !==
+    53956
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_make_recovery_key",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_pack_manifest_name() !==
+    52081
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_pack_manifest_name",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_func_pause_elevation_backfill() !==
     31073
   ) {
@@ -60483,6 +61813,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_retry_downloads_now",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_rewrap_backup_key() !==
+    6856
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_rewrap_backup_key",
     );
   }
   if (
@@ -60552,6 +61890,13 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_validate_credentials",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_wrap_backup_key() !== 59698
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_wrap_backup_key",
     );
   }
   if (
@@ -62955,6 +64300,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_check_record_with_platform_key() !==
+    35302
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_check_record_with_platform_key",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_clear_observer() !==
     54181
   ) {
@@ -63043,6 +64396,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_pack() !==
+    36163
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_import_pack",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_outcome() !==
     20566
   ) {
@@ -63075,6 +64436,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_make_platform_key() !==
+    55545
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_make_platform_key",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_maps() !==
     42940
   ) {
@@ -63088,6 +64457,22 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_mark_for_recomputation",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_read_pack_offer() !==
+    11919
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_read_pack_offer",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_read_record_seal() !==
+    12474
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_read_record_seal",
     );
   }
   if (
@@ -63131,6 +64516,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key() !==
+    19699
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_routes() !==
     6175
   ) {
@@ -63171,11 +64564,27 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_pack_backup() !==
+    16884
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_run_pack_backup",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_record_backup() !==
     43535
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_run_record_backup",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_sealed_key_id() !==
+    35799
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_sealed_key_id",
     );
   }
   if (
@@ -63232,6 +64641,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_take_external_writes",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_wrap_platform_key() !==
+    51534
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_wrap_platform_key",
     );
   }
   if (
@@ -63300,6 +64717,8 @@ export default Object.freeze({
     FfiConverterTypeFfiAttemptHistogram,
     FfiConverterTypeFfiAttemptHistograms,
     FfiConverterTypeFfiBackgroundJobsData,
+    FfiConverterTypeFfiBackupDestination,
+    FfiConverterTypeFfiBackupKey,
     FfiConverterTypeFfiBackupScreenData,
     FfiConverterTypeFfiBestEffort,
     FfiConverterTypeFfiBestEffortKind,
@@ -63338,6 +64757,7 @@ export default Object.freeze({
     FfiConverterTypeFfiDetectionHold,
     FfiConverterTypeFfiDetectionProgress,
     FfiConverterTypeFfiDirectionDeltas,
+    FfiConverterTypeFfiDirectionLine,
     FfiConverterTypeFfiDirectionStats,
     FfiConverterTypeFfiEfficiencyPoint,
     FfiConverterTypeFfiEfficiencyTrend,
@@ -63599,6 +65019,7 @@ export default Object.freeze({
     FfiConverterTypeFfiNearbyPlace,
     FfiConverterTypeFfiNextTurn,
     FfiConverterTypeFfiOffScale,
+    FfiConverterTypeFfiOfferedPack,
     FfiConverterTypeFfiOpenPhase,
     FfiConverterTypeFfiOpenProgress,
     FfiConverterTypeFfiPaceCurve,
@@ -63606,6 +65027,9 @@ export default Object.freeze({
     FfiConverterTypeFfiPaceParts,
     FfiConverterTypeFfiPaceText,
     FfiConverterTypeFfiPaceTrend,
+    FfiConverterTypeFfiPackImport,
+    FfiConverterTypeFfiPackOffer,
+    FfiConverterTypeFfiPackRun,
     FfiConverterTypeFfiPerformanceSubject,
     FfiConverterTypeFfiPeriodComparison,
     FfiConverterTypeFfiPeriodStats,
@@ -63719,6 +65143,7 @@ export default Object.freeze({
     FfiConverterTypeFfiSportMix,
     FfiConverterTypeFfiSportThresholds,
     FfiConverterTypeFfiStagedHistory,
+    FfiConverterTypeFfiStagedObject,
     FfiConverterTypeFfiStalePrOpportunity,
     FfiConverterTypeFfiStartOutcome,
     FfiConverterTypeFfiStartResult,

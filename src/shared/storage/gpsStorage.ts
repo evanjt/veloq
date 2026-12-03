@@ -347,8 +347,11 @@ export async function wipeLibrary(): Promise<void> {
   forgetPendingRecordExport();
   const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
   const { clearWebdavConfig } = require('@/features/settings/lib/autobackup/webdavConfig');
+  const { backupKey } = require('@/features/settings/lib/backupKey');
+  const removeBackupKey = () => backupKey.removeBackupKey();
   const { forgetBackupCarrier } = require('@/features/settings/lib/autobackup/autoBackup');
   const { deleteBackupFiles } = require('@/features/settings/lib/autobackup/backends/localBackend');
+  const { deleteStagedRidePacks } = require('@/features/settings/lib/autobackup/ridePacks');
   const { discardHeldImport } = require('@/features/settings/lib/heldImport');
   const {
     useNotificationPreferences,
@@ -418,9 +421,11 @@ export async function wipeLibrary(): Promise<void> {
     () => forgetStoredActivityCount(),
     () => forgetInsightFingerprint(),
     () => deleteBackupFiles(),
+    () => deleteStagedRidePacks(),
     () => discardHeldImport(),
     () => deleteCachedAthleteFiles(),
     () => clearWebdavConfig(),
+    () => removeBackupKey(),
     () => clearPendingApiKey(),
     () => disconnectGarmin(),
     () => releasePushRegistration(),

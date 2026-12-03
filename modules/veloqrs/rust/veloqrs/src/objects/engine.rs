@@ -79,7 +79,7 @@ pub struct FfiRecordCheck {
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiSealWrap {
-    /// `secret` or `recovery`.
+    /// `secret`, `recovery` or `platform`.
     pub by: String,
     #[serde(with = "crate::remote::bytes")]
     pub nonce: Vec<u8>,
@@ -111,6 +111,109 @@ impl std::fmt::Debug for FfiSeal {
     }
 }
 
+impl From<&crate::persistence::seal::Sealing> for FfiSeal {
+    fn from(sealing: &crate::persistence::seal::Sealing) -> Self {
+        use crate::persistence::seal::WrapBy;
+        Self {
+            dek: sealing.dek.as_bytes().to_vec(),
+            key_id: sealing.key_id.to_vec(),
+            kdf_m_kib: sealing.kdf.m_kib,
+            kdf_t: sealing.kdf.t,
+            kdf_p: sealing.kdf.p,
+            kdf_salt: sealing.kdf.salt.to_vec(),
+            wraps: sealing
+                .wraps
+                .iter()
+                .map(|wrap| FfiSealWrap {
+                    by: match wrap.by {
+                        WrapBy::Secret => "secret",
+                        WrapBy::Recovery => "recovery",
+                        WrapBy::Platform => "platform",
+                    }
+                    .to_string(),
+                    nonce: wrap.nonce.to_vec(),
+                    wrapped: wrap.wrapped.to_vec(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A new backup key: what a run seals with, and the recovery key to show the
+/// athlete. Both are held by the app and never logged.
+#[derive(Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiBackupKey {
+    pub seal: FfiSeal,
+    /// 26 base32 characters.
+    pub recovery_key: String,
+}
+
+fn seal_error(error: crate::persistence::seal::SealError) -> VeloqError {
+    VeloqError::database(error.to_string())
+}
+
+/// Make the data key and key id, with the recovery wrap and, when a platform
+/// key is given, the platform wrap.
+#[uniffi::export]
+pub fn make_backup_key(platform_key: Option<Vec<u8>>) -> Result<FfiBackupKey, VeloqError> {
+    use crate::persistence::seal::{
+        KdfParams, OsRandom, PlatformKey, make_backup_key_with, make_recovery_key,
+    };
+    let mut rng = OsRandom;
+    let platform = platform_key
+        .map(|bytes| PlatformKey::from_slice(&bytes))
+        .transpose()
+        .map_err(seal_error)?;
+    let recovery_key = make_recovery_key(&mut rng).map_err(seal_error)?;
+    let kdf = KdfParams::standard(&mut rng).map_err(seal_error)?;
+    let sealing = make_backup_key_with(kdf, &recovery_key, platform.as_ref(), &mut rng)
+        .map_err(seal_error)?;
+    Ok(FfiBackupKey {
+        seal: FfiSeal::from(&sealing),
+        recovery_key,
+    })
+}
+
+/// A new recovery key, as 26 base32 characters. It opens nothing until
+/// `rewrap_backup_key` wraps the data key under it.
+#[uniffi::export]
+pub fn make_recovery_key() -> Result<String, VeloqError> {
+    crate::persistence::seal::make_recovery_key(&mut crate::persistence::seal::OsRandom)
+        .map_err(seal_error)
+}
+
+/// The same data key with a platform wrap under `platform_key`, replacing any
+/// platform wrap it carried.
+#[uniffi::export]
+pub fn wrap_backup_key(seal: FfiSeal, platform_key: Vec<u8>) -> Result<FfiSeal, VeloqError> {
+    use crate::persistence::seal::{OsRandom, PlatformKey, Sealing, rewrap_platform};
+    let key = PlatformKey::from_slice(&platform_key).map_err(seal_error)?;
+    let sealing = Sealing::try_from(seal)?;
+    let next = rewrap_platform(&sealing, &key, &mut OsRandom).map_err(seal_error)?;
+    Ok(FfiSeal::from(&next))
+}
+
+/// The name of the manifest object the library sealed under `seal` keeps at a
+/// carrier, which a restore lists to find its packs.
+#[uniffi::export]
+pub fn pack_manifest_name(seal: FfiSeal) -> Result<String, VeloqError> {
+    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
+    Ok(crate::persistence::seal::pack::manifest_name(
+        &sealing.key_id,
+    ))
+}
+
+/// The same data key under a new recovery key. Archives sealed before still
+/// open with the old one; the next archive carries the new wrap.
+#[uniffi::export]
+pub fn rewrap_backup_key(seal: FfiSeal, recovery_key: String) -> Result<FfiSeal, VeloqError> {
+    use crate::persistence::seal::{OsRandom, Sealing, rewrap_recovery_key};
+    let sealing = Sealing::try_from(seal)?;
+    let next = rewrap_recovery_key(&sealing, &recovery_key, &mut OsRandom).map_err(seal_error)?;
+    Ok(FfiSeal::from(&next))
+}
+
 fn fixed<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N], VeloqError> {
     <[u8; N]>::try_from(bytes)
         .map_err(|_| VeloqError::database(format!("The backup key's {what} is not {N} bytes")))
@@ -128,6 +231,7 @@ impl TryFrom<FfiSeal> for crate::persistence::seal::Sealing {
                 let by = match wrap.by.as_str() {
                     "secret" => WrapBy::Secret,
                     "recovery" => WrapBy::Recovery,
+                    "platform" => WrapBy::Platform,
                     other => {
                         return Err(VeloqError::database(format!(
                             "The backup key has a wrap by {other}, which is not a role"
@@ -155,6 +259,62 @@ impl TryFrom<FfiSeal> for crate::persistence::seal::Sealing {
             wraps,
         })
     }
+}
+
+impl From<crate::persistence::seal::Sealing> for FfiSeal {
+    fn from(sealing: crate::persistence::seal::Sealing) -> Self {
+        use crate::persistence::seal::WrapBy;
+        FfiSeal {
+            dek: sealing.dek.as_bytes().to_vec(),
+            key_id: sealing.key_id.to_vec(),
+            kdf_m_kib: sealing.kdf.m_kib,
+            kdf_t: sealing.kdf.t,
+            kdf_p: sealing.kdf.p,
+            kdf_salt: sealing.kdf.salt.to_vec(),
+            wraps: sealing
+                .wraps
+                .iter()
+                .map(|wrap| FfiSealWrap {
+                    by: match wrap.by {
+                        WrapBy::Secret => "secret",
+                        WrapBy::Recovery => "recovery",
+                        WrapBy::Platform => "platform",
+                    }
+                    .to_string(),
+                    nonce: wrap.nonce.to_vec(),
+                    wrapped: wrap.wrapped.to_vec(),
+                })
+                .collect(),
+        }
+    }
+}
+
+fn platform_key_from(bytes: &[u8]) -> Result<crate::persistence::seal::PlatformKey, VeloqError> {
+    crate::persistence::seal::PlatformKey::from_slice(bytes)
+        .map_err(|e| VeloqError::database(e.to_string()))
+}
+
+/// The checks a restore of the record would run, and what it would place.
+fn check_record_payload(
+    payload: &crate::persistence::record_backup::RecordPayload,
+    sealed: bool,
+) -> Result<FfiRecordCheck, VeloqError> {
+    crate::persistence::record_restore::check_record_rows(payload).map_err(VeloqError::database)?;
+    let imported = payload.athlete_id.as_deref();
+    refuse_another_signed_in_athlete(imported)?;
+    with_reader(|conn| {
+        crate::persistence::record_restore::check_record_athlete_from_conn(conn, imported)
+    })?
+    .map_err(VeloqError::database)?;
+    let counts = crate::persistence::record_restore::record_counts(payload);
+    Ok(FfiRecordCheck {
+        names_account: imported.is_some_and(|id| !id.is_empty()),
+        written_at: payload.written_at.clone(),
+        names: counts.names,
+        settings: counts.settings,
+        decisions: counts.decisions,
+        sealed,
+    })
 }
 
 /// One wipe of each kind at a time.
@@ -185,6 +345,13 @@ static BULK_EXPORT_RUN: std::sync::Mutex<
 /// never here: it is the rollback a wipe stands on, so it is not the
 /// athlete's to stop.
 static RECORD_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
+    std::sync::Mutex::new(None);
+
+static PACK_BACKUP_IN_FLIGHT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The running pack run, for `cancel_run` to find.
+static PACK_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
     std::sync::Mutex::new(None);
 
 /// Run ids for every kind `cancel_run` reaches, so an id never names a run of
@@ -243,6 +410,10 @@ pub(crate) fn cancel_stoppable_run(run: u64) -> bool {
         return true;
     }
     if let Some((_, latch)) = running(&RECORD_BACKUP_RUN).filter(|(held, _)| *held == run) {
+        latch.store(true, std::sync::atomic::Ordering::SeqCst);
+        return true;
+    }
+    if let Some((_, latch)) = running(&PACK_BACKUP_RUN).filter(|(held, _)| *held == run) {
         latch.store(true, std::sync::atomic::Ordering::SeqCst);
         return true;
     }
@@ -720,6 +891,53 @@ impl VeloqEngine {
             .map_err(job_error)
     }
 
+    /// Seal every ride into one pack per calendar month, and a manifest naming
+    /// them, into `staging_dir`, and resolve with what was staged.
+    ///
+    /// Only a month whose rides or bytes changed since the last run is sealed
+    /// again, so a run on an unchanged library stages the manifest alone. The
+    /// first run seals the whole library, so it runs on a thread and connection
+    /// of its own and the call resolves when it ends. The caller carries each
+    /// staged object and calls only for a library sealed under `seal`. A stopped
+    /// run answers `Cancelled`, stages nothing and leaves the state as it was.
+    async fn run_pack_backup(
+        &self,
+        staging_dir: String,
+        seal: FfiSeal,
+    ) -> Result<crate::persistence::seal::pack_run::PackRun, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let slot = InFlight::claim(&PACK_BACKUP_IN_FLIGHT, "A pack backup is already running")?;
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let run = RunSlot::open(&PACK_BACKUP_RUN, std::sync::Arc::clone(&cancel));
+        let install = crate::persistence::engine_install();
+        let db_path = with_reader(|conn| conn.path().map(str::to_string))?
+            .filter(|path| !path.is_empty())
+            .ok_or(VeloqError::NotInitialized)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let outcome = crate::persistence::seal::pack_run::run_pack_backup_at(
+                    &db_path,
+                    std::path::Path::new(&staging_dir),
+                    &seal,
+                    &|| {
+                        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                            Some(crate::persistence::export::JOB_CANCELLED.to_string())
+                        } else if crate::persistence::engine_install() != install {
+                            Some("The library was wiped while the backup ran".to_string())
+                        } else {
+                            None
+                        }
+                    },
+                );
+                drop(run);
+                drop(slot);
+                outcome
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Backup thread died without a result: {e}")))
+            .map_err(job_error)
+    }
+
     /// Read a record file and apply its decisions off the JS thread. A plain
     /// zip restores as it always has. A sealed container needs `secret`, and a
     /// missing one is refused before the library is touched.
@@ -770,28 +988,158 @@ impl VeloqEngine {
                     }
                 }
                 .map_err(VeloqError::database)?;
-                crate::persistence::record_restore::check_record_rows(&payload)
-                    .map_err(VeloqError::database)?;
-                let imported = payload.athlete_id.as_deref();
-                refuse_another_signed_in_athlete(imported)?;
-                with_reader(|conn| {
-                    crate::persistence::record_restore::check_record_athlete_from_conn(
-                        conn, imported,
-                    )
-                })?
-                .map_err(VeloqError::database)?;
-                let counts = crate::persistence::record_restore::record_counts(&payload);
-                Ok(FfiRecordCheck {
-                    names_account: imported.is_some_and(|id| !id.is_empty()),
-                    written_at: payload.written_at,
-                    names: counts.names,
-                    settings: counts.settings,
-                    decisions: counts.decisions,
-                    sealed,
-                })
+                check_record_payload(&payload, sealed)
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
+    /// `check_record` of a record file opened with the platform key in place
+    /// of a typed secret.
+    async fn check_record_with_platform_key(
+        &self,
+        path: String,
+        platform_key: Vec<u8>,
+    ) -> Result<FfiRecordCheck, VeloqError> {
+        let key = platform_key_from(&platform_key)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let opened = crate::persistence::record_backup::read_record_file_with_platform_key(
+                    &path, &key,
+                )
+                .map_err(VeloqError::database)?;
+                check_record_payload(&opened.payload, opened.sealed)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
+    /// `restore_record_zip` of a record file opened with the platform key in
+    /// place of a typed secret.
+    async fn restore_record_zip_with_platform_key(
+        &self,
+        path: String,
+        platform_key: Vec<u8>,
+    ) -> Result<FfiRecordRestoreResult, VeloqError> {
+        let key = platform_key_from(&platform_key)?;
+        let opened = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                crate::persistence::record_backup::read_record_file_with_platform_key(&path, &key)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)?;
+        restore_record_payload(opened.payload).await
+    }
+
+    /// A new random 32-byte platform key, for the operating system's key store.
+    fn make_platform_key(&self) -> Result<Vec<u8>, VeloqError> {
+        let mut rng = crate::persistence::seal::OsRandom;
+        crate::persistence::seal::make_platform_key(&mut rng)
+            .map(|key| key.as_bytes().to_vec())
+            .map_err(|e| VeloqError::database(e.to_string()))
+    }
+
+    /// The same data key with its platform wrap made or replaced under
+    /// `platform_key`, every other wrap kept.
+    fn wrap_platform_key(
+        &self,
+        seal: FfiSeal,
+        platform_key: Vec<u8>,
+    ) -> Result<FfiSeal, VeloqError> {
+        let key = platform_key_from(&platform_key)?;
+        let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
+        let mut rng = crate::persistence::seal::OsRandom;
+        crate::persistence::seal::rewrap_platform(&sealing, &key, &mut rng)
+            .map(FfiSeal::from)
+            .map_err(|e| VeloqError::database(e.to_string()))
+    }
+
+    /// The id of the data key a sealed file is sealed under, which names the
+    /// platform key to try, or `None` for a file that is not sealed. Off the
+    /// JS thread, since it reads the file.
+    async fn sealed_key_id(&self, path: String) -> Result<Option<Vec<u8>>, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || crate::persistence::record_backup::sealed_key_id(&path))
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map(|id| id.map(|id| id.to_vec()))
+            .map_err(VeloqError::database)
+    }
+
+    /// The data key a sealed record file holds, opened with `secret` or, when
+    /// none is given, with the platform key. It opens the ride packs sealed
+    /// beside the record. A plain zip holds no key and is refused. Off the JS
+    /// thread, since a typed secret costs a key derivation.
+    async fn read_record_seal(
+        &self,
+        path: String,
+        secret: Option<Vec<u8>>,
+        platform_key: Option<Vec<u8>>,
+    ) -> Result<FfiSeal, VeloqError> {
+        let platform_key = platform_key.as_deref().map(platform_key_from).transpose()?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let opened = match &platform_key {
+                    Some(key) if secret.is_none() => {
+                        crate::persistence::record_backup::read_record_file_with_platform_key(
+                            &path, key,
+                        )
+                    }
+                    _ => crate::persistence::record_backup::read_record_file(
+                        &path,
+                        secret.as_deref(),
+                    ),
+                }?;
+                opened
+                    .sealing
+                    .map(|sealing| FfiSeal::from(&sealing))
+                    .ok_or_else(|| "This record file is not sealed, so it holds no key".to_string())
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)
+    }
+
+    /// What the sealed manifest at `path` lists: the packs, newest month
+    /// first, with the ride count and the bytes a restore would fetch.
+    async fn read_pack_offer(
+        &self,
+        path: String,
+        seal: FfiSeal,
+    ) -> Result<crate::persistence::seal::pack_restore::PackOffer, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                crate::persistence::seal::pack_restore::read_pack_offer(&bytes, &seal.dek)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)
+    }
+
+    /// Store the rides of the sealed pack at `path`, skipping those the
+    /// library already holds. A pack that does not authenticate is refused
+    /// whole and writes nothing. Off the JS thread, on a connection of its own.
+    async fn import_pack(
+        &self,
+        path: String,
+        seal: FfiSeal,
+    ) -> Result<crate::persistence::seal::pack_restore::PackImport, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let db_path = with_reader(|conn| conn.path().map(str::to_string))?
+            .filter(|path| !path.is_empty())
+            .ok_or(VeloqError::NotInitialized)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
+                crate::persistence::seal::pack_restore::import_pack(&conn, &bytes, &seal.dek)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)
     }
 
     /// Apply record JSON off the JS thread, including converted legacy records.
@@ -1025,12 +1373,20 @@ fn settle_bulk_export<T>(
 }
 
 #[cfg(test)]
+#[path = "tests/platform_key_exports.rs"]
+mod platform_key_export_tests;
+
+#[cfg(test)]
 #[path = "tests/engine_clear_detection.rs"]
 mod clear_detection_tests;
 
 #[cfg(test)]
 #[path = "tests/engine_time_streams_pooled.rs"]
 mod time_streams_pooled_tests;
+
+#[cfg(test)]
+#[path = "tests/pack_backup.rs"]
+mod pack_backup_tests;
 
 #[cfg(test)]
 #[path = "tests/record_restore_without_runtime.rs"]

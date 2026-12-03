@@ -21,7 +21,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import Constants from 'expo-constants';
-import { RecordScope, type FfiUnplacedRecord, settings } from 'veloqrs';
+import { RecordScope, type FfiSeal, type FfiUnplacedRecord, settings } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
@@ -41,6 +41,13 @@ import {
 } from './backends/errors';
 import { getWebdavConfig } from './webdavConfig';
 import { getGoogleDriveAccount } from './googleDriveAccount';
+import {
+  carriersOwedObjects,
+  carryOwedObjects,
+  carryStagedPacks,
+  forgetOwedObjects,
+  ridePackStagingUri,
+} from './ridePacks';
 import { zipFingerprint, type ZipFingerprint } from './zipFingerprint';
 import { backupFolderTarget } from '@/shared/native/backupFolder';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
@@ -122,6 +129,7 @@ export function forgetBackupCarrier(): void {
   ]) {
     settings.deleteSetting(key);
   }
+  forgetOwedObjects();
   forgetBackupFolder();
   void forgetGoogleDrive();
 }
@@ -328,6 +336,11 @@ function owedCarriersDue(): string[] {
   return getOwedCarriers().filter((id) => failures[id]?.kind !== 'signin');
 }
 
+/** Whether a carrier is owed the record or a ride pack a trigger can send. */
+function anythingOwedDue(): boolean {
+  return owedCarriersDue().length > 0 || carriersOwedObjects().length > 0;
+}
+
 function writeOwedCarriers(ids: string[]): void {
   const value = ids.length === 0 ? '' : JSON.stringify(ids);
   if ((settings.getSetting(SETTING_OWED_CARRIERS) ?? '') === value) return;
@@ -437,7 +450,11 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   };
 
   const targets = await carriersToRun(force);
-  if (!targets || libraryMoved()) return NOTHING_WRITTEN;
+  if (!targets) {
+    if (!libraryMoved()) await sendOwedObjects(libraryMoved);
+    return NOTHING_WRITTEN;
+  }
+  if (libraryMoved()) return NOTHING_WRITTEN;
 
   const timestamp = new Date().toISOString();
   const carriers: Record<string, CarrierOutcome> = {};
@@ -554,6 +571,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       settings.setSetting(SETTING_LAST_BACKUP, String(Date.now()));
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
+    await carryRidePacks(engine, seal, carriers, libraryMoved);
     return { wroteZip: true, carriers };
   } catch (error) {
     const msg = errorMessage(error);
@@ -563,6 +581,53 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (engineErrorTag(error) !== 'Cancelled') recordDeviceFailure();
     // Rethrow the original so the caller keeps the failure kind
     throw error instanceof Error ? error : new Error(msg);
+  }
+}
+
+/**
+ * Stage and carry the ride packs once the record is carried and stamped. Only
+ * a library with a backup key has packs. The carriers that took the record
+ * receive them, and every other carrier that is on is owed them.
+ */
+async function carryRidePacks(
+  engine: NonNullable<ReturnType<typeof getEngine>>,
+  seal: FfiSeal | undefined,
+  outcomes: Record<string, CarrierOutcome>,
+  libraryMoved: () => boolean
+): Promise<void> {
+  if (seal === undefined || !ridePackStagingUri() || libraryMoved()) return;
+  const recipients = backupCarriers.filter((c) => outcomes[c.id]?.status === 'written');
+  const absent = backupCarriers
+    .filter((c) => isCarrierOn(c.id) && outcomes[c.id]?.status !== 'written')
+    .map((c) => c.id);
+  try {
+    await carryStagedPacks(
+      (dir, sealed) => engine.runPackBackup(plainUriPath(dir), sealed),
+      seal,
+      recipients,
+      absent,
+      () => !libraryMoved()
+    );
+  } catch (error) {
+    log.warn('Carrying the ride packs failed:', errorMessage(error));
+  }
+}
+
+/** A trigger with no record owed sends the objects carriers are still owed. */
+async function sendOwedObjects(libraryMoved: () => boolean): Promise<void> {
+  const owedIds = new Set(carriersOwedObjects());
+  const ready: BackupBackend[] = [];
+  for (const carrier of backupCarriers) {
+    if (!owedIds.has(carrier.id) || !isCarrierOn(carrier.id)) continue;
+    if (!(await carrier.isAvailable())) continue;
+    if (carrier.isRemote && !(await isRadioUp())) continue;
+    ready.push(carrier);
+  }
+  if (ready.length === 0 || libraryMoved()) return;
+  try {
+    await carryOwedObjects(ready, () => !libraryMoved());
+  } catch (error) {
+    log.warn('Carrying the owed ride packs failed:', errorMessage(error));
   }
 }
 
@@ -667,7 +732,7 @@ export function onAppBackground(): Promise<void> {
  * Backs up if the last backup is > 7 days old, or sends a copy still owed.
  */
 export function onAppForeground(): void {
-  if (owedCarriersDue().length === 0) {
+  if (!anythingOwedDue()) {
     if (!isAutoBackupEnabled()) return;
 
     const lastBackup = getLastBackupTimestamp();
@@ -682,7 +747,7 @@ export function onAppForeground(): void {
  * Runs only while a copy is still owed.
  */
 export function onBackupReconnect(): void {
-  if (owedCarriersDue().length === 0) return;
+  if (!anythingOwedDue()) return;
   performBackup().catch(() => {});
 }
 

@@ -98,6 +98,18 @@ fn stop_if_cancelled(progress: &BulkExportProgress) -> Result<(), String> {
     progress.stop_reason().map_or(Ok(()), Err)
 }
 
+/// Where a ride came from, as a listing names it: the source its kept original
+/// came from, else `intervals.icu` for a ride the server holds, else `unknown`.
+pub(crate) fn ride_source(kept_from: Option<String>, has_intervals_id: bool) -> String {
+    kept_from.unwrap_or_else(|| {
+        if has_intervals_id {
+            "intervals.icu".to_string()
+        } else {
+            "unknown".to_string()
+        }
+    })
+}
+
 /// Every ride the library holds a body for, oldest first, and whether an
 /// original is kept whole for it. Rides go through `activity_bodies`, which
 /// holds every ride, not `activities`, which holds only those with a track.
@@ -134,13 +146,7 @@ fn list_rides(
         let original = options.originals
             && kept_from.is_some()
             && stored_original_of(conn, &key).map_err(sql)?.is_some();
-        let source = kept_from.unwrap_or_else(|| {
-            if intervals_id.is_some() {
-                "intervals.icu".to_string()
-            } else {
-                "unknown".to_string()
-            }
-        });
+        let source = ride_source(kept_from, intervals_id.is_some());
         let mut tables = Vec::new();
         for table in &ride_tables {
             if ride_has_rows(conn, table, &key)? {

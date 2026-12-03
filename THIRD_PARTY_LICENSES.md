@@ -410,6 +410,7 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | aes-gcm | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs |
 | getrandom | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | zeroize | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
+| unicode-normalization | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-normalization |
 | log | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
 | libc | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | serde | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |

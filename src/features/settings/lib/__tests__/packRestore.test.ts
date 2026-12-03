@@ -1,0 +1,152 @@
+/**
+ * Scenario: after a record restore, the carrier holds a manifest and two month
+ * packs, and the restore runs, stops, and runs again.
+ *
+ * Expected behaviour: the offer carries the manifest's ride count and size
+ * before any pack is fetched, each pack is fetched and handed to the engine
+ * once, newest month first, a second run hands the engine the same files and
+ * stores nothing more, a pack that fails authentication is named by month and
+ * the rest still land, a carrier that stops answering leaves the unreached
+ * months owed, and a carrier with no manifest offers nothing.
+ */
+
+import {
+  findPackOffer,
+  runPackRestore,
+  type PackOffer,
+  type PackRestoreEngine,
+  type StagedFiles,
+} from '../packRestore';
+
+jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
+  deleteAsync: jest.fn(),
+}));
+jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
+
+const SEAL = { keyId: new ArrayBuffer(8) } as never;
+const MANIFEST = 'veloq-packs-key.manifest.sealed';
+
+const OFFER: PackOffer = {
+  rides: 3,
+  bytes: 3000,
+  packs: [
+    { name: 'veloq-pack-key-2024-02.sealed', month: '2024-02', bytes: 1000, rides: 1 },
+    { name: 'veloq-pack-key-2024-01.sealed', month: '2024-01', bytes: 2000, rides: 2 },
+  ],
+};
+
+function files(): StagedFiles & { live: Set<string> } {
+  const live = new Set<string>();
+  return {
+    live,
+    uri: async (name) => {
+      live.add(`/stage/${name}`);
+      return `file:///stage/${name}`;
+    },
+    remove: async (uri) => {
+      live.delete(uri.slice(7));
+    },
+  };
+}
+
+function carrier(objects: string[], failFetch: string[] = []) {
+  const fetched: string[] = [];
+  return {
+    fetched,
+    listObjects: async (prefix: string) =>
+      objects.filter((name) => name.startsWith(prefix)).map((name) => ({ name, sizeBytes: 1 })),
+    fetchObject: async (name: string) => {
+      if (failFetch.includes(name)) throw new Error('offline');
+      fetched.push(name);
+    },
+  };
+}
+
+function engine(held: Set<string> = new Set()) {
+  const imported: string[] = [];
+  const api: PackRestoreEngine & { imported: string[] } = {
+    imported,
+    packManifestName: () => MANIFEST,
+    readPackOffer: async () => OFFER,
+    importPack: async (path) => {
+      imported.push(path);
+      if (path.includes('2024-01') && held.has('bad')) throw new Error('authentication');
+      const already = held.has(path);
+      held.add(path);
+      const rides = path.includes('2024-02') ? 1 : 2;
+      return already
+        ? { stored: 0, skipped: rides, refused: 0 }
+        : { stored: rides, skipped: 0, refused: 0 };
+    },
+  };
+  return api;
+}
+
+describe('pack restore', () => {
+  it('offers the manifest count and size, and nothing when the carrier holds no manifest', async () => {
+    const staged = files();
+    const offer = await findPackOffer(engine(), carrier([MANIFEST]), SEAL, staged);
+    expect(offer).toEqual(OFFER);
+    expect(staged.live.size).toBe(0);
+    expect(await findPackOffer(engine(), carrier([]), SEAL, files())).toBeNull();
+  });
+
+  it('fetches each pack once, newest first, and a second run stores nothing more', async () => {
+    const held = new Set<string>();
+    const staged = files();
+    const names = OFFER.packs.map((p) => p.name);
+    const first = carrier(names);
+    const progress: number[] = [];
+    const one = await runPackRestore(engine(held), first, SEAL, OFFER, {
+      files: staged,
+      onProgress: (p) => progress.push(p.packsDone),
+    });
+    expect(first.fetched).toEqual(names);
+    expect(one).toMatchObject({ stored: 3, skipped: 0, refused: 0, owedMonths: [] });
+    expect(progress).toEqual([1, 2]);
+    expect(staged.live.size).toBe(0);
+
+    const two = await runPackRestore(engine(held), carrier(names), SEAL, OFFER, { files: files() });
+    expect(two).toMatchObject({ stored: 0, skipped: 3, refusedMonths: [], owedMonths: [] });
+  });
+
+  it('names a pack that fails authentication and still stores the others', async () => {
+    const summary = await runPackRestore(
+      engine(new Set(['bad'])),
+      carrier(OFFER.packs.map((p) => p.name)),
+      SEAL,
+      OFFER,
+      { files: files() }
+    );
+    expect(summary).toMatchObject({ stored: 1, refusedMonths: ['2024-01'], owedMonths: [] });
+  });
+
+  it('leaves the unreached months owed when the carrier stops answering', async () => {
+    const staged = files();
+    const summary = await runPackRestore(
+      engine(),
+      carrier(
+        OFFER.packs.map((p) => p.name),
+        [OFFER.packs[1]!.name]
+      ),
+      SEAL,
+      OFFER,
+      { files: staged }
+    );
+    expect(summary).toMatchObject({ stored: 1, owedMonths: ['2024-01'] });
+    expect(staged.live.size).toBe(0);
+  });
+
+  it('stops before the next pack when cancelled', async () => {
+    let calls = 0;
+    const summary = await runPackRestore(
+      engine(),
+      carrier(OFFER.packs.map((p) => p.name)),
+      SEAL,
+      OFFER,
+      { files: files(), isCancelled: () => calls++ > 0 }
+    );
+    expect(summary).toMatchObject({ stored: 1, owedMonths: ['2024-01'] });
+  });
+});

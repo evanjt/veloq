@@ -25,6 +25,7 @@ export {
   clearWebdavConfig,
   webdavUrlProblem,
 } from './autoBackup';
+export { getRidePackProgress } from './ridePacks';
 export {
   testWebdavConnection,
   localBackend,

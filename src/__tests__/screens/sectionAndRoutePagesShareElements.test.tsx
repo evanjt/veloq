@@ -329,6 +329,12 @@ const demoRead: FfiSectionPerformanceData = {
     },
   },
   recordProgression: { forward: [], reverse: [] },
+  forwardLine: {
+    bestTimeSecs: best.time,
+    bestEstimated: false,
+    bestIsRecord: true,
+    avgTimeSecs: forwardStats.avgTime,
+  },
 };
 
 /** One ride crossed the section twice, which only a section can hold. */
@@ -474,9 +480,9 @@ const SHARED: SharedElement[] = [
   },
   { element: 'delta plot choice', section: 'chart-plot-delta', route: 'chart-plot-delta' },
   {
-    element: 'direction averages',
-    section: 'section-direction-averages',
-    route: 'section-direction-averages',
+    element: 'direction lines',
+    section: 'section-direction-lines',
+    route: 'section-direction-lines',
   },
   {
     element: 'date line',

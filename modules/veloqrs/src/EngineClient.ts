@@ -23,6 +23,10 @@ import type {
   FfiDashboardData,
   FfiRecordCheck,
   FfiSeal,
+  FfiPackImport,
+  FfiPackOffer,
+  FfiPackRun,
+  FfiBackupKey,
   FfiRecordRestoreResult,
   FfiStorageShortfall,
   FfiUnplacedRecord,
@@ -675,6 +679,35 @@ class EngineClient implements DelegateHost {
   }
 
   /**
+   * A new backup key: the data key and key id with a recovery wrap, and a
+   * platform wrap when `platformKey` is given. These four need no open
+   * library. Making a key runs one Argon2id derivation.
+   */
+  makeBackupKey(platformKey?: ArrayBuffer): FfiBackupKey {
+    return this.timed('makeBackupKey', () => generated.makeBackupKey(platformKey));
+  }
+
+  /** A new recovery key, 26 base32 characters, that opens nothing until wrapped. */
+  makeRecoveryKey(): string {
+    return this.timed('makeRecoveryKey', () => generated.makeRecoveryKey());
+  }
+
+  /** The same data key with a platform wrap under `platformKey`. */
+  wrapBackupKey(seal: FfiSeal, platformKey: ArrayBuffer): FfiSeal {
+    return this.timed('wrapBackupKey', () => generated.wrapBackupKey(seal, platformKey));
+  }
+
+  /** The name of the manifest a library sealed under `seal` keeps at a carrier. */
+  packManifestName(seal: FfiSeal): string {
+    return this.timed('packManifestName', () => generated.packManifestName(seal));
+  }
+
+  /** The same data key under a new recovery key, every other wrap kept. */
+  rewrapBackupKey(seal: FfiSeal, recoveryKey: string): FfiSeal {
+    return this.timed('rewrapBackupKey', () => generated.rewrapBackupKey(seal, recoveryKey));
+  }
+
+  /**
    * `scope` is where the zip is going: an automatic backup gets a record without the
    * export privacy home. Rejects with `Cancelled` when `cancelRun` stopped it,
    * writing nothing.
@@ -686,6 +719,17 @@ class EngineClient implements DelegateHost {
   async runRecordBackup(destPath: string, scope: RecordScope, seal?: FfiSeal): Promise<void> {
     if (!this.ready) throw new Error('Engine not initialised');
     await this.engine.runRecordBackup(destPath, scope, seal);
+  }
+
+  /**
+   * Seal every changed calendar month of rides into its own pack, and the
+   * manifest naming them, into `stagingDir`, off the JS thread. An unchanged
+   * library stages the manifest alone. A stopped run rejects with
+   * `Cancelled` and stages nothing.
+   */
+  async runPackBackup(stagingDir: string, seal: FfiSeal): Promise<FfiPackRun> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.runPackBackup(stagingDir, seal);
   }
 
   /**
@@ -704,6 +748,74 @@ class EngineClient implements DelegateHost {
   async checkRecordZip(path: string, secret?: ArrayBuffer): Promise<FfiRecordCheck> {
     if (!this.ready) throw new Error('Engine not initialised');
     return this.engine.checkRecord(FfiRecordSource.Zip.new({ path }), secret);
+  }
+
+  /** `checkRecordZip` of a file opened with the platform key in place of a typed secret. */
+  async checkRecordZipWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer
+  ): Promise<FfiRecordCheck> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.checkRecordWithPlatformKey(path, platformKey);
+  }
+
+  /** `restoreRecordZip` of a file opened with the platform key in place of a typed secret. */
+  async restoreRecordZipWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer
+  ): Promise<FfiRecordRestoreResult> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const result = await this.engine.restoreRecordZipWithPlatformKey(path, platformKey);
+    this.notifyAll('activities', 'groups', 'sections', 'sync');
+    return result;
+  }
+
+  /** A new random 32-byte platform key. */
+  makePlatformKey(): ArrayBuffer {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.makePlatformKey();
+  }
+
+  /** The seal with its platform wrap made or replaced under the key, every other wrap kept. */
+  wrapPlatformKey(seal: FfiSeal, platformKey: ArrayBuffer): FfiSeal {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.wrapPlatformKey(seal, platformKey);
+  }
+
+  /**
+   * The data key a sealed record file holds, opened with `secret` or, with none,
+   * the platform key. It opens the ride packs kept beside that record.
+   */
+  async readRecordSeal(
+    path: string,
+    secret?: ArrayBuffer,
+    platformKey?: ArrayBuffer
+  ): Promise<FfiSeal> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.readRecordSeal(path, secret, platformKey);
+  }
+
+  /** What the sealed manifest at `path` lists: the packs, newest first, and their ride and byte totals. */
+  async readPackOffer(path: string, seal: FfiSeal): Promise<FfiPackOffer> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.readPackOffer(path, seal);
+  }
+
+  /**
+   * Store the rides of the sealed pack at `path` that the library lacks. Rejects
+   * for a pack that does not authenticate, writing nothing.
+   */
+  async importPack(path: string, seal: FfiSeal): Promise<FfiPackImport> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const result = await this.engine.importPack(path, seal);
+    if (result.stored > 0) this.notifyAll('activities', 'groups', 'sections', 'sync');
+    return result;
+  }
+
+  /** The id of the data key a sealed file is sealed under, or undefined for a file that is not sealed. */
+  async sealedKeyId(path: string): Promise<ArrayBuffer | undefined> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.sealedKeyId(path);
   }
 
   /** The same check as `checkRecordZip`, of record JSON such as an older file converts to. */

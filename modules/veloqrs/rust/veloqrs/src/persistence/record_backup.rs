@@ -1005,12 +1005,63 @@ pub(crate) fn read_record_zip(path: &str) -> Result<RecordPayload, String> {
 pub(crate) struct OpenedRecord {
     pub payload: RecordPayload,
     pub sealed: bool,
+    /// The data key and wraps of a sealed file, which also opens the ride packs
+    /// sealed beside it. `None` for a plain zip.
+    pub sealing: Option<super::seal::Sealing>,
 }
 
 /// Read a record file of either kind. The first bytes decide, never the name:
 /// `VQSEALED` is a sealed container, which opens with `secret`, and anything
 /// else is the plain zip, which restores without one.
 pub(crate) fn read_record_file(path: &str, secret: Option<&[u8]>) -> Result<OpenedRecord, String> {
+    read_record_file_by(path, |bytes| {
+        match secret.filter(|secret| !secret.is_empty()) {
+            Some(secret) => super::seal::open(bytes, secret).map_err(seal_refusal),
+            None => Err(SEALED_NEEDS_SECRET.to_string()),
+        }
+    })
+}
+
+/// The same read for a restore that holds the platform key and no typed
+/// secret. A plain zip reads without it, and a sealed file with no platform
+/// wrap the key opens is refused as a wrong secret.
+pub(crate) fn read_record_file_with_platform_key(
+    path: &str,
+    key: &super::seal::PlatformKey,
+) -> Result<OpenedRecord, String> {
+    read_record_file_by(path, |bytes| {
+        super::seal::open_with_platform_key(bytes, key).map_err(seal_refusal)
+    })
+}
+
+/// The id of the data key a sealed file is sealed under, read from its header,
+/// or `None` for a file that is not a sealed container.
+pub(crate) fn sealed_key_id(path: &str) -> Result<Option<[u8; 8]>, String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(RECORD_SEALED_LIMIT)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if !bytes.starts_with(super::seal::MAGIC) {
+        return Ok(None);
+    }
+    super::seal::key_id(&bytes)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+fn seal_refusal(error: super::seal::SealError) -> String {
+    match error {
+        super::seal::SealError::WrongSecret => SEALED_WRONG_SECRET.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn read_record_file_by(
+    path: &str,
+    open: impl FnOnce(&[u8]) -> Result<super::seal::Opened, String>,
+) -> Result<OpenedRecord, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let mut magic = [0u8; 8];
     let is_sealed = file.read_exact(&mut magic).is_ok() && &magic == super::seal::MAGIC;
@@ -1019,25 +1070,21 @@ pub(crate) fn read_record_file(path: &str, secret: Option<&[u8]>) -> Result<Open
         return read_record_archive(file).map(|payload| OpenedRecord {
             payload,
             sealed: false,
+            sealing: None,
         });
     }
-    let secret = secret
-        .filter(|secret| !secret.is_empty())
-        .ok_or_else(|| SEALED_NEEDS_SECRET.to_string())?;
     let mut bytes = Vec::new();
     file.take(RECORD_SEALED_LIMIT)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    let opened = super::seal::open(&bytes, secret).map_err(|e| match e {
-        super::seal::SealError::WrongSecret => SEALED_WRONG_SECRET.to_string(),
-        other => other.to_string(),
-    })?;
+    let opened = open(&bytes)?;
     if opened.kind != super::seal::Kind::Record {
         return Err("This sealed file is not a record backup".to_string());
     }
     read_record_archive(std::io::Cursor::new(opened.plaintext)).map(|payload| OpenedRecord {
         payload,
         sealed: true,
+        sealing: Some(opened.sealing),
     })
 }
 
@@ -1385,6 +1432,119 @@ mod tests {
 
         let old = super::read_record_file(plain.to_str().unwrap(), None).unwrap();
         assert!(!old.sealed);
+    }
+
+    /// Scenario: a sealed record carries a platform wrap, and the restore
+    /// holds the platform key and no typed secret.
+    /// Expected behaviour: the key opens the record to the same payload the
+    /// secret does, another key is refused with the wrong-secret answer before
+    /// the payload is read, a record with no platform wrap is refused the same
+    /// way, and a plain zip reads without any key.
+    #[test]
+    fn a_sealed_record_opens_with_its_platform_key() {
+        use crate::persistence::seal::{OsRandom, make_platform_key, rewrap_platform};
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let mut rng = OsRandom;
+        let key = make_platform_key(&mut rng).unwrap();
+        let sealing = rewrap_platform(&sealing_for_tests(), &key, &mut rng).unwrap();
+        let requested = documents.path().join("with-wrap.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            requested.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing),
+        )
+        .unwrap();
+        let written = super::record_output_path(requested.to_str().unwrap(), true);
+
+        let by_secret = super::read_record_file(&written, Some(b"correct horse")).unwrap();
+        let by_key = super::read_record_file_with_platform_key(&written, &key).unwrap();
+        assert!(by_key.sealed);
+        assert_eq!(
+            serde_json::to_value(&by_key.payload.entries).unwrap(),
+            serde_json::to_value(&by_secret.payload.entries).unwrap()
+        );
+
+        let other = make_platform_key(&mut rng).unwrap();
+        let wrong = super::read_record_file_with_platform_key(&written, &other).unwrap_err();
+        assert_eq!(wrong, super::SEALED_WRONG_SECRET);
+
+        let bare = documents.path().join("no-wrap.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            bare.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing_for_tests()),
+        )
+        .unwrap();
+        let bare_written = super::record_output_path(bare.to_str().unwrap(), true);
+        let refused = super::read_record_file_with_platform_key(&bare_written, &key).unwrap_err();
+        assert_eq!(refused, super::SEALED_WRONG_SECRET);
+
+        let plain = documents.path().join("plain.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            plain.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            None,
+        )
+        .unwrap();
+        let old = super::read_record_file_with_platform_key(plain.to_str().unwrap(), &key).unwrap();
+        assert!(!old.sealed);
+    }
+
+    /// Scenario: the restore reads the key id from a sealed file to find the
+    /// platform key it holds.
+    /// Expected behaviour: a sealed file answers its key id, a plain zip and a
+    /// file that is not a container answer none.
+    #[test]
+    fn the_key_id_is_read_from_a_sealed_file_header() {
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let sealing = sealing_for_tests();
+        let requested = documents.path().join("a.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            requested.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing),
+        )
+        .unwrap();
+        let written = super::record_output_path(requested.to_str().unwrap(), true);
+        assert_eq!(
+            super::sealed_key_id(&written).unwrap(),
+            Some(sealing.key_id)
+        );
+
+        let plain = documents.path().join("plain.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            plain.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            None,
+        )
+        .unwrap();
+        assert_eq!(super::sealed_key_id(plain.to_str().unwrap()).unwrap(), None);
+        assert!(super::sealed_key_id(documents.path().join("gone").to_str().unwrap()).is_err());
     }
 
     /// Scenario: a sealed archive is renamed `.zip`, or a file named `.sealed`

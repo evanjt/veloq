@@ -147,6 +147,24 @@ class VeloqBackupExclusionModule : Module() {
       GoogleAuthUtil.clearToken(context, token)
     }
 
+    // The platform key for a sealed backup, in Block Store. Each call settles
+    // its promise from Play services' callbacks.
+    AsyncFunction("platformKeyAvailable") { promise: Promise ->
+      PlatformKeyBlockStore.isAvailable(context, promise)
+    }
+
+    AsyncFunction("readPlatformKey") { keyId: String, promise: Promise ->
+      PlatformKeyBlockStore.read(context, keyId, promise)
+    }
+
+    AsyncFunction("writePlatformKey") { keyId: String, valueHex: String, promise: Promise ->
+      PlatformKeyBlockStore.write(context, keyId, valueHex, promise)
+    }
+
+    AsyncFunction("deletePlatformKey") { keyId: String, promise: Promise ->
+      PlatformKeyBlockStore.delete(context, keyId, promise)
+    }
+
     // The shared Documents/Veloq, the Android device copy of a backup when no
     // folder is picked. Each call checks the platform, so a call below Android
     // 10 is refused rather than reaching a media store column it lacks.

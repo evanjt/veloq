@@ -361,6 +361,12 @@
     "title": "Sicherung & Wiederherstellen",
     "lastBackup": "Letschts Backup: {{date}}",
     "lastBackupNever": "No nie gsicheret",
+    "statusBackedUp": "Gsicheret am {{date}} uf {{destinations}}",
+    "statusDevice": "das Gerät",
+    "statusEncrypted": "verschlüsslet",
+    "statusRides_one": "{{count}} Fahrt",
+    "statusRides_other": "{{count}} Fahrte",
+    "statusUploading": "Fahrte wärde ufeglade, {{done}} vo {{total}}",
     "backupNow": "Jetzt sichere",
     "backendWebdav": "WebDAV oder Nextcloud",
     "carrierFolder": "Ordner",
@@ -1996,6 +2002,7 @@
     "changeFailedTitle": "Abschnitt nöd gänderet",
     "bestLapValue": "Beste Runde {{time}}",
     "bestValue": "Bescht {{value}}",
+    "directionAvgValue": "Ø {{value}}",
     "maxGradeValue": "Steilste Stelle {{grade}}"
   },
   "settings": {

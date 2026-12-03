@@ -176,3 +176,77 @@ fn a_lap_covering_part_of_the_section_is_neither_the_record_nor_its_rival() {
     assert_eq!(calendar_holder(&data).as_deref(), Some("mixed"));
     assert_eq!(marked(&data), vec!["mixed-50"]);
 }
+
+fn reversed(mut outing: crate::SectionPerformanceRecord) -> crate::SectionPerformanceRecord {
+    for lap in &mut outing.laps {
+        lap.direction = "reverse".to_string();
+    }
+    outing.direction = "reverse".to_string();
+    outing.best_reverse_time = outing.best_forward_time.take();
+    outing
+}
+
+/// Scenario: a section ridden both ways, the reverse laps quicker than the
+/// forward ones.
+///
+/// Expected behaviour: the header's line for each direction carries that
+/// direction's own best and average, so the reverse best is stated even
+/// though the forward one leads, and each best is the lap the scatter rings.
+#[test]
+fn each_direction_line_states_its_own_best_and_average() {
+    let data = detail(vec![
+        outing("climb-a", 40, vec![lap("climb-a", 0, 300.0, 1.0)]),
+        outing("climb-b", 30, vec![lap("climb-b", 0, 280.0, 1.0)]),
+        reversed(outing(
+            "descent-a",
+            20,
+            vec![lap("descent-a", 0, 270.0, 1.0)],
+        )),
+        reversed(outing(
+            "descent-b",
+            10,
+            vec![lap("descent-b", 0, 250.0, 1.0)],
+        )),
+    ]);
+
+    let forward = data.forward_line.as_ref().expect("a forward line");
+    assert_eq!(forward.best_time_secs, 280.0);
+    assert_eq!(forward.avg_time_secs, Some(290.0));
+    assert!(forward.best_is_record);
+    assert!(!forward.best_estimated);
+
+    let reverse = data.reverse_line.as_ref().expect("a reverse line");
+    assert_eq!(reverse.best_time_secs, 250.0);
+    assert_eq!(reverse.avg_time_secs, Some(260.0));
+    assert!(reverse.best_is_record);
+    assert_eq!(ringed(&data), vec!["climb-b-0", "descent-b-0"]);
+}
+
+/// Scenario: a section only ever ridden forward, and one only ridden in
+/// reverse.
+///
+/// Expected behaviour: the direction never ridden has no line, and the one
+/// ridden has its own; a lone outing's best is no record.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_direction_never_ridden_has_no_line() {
+    let forward_only = detail(vec![outing("solo", 10, vec![lap("solo", 0, 200.0, 1.0)])]);
+    let forward = forward_only.forward_line.as_ref().expect("a forward line");
+    assert_eq!(forward.best_time_secs, 200.0);
+    assert!(!forward.best_is_record);
+    assert!(forward_only.reverse_line.is_none());
+
+    let reverse_only = detail(vec![reversed(outing(
+        "back",
+        10,
+        vec![lap("back", 0, 210.0, 1.0)],
+    ))]);
+    assert!(reverse_only.forward_line.is_none());
+    assert_eq!(
+        reverse_only.reverse_line.as_ref().map(|l| l.best_time_secs),
+        Some(210.0)
+    );
+
+    let none = detail(Vec::new());
+    assert!(none.forward_line.is_none() && none.reverse_line.is_none());
+}

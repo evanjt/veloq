@@ -524,6 +524,7 @@ fn an_upgrade_clears_rows_written_before_the_final_step_fix_and_owes_them_again(
                  ALTER TABLE activity_metrics DROP COLUMN metrics_source;
                  DROP TABLE remote_identity;
                  DROP TABLE remote_spent;
+                 DROP TABLE pack_state;
                  DROP TABLE file_track_checks;
                  DROP TABLE activity_held_back;
                  DROP TABLE garmin_link_unresolved;
