@@ -83,10 +83,7 @@ import type {
   FfiSectionTrendCurves,
 } from 'veloqrs';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
-import type {
-  DirectionBestRecord,
-  DirectionSummaryStats,
-} from '@/features/routes/lib/performanceTypes';
+import type { DirectionSummaryStats } from '@/features/routes/lib/performanceTypes';
 import { StatsRow } from './StatsRow';
 import { Icon } from '@/shared/ui/Icon';
 
@@ -108,8 +105,6 @@ export interface SectionScatterChartProps {
   chartData: (PerformanceDataPoint & { x: number })[];
   activityType: ActivityType;
   isDark: boolean;
-  bestForwardRecord: DirectionBestRecord | null;
-  bestReverseRecord: DirectionBestRecord | null;
   bestForwardIsRecord: boolean;
   bestReverseIsRecord: boolean;
   /**
@@ -156,8 +151,6 @@ export function SectionScatterChart({
   chartData,
   activityType,
   isDark,
-  bestForwardRecord,
-  bestReverseRecord,
   bestForwardIsRecord,
   bestReverseIsRecord,
   recordsSettled = true,
@@ -552,7 +545,6 @@ export function SectionScatterChart({
           direction="forward"
           stats={forwardStats}
           bestIsRecord={bestForwardIsRecord}
-          bestEstimated={bestForwardRecord?.bestEstimated === true}
           pointCount={forwardPoints.length}
           isDark={isDark}
         />
@@ -562,7 +554,6 @@ export function SectionScatterChart({
           direction="reverse"
           stats={reverseStats}
           bestIsRecord={bestReverseIsRecord}
-          bestEstimated={bestReverseRecord?.bestEstimated === true}
           pointCount={reversePoints.length}
           isDark={isDark}
         />

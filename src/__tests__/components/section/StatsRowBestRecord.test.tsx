@@ -1,10 +1,10 @@
 /**
  * Scenario: a direction's stats row under the chart, for a direction whose best the
- * engine judges a record or not, and may have timed by projection.
+ * engine judges a record or not.
  *
- * Expected behaviour: the row names the direction, draws the trophy for a record only,
- * and marks an estimated best. It states no count, average or best: the card's Peek and
- * the direction averages state those once.
+ * Expected behaviour: the row names the direction and draws the trophy for a record only.
+ * It states no count, average or best, nor whether the best is estimated: the card's Peek and
+ * the direction lines state those once.
  */
 
 import React from 'react';
@@ -15,13 +15,12 @@ import { StatsRow } from '@/features/routes/components/section/StatsRow';
 
 const stats = { avgTime: 245, lastActivity: null, count: 2, avgSpeed: null, outsideBandCount: 0 };
 
-function row(bestIsRecord: boolean, bestEstimated = false) {
+function row(bestIsRecord: boolean) {
   return render(
     <StatsRow
       direction="forward"
       stats={stats}
       bestIsRecord={bestIsRecord}
-      bestEstimated={bestEstimated}
       pointCount={2}
       isDark={false}
     />
@@ -50,19 +49,6 @@ describe('StatsRow', () => {
     expect(queryByTestId('stats-row-count-forward')).toBeNull();
     expect(out).not.toContain('4:05');
     expect(out).not.toContain('avg');
-  });
-
-  it('marks a best timed by projection as estimated, record or not', async () => {
-    for (const bestIsRecord of [true, false]) {
-      const { getByTestId, unmount } = await row(bestIsRecord, true);
-      expect(getByTestId('stats-row-best-estimated-forward')).toBeTruthy();
-      unmount();
-    }
-  });
-
-  vaultIt('leaves a gate-timed best unmarked', async () => {
-    const { queryByTestId } = await row(true);
-    expect(queryByTestId('stats-row-best-estimated-forward')).toBeNull();
   });
 
   vaultIt('shows the omitted distance-band attempts', async () => {

@@ -25,7 +25,6 @@
   "src/features/routes/components/preview/PreviewRunCost.tsx",
   "src/features/routes/components/preview/PreviewSectionPopover.tsx",
   "src/features/routes/components/section/SectionStreamsNotice.tsx",
-  "src/features/settings/components/BulkExportProgress.tsx",
   "src/features/settings/components/CacheManagementPanel.tsx",
   "src/features/settings/components/DisplaySettings.tsx",
   "src/features/settings/components/ProfileAccountSection.tsx",

@@ -20,8 +20,8 @@ use rusqlite::{Connection, params};
 
 use super::layout::KEY_ID_LEN;
 use super::pack::{
-    ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, manifest_name, pack_name,
-    write_manifest, write_pack,
+    EntryKind, ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, manifest_name,
+    pack_name, write_manifest, write_pack,
 };
 use super::ride_bytes::packed_entries;
 use super::{Randomness, Sealing};
@@ -97,18 +97,23 @@ struct Listed {
 }
 
 /// Every ride the library holds a body for, by month, each month's rides in
-/// start order. A body is held for every ride, with a track or without.
-fn list_months(conn: &Connection) -> Result<BTreeMap<Month, Vec<Listed>>, String> {
+/// start order, from `since` (Unix seconds) on when it is given. A body is held
+/// for every ride, with a track or without.
+fn list_months(
+    conn: &Connection,
+    since: Option<f64>,
+) -> Result<BTreeMap<Month, Vec<Listed>>, String> {
     let mut statement = conn
         .prepare(
             "SELECT b.activity_id, b.date, b.intervals_id IS NOT NULL, o.source
              FROM activity_bodies b
              LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
+             WHERE (?1 IS NULL OR b.date >= ?1)
              ORDER BY b.date, b.activity_id",
         )
         .map_err(sql)?;
     let rows = statement
-        .query_map([], |row| {
+        .query_map([since], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,
@@ -241,6 +246,21 @@ struct Month1 {
     restaged: bool,
 }
 
+/// The manifest's listing of the months sealed, in month order.
+fn manifest_listing(sealed: &[Month1], sealing: &Sealing) -> Vec<ManifestPack> {
+    sealed
+        .iter()
+        .map(|month| {
+            ManifestPack::new(
+                &sealing.key_id,
+                month.month,
+                month.keys.clone(),
+                month.object_bytes,
+            )
+        })
+        .collect()
+}
+
 fn pack_months(
     conn: &Connection,
     staging: &Path,
@@ -249,7 +269,7 @@ fn pack_months(
     stop: &dyn Fn() -> Option<String>,
     written: &mut Vec<PathBuf>,
 ) -> Result<PackRun, String> {
-    let listed = held_read(|| list_months(conn))?;
+    let listed = held_read(|| list_months(conn, None))?;
     let previous = held_read(|| read_state(conn))?;
     let mut staged = Vec::new();
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
@@ -294,17 +314,7 @@ fn pack_months(
     if let Some(why) = stop() {
         return Err(why);
     }
-    let listing: Vec<ManifestPack> = sealed
-        .iter()
-        .map(|month| {
-            ManifestPack::new(
-                &sealing.key_id,
-                month.month,
-                month.keys.clone(),
-                month.object_bytes,
-            )
-        })
-        .collect();
+    let listing = manifest_listing(&sealed, sealing);
     let manifest = write_manifest(&listing, sealing, rng).map_err(pack_error)?;
     let name = manifest_name(&sealing.key_id);
     written.push(stage(staging, &name, &manifest)?);
@@ -401,6 +411,86 @@ pub fn run_pack_backup(
         }
     }
     outcome
+}
+
+/// Takes each sealed object by name as it is written.
+pub(crate) type EmitObject<'a> = dyn FnMut(&str, &[u8]) -> Result<(), String> + 'a;
+
+/// What an export of sealed objects carried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SealedObjects {
+    pub months: u32,
+    pub rides: u32,
+    /// Rides whose kept original is in a pack.
+    pub originals: u32,
+}
+
+/// Seal the rides from `since` on into one pack per month and a manifest,
+/// handing each object to `emit` as it is written, the manifest last.
+///
+/// This is the writer of [`run_pack_backup`] without its state: every month in
+/// range is sealed whether or not a run sealed it before, and nothing is read
+/// from or saved to `pack_state`, so an export neither depends on nor disturbs
+/// what a carrier was given. `visit` is called once per ride gathered.
+///
+/// # Errors
+///
+/// Fails when the library cannot be read, a pack cannot be sealed, `emit`
+/// fails, or `stop` gives a reason.
+pub(crate) fn seal_objects(
+    conn: &Connection,
+    sealing: &Sealing,
+    rng: &mut dyn Randomness,
+    since: Option<f64>,
+    stop: &dyn Fn() -> Option<String>,
+    visit: &dyn Fn(),
+    emit: &mut EmitObject<'_>,
+) -> Result<SealedObjects, String> {
+    let listed = held_read(|| list_months(conn, since))?;
+    let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
+    let mut originals = 0u32;
+
+    for (month, rides) in &listed {
+        if let Some(why) = stop() {
+            return Err(why);
+        }
+        let gathered = held_read(|| gather(conn, rides))?;
+        if gathered.rides.is_empty() {
+            continue;
+        }
+        let object = write_pack(*month, &gathered.rides, sealing, rng).map_err(pack_error)?;
+        emit(&pack_name(&sealing.key_id, *month), &object)?;
+        for ride in &gathered.rides {
+            if ride
+                .entries
+                .iter()
+                .any(|entry| entry.kind == EntryKind::OriginalFit)
+            {
+                originals += 1;
+            }
+            visit();
+        }
+        sealed.push(Month1 {
+            month: *month,
+            keys: gathered.rides.iter().map(|ride| ride.key.clone()).collect(),
+            object_bytes: object.len() as u64,
+            digest: gathered.digest,
+            restaged: true,
+        });
+    }
+
+    if let Some(why) = stop() {
+        return Err(why);
+    }
+    let listing = manifest_listing(&sealed, sealing);
+    let manifest = write_manifest(&listing, sealing, rng).map_err(pack_error)?;
+    emit(&manifest_name(&sealing.key_id), &manifest)?;
+    let rides = sealed.iter().map(|month| month.keys.len()).sum::<usize>();
+    Ok(SealedObjects {
+        months: u32::try_from(sealed.len()).unwrap_or(u32::MAX),
+        rides: u32::try_from(rides).unwrap_or(u32::MAX),
+        originals,
+    })
 }
 
 /// A connection of its own to the library at `db_path`, for a run that reads

@@ -341,8 +341,6 @@ export async function wipeLibrary(): Promise<void> {
   await settleOwnerlessAdoptions();
   if (engine) await engine.clear(dbPath ?? undefined);
 
-  const { forgetPendingBulkExport } = require('@/features/settings/lib/bulkExport');
-  forgetPendingBulkExport();
   const { forgetPendingRecordExport } = require('@/features/settings/lib/backup');
   forgetPendingRecordExport();
   const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');

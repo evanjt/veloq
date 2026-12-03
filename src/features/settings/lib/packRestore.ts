@@ -67,7 +67,7 @@ export async function findPackOffer(
 }
 
 /** What a pack restore did, for the summary the screen shows. */
-interface PackRestoreSummary {
+export interface PackRestoreSummary {
   stored: number;
   skipped: number;
   /** Rides in a pack that opened but that this build could not store. */
@@ -78,7 +78,7 @@ interface PackRestoreSummary {
   owedMonths: string[];
 }
 
-interface PackRestoreProgress {
+export interface PackRestoreProgress {
   /** Packs finished, counting a refused one. */
   packsDone: number;
   packsTotal: number;

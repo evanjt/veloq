@@ -1248,9 +1248,11 @@ impl VeloqEngine {
             .map_err(job_error)
     }
 
-    /// Write the whole library to one plain zip: the record, the library
-    /// tables and every ride's packed bytes, with or without the original
-    /// files and from a start date on.
+    /// Write the whole library to one zip, from a start date on when one is
+    /// given. Decrypted, it holds the record as JSON, the library tables and
+    /// every ride as a FIT file beside its rows and any kept original.
+    /// Encrypted, it holds the sealed objects a backup carrier holds, sealed
+    /// under `seal`; without `seal` it is refused before anything is written.
     ///
     /// It runs on its own thread and connection like `run_bulk_export`, takes
     /// the same slot, and reports through the same `bulk_export_progress`:
@@ -1259,7 +1261,11 @@ impl VeloqEngine {
         &self,
         dest_path: String,
         options: crate::persistence::library_export::LibraryExportOptions,
+        seal: Option<FfiSeal>,
     ) -> Result<crate::persistence::library_export::LibraryExportResult, VeloqError> {
+        let seal = seal
+            .map(crate::persistence::seal::Sealing::try_from)
+            .transpose()?;
         let slot = InFlight::claim(&BULK_EXPORT_IN_FLIGHT, "An export is already running")?;
         let progress =
             std::sync::Arc::new(crate::persistence::export::BulkExportProgress::default());
@@ -1269,7 +1275,7 @@ impl VeloqEngine {
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
         let handle = crate::persistence::export::library_export_background(
-            db_path, options, &dest_path, progress,
+            db_path, options, seal, &dest_path, progress,
         );
 
         crate::runtime::ASYNC_RUNTIME

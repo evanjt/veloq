@@ -63,8 +63,6 @@ async function scatter(focus: FfiScatterFocus) {
       chartData={POINTS}
       activityType="Run"
       isDark={false}
-      bestForwardRecord={null}
-      bestReverseRecord={null}
       bestForwardIsRecord={false}
       bestReverseIsRecord={false}
       forwardStats={null}

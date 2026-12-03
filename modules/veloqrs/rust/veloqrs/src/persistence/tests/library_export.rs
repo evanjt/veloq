@@ -1,10 +1,14 @@
-//! Scenario: the athlete exports the whole library as one plain zip: the
-//! record, the library tables and every ride's packed bytes.
+//! Scenario: the athlete exports the whole library, decrypted as open files or
+//! encrypted as the sealed objects a backup carrier holds.
 //!
-//! Expected behaviour: the index lists every ride with what it carries, a ride
-//! with a kept original carries it byte for byte, nothing the library keeps
+//! Expected behaviour: the decrypted index lists every ride with what it
+//! carries, every ride with samples has a FIT file whether or not an original
+//! is kept, a kept original is carried byte for byte, nothing the library keeps
 //! private or can recompute is in the file, a start date keeps only the rides
-//! from then on, and a second write names the same entries.
+//! from then on, and a second write names the same entries. The encrypted form
+//! holds the sealed record, one sealed pack per month and the manifest, all
+//! stored, and nothing plain; without a backup key it is refused before a byte
+//! is written.
 
 use std::collections::BTreeSet;
 use std::io::Read;
@@ -13,8 +17,11 @@ use rusqlite::{Connection, params};
 
 use crate::persistence::PersistentEngine;
 use crate::persistence::export::BulkExportProgress;
-use crate::persistence::library_export::{LibraryExportOptions, write_library_export};
+use crate::persistence::library_export::{
+    LibraryExportForm, LibraryExportOptions, write_library_export,
+};
 use crate::persistence::originals::keep_original;
+use crate::persistence::seal::Sealing;
 use crate::persistence::tables::{TableClass, declared_tables};
 
 const SYNCED: &str = "i-1001";
@@ -140,6 +147,7 @@ fn export(
         &engine.db,
         path.to_str().unwrap(),
         options,
+        None,
         &BulkExportProgress::default(),
     )
     .unwrap();
@@ -149,7 +157,7 @@ fn export(
 fn all() -> LibraryExportOptions {
     LibraryExportOptions {
         since: None,
-        originals: true,
+        form: LibraryExportForm::Decrypted,
     }
 }
 
@@ -214,8 +222,8 @@ fn the_index_lists_every_ride_and_each_entry_is_there() {
         ]
     );
     let entries = names(&path);
-    assert_eq!(entries[0], "library.json", "the index comes first");
     for entry in [
+        "library.json",
         "record.json",
         "tables/wellness.jsonl",
         &format!("rides/{SYNCED}/streams.bin"),
@@ -328,7 +336,7 @@ fn a_start_date_keeps_the_rides_from_then_on_and_the_record_whole() {
     let dir = tempfile::tempdir().unwrap();
     let options = LibraryExportOptions {
         since: Some(1_700_000_000.0),
-        originals: true,
+        form: LibraryExportForm::Decrypted,
     };
     let path = export(&seeded(), dir.path(), "since.zip", options);
 
@@ -357,27 +365,14 @@ fn a_second_write_names_the_same_entries() {
 }
 
 #[test]
-fn without_originals_no_original_is_written_or_listed() {
-    let dir = tempfile::tempdir().unwrap();
-    let options = LibraryExportOptions {
-        since: None,
-        originals: false,
-    };
-    let path = export(&seeded(), dir.path(), "light.zip", options);
-
-    assert!(!names(&path).iter().any(|e| e.ends_with("original.fit")));
-    let mut rides = rides_in(&index(&path));
-    rides.sort();
-    assert!(rides.iter().all(|(_, kinds)| kinds == &["streams.bin"]));
-}
-
-#[test]
 fn an_empty_library_writes_the_index_and_the_record_alone() {
     let dir = tempfile::tempdir().unwrap();
     let engine = PersistentEngine::in_memory().unwrap();
     let path = export(&engine, dir.path(), "empty.zip", all());
 
-    assert_eq!(names(&path), vec!["library.json", "record.json"]);
+    let mut entries = names(&path);
+    entries.sort();
+    assert_eq!(entries, vec!["library.json", "record.json"]);
     assert!(rides_in(&index(&path)).is_empty());
 }
 
@@ -389,7 +384,7 @@ fn a_stop_asked_for_leaves_no_file() {
     let progress = BulkExportProgress::default();
     progress.cancel();
 
-    let outcome = write_library_export(&engine.db, path.to_str().unwrap(), all(), &progress);
+    let outcome = write_library_export(&engine.db, path.to_str().unwrap(), all(), None, &progress);
 
     assert_eq!(
         outcome.unwrap_err(),
@@ -408,7 +403,7 @@ fn a_guard_that_stops_the_run_fails_it_with_its_reason_and_leaves_no_file() {
     let progress = BulkExportProgress::default();
     progress.set_guard(Box::new(|| Some("no room left".to_string())));
 
-    let outcome = write_library_export(&engine.db, path.to_str().unwrap(), all(), &progress);
+    let outcome = write_library_export(&engine.db, path.to_str().unwrap(), all(), None, &progress);
 
     assert_eq!(outcome.unwrap_err(), "no room left");
     assert!(!path.exists());
@@ -625,4 +620,355 @@ fn the_device_serial_is_not_in_the_plain_export() {
     ))
     .unwrap();
     assert_eq!(rows.identity, None);
+}
+
+/// 2023-11-14 08:20 and 2023-12-05 12:00 on the athlete's wall clock.
+const NOVEMBER: i64 = 1_699_950_000;
+const DECEMBER: i64 = 1_701_777_600;
+
+/// A ride with `count` samples of position and heart rate, and no original.
+fn seed_sampled_ride(db: &Connection, key: &str, start: i64, count: u32) {
+    seed_ride(db, key, None, start);
+    let points: Vec<tracematch::GpsPoint> = (0..count)
+        .map(|i| tracematch::GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.35))
+        .collect();
+    db.execute(
+        "INSERT INTO gps_tracks
+            (activity_id, track_data, point_count, elevation_source,
+             elevation_settled_version, elevation_state, elevation_attempts)
+         VALUES (?1, ?2, ?3, 2, 'v7', 1, 0)",
+        params![
+            key,
+            crate::persistence::codec::serialize_track_points(&points),
+            count
+        ],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO time_streams (activity_id, times, point_count) VALUES (?1, ?2, ?3)",
+        params![
+            key,
+            crate::persistence::codec::serialize(&(0..count).collect::<Vec<_>>()).unwrap(),
+            count
+        ],
+    )
+    .unwrap();
+    let samples: Vec<Option<f64>> = (0..count).map(|i| Some(100.0 + f64::from(i))).collect();
+    db.execute(
+        "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+         VALUES (?1, 'heartrate', ?2, ?3)",
+        params![
+            key,
+            crate::persistence::codec::encode_series(&samples, 1.0),
+            count
+        ],
+    )
+    .unwrap();
+}
+
+/// Two rides in two months with samples, neither with an original.
+fn sampled() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().unwrap();
+    seed_sampled_ride(&engine.db, "ride-a", NOVEMBER, 40);
+    seed_sampled_ride(&engine.db, "ride-b", DECEMBER, 25);
+    engine
+}
+
+fn sealing() -> Sealing {
+    use crate::persistence::seal::{
+        ARGON2_VERSION, KdfAlg, KdfParams, OsRandom, make_backup_key_with,
+    };
+    let kdf = KdfParams {
+        alg: KdfAlg::Argon2id,
+        version: ARGON2_VERSION,
+        m_kib: 8,
+        t: 1,
+        p: 1,
+        salt: [7; 16],
+    };
+    make_backup_key_with(kdf, RECOVERY_KEY, None, &mut OsRandom).unwrap()
+}
+
+const RECOVERY_KEY: &str = "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-23";
+
+fn export_sealed(
+    engine: &PersistentEngine,
+    dir: &std::path::Path,
+    name: &str,
+    since: Option<f64>,
+    sealing: &Sealing,
+) -> std::path::PathBuf {
+    let path = dir.join(name);
+    write_library_export(
+        &engine.db,
+        path.to_str().unwrap(),
+        LibraryExportOptions {
+            since,
+            form: LibraryExportForm::Encrypted,
+        },
+        Some(sealing),
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+    path
+}
+
+/// Scenario: a ride from intervals.icu or Garmin holds only decoded rows, and
+/// no original.
+/// Expected behaviour: the decrypted export still carries a FIT for it, which
+/// the engine's own reader parses back to the ride's samples.
+#[test]
+fn a_decrypted_export_holds_a_fit_for_every_ride_with_no_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = export(&sampled(), dir.path(), "all.zip", all());
+
+    for (key, count) in [("ride-a", 40), ("ride-b", 25)] {
+        let fit = read(&path, &format!("rides/{key}/activity.fit"));
+        let activity = crate::fit::parse_fit_activity(&fit).unwrap();
+        assert_eq!(activity.samples.len(), count, "{key}");
+        assert!(activity.samples[0].position.is_some(), "{key} has a track");
+    }
+    assert!(!names(&path).iter().any(|n| n.ends_with("original.fit")));
+    let mut rides = rides_in(&index(&path));
+    rides.sort();
+    for (_, kinds) in rides {
+        assert_eq!(kinds, vec!["streams.bin", "activity.fit"]);
+    }
+    assert!(names(&path).contains(&"record.json".to_string()));
+}
+
+/// Expected behaviour: a ride that has both an original and rows carries both
+/// files, and a ride with no samples gets no FIT rather than an empty one.
+#[test]
+fn a_kept_original_and_the_built_fit_sit_side_by_side_and_a_rowless_ride_has_no_fit() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    seed_ride(&engine.db, "bare", None, NOVEMBER + 100);
+    let path = export(&engine, dir.path(), "all.zip", all());
+
+    let entries = names(&path);
+    assert!(entries.contains(&"rides/ride-a/original.fit".to_string()));
+    assert!(entries.contains(&"rides/ride-a/activity.fit".to_string()));
+    assert!(!entries.contains(&"rides/bare/activity.fit".to_string()));
+    let kinds = rides_in(&index(&path))
+        .into_iter()
+        .find(|(key, _)| key == "bare")
+        .unwrap()
+        .1;
+    assert_eq!(kinds, vec!["streams.bin"]);
+}
+
+fn opened(bytes: &[u8]) -> crate::persistence::seal::Opened {
+    crate::persistence::seal::open_with_recovery_key(bytes, RECOVERY_KEY).unwrap()
+}
+
+/// Expected behaviour: one stored entry per object a carrier holds, every one
+/// sealed under the same key, none of them plain.
+#[test]
+fn an_encrypted_export_holds_the_sealed_objects_and_nothing_plain() {
+    use crate::persistence::seal::pack::{manifest_name, pack_name};
+    use crate::persistence::seal::{Kind, MAGIC};
+
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = sealing();
+    let path = export_sealed(&sampled(), dir.path(), "all.sealed.zip", None, &sealing);
+
+    let november = "2023-11".parse().unwrap();
+    let december = "2023-12".parse().unwrap();
+    let mut entries = names(&path);
+    entries.sort();
+    let mut expected = vec![
+        "veloq-record.sealed".to_string(),
+        pack_name(&sealing.key_id, november),
+        pack_name(&sealing.key_id, december),
+        manifest_name(&sealing.key_id),
+    ];
+    expected.sort();
+    assert_eq!(entries, expected);
+
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        assert_eq!(entry.compression(), zip::CompressionMethod::Stored);
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        assert!(bytes.starts_with(MAGIC), "entry {index} is not sealed");
+        assert_eq!(
+            crate::persistence::seal::key_id(&bytes).unwrap(),
+            sealing.key_id
+        );
+    }
+
+    let record = read(&path, "veloq-record.sealed");
+    assert_eq!(opened(&record).kind, Kind::Record);
+    let by_key = crate::persistence::seal::open_with_dek(&record, sealing.dek.clone()).unwrap();
+    assert_eq!(by_key.kind, Kind::Record);
+    let mut inner = zip::ZipArchive::new(std::io::Cursor::new(by_key.plaintext)).unwrap();
+    assert!(inner.by_name("record.json").is_ok());
+}
+
+/// Expected behaviour: each pack gives back the bytes a backup would seal for
+/// its rides, and the manifest names both packs.
+#[test]
+fn the_packs_and_the_manifest_read_back_what_a_backup_seals() {
+    use crate::persistence::seal::pack::{manifest_name, pack_name, read_manifest, read_pack};
+    use crate::persistence::seal::ride_bytes::packed_entries;
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    let sealing = sealing();
+    let path = export_sealed(&engine, dir.path(), "all.sealed.zip", None, &sealing);
+
+    let mut listed = Vec::new();
+    for (month, key) in [("2023-11", "ride-a"), ("2023-12", "ride-b")] {
+        let month = month.parse().unwrap();
+        let bytes = read(&path, &pack_name(&sealing.key_id, month));
+        let pack = read_pack(&bytes, &sealing.dek).unwrap();
+        assert_eq!(pack.month, month);
+        assert_eq!(pack.rides.len(), 1);
+        assert_eq!(pack.rides[0].key, key);
+        let held = packed_entries(&engine.db, key).unwrap();
+        let packed: Vec<_> = pack.rides[0]
+            .entries
+            .iter()
+            .map(|e| (e.kind, e.bytes.clone()))
+            .collect();
+        assert_eq!(packed, held);
+        listed.push((pack_name(&sealing.key_id, month), bytes.len() as u64));
+    }
+
+    let manifest =
+        read_manifest(&read(&path, &manifest_name(&sealing.key_id)), &sealing.dek).unwrap();
+    let named: Vec<(String, u64)> = manifest
+        .packs
+        .iter()
+        .map(|pack| (pack.name.clone(), pack.bytes))
+        .collect();
+    assert_eq!(named, listed);
+}
+
+/// Expected behaviour: the export writes its own objects and does not read or
+/// change what a backup run recorded as carried.
+#[test]
+fn an_encrypted_export_leaves_the_pack_state_alone_and_works_on_a_library_never_backed_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    let before: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM pack_state", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, 0);
+
+    let sealing = sealing();
+    let first = export_sealed(&engine, dir.path(), "a.sealed.zip", None, &sealing);
+    let second = export_sealed(&engine, dir.path(), "b.sealed.zip", None, &sealing);
+
+    let after: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM pack_state", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(after, 0);
+    let mut one = names(&first);
+    let mut two = names(&second);
+    one.sort();
+    two.sort();
+    assert_eq!(one, two, "a second export holds every month again");
+    assert_eq!(one.len(), 4);
+}
+
+/// Expected behaviour: a start date keeps the rides from then on, and the
+/// manifest lists only the months written.
+#[test]
+fn an_encrypted_export_from_a_start_date_holds_only_the_later_months() {
+    use crate::persistence::seal::pack::{manifest_name, read_manifest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = sealing();
+    let path = export_sealed(
+        &sampled(),
+        dir.path(),
+        "since.sealed.zip",
+        Some(1_701_000_000.0),
+        &sealing,
+    );
+
+    let manifest =
+        read_manifest(&read(&path, &manifest_name(&sealing.key_id)), &sealing.dek).unwrap();
+    assert_eq!(manifest.packs.len(), 1);
+    assert_eq!(manifest.packs[0].keys, vec!["ride-b".to_string()]);
+    assert_eq!(names(&path).len(), 3);
+}
+
+/// Scenario: the encrypted form is asked for and the device holds no backup key.
+/// Expected behaviour: it is refused before anything is written.
+#[test]
+fn an_encrypted_export_with_no_backup_key_is_refused_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("none.sealed.zip");
+
+    let outcome = write_library_export(
+        &sampled().db,
+        path.to_str().unwrap(),
+        LibraryExportOptions {
+            since: None,
+            form: LibraryExportForm::Encrypted,
+        },
+        None,
+        &BulkExportProgress::default(),
+    );
+
+    assert!(outcome.is_err());
+    assert!(!path.exists());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// Expected behaviour: a stop asked for leaves neither the file nor the
+/// scratch directory the sealed record was staged in.
+#[test]
+fn a_stopped_encrypted_export_leaves_no_file_and_no_scratch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stopped.sealed.zip");
+    let progress = BulkExportProgress::default();
+    progress.cancel();
+
+    let outcome = write_library_export(
+        &sampled().db,
+        path.to_str().unwrap(),
+        LibraryExportOptions {
+            since: None,
+            form: LibraryExportForm::Encrypted,
+        },
+        Some(&sealing()),
+        &progress,
+    );
+
+    assert_eq!(
+        outcome.unwrap_err(),
+        crate::persistence::export::JOB_CANCELLED
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// Expected behaviour: the two forms are told apart by the listing, never by
+/// the name, and the names an export is given carry the form.
+#[test]
+fn the_file_names_carry_the_form_and_the_listing_tells_it() {
+    use crate::persistence::library_export::library_export_file_name;
+
+    assert_eq!(
+        library_export_file_name(LibraryExportForm::Decrypted, "2026-12-03-1530"),
+        "veloq-export-2026-12-03-1530.zip"
+    );
+    assert_eq!(
+        library_export_file_name(LibraryExportForm::Encrypted, "2026-12-03-1530"),
+        "veloq-export-2026-12-03-1530.sealed.zip"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let plain = export(&sampled(), dir.path(), "renamed.sealed.zip", all());
+    assert!(names(&plain).contains(&"library.json".to_string()));
+    let sealed = export_sealed(&sampled(), dir.path(), "renamed.zip", None, &sealing());
+    assert!(!names(&sealed).contains(&"library.json".to_string()));
+    assert!(names(&sealed).iter().all(|n| n.ends_with(".sealed")));
 }

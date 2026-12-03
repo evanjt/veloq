@@ -1718,7 +1718,7 @@ pub struct FfiLinkExportBeginAsk {
     /// library tables are written whole whatever this says.
     /// Unit: second.
     pub since: Option<f64>,
-    /// Write each ride's kept original file as well as its rows.
+    /// Read and ignored: a kept original is always written when one is held.
     #[serde(default)]
     pub originals: bool,
 }
@@ -5094,7 +5094,7 @@ fn export_begin(browser: &str, ask: Value) -> Result<Value, String> {
         browser,
         crate::persistence::library_export::LibraryExportOptions {
             since: ask.since,
-            originals: ask.originals,
+            form: crate::persistence::library_export::LibraryExportForm::Decrypted,
         },
     )?;
     to_result(&FfiLinkExportBegun { export_id })

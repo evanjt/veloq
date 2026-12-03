@@ -146,8 +146,6 @@ async function scatterCircles(recordsSettled: boolean) {
       chartData={POINTS}
       activityType="Ride"
       isDark={false}
-      bestForwardRecord={null}
-      bestReverseRecord={null}
       bestForwardIsRecord={false}
       bestReverseIsRecord={false}
       forwardStats={null}

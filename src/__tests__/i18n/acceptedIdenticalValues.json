@@ -218,7 +218,8 @@
     "connectPage.settings.preferences.metrics.fitness": "Danish word or phrase with the same spelling.",
     "connectPage.settings.preferences.metrics.form": "Danish word or phrase with the same spelling.",
     "connectPage.table.actionOnMatching": "Danish word or phrase with the same spelling.",
-    "connectPage.routes.statusLabel": "Danish word or phrase with the same spelling."
+    "connectPage.routes.statusLabel": "Danish word or phrase with the same spelling.",
+    "backup.sectionStatus": "Danish word or phrase with the same spelling."
   },
   "de-CH": {
     "activity.stats.maxLabel": "Abbreviation of the German label with the same spelling.",
@@ -387,7 +388,8 @@
     "connectPage.table.actionOnMatching": "German word or phrase with the same spelling.",
     "connectPage.table.detail": "German word or phrase with the same spelling.",
     "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
-    "connectPage.routes.statusLabel": "German word or phrase with the same spelling."
+    "connectPage.routes.statusLabel": "German word or phrase with the same spelling.",
+    "backup.sectionStatus": "German word or phrase with the same spelling."
   },
   "de-DE": {
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
@@ -583,7 +585,8 @@
     "connectPage.table.actionOnMatching": "German word or phrase with the same spelling.",
     "connectPage.table.detail": "German word or phrase with the same spelling.",
     "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
-    "connectPage.routes.statusLabel": "German word or phrase with the same spelling."
+    "connectPage.routes.statusLabel": "German word or phrase with the same spelling.",
+    "backup.sectionStatus": "German word or phrase with the same spelling."
   },
   "es-419": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -1810,7 +1813,8 @@
     "connectPage.table.actionOnMatching": "Dutch word or phrase with the same spelling.",
     "connectPage.table.detail": "Dutch word or phrase with the same spelling.",
     "connectPage.selectionExport.details": "Dutch word or phrase with the same spelling.",
-    "connectPage.routes.statusLabel": "Dutch word or phrase with the same spelling."
+    "connectPage.routes.statusLabel": "Dutch word or phrase with the same spelling.",
+    "backup.sectionStatus": "Dutch word or phrase with the same spelling."
   },
   "pl": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -2090,7 +2094,8 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
-    "connectPage.routes.statusLabel": "Portuguese word or phrase with the same spelling."
+    "connectPage.routes.statusLabel": "Portuguese word or phrase with the same spelling.",
+    "backup.sectionStatus": "Portuguese word or phrase with the same spelling."
   },
   "pt": {
     "activity.stats.maxLabel": "Abbreviation of the Portuguese label with the same spelling.",

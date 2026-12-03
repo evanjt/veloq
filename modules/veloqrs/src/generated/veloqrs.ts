@@ -18893,7 +18893,8 @@ export type FfiLibraryExportResult = {
    */
   originals: number;
   /**
-   * Library tables written as table files.
+   * Library tables written as table files. The encrypted form has none: its
+   * tables travel inside the sealed record.
    */
   tables: number;
   totalBytes: number;
@@ -21021,7 +21022,7 @@ export type FfiLinkExportBeginAsk = {
    */
   since?: number;
   /**
-   * Write each ride's kept original file as well as its rows.
+   * Read and ignored: a kept original is always written when one is held.
    */
   originals: boolean;
 };
@@ -43635,6 +43636,51 @@ const FfiConverterTypeLibraryCoverage = (() => {
 })();
 
 /**
+ * Which of the two archives an export writes.
+ *
+ * The wire carries the variant's position, so the order here is the contract:
+ * append, never reorder. The discriminants start at one so no member is falsy.
+ */
+export enum LibraryExportForm {
+  /**
+   * The sealed objects a backup carrier holds, which need the backup key.
+   */
+  Encrypted = 1,
+  /**
+   * Open files: the record as JSON and each ride as a FIT file.
+   */
+  Decrypted = 2,
+}
+
+const FfiConverterTypeLibraryExportForm = (() => {
+  type TypeName = LibraryExportForm;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return LibraryExportForm.Encrypted;
+        case 2:
+          return LibraryExportForm.Decrypted;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case LibraryExportForm.Encrypted:
+          return c.writeI32(1);
+        case LibraryExportForm.Decrypted:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What the export carries.
  */
 export type LibraryExportOptions = {
@@ -43644,9 +43690,9 @@ export type LibraryExportOptions = {
    */
   since?: number;
   /**
-   * Write each ride's kept original file as well as its rows.
+   * Which archive to write.
    */
-  originals: boolean;
+  form: LibraryExportForm;
 };
 
 /**
@@ -43673,17 +43719,17 @@ const FfiConverterTypeLibraryExportOptions = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         since: FfiConverterOptionalFloat64.readFromCursor(c),
-        originals: FfiConverterBool.readFromCursor(c),
+        form: FfiConverterTypeLibraryExportForm.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterOptionalFloat64.writeIntoCursor(value.since, c);
-      FfiConverterBool.writeIntoCursor(value.originals, c);
+      FfiConverterTypeLibraryExportForm.writeIntoCursor(value.form, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterOptionalFloat64.allocationSize(value.since) +
-        FfiConverterBool.allocationSize(value.originals)
+        FfiConverterTypeLibraryExportForm.allocationSize(value.form)
       );
     }
   }
@@ -58293,9 +58339,11 @@ export interface VeloqEngineLike {
     signal: AbortSignal;
   }) /*throws*/ : Promise<DerivedClearCounts>;
   /**
-   * Write the whole library to one plain zip: the record, the library
-   * tables and every ride's packed bytes, with or without the original
-   * files and from a start date on.
+   * Write the whole library to one zip, from a start date on when one is
+   * given. Decrypted, it holds the record as JSON, the library tables and
+   * every ride as a FIT file beside its rows and any kept original.
+   * Encrypted, it holds the sealed objects a backup carrier holds, sealed
+   * under `seal`; without `seal` it is refused before anything is written.
    *
    * It runs on its own thread and connection like `run_bulk_export`, takes
    * the same slot, and reports through the same `bulk_export_progress`:
@@ -58304,6 +58352,7 @@ export interface VeloqEngineLike {
   runLibraryExport(
     destPath: string,
     options: LibraryExportOptions,
+    seal: FfiSeal | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiLibraryExportResult>;
   /**
@@ -59646,9 +59695,11 @@ export class VeloqEngine
   }
 
   /**
-   * Write the whole library to one plain zip: the record, the library
-   * tables and every ride's packed bytes, with or without the original
-   * files and from a start date on.
+   * Write the whole library to one zip, from a start date on when one is
+   * given. Decrypted, it holds the record as JSON, the library tables and
+   * every ride as a FIT file beside its rows and any kept original.
+   * Encrypted, it holds the sealed objects a backup carrier holds, sealed
+   * under `seal`; without `seal` it is refused before anything is written.
    *
    * It runs on its own thread and connection like `run_bulk_export`, takes
    * the same slot, and reports through the same `bulk_export_progress`:
@@ -59657,6 +59708,7 @@ export class VeloqEngine
   async runLibraryExport(
     destPath: string,
     options: LibraryExportOptions,
+    seal: FfiSeal | undefined,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<FfiLibraryExportResult> /*throws*/ {
     const __stack = uniffiIsDebug ? new Error().stack : undefined;
@@ -59669,6 +59721,10 @@ export class VeloqEngine
             FfiConverterString.lower(destPath, nativeModule().rustbuffer_alloc),
             FfiConverterTypeLibraryExportOptions.lower(
               options,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterOptionalTypeFfiSeal.lower(
+              seal,
               nativeModule().rustbuffer_alloc,
             ),
           );
@@ -64557,7 +64613,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_library_export() !==
-    39152
+    10188
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_run_library_export",
@@ -65214,6 +65270,7 @@ export default Object.freeze({
     FfiConverterTypeGroupSummary,
     FfiConverterTypeHeatmapManager,
     FfiConverterTypeLibraryCoverage,
+    FfiConverterTypeLibraryExportForm,
     FfiConverterTypeLibraryExportOptions,
     FfiConverterTypeLiveRouteOverlap,
     FfiConverterTypeMapActivityComplete,

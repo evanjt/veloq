@@ -697,6 +697,49 @@ describe('a card states each number once', () => {
     expect(countRenderedText(tree, formatDuration(best.time), skip)).toBe(1);
     expect(countRenderedText(tree, translate(countKey, { count: attempts.length }), skip)).toBe(1);
   });
+
+  /**
+   * Scenario: the direction's best was projected to a gate rather than timed on the ground.
+   *
+   * Expected behaviour: the direction line under the stats marks that best estimated, and the
+   * row under the chart does not say it again.
+   */
+  it.each(['section', 'route'] as const)(
+    'marks an estimated best once on the %s page',
+    async (page) => {
+      const estimatedRead = (read: FfiSectionPerformanceData): FfiSectionPerformanceData => ({
+        ...read,
+        performances: {
+          ...read.performances!,
+          bestForwardRecord: { ...read.performances!.bestForwardRecord!, bestEstimated: true },
+        },
+        chartData: {
+          ...read.chartData,
+          bestTimeEstimated: true,
+          points: read.chartData.points.map((p) => (p.isBest ? { ...p, estimated: true } : p)),
+        },
+        forwardLine: { ...read.forwardLine!, bestEstimated: true },
+      });
+      mockEngine.getSectionDetailPerformance.mockImplementation(() => estimatedRead(sectionRead));
+      mockEngine.getRouteDetailPerformance.mockImplementation(() => estimatedRead(demoRead));
+      try {
+        const view = await openPage(page);
+        const tree = view.toJSON();
+        // The legend names what an estimated mark on the plot means, not which best is estimated.
+        const skip = ['selected-attempt-card', 'scatter-legend'];
+        const marks =
+          countRenderedText(tree, 'estimated', skip) + countRenderedText(tree, 'Estimated', skip);
+
+        expect(view.getByTestId('section-direction-line-forward').props.children).toContain(
+          'estimated'
+        );
+        expect(marks).toBe(1);
+      } finally {
+        mockEngine.getSectionDetailPerformance.mockImplementation(() => sectionRead);
+        mockEngine.getRouteDetailPerformance.mockImplementation(() => demoRead);
+      }
+    }
+  );
 });
 
 let headerOptions: { headerRight?: () => React.ReactElement | null } = {};

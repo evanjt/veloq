@@ -58,8 +58,6 @@ function chart(props: Partial<React.ComponentProps<typeof SectionScatterChart>> 
       chartData={CHART_DATA}
       activityType="Ride"
       isDark={false}
-      bestForwardRecord={null}
-      bestReverseRecord={null}
       bestForwardIsRecord={false}
       bestReverseIsRecord={false}
       forwardStats={{ avgTime: 560, lastActivity: null, count: 3 }}

@@ -30,6 +30,7 @@ import { readBackupSeal } from '@/features/settings/lib/backupSeal';
 import { debug } from '@/shared/debug/debug';
 import type { BackupBackend, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
+import { forgetOwedPackOffer } from '@/features/settings/lib/owedPackLedger';
 import { forgetBackupFolder } from './backends/folderBackend';
 import { forgetGoogleDrive } from './backends/googleDriveBackend';
 import { ICLOUD_CONTAINER, isIcloudReachable, isIcloudSupported } from './backends/icloudBackend';
@@ -130,6 +131,7 @@ export function forgetBackupCarrier(): void {
     settings.deleteSetting(key);
   }
   forgetOwedObjects();
+  forgetOwedPackOffer();
   forgetBackupFolder();
   void forgetGoogleDrive();
 }

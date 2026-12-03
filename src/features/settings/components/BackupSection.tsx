@@ -20,10 +20,8 @@ import type { FfiUnplacedRecord } from 'veloqrs';
 import {
   useExportRecordBackup,
   useImportDatabaseBackup,
-  useBulkExport,
 } from '@/features/settings/hooks/exportIndex';
 import { useTheme } from '@/shared/app';
-import { useActivityCount } from '@/shared/native/useActivityCount';
 import { useSyncStatus } from '@/shared/native/useSyncStatus';
 import { useEngineRead, useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import {
@@ -68,8 +66,7 @@ import { onBackupCarrierSignedIn } from '@/features/settings/lib/autobackup/auto
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 import { InfoButton } from './InfoButton';
-import { BulkExportProgress } from './BulkExportProgress';
-import { BULK_EXPORT_FORMAT_NAME } from '@/features/settings/lib/bulkExportFormat';
+import { RecoveryKeyRow } from './RecoveryKeyRow';
 import { ExportPrivacyRow } from './ExportPrivacyRow';
 import {
   WebdavConfigForm,
@@ -545,25 +542,6 @@ export function BackupSection() {
     setRestoreGeneration((generation) => generation + 1);
   }, [importDatabaseBackup]);
 
-  // Bulk export. The pills give way to progress while it runs, so the share
-  // sheet anchors to their row.
-  const bulkAnchor = useRef<ViewInstance>(null);
-  const {
-    exportAll,
-    exportAllGeoJson,
-    cancel: cancelBulk,
-    cancelled: bulkCancelled,
-    isExporting: bulkExporting,
-    stillRunning: bulkStillRunning,
-    format: bulkFormat,
-    phase: bulkPhase,
-    sizeBytes: bulkSizeBytes,
-    current: bulkCurrent,
-    total: bulkTotal,
-  } = useBulkExport(bulkAnchor);
-
-  const totalActivities = useActivityCount();
-
   const backupStatus = useMemo(
     () => readBackupState(() => settings.getBackupScreenData()),
     [readBackupState]
@@ -584,7 +562,7 @@ export function BackupSection() {
 
   return (
     <>
-      <ListSectionHeader>{t('backup.sectionBackup')}</ListSectionHeader>
+      <ListSectionHeader>{t('backup.sectionStatus')}</ListSectionHeader>
       <Card variant="flat" padding="none">
         <SwitchRow
           icon="cloud-sync-outline"
@@ -649,135 +627,6 @@ export function BackupSection() {
             onPress={handleBackupNow}
           />
         </Row>
-      </Card>
-
-      <ListSectionHeader>{t('backup.sectionRestore')}</ListSectionHeader>
-      <Card variant="flat" padding="none">
-        <Row
-          testID="backup-history-button"
-          behaviour="act"
-          onPress={handleOpenHistory}
-          accessibilityLabel={t('backup.history')}
-          accessory={
-            <InfoButton
-              testID="backup-info-restore"
-              title={t('backup.sectionRestore')}
-              message={t('backup.restoreInfo')}
-            />
-          }
-        >
-          <Icon name="cloud-download-outline" size={iconSize.lg} color={iconColor} />
-          <Text style={labelStyle}>{t('backup.history')}</Text>
-        </Row>
-        {divider}
-        <Row
-          testID="backup-import-button"
-          behaviour="act"
-          onPress={handleImportBackup}
-          accessibilityLabel={dbImporting ? t('backup.importing') : t('backup.importBackup')}
-          disabled={dbImporting}
-          busy={dbImporting}
-        >
-          <Icon name="database-import-outline" size={iconSize.lg} color={iconColor} />
-          <Text style={labelStyle}>
-            {dbImporting ? t('backup.importing') : t('backup.importBackup')}
-          </Text>
-        </Row>
-        {importPaused ? (
-          <>
-            {divider}
-            <Row>
-              <Icon name="pause-circle-outline" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                <Text testID="backup-import-paused" style={labelStyle}>
-                  {t('backup.importPaused')}
-                </Text>
-                <ButtonRow
-                  actions={[
-                    {
-                      testID: 'backup-import-resume-button',
-                      label: t('common.retry'),
-                      variant: 'secondary',
-                      size: 'sm',
-                      onPress: handleResumeImport,
-                      loading: resumingImport,
-                    },
-                    {
-                      testID: 'backup-import-discard-button',
-                      label: t('backup.discardImport'),
-                      variant: 'ghost',
-                      size: 'sm',
-                      onPress: handleDiscardImport,
-                      disabled: resumingImport,
-                    },
-                  ]}
-                />
-              </View>
-            </Row>
-          </>
-        ) : null}
-        {fetchingActivities ? (
-          <>
-            {divider}
-            <Row testID="backup-restore-fetch">
-              <Icon name="download-outline" size={iconSize.lg} color={iconColor} />
-              <ProgressRow
-                label={t('backup.unplacedActivityPending')}
-                done={fetchDone}
-                total={fetchTotal}
-                counts={`${fetchDone}/${fetchTotal}`}
-                countsTestID="backup-restore-fetch-counts"
-                barTestID="backup-restore-fetch-progress"
-                labelStyle={labelStyle}
-                detailStyle={detailStyle}
-              />
-            </Row>
-          </>
-        ) : null}
-        {waitingRecords.length > 0 && (
-          <>
-            {divider}
-            <Row testID="backup-unplaced-records">
-              <Icon name="timer-sand" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                <Text style={labelStyle}>
-                  {t('backup.unplacedRecords', { count: waitingRecords.length })}
-                </Text>
-                <View style={styles.actions}>
-                  <Button
-                    testID="backup-unplaced-discard-button"
-                    label={t('backup.discardImport')}
-                    variant="ghost"
-                    size="sm"
-                    onPress={handleDiscardWaiting}
-                  />
-                </View>
-              </View>
-            </Row>
-          </>
-        )}
-        {restoreDrops.length > 0 && (
-          <>
-            {divider}
-            <Row testID="backup-restore-drops">
-              <Icon name="information-outline" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                {restoreDrops.map((line) => (
-                  <Text key={line} style={labelStyle}>
-                    {line}
-                  </Text>
-                ))}
-              </View>
-            </Row>
-          </>
-        )}
-        {unplacedReadError ? (
-          <Row>
-            <Text testID="backup-unplaced-read-error" style={errorLine}>
-              {t('backup.unplacedReadError')}
-            </Text>
-          </Row>
-        ) : null}
       </Card>
 
       {/* Neither platform's own backup gets a row: Android's is off for the app, and on
@@ -943,7 +792,12 @@ export function BackupSection() {
         </View>
       </Card>
 
-      <ListSectionHeader>{t('backup.sectionExport')}</ListSectionHeader>
+      <ListSectionHeader>{t('backup.sectionRecoveryKey')}</ListSectionHeader>
+      <Card variant="flat" padding="none">
+        <RecoveryKeyRow />
+      </Card>
+
+      <ListSectionHeader>{t('backup.sectionMore')}</ListSectionHeader>
       <Card variant="flat" padding="none">
         <Row
           ref={exportAnchor}
@@ -993,63 +847,131 @@ export function BackupSection() {
           </Row>
         ) : null}
         {divider}
-        <Row ref={bulkAnchor}>
-          <Icon name="map-marker-path" size={iconSize.lg} color={iconColor} />
-          {bulkExporting || bulkStillRunning ? (
-            <BulkExportProgress
-              phase={bulkPhase}
-              format={bulkFormat}
-              current={bulkCurrent}
-              total={bulkTotal}
-              sizeBytes={bulkSizeBytes}
-              isDark={isDark}
-              onCancel={cancelBulk}
-            />
-          ) : (
-            <>
-              <Text style={labelStyle}>{t('export.bulkExport', { count: totalActivities })}</Text>
-              <Button
-                testID="backup-export-gpx"
-                label={BULK_EXPORT_FORMAT_NAME.gpx}
-                accessibilityLabel={t('export.exportAllAs', {
-                  format: BULK_EXPORT_FORMAT_NAME.gpx,
-                })}
-                variant="secondary"
-                size="sm"
-                onPress={exportAll}
-              />
-              <Button
-                testID="backup-export-geojson"
-                label={BULK_EXPORT_FORMAT_NAME.geojson}
-                accessibilityLabel={t('export.exportAllAs', {
-                  format: BULK_EXPORT_FORMAT_NAME.geojson,
-                })}
-                variant="secondary"
-                size="sm"
-                onPress={exportAllGeoJson}
-              />
-            </>
-          )}
+        <Row
+          testID="backup-import-button"
+          behaviour="act"
+          onPress={handleImportBackup}
+          accessibilityLabel={dbImporting ? t('backup.importing') : t('backup.importBackup')}
+          disabled={dbImporting}
+          busy={dbImporting}
+        >
+          <Icon name="database-import-outline" size={iconSize.lg} color={iconColor} />
+          <Text style={labelStyle}>
+            {dbImporting ? t('backup.importing') : t('backup.importBackup')}
+          </Text>
         </Row>
-        {bulkCancelled && !bulkExporting && !bulkStillRunning ? (
+        {importPaused ? (
+          <>
+            {divider}
+            <Row>
+              <Icon name="pause-circle-outline" size={iconSize.lg} color={iconColor} />
+              <View style={styles.fill}>
+                <Text testID="backup-import-paused" style={labelStyle}>
+                  {t('backup.importPaused')}
+                </Text>
+                <ButtonRow
+                  actions={[
+                    {
+                      testID: 'backup-import-resume-button',
+                      label: t('common.retry'),
+                      variant: 'secondary',
+                      size: 'sm',
+                      onPress: handleResumeImport,
+                      loading: resumingImport,
+                    },
+                    {
+                      testID: 'backup-import-discard-button',
+                      label: t('backup.discardImport'),
+                      variant: 'ghost',
+                      size: 'sm',
+                      onPress: handleDiscardImport,
+                      disabled: resumingImport,
+                    },
+                  ]}
+                />
+              </View>
+            </Row>
+          </>
+        ) : null}
+        {fetchingActivities ? (
+          <>
+            {divider}
+            <Row testID="backup-restore-fetch">
+              <Icon name="download-outline" size={iconSize.lg} color={iconColor} />
+              <ProgressRow
+                label={t('backup.unplacedActivityPending')}
+                done={fetchDone}
+                total={fetchTotal}
+                counts={`${fetchDone}/${fetchTotal}`}
+                countsTestID="backup-restore-fetch-counts"
+                barTestID="backup-restore-fetch-progress"
+                labelStyle={labelStyle}
+                detailStyle={detailStyle}
+              />
+            </Row>
+          </>
+        ) : null}
+        {waitingRecords.length > 0 && (
+          <>
+            {divider}
+            <Row testID="backup-unplaced-records">
+              <Icon name="timer-sand" size={iconSize.lg} color={iconColor} />
+              <View style={styles.fill}>
+                <Text style={labelStyle}>
+                  {t('backup.unplacedRecords', { count: waitingRecords.length })}
+                </Text>
+                <View style={styles.actions}>
+                  <Button
+                    testID="backup-unplaced-discard-button"
+                    label={t('backup.discardImport')}
+                    variant="ghost"
+                    size="sm"
+                    onPress={handleDiscardWaiting}
+                  />
+                </View>
+              </View>
+            </Row>
+          </>
+        )}
+        {restoreDrops.length > 0 && (
+          <>
+            {divider}
+            <Row testID="backup-restore-drops">
+              <Icon name="information-outline" size={iconSize.lg} color={iconColor} />
+              <View style={styles.fill}>
+                {restoreDrops.map((line) => (
+                  <Text key={line} style={labelStyle}>
+                    {line}
+                  </Text>
+                ))}
+              </View>
+            </Row>
+          </>
+        )}
+        {unplacedReadError ? (
           <Row>
-            <StatusLine tone="info" message={t('common.cancelled')}>
-              <Text testID="bulk-export-cancelled" style={detailStyle}>
-                {t('common.cancelled')}
-              </Text>
-            </StatusLine>
+            <Text testID="backup-unplaced-read-error" style={errorLine}>
+              {t('backup.unplacedReadError')}
+            </Text>
           </Row>
         ) : null}
-        {/* A late share is the run ending, not one the athlete can leave. */}
-        {bulkStillRunning && bulkPhase !== 'sharing' ? (
-          <Row>
-            <StatusLine tone="pending" message={t('settings.stillRunning')}>
-              <Text testID="bulk-export-still-running" style={detailStyle}>
-                {t('settings.stillRunning')}
-              </Text>
-            </StatusLine>
-          </Row>
-        ) : null}
+        {divider}
+        <Row
+          testID="backup-history-button"
+          behaviour="act"
+          onPress={handleOpenHistory}
+          accessibilityLabel={t('backup.history')}
+          accessory={
+            <InfoButton
+              testID="backup-info-restore"
+              title={t('backup.history')}
+              message={t('backup.restoreInfo')}
+            />
+          }
+        >
+          <Icon name="cloud-download-outline" size={iconSize.lg} color={iconColor} />
+          <Text style={labelStyle}>{t('backup.history')}</Text>
+        </Row>
         {divider}
         <ExportPrivacyRow />
       </Card>

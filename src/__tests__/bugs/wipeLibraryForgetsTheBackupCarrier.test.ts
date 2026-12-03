@@ -920,8 +920,13 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       'veloq-record-* beside a record destination: the zip before its rename, a conversion copy',
-    writers: [`${RUST}/persistence/record_backup.rs`, 'src/shared/storage/platformRecord.ts'],
-    holds: 'a record named for the athlete, or a whole older library mid-conversion, after a kill',
+    writers: [
+      `${RUST}/persistence/record_backup.rs`,
+      `${RUST}/persistence/library_export.rs`,
+      'src/shared/storage/platformRecord.ts',
+    ],
+    holds:
+      'a record named for the athlete, a whole older library mid-conversion, or the scratch an encrypted export seals its record in, after a kill',
     wiped: {
       files: [
         'file:///docs/veloq-record-a1B2c3',
@@ -982,7 +987,6 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: [
       'src/shared/storage/cacheFiles.ts',
       'src/features/settings/lib/shareFile.ts',
-      'src/features/settings/lib/bulkExport.ts',
       `${RUST}/persistence/library_export.rs`,
       `${RUST}/persistence/seal/pack_run.rs`,
       'src/features/settings/lib/autobackup/autoBackup.ts',
@@ -1396,7 +1400,10 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: ['backupSetup'],
     where:
       "the backup backend, toggle, last run, last failure, the carriers still owed, each destination's last backup and the iCloud Drive switch",
-    writers: ['src/features/settings/lib/autobackup/autoBackup.ts'],
+    writers: [
+      'src/features/settings/lib/autobackup/autoBackup.ts',
+      'src/features/settings/lib/owedPackLedger.ts',
+    ],
     holds: "where and when the athlete's records were sent",
     wiped: {
       engineSettings: [
@@ -1405,6 +1412,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         '__last_auto_backup',
         '__last_backup_failure',
         '__backup_owed_carriers',
+        '__pack_restore_owed',
         '__last_backup_by_destination',
         '__backup_icloud_enabled',
       ],

@@ -1,7 +1,7 @@
 /**
- * The line under the scatter chart: the direction's arrow and word, the record mark when the
- * engine judges the direction's best a record, and the note when that best is estimated. The
- * count, the average and the best are the card's Peek and `DirectionAverages`, stated once there.
+ * The line under the scatter chart: the direction's arrow and word, and the record mark when the
+ * engine judges the direction's best a record. The count, the average, the best and whether that
+ * best is estimated are the card's Peek and `DirectionLines`, stated once there.
  */
 
 import React from 'react';
@@ -20,20 +20,11 @@ interface StatsRowProps {
   stats: DirectionSummaryStats | null;
   /** True when the direction's best is its record, as the engine judges it. */
   bestIsRecord: boolean;
-  /** The engine timed the direction's best by projection to a gate. */
-  bestEstimated?: boolean;
   pointCount: number;
   isDark: boolean;
 }
 
-export function StatsRow({
-  direction,
-  stats,
-  bestIsRecord,
-  bestEstimated = false,
-  pointCount,
-  isDark,
-}: StatsRowProps) {
+export function StatsRow({ direction, stats, bestIsRecord, pointCount, isDark }: StatsRowProps) {
   const { t } = useTranslation();
   if (pointCount === 0) return null;
   const color = directionColour(direction, isDark);
@@ -48,29 +39,17 @@ export function StatsRow({
           </Text>
         </View>
         {/* The mark sits beside the word it qualifies: with the best gone, a trophy at the far edge reads as nothing's. */}
-        {bestIsRecord || bestEstimated ? (
-          <View style={styles.prBadge}>
-            {bestIsRecord ? (
-              <View
-                testID={`stats-row-trophy-${direction}`}
-                accessible
-                accessibilityLabel={t('sections.legendPr')}
-              >
-                <Icon
-                  name="trophy"
-                  size={iconSize.xs}
-                  color={isDark ? darkColors.achievement : colors.achievement}
-                />
-              </View>
-            ) : null}
-            {bestEstimated ? (
-              <Text
-                testID={`stats-row-best-estimated-${direction}`}
-                style={[styles.estimated, isDark && styles.textSecondary]}
-              >
-                {t('sections.estimated')}
-              </Text>
-            ) : null}
+        {bestIsRecord ? (
+          <View
+            testID={`stats-row-trophy-${direction}`}
+            accessible
+            accessibilityLabel={t('sections.legendPr')}
+          >
+            <Icon
+              name="trophy"
+              size={iconSize.xs}
+              color={isDark ? darkColors.achievement : colors.achievement}
+            />
           </View>
         ) : null}
       </View>
@@ -107,15 +86,6 @@ const styles = StyleSheet.create({
     ...typography.micro,
     paddingHorizontal: spacing.smPlus,
     paddingBottom: spacing.xs,
-    color: colors.textSecondary,
-  },
-  prBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  estimated: {
-    ...typography.caption,
     color: colors.textSecondary,
   },
   textLight: {

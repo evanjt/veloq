@@ -395,6 +395,7 @@ pub fn begin(device: &str, options: LibraryExportOptions) -> Result<String, Stri
             let handle = crate::persistence::export::library_export_background(
                 db_path,
                 options,
+                None,
                 &dest.to_string_lossy(),
                 progress,
             );

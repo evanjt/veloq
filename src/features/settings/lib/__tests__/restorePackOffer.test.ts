@@ -1,0 +1,230 @@
+/**
+ * Scenario: a sealed record restored from a carrier that also holds a manifest and two month packs.
+ *
+ * Expected behaviour: the record's key is opened (platform key first), the offer carries the
+ * manifest's ride count and size before any pack moves, accepting fetches each pack and hands the
+ * engine each once, and a carrier that cannot be reached leaves the offer owed, to be run when it
+ * answers again. A plain record offers nothing.
+ */
+
+import {
+  acceptPackOffer,
+  offerRestoredPacks,
+  resumeOwedPackOffer,
+  type PackOfferEngine,
+} from '../restorePackOffer';
+import type { StagedFiles } from '../packRestore';
+import type { OwedPackLedger } from '../owedPackLedger';
+
+jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
+  deleteAsync: jest.fn(),
+}));
+jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
+
+const SEAL = { keyId: new ArrayBuffer(8) } as never;
+const MANIFEST = 'veloq-packs-key.manifest.sealed';
+const OFFER = {
+  rides: 3,
+  bytes: 3000,
+  packs: [
+    { name: 'p-2024-02.sealed', month: '2024-02', bytes: 1000, rides: 1 },
+    { name: 'p-2024-01.sealed', month: '2024-01', bytes: 2000, rides: 2 },
+  ],
+};
+
+const files: StagedFiles = {
+  uri: async (name) => `file:///stage/${name}`,
+  remove: async () => {},
+};
+
+function engine(keyId: ArrayBuffer | null = new ArrayBuffer(8)) {
+  const imported: string[] = [];
+  const opened: string[] = [];
+  const e: PackOfferEngine = {
+    sealedKeyId: async () => keyId ?? undefined,
+    readRecordSeal: async (_p, _s, key) => {
+      opened.push(key ? 'platform' : 'secret');
+      return SEAL;
+    },
+    packManifestName: () => MANIFEST,
+    readPackOffer: async () => OFFER,
+    importPack: async (path) => {
+      imported.push(path);
+      return { stored: 1, skipped: 0, refused: 0 };
+    },
+  };
+  return { e, imported, opened };
+}
+
+function carrier(down = false) {
+  const fetched: string[] = [];
+  return {
+    fetched,
+    id: 'webdav',
+    listObjects: async () => {
+      if (down) throw new Error('offline');
+      return [{ name: MANIFEST, sizeBytes: 1 }];
+    },
+    fetchObject: async (name: string) => {
+      if (down) throw new Error('offline');
+      fetched.push(name);
+    },
+    download: async () => {},
+  };
+}
+
+function store(): OwedPackLedger & { value: unknown } {
+  const s = {
+    value: null as unknown,
+    read: () => s.value as never,
+    write: (v: unknown) => {
+      s.value = v;
+    },
+  };
+  return s as never;
+}
+
+const platform = {
+  open: async <T>(_id: string, o: { withPlatformKey: (k: Uint8Array) => Promise<T> }) =>
+    o.withPlatformKey(new Uint8Array(32)),
+};
+
+describe('offerRestoredPacks', () => {
+  it('shows the ride count and size, with nothing fetched but the manifest', async () => {
+    const { e, imported, opened } = engine();
+    const c = carrier();
+    const result = await offerRestoredPacks({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      recordPath: '/r',
+      files,
+      platformKey: platform,
+      owed: store(),
+    });
+    expect(result?.offer.rides).toBe(3);
+    expect(result?.offer.bytes).toBe(3000);
+    expect(opened).toEqual(['platform']);
+    expect(c.fetched).toEqual([MANIFEST]);
+    expect(imported).toEqual([]);
+  });
+
+  it('offers nothing for a plain record', async () => {
+    const { e } = engine(null);
+    expect(
+      await offerRestoredPacks({
+        engine: e,
+        carrier: carrier(),
+        entryId: 'rec.zip',
+        recordPath: '/r',
+        files,
+        platformKey: platform,
+        owed: store(),
+      })
+    ).toBeNull();
+  });
+
+  it('leaves the offer owed when the carrier cannot be reached', async () => {
+    const { e } = engine();
+    const owed = store();
+    const result = await offerRestoredPacks({
+      engine: e,
+      carrier: carrier(true),
+      entryId: 'rec.sealed',
+      recordPath: '/r',
+      files,
+      platformKey: platform,
+      owed,
+    });
+    expect(result).toBeNull();
+    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: false });
+  });
+});
+
+describe('acceptPackOffer', () => {
+  it('imports each pack once and clears the owed offer', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: false };
+    const summary = await acceptPackOffer({
+      engine: e,
+      carrier: carrier(),
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    });
+    expect(imported).toHaveLength(2);
+    expect(summary.stored).toBe(2);
+    expect(owed.value).toBeNull();
+  });
+
+  it('keeps the offer owed, consented, when months were not reached', async () => {
+    const { e } = engine();
+    const owed = store();
+    const c = carrier();
+    c.fetchObject = async () => {
+      throw new Error('offline');
+    };
+    const summary = await acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    });
+    expect(summary.owedMonths).toEqual(['2024-02', '2024-01']);
+    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+  });
+});
+
+describe('resumeOwedPackOffer', () => {
+  it('does nothing when nothing is owed', async () => {
+    const { e } = engine();
+    expect(
+      await resumeOwedPackOffer({
+        engine: e,
+        carriers: [carrier()],
+        files,
+        platformKey: platform,
+        owed: store(),
+        restoreCopy: async () => '/r',
+      })
+    ).toBeNull();
+  });
+
+  it('runs a consented offer once the carrier answers', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: true };
+    const result = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+    expect(result?.kind).toBe('summary');
+    expect(imported).toHaveLength(2);
+    expect(owed.value).toBeNull();
+  });
+
+  it('offers again, unconsented, once the carrier answers', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: false };
+    const result = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+    expect(result?.kind).toBe('offer');
+    expect(imported).toEqual([]);
+  });
+});

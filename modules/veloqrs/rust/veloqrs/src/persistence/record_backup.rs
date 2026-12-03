@@ -923,6 +923,17 @@ fn stop_if_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
+/// A staged record zip sealed as a record container, in memory.
+fn seal_record_zip(
+    plain: &tempfile::NamedTempFile,
+    sealing: &super::seal::Sealing,
+    rng: &mut dyn super::seal::Randomness,
+) -> Result<Vec<u8>, String> {
+    let plaintext = std::fs::read(plain.path()).map_err(|e| e.to_string())?;
+    super::seal::seal(&plaintext, super::seal::Kind::Record, sealing, rng)
+        .map_err(|e| e.to_string())
+}
+
 /// The sealed container of a staged record zip, in a file beside its
 /// destination, ready to replace it.
 fn stage_sealed_record(
@@ -930,18 +941,28 @@ fn stage_sealed_record(
     sealing: &super::seal::Sealing,
     sealed_path: &Path,
 ) -> Result<tempfile::NamedTempFile, String> {
-    let plaintext = std::fs::read(plain.path()).map_err(|e| e.to_string())?;
-    let sealed = super::seal::seal(
-        &plaintext,
-        super::seal::Kind::Record,
-        sealing,
-        &mut super::seal::OsRandom,
-    )
-    .map_err(|e| e.to_string())?;
+    let sealed = seal_record_zip(plain, sealing, &mut super::seal::OsRandom)?;
     let mut temporary = record_temporary(sealed_path)?;
     std::io::Write::write_all(temporary.as_file_mut(), &sealed).map_err(|e| e.to_string())?;
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
     Ok(temporary)
+}
+
+/// The record `payload` as the sealed container a record backup writes, built
+/// in `scratch` and returned as bytes. The plain zip it is sealed from is
+/// removed with the scratch directory.
+///
+/// # Errors
+///
+/// Fails when the record cannot be written or sealed.
+pub(crate) fn sealed_record_bytes(
+    payload: &RecordPayload,
+    sealing: &super::seal::Sealing,
+    rng: &mut dyn super::seal::Randomness,
+    scratch: &Path,
+) -> Result<Vec<u8>, String> {
+    let staged = stage_record_zip(payload, &scratch.join("record.zip").to_string_lossy())?;
+    seal_record_zip(&staged, sealing, rng)
 }
 
 /// Publish under the engine lock so a wipe either removes or refuses the file.

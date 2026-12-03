@@ -410,7 +410,8 @@ uniffi_veloqrs_fn_method_veloqengine_restore_record_zip_with_platform_key(
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_veloqengine_run_clear_derived(
     /*handle*/ uint64_t ptr);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_veloqengine_run_library_export(
-    /*handle*/ uint64_t ptr, RustBuffer dest_path, RustBuffer options);
+    /*handle*/ uint64_t ptr, RustBuffer dest_path, RustBuffer options,
+    RustBuffer seal);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_veloqengine_run_pack_backup(
     /*handle*/ uint64_t ptr, RustBuffer staging_dir, RustBuffer seal);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_veloqengine_run_record_backup(
@@ -7286,7 +7287,7 @@ NativeVeloqrs::NativeVeloqrs(
           jsi::PropNameID::forAscii(
               rt,
               "ubrn_uniffi_veloqrs_fn_method_veloqengine_run_library_export"),
-          3,
+          4,
           [this](jsi::Runtime &rt, const jsi::Value &thisVal,
                  const jsi::Value *args, size_t count) -> jsi::Value {
             return this
@@ -18245,7 +18246,8 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_veloqengine_run_library_export(
       uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
                                                         args[0]),
       uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]));
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[3]));
 
   return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
                                                          value);

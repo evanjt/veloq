@@ -1,5 +1,8 @@
-//! The plain library export: the athlete's record, the library's own tables
-//! and every ride's packed bytes, in one zip that opens with any unzip tool.
+//! The library export, in two forms the athlete chooses between.
+//!
+//! **Decrypted** is one zip that opens with any unzip tool: the athlete's
+//! record, the library's own tables and every ride, each ride as a FIT file
+//! other software opens.
 //!
 //! ```text
 //! library.json              format, schema version, options, rides: [{key, source, start, kinds}]
@@ -7,8 +10,9 @@
 //! tables/<name>.jsonl       a library-wide mirror table, one JSON row a line
 //! tables/<name>.bin         the blob columns of that table, each row naming its offset and length
 //! rides/<key>/streams.bin   the ride's decoded rows, as `seal::ride_bytes` packs them
+//! rides/<key>/activity.fit  a FIT file built from the rows, for every ride whose rows hold samples
 //! rides/<key>/tables/<name>.jsonl  a ride-keyed mirror table the rows do not carry (swim lengths, pool length, strength sets, cached stream pulls), the rows of that ride, with a `.bin` beside it for blob columns
-//! rides/<key>/original.fit  the ride's kept file, when one is held and asked for
+//! rides/<key>/original.fit  the ride's kept file, when one is held
 //! ```
 //!
 //! Which table goes where is read from `tables.rs`, never listed here: record
@@ -17,11 +21,21 @@
 //! keyed by a ride travels in that ride's rows, or under that ride as a table
 //! file when `PACKED_RIDE_TABLES` does not name it. Every derived, identity, meta
 //! and device table is left out, so the private key and the pinned devices of
-//! the link are never in the file.
+//! the link are never in the file. The index is the last entry written, so it
+//! lists what the archive holds.
 //!
 //! A ride's rows entry is already deflated, so it is stored as it is. A kept
 //! original is held as a deflate stream, and its entry is that stream copied
 //! across: nothing is compressed twice.
+//!
+//! **Encrypted** is one zip of stored entries holding exactly the objects a
+//! backup carrier holds, written by the writers a carrier's objects come from:
+//! the sealed record, one sealed pack per month of rides and the sealed
+//! manifest. Nothing plain is in it, and it has no `library.json`: a reader
+//! tells the two forms apart by the listing, never by the file's name. It
+//! needs the backup key, and without one it is refused before anything is
+//! written. It reads and writes no backup state, so it works on a library that
+//! has never backed up and leaves a carrier's staging as it was.
 
 use std::io::Cursor;
 
@@ -31,9 +45,11 @@ use serde_json::{Map, Value, json};
 
 use super::export::{BulkExportProgress, held_read};
 use super::originals::{StoredOriginal, stored_original_of};
-use super::record_backup::collect_record_payload;
+use super::record_backup::{RECORD_TEMP_PREFIX, collect_record_payload, sealed_record_bytes};
 use super::schema::SUPPORTED_SCHEMA_VERSION;
-use super::seal::ride_bytes::{PACKED_RIDE_TABLES, exported_rows};
+use super::seal::pack_run::seal_objects;
+use super::seal::ride_bytes::{PACKED_RIDE_TABLES, activity_recording_of, exported_rows};
+use super::seal::{OsRandom, Sealing};
 use super::tables::{TableClass, declared_tables};
 
 /// The version of the archive layout this build writes.
@@ -41,6 +57,35 @@ pub const LIBRARY_EXPORT_FORMAT: u32 = 1;
 
 const ROWS_ENTRY: &str = "streams.bin";
 const ORIGINAL_ENTRY: &str = "original.fit";
+const FIT_ENTRY: &str = "activity.fit";
+
+/// The name of the sealed record in an encrypted export. A reader tells it from
+/// the packs by the container's kind, not by this name.
+pub const SEALED_RECORD_ENTRY: &str = "veloq-record.sealed";
+
+/// Which of the two archives an export writes.
+///
+/// The wire carries the variant's position, so the order here is the contract:
+/// append, never reorder. The discriminants start at one so no member is falsy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum LibraryExportForm {
+    /// The sealed objects a backup carrier holds, which need the backup key.
+    Encrypted = 1,
+    /// Open files: the record as JSON and each ride as a FIT file.
+    Decrypted = 2,
+}
+
+/// The file name an export is given, from a stamp of the athlete's local time.
+/// The name says which form it holds; the archive's listing is what decides.
+#[must_use]
+pub fn library_export_file_name(form: LibraryExportForm, stamp: &str) -> String {
+    match form {
+        LibraryExportForm::Encrypted => format!("veloq-export-{stamp}.sealed.zip"),
+        LibraryExportForm::Decrypted => format!("veloq-export-{stamp}.zip"),
+    }
+}
 
 /// What the export carries.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
@@ -49,8 +94,8 @@ pub struct LibraryExportOptions {
     /// Keep the rides that start at this Unix time, in seconds, or later. The record and
     /// the library tables are written whole whatever this says.
     pub since: Option<f64>,
-    /// Write each ride's kept original file as well as its rows.
-    pub originals: bool,
+    /// Which archive to write.
+    pub form: LibraryExportForm,
 }
 
 /// What a finished export wrote.
@@ -61,7 +106,8 @@ pub struct LibraryExportResult {
     pub rides: u32,
     /// Rides whose original file is in the archive.
     pub originals: u32,
-    /// Library tables written as table files.
+    /// Library tables written as table files. The encrypted form has none: its
+    /// tables travel inside the sealed record.
     pub tables: u32,
     pub total_bytes: f64,
 }
@@ -71,6 +117,9 @@ struct RideListing {
     source: String,
     start: i64,
     original: bool,
+    /// Whether the rows held samples to build a FIT file from. Known once the
+    /// ride is written.
+    fit: bool,
     /// The ride-keyed tables that hold a row for this ride.
     tables: Vec<&'static str>,
 }
@@ -80,6 +129,9 @@ impl RideListing {
         let mut kinds = vec![ROWS_ENTRY.to_string()];
         if self.original {
             kinds.insert(0, ORIGINAL_ENTRY.to_string());
+        }
+        if self.fit {
+            kinds.push(FIT_ENTRY.to_string());
         }
         kinds.extend(self.tables.iter().map(|t| format!("tables/{t}.jsonl")));
         kinds
@@ -143,9 +195,8 @@ fn list_rides(
     for (key, start, intervals_id, kept_from) in rows {
         // An original that no longer matches its digest is not listed, so the
         // index says what the archive holds.
-        let original = options.originals
-            && kept_from.is_some()
-            && stored_original_of(conn, &key).map_err(sql)?.is_some();
+        let original =
+            kept_from.is_some() && stored_original_of(conn, &key).map_err(sql)?.is_some();
         let source = ride_source(kept_from, intervals_id.is_some());
         let mut tables = Vec::new();
         for table in &ride_tables {
@@ -158,6 +209,7 @@ fn list_rides(
             source,
             start,
             original,
+            fit: false,
             tables,
         });
     }
@@ -356,7 +408,17 @@ fn write_original(
     zip.raw_copy_file_rename(file, name).map_err(io)
 }
 
-fn write_entries(
+fn deflated() -> zip::write::SimpleFileOptions {
+    zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_level(Some(6))
+}
+
+fn stored() -> zip::write::SimpleFileOptions {
+    zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)
+}
+
+fn write_decrypted(
     conn: &Connection,
     dest: &str,
     options: LibraryExportOptions,
@@ -364,32 +426,11 @@ fn write_entries(
 ) -> Result<LibraryExportResult, String> {
     let file = std::fs::File::create(dest).map_err(io)?;
     let mut zip = zip::ZipWriter::new(file);
-    let deflated = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .compression_level(Some(6));
-    let stored =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let (deflated, stored) = (deflated(), stored());
 
-    let rides = held_read(|| list_rides(conn, options))?;
+    let mut rides = held_read(|| list_rides(conn, options))?;
     progress.set_total(u32::try_from(rides.len()).unwrap_or(u32::MAX));
     let tables = held_read(|| library_tables(conn))?;
-
-    let listed: Vec<Value> = rides
-        .iter()
-        .map(|r| json!({ "key": r.key, "source": r.source, "start": r.start, "kinds": r.kinds() }))
-        .collect();
-    zip.start_file("library.json", deflated).map_err(io)?;
-    serde_json::to_writer(
-        &mut zip,
-        &json!({
-            "format": LIBRARY_EXPORT_FORMAT,
-            "schemaVersion": SUPPORTED_SCHEMA_VERSION,
-            "writtenAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            "options": { "since": options.since, "originals": options.originals },
-            "rides": listed,
-        }),
-    )
-    .map_err(io)?;
 
     stop_if_cancelled(progress)?;
     let record = held_read(|| collect_record_payload(conn))?;
@@ -414,22 +455,31 @@ fn write_entries(
     }
 
     let mut originals = 0u32;
-    for ride in &rides {
+    for ride in &mut rides {
         stop_if_cancelled(progress)?;
-        let (rows, original) = held_read(|| {
+        let (rows, fit, original) = held_read(|| {
             let rows = exported_rows(conn, &ride.key).map_err(io)?;
+            let fit = activity_recording_of(conn, &ride.key)
+                .map_err(io)?
+                .map(|recording| recording.to_fit());
             let original = if ride.original {
                 stored_original_of(conn, &ride.key).map_err(sql)?
             } else {
                 None
             };
-            Ok((rows, original))
+            Ok((rows, fit, original))
         })?;
         let rows = rows.ok_or_else(|| format!("The ride {} has no rows to export", ride.key))?;
         // Already deflated by the packer, so stored.
         zip.start_file(format!("rides/{}/{ROWS_ENTRY}", ride.key), stored)
             .map_err(io)?;
         std::io::Write::write_all(&mut zip, &rows).map_err(io)?;
+        if let Some(fit) = fit {
+            zip.start_file(format!("rides/{}/{FIT_ENTRY}", ride.key), deflated)
+                .map_err(io)?;
+            std::io::Write::write_all(&mut zip, &fit).map_err(io)?;
+            ride.fit = true;
+        }
         for table in &ride.tables {
             let Some((lines, blobs)) = held_read(|| table_files(conn, table, Some(&ride.key)))?
             else {
@@ -456,6 +506,23 @@ fn write_entries(
         progress.visit();
     }
 
+    let listed: Vec<Value> = rides
+        .iter()
+        .map(|r| json!({ "key": r.key, "source": r.source, "start": r.start, "kinds": r.kinds() }))
+        .collect();
+    zip.start_file("library.json", deflated).map_err(io)?;
+    serde_json::to_writer(
+        &mut zip,
+        &json!({
+            "format": LIBRARY_EXPORT_FORMAT,
+            "schemaVersion": SUPPORTED_SCHEMA_VERSION,
+            "writtenAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            "options": { "since": options.since, "form": "decrypted" },
+            "rides": listed,
+        }),
+    )
+    .map_err(io)?;
+
     let file = zip.finish().map_err(io)?;
     file.sync_all().map_err(io)?;
     let total_bytes = file.metadata().map_err(io)?.len();
@@ -467,7 +534,72 @@ fn write_entries(
     })
 }
 
+fn write_encrypted(
+    conn: &Connection,
+    dest: &str,
+    options: LibraryExportOptions,
+    sealing: &Sealing,
+    progress: &BulkExportProgress,
+) -> Result<LibraryExportResult, String> {
+    // The sealed record is staged beside the destination under the name the
+    // wipe deletes, and the directory goes with this function.
+    let scratch = tempfile::Builder::new()
+        .prefix(RECORD_TEMP_PREFIX)
+        .tempdir_in(
+            std::path::Path::new(dest)
+                .parent()
+                .ok_or("The export path has no parent")?,
+        )
+        .map_err(io)?;
+    let file = std::fs::File::create(dest).map_err(io)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let stored = stored();
+    let mut rng = OsRandom;
+
+    stop_if_cancelled(progress)?;
+    let record = held_read(|| collect_record_payload(conn))?;
+    let sealed = sealed_record_bytes(&record, sealing, &mut rng, scratch.path())?;
+    zip.start_file(SEALED_RECORD_ENTRY, stored).map_err(io)?;
+    std::io::Write::write_all(&mut zip, &sealed).map_err(io)?;
+    drop(sealed);
+
+    let total: i64 = held_read(|| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM activity_bodies WHERE (?1 IS NULL OR date >= ?1)",
+            [options.since],
+            |r| r.get(0),
+        )
+        .map_err(sql)
+    })?;
+    progress.set_total(u32::try_from(total).unwrap_or(u32::MAX));
+    let carried = seal_objects(
+        conn,
+        sealing,
+        &mut rng,
+        options.since,
+        &|| progress.stop_reason(),
+        &|| progress.visit(),
+        &mut |name, bytes| {
+            zip.start_file(name, stored).map_err(io)?;
+            std::io::Write::write_all(&mut zip, bytes).map_err(io)
+        },
+    )?;
+
+    let file = zip.finish().map_err(io)?;
+    file.sync_all().map_err(io)?;
+    let total_bytes = file.metadata().map_err(io)?.len();
+    Ok(LibraryExportResult {
+        rides: carried.rides,
+        originals: carried.originals,
+        tables: 0,
+        total_bytes: total_bytes as f64,
+    })
+}
+
 /// Write the library to `dest` as one zip, reading through `conn`.
+///
+/// The decrypted form needs no key. The encrypted form seals under `sealing`,
+/// and is refused without it before anything is written.
 ///
 /// The export reads in short holds, one table or one ride at a time, so a
 /// suspension never waits on the whole run. A stop asked for, or any failure,
@@ -476,15 +608,25 @@ fn write_entries(
 ///
 /// # Errors
 ///
-/// Fails when a table cannot be read or the file cannot be written, and with
-/// [`super::export::JOB_CANCELLED`] when the run was stopped.
+/// Fails when a table cannot be read or the file cannot be written, when the
+/// encrypted form has no backup key, and with [`super::export::JOB_CANCELLED`]
+/// when the run was stopped.
 pub fn write_library_export(
     conn: &Connection,
     dest: &str,
     options: LibraryExportOptions,
+    sealing: Option<&Sealing>,
     progress: &BulkExportProgress,
 ) -> Result<LibraryExportResult, String> {
-    let outcome = write_entries(conn, dest, options, progress);
+    let outcome = match (options.form, sealing) {
+        (LibraryExportForm::Decrypted, _) => write_decrypted(conn, dest, options, progress),
+        (LibraryExportForm::Encrypted, Some(sealing)) => {
+            write_encrypted(conn, dest, options, sealing, progress)
+        }
+        (LibraryExportForm::Encrypted, None) => {
+            return Err("An encrypted export needs the backup key".to_string());
+        }
+    };
     if outcome.is_err() {
         let _ = std::fs::remove_file(dest);
     }

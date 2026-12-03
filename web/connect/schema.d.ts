@@ -3599,7 +3599,7 @@ export type FfiLinkExportBeginAsk = {
    */
   since: number | null;
   /**
-   * Write each ride's kept original file as well as its rows.
+   * Read and ignored: a kept original is always written when one is held.
    */
   originals: boolean;
 };

@@ -1060,7 +1060,7 @@ nav.index h3{break-after:avoid;margin:12px 0 4px}
   <h3><code>export.begin</code><span class="method-write">write</span></h3>
   <p>Starts writing the library export to a spool on the phone and answers its export id at once. One export builds per device at a time, and a second begin while one builds is refused as busy.</p>
   <h4>Params: <a href="#type-FfiLinkExportBeginAsk">FfiLinkExportBeginAsk</a></h4>
-  <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Always present</th><th>Meaning</th></tr></thead><tbody><tr><td><code>since</code></td><td>number | null</td><td>yes</td><td>Keep the rides that start at this Unix time or later; the record and the library tables are written whole whatever this says.</td></tr><tr><td><code>originals</code></td><td>boolean</td><td>yes</td><td>Write each ride's kept original file as well as its rows.</td></tr></tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Always present</th><th>Meaning</th></tr></thead><tbody><tr><td><code>since</code></td><td>number | null</td><td>yes</td><td>Keep the rides that start at this Unix time or later; the record and the library tables are written whole whatever this says.</td></tr><tr><td><code>originals</code></td><td>boolean</td><td>yes</td><td>Read and ignored: a kept original is always written when one is held.</td></tr></tbody></table></div>
   <h4>Reply: <a href="#type-FfiLinkExportBegun">FfiLinkExportBegun</a></h4>
   <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Always present</th><th>Meaning</th></tr></thead><tbody><tr><td><code>exportId</code></td><td>string</td><td>yes</td><td></td></tr></tbody></table></div>
 </article>
@@ -1775,7 +1775,7 @@ nav.index h3{break-after:avoid;margin:12px 0 4px}
 <article class="method" id="type-FfiLinkExportBeginAsk">
   <h3><code>FfiLinkExportBeginAsk</code></h3>
   <p>What `export.begin` is asked: which rides the library export carries.</p>
-  <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Always present</th><th>Meaning</th></tr></thead><tbody><tr><td><code>since</code></td><td>number | null</td><td>yes</td><td>Keep the rides that start at this Unix time or later; the record and the library tables are written whole whatever this says.</td></tr><tr><td><code>originals</code></td><td>boolean</td><td>yes</td><td>Write each ride's kept original file as well as its rows.</td></tr></tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Always present</th><th>Meaning</th></tr></thead><tbody><tr><td><code>since</code></td><td>number | null</td><td>yes</td><td>Keep the rides that start at this Unix time or later; the record and the library tables are written whole whatever this says.</td></tr><tr><td><code>originals</code></td><td>boolean</td><td>yes</td><td>Read and ignored: a kept original is always written when one is held.</td></tr></tbody></table></div>
 </article>
 <article class="method" id="type-FfiLinkExportBegun">
   <h3><code>FfiLinkExportBegun</code></h3>

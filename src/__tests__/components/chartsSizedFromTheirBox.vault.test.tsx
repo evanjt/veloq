@@ -121,8 +121,6 @@ function scatter() {
       chartData={SCATTER_DATA}
       activityType="Ride"
       isDark={false}
-      bestForwardRecord={null}
-      bestReverseRecord={null}
       bestForwardIsRecord={false}
       bestReverseIsRecord={false}
       forwardStats={null}

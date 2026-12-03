@@ -7,6 +7,7 @@
 import type { TFunction } from 'i18next';
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { getEngine } from '@/shared/native/engine';
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupBackend, BackupEntry } from './autobackup';
 import { isBackupTransferError } from './autobackup/backends/errors';
@@ -15,6 +16,18 @@ import { backupExtension } from './backupFileKind';
 import { discardHeldImport, holdImportWhileSignedOut } from './heldImport';
 import { RestoreRefusedError, restoreRefusal } from './restoreRefusal';
 import type { RestoreOutcome } from './restoreNotice';
+import {
+  offerRestoredPacks,
+  type PackOfferEngine,
+  type PendingPackOffer,
+} from './restorePackOffer';
+
+/** The ride packs the carrier holds beside a record that has just been restored. */
+export interface RestoredPackOffer {
+  carrier: BackupBackend;
+  entryId: string;
+  pending: PendingPackOffer;
+}
 
 /**
  * Whether the backup is held for sign-in, what it gave up on once it went in,
@@ -24,7 +37,8 @@ import type { RestoreOutcome } from './restoreNotice';
 export async function restoreBackendEntry(
   backend: BackupBackend,
   entry: BackupEntry,
-  t: TFunction
+  t: TFunction,
+  onPackOffer?: (offer: RestoredPackOffer) => void
 ): Promise<RestoreOutcome | 'declined'> {
   const destPath = await restoreCopyUri(
     `restore-selected-${Date.now()}${backupExtension(entry.id) ?? '.veloqdb'}`
@@ -39,7 +53,25 @@ export async function restoreBackendEntry(
       return 'declined';
     }
     // The copy's name carries the kind the entry's name gave it.
-    return await restoreCheckedFile(destPath, destPath, t);
+    const outcome = await restoreCheckedFile(destPath, destPath, t);
+    if (outcome !== 'declined' && onPackOffer) {
+      const engine = getEngine();
+      let pending: PendingPackOffer | null = null;
+      if (engine) {
+        try {
+          pending = await offerRestoredPacks({
+            engine: engine as unknown as PackOfferEngine,
+            carrier: backend,
+            entryId: entry.id,
+            recordPath: destPath.startsWith('file://') ? destPath.slice(7) : destPath,
+          });
+        } catch {
+          // empty-on-error: the record is restored already, and a pack offer that cannot be read is no offer.
+        }
+      }
+      if (pending) onPackOffer({ carrier: backend, entryId: entry.id, pending });
+    }
+    return outcome;
   } catch (error) {
     throw isBackupTransferError(error) ? error : new RestoreRefusedError(restoreRefusal(error));
   } finally {

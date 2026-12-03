@@ -24,7 +24,12 @@ import {
 } from '../lib/autobackup/backends/googleDriveBackend';
 import { icloudBackend, isIcloudSupported } from '../lib/autobackup/backends/icloudBackend';
 import { describeBackupFailure } from '../lib/backupFailure';
-import { restoreBackendEntry } from '../lib/restoreBackendEntry';
+import { restoreBackendEntry, type RestoredPackOffer } from '../lib/restoreBackendEntry';
+import type { PackRestoreProgress } from '../lib/packRestore';
+import { acceptPackOffer, type PackOfferEngine } from '../lib/restorePackOffer';
+import { resumeOwedPacksOnDevice } from '../lib/owedPackResume';
+import { getEngine } from '@/shared/native/engine';
+import { PackRestoreCard } from './PackRestoreCard';
 import { BackupEntryRow } from './BackupEntryRow';
 import { WebdavConfigForm, type WebdavConfigFormHandle } from './WebdavConfigForm';
 import { inform } from '@/shared/ui/dialog';
@@ -50,8 +55,40 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
   const [icloudEntries, setIcloudEntries] = useState<BackupEntry[] | null>(null);
   const [icloudListing, setIcloudListing] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [packOffer, setPackOffer] = useState<RestoredPackOffer | null>(null);
   const running = useRef(false);
   const webdavForm = useRef<WebdavConfigFormHandle>(null);
+
+  useEffect(() => {
+    // An offer or run a carrier could not answer earlier, picked up now that it may.
+    resumeOwedPacksOnDevice()
+      .then((resumed) => {
+        if (resumed?.kind === 'offer') {
+          setPackOffer({
+            carrier: resumed.carrier as RestoredPackOffer['carrier'],
+            entryId: resumed.entryId,
+            pending: resumed.pending,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const acceptPacks = useCallback(
+    (onProgress: (progress: PackRestoreProgress) => void) => {
+      const offer = packOffer;
+      const engine = getEngine();
+      if (!offer || !engine) throw new Error('no offer');
+      return acceptPackOffer({
+        engine: engine as unknown as PackOfferEngine,
+        carrier: offer.carrier,
+        entryId: offer.entryId,
+        pending: offer.pending,
+        onProgress,
+      });
+    },
+    [packOffer]
+  );
 
   const busy = importing || restoring !== null;
   useEffect(() => {
@@ -136,7 +173,7 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
       running.current = true;
       setRestoring(entry.id);
       try {
-        const outcome = await restoreBackendEntry(backend, entry, t);
+        const outcome = await restoreBackendEntry(backend, entry, t, setPackOffer);
         if (outcome !== 'declined') {
           showRestoreNotice(outcome, t);
           onRestored?.();
@@ -159,6 +196,13 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
 
   return (
     <View testID="restore-chooser" style={styles.chooser}>
+      {packOffer ? (
+        <PackRestoreCard
+          pending={packOffer.pending}
+          onAccept={acceptPacks}
+          onDismiss={() => setPackOffer(null)}
+        />
+      ) : null}
       <Button
         testID="restore-chooser-file"
         label={importing ? t('backup.importing') : t('backup.restoreFromFile')}

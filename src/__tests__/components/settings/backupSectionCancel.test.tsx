@@ -1,7 +1,7 @@
 /**
- * Scenario: the athlete stops a bulk export or a Back Up Now while it runs.
+ * Scenario: the athlete stops a Back Up Now while it runs.
  *
- * Expected behaviour: the running control is swapped for Cancel, the stop
+ * Expected behaviour: Back Up Now is swapped for Cancel, the stop
  * names that run's own id, and a stopped run reads as cancelled rather than
  * failed.
  */
@@ -77,22 +77,11 @@ jest.mock('@/features/settings/components/NextcloudQrScanner', () => ({
 
 const mockPerformBackup = jest.fn();
 const mockCancelRun = jest.fn();
-let mockProgress: { running: boolean; run?: number; visited: number; total: number } = {
-  running: false,
-  visited: 0,
-  total: 0,
-};
 let mockRecordRun: number | undefined;
-let rejectBulk: (err: unknown) => void = () => {};
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: () => ({
     getUnplacedBackupRecords: async () => [],
-    runBulkExport: () =>
-      new Promise((_resolve, reject) => {
-        rejectBulk = reject;
-      }),
-    bulkExportProgress: () => mockProgress,
     getBackupScreenData: () => ({ recordBackupRun: mockRecordRun }),
     cancelRun: (run: number) => mockCancelRun(run),
   }),
@@ -110,36 +99,11 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockCancelRun.mockReset().mockReturnValue(true);
   mockPerformBackup.mockReset();
-  mockProgress = { running: false, visited: 0, total: 0 };
   mockRecordRun = undefined;
 });
 
 afterEach(() => {
   jest.useRealTimers();
-});
-
-it('stops a running bulk export from its row and says it was cancelled', async () => {
-  await render(<BackupSection />);
-  expect(screen.queryByTestId('bulk-export-cancel')).toBeNull();
-
-  mockProgress = { running: true, run: 21, visited: 40, total: 402 };
-  void fireEvent.press(screen.getByText('GPX'));
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(600);
-  });
-
-  mockCancelRun.mockImplementation(() => {
-    rejectBulk(cancelled());
-    return true;
-  });
-  await act(async () => {
-    fireEvent.press(screen.getByTestId('bulk-export-cancel'));
-    await jest.advanceTimersByTimeAsync(1_100);
-  });
-
-  expect(mockCancelRun).toHaveBeenCalledWith(21);
-  expect(screen.getByTestId('bulk-export-cancelled')).toHaveTextContent('common.cancelled');
-  expect(screen.getByText('GPX')).toBeTruthy();
 });
 
 it('swaps Back Up Now for Cancel while the backup runs and stops that run', async () => {

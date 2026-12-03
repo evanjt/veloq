@@ -40,6 +40,7 @@ import {
 } from '@/features/routes/lib/performancePanel';
 import { attemptBasis } from '@/features/routes/lib/attemptBasis';
 import type { RoutePoint } from '@/types';
+import type { DirectionBestRecord } from '@/features/routes/lib/performanceTypes';
 import type {
   FfiAttemptHistograms,
   FfiRecordProgressions,
@@ -61,6 +62,8 @@ interface PerformanceChartPanelProps extends Omit<
   SectionScatterChartProps,
   'selectedDirection' | 'selectedPointId' | 'onSelectPoint' | 'showDataRowStart'
 > {
+  bestForwardRecord: DirectionBestRecord | null;
+  bestReverseRecord: DirectionBestRecord | null;
   /** Called with the attempt chosen on the plot, and with null when the choice is cleared. */
   onActivitySelect?:
     ((activityId: string | null, activityPoints?: RoutePoint[], date?: Date) => void) | undefined;
@@ -92,6 +95,8 @@ interface PerformanceChartPanelProps extends Omit<
 }
 
 export function PerformanceChartPanel({
+  bestForwardRecord,
+  bestReverseRecord,
   histograms = NO_HISTOGRAMS,
   curves,
   onDeltaLineChange,
@@ -113,8 +118,6 @@ export function PerformanceChartPanel({
     activityType,
     useTimeAxis,
     highlightedActivityId,
-    bestForwardRecord,
-    bestReverseRecord,
     bestForwardIsRecord,
     bestReverseIsRecord,
     forwardStats,

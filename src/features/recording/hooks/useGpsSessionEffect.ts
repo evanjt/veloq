@@ -13,7 +13,7 @@ import {
   readLocationServices,
   useLocationServices,
 } from '@/shared/app/permissions/locationServices';
-import { openAppSettings } from '@/shared/app/permissions';
+import { openAppSettings, readLocationGrant } from '@/shared/app/permissions';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
 import { GPS_WARNING_MS, GPS_ALERT_MS } from '../lib/constants';
 import { locationServicesOffMessage } from '../lib/locationServicesCopy';
@@ -127,12 +127,14 @@ export function useGpsSessionEffect({
         // sends no fix, so the switch is the cause to name, and asking for the
         // permission again would only name the wrong one. The ride carries on:
         // its watch starts when the switch comes back on.
-        if (!(await readLocationServices())) {
+        const servicesOn = await readLocationServices();
+        if (!servicesOn) {
           if (!cancelled) {
             log.warn('Location services are off');
             setGpsWarning(locationServicesOffMessage(t));
           }
         } else if (!hasPermission) {
+          // Granted just now, so the prop has not caught up with the choice.
           const granted = await requestPermission();
           if (!granted) {
             if (!cancelled) {
@@ -141,6 +143,19 @@ export function useGpsSessionEffect({
               useRecordingStore.getState().pauseRecording();
             }
             return;
+          }
+        }
+        // Recording needs precise location, so an approximate grant is offered
+        // the upgrade once as the ride starts, and the no-fix alert after it
+        // does not repeat the offer.
+        if (!cancelled && servicesOn) {
+          const approximate = hasPermission
+            ? precision === 'approximate'
+            : (await readLocationGrant()).precision === 'approximate';
+          if (!cancelled && approximate) {
+            approximateRef.current = true;
+            gpsAlertShown = true;
+            showApproximateAlert();
           }
         }
         // The session starts the watch itself when the permission was already

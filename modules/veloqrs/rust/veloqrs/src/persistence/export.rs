@@ -1201,6 +1201,7 @@ impl PersistentEngine {
 pub fn library_export_background(
     db_path: String,
     options: super::library_export::LibraryExportOptions,
+    sealing: Option<super::seal::Sealing>,
     dest_path: &str,
     progress: Arc<BulkExportProgress>,
 ) -> super::LibraryExportHandle {
@@ -1209,7 +1210,13 @@ pub fn library_export_background(
 
     crate::threads::spawn_named("veloq-export", move || {
         let result = open_export_connection(&db_path).and_then(|db| {
-            super::library_export::write_library_export(&db, &dest_path, options, &progress)
+            super::library_export::write_library_export(
+                &db,
+                &dest_path,
+                options,
+                sealing.as_ref(),
+                &progress,
+            )
         });
         if let Err(e) = &result {
             log::error!("[LibraryExport] Export to {} failed: {}", dest_path, e);

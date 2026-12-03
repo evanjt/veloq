@@ -2075,6 +2075,7 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     destPath: Uint8Array,
     options: Uint8Array,
+    seal: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_run_pack_backup(
     uniffiSelf: bigint,

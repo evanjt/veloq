@@ -48,12 +48,10 @@ export async function sweepBackupFiles(): Promise<void> {
 }
 
 /**
- * Delete the archives earlier bulk exports handed to the share sheet. A share
- * target may read its file after the sheet returns, so each one is kept until
- * the next export or the next launch. Not part of `sweepBackupFiles`: the
- * record export runs that while a bulk export may still be writing.
+ * Delete the whole-library ride archives earlier builds handed to the share
+ * sheet and left in the exports cache.
  */
-export async function sweepBulkExportFiles(): Promise<void> {
+async function sweepBulkExportFiles(): Promise<void> {
   const cacheDir = FileSystem.cacheDirectory;
   if (!cacheDir) return;
   const extensions = Object.values(BULK_EXPORT_EXTENSION).map((extension) => `.${extension}`);

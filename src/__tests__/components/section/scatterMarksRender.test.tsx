@@ -75,8 +75,6 @@ async function scatter(props: Partial<React.ComponentProps<typeof SectionScatter
       chartData={POINTS}
       activityType="Ride"
       isDark={false}
-      bestForwardRecord={null}
-      bestReverseRecord={null}
       bestForwardIsRecord={false}
       bestReverseIsRecord={false}
       forwardStats={null}

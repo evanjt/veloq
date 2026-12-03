@@ -8112,7 +8112,7 @@
         },
         "originals": {
           "type": "boolean",
-          "description": "Write each ride's kept original file as well as its rows."
+          "description": "Read and ignored: a kept original is always written when one is held."
         }
       },
       "required": [

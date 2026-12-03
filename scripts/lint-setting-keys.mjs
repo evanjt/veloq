@@ -50,6 +50,7 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__last_backup_failure', 'Engine backup diagnostic'],
   ['__backup_owed_carriers', 'Engine backup state: the carriers still owed the last zip'],
   ['__backup_owed_objects', 'Engine backup state: the ride packs each carrier is still owed'],
+  ['__pack_restore_owed', 'Engine restore state: the ride packs a carrier still owes this restore'],
   ['__last_backup_by_destination', 'Engine backup history, per destination'],
   ['__backup_folder', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_name', 'Engine-only backup folder grant, bound to this device'],

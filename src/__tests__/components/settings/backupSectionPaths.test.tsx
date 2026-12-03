@@ -220,17 +220,6 @@ jest.mock('@/features/settings/hooks/exportIndex', () => ({
     importDatabaseBackup: () => mockImportBackup(),
     importing: mockImporting,
   }),
-  useBulkExport: () => ({
-    exportAll: jest.fn(),
-    exportAllGeoJson: jest.fn(),
-    isExporting: false,
-    stillRunning: false,
-    format: 'gpx',
-    phase: 'idle',
-    sizeBytes: 0,
-    current: 0,
-    total: 0,
-  }),
 }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
   isAutoBackupEnabled: () => mockAutoEnabled,
@@ -1546,17 +1535,6 @@ describe('the Google Drive destination', () => {
       'backup.carrierGoogleDriveNone'
     );
   });
-});
-
-vaultIt('names each bulk export pill by what it does, not only its format', async () => {
-  await render(<BackupSection />);
-
-  expect(
-    screen.getByRole('button', { name: 'export.exportAllAs:{"format":"GPX"}' }).props.testID
-  ).toBe('backup-export-gpx');
-  expect(
-    screen.getByRole('button', { name: 'export.exportAllAs:{"format":"GeoJSON"}' }).props.testID
-  ).toBe('backup-export-geojson');
 });
 
 it('marks the legacy import row busy while it imports', async () => {

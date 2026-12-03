@@ -156,7 +156,6 @@
     "unableToDisplayChart": "Can't show this chart"
   },
   "export": {
-    "bulkSharing": "Opening the share sheet…",
     "error": "Couldn't export the GPX file."
   },
   "feed": {

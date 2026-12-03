@@ -87,6 +87,31 @@ describe('a ride under an approximate location grant', () => {
     }
   );
 
+  it.each(['android', 'ios'] as const)(
+    'asks for precise location as recording starts, before any no-fix wait, on %s',
+    async (os) => {
+      jest.replaceProperty(Platform, 'OS', os);
+      mountGps('approximate');
+      await flush();
+
+      const calls = (Alert.alert as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(1);
+      expect(calls[0][0]).toBe('recording.gpsApproximateAlertTitle');
+    }
+  );
+
+  it('asks once: the no-fix alert does not repeat the offer', async () => {
+    mountGps('approximate');
+    await advance(GPS_ALERT_MS);
+    expect((Alert.alert as jest.Mock).mock.calls).toHaveLength(1);
+  });
+
+  it('does not ask a precise grant for anything at the start', async () => {
+    mountGps('precise');
+    await flush();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
   vaultIt('never tells the athlete to wait for the signal', async () => {
     const setGpsWarning = mountGps('approximate');
     await advance(GPS_WARNING_MS);
