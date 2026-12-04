@@ -8,8 +8,8 @@ import { Platform } from 'react-native';
  * On Android it is Block Store, which the native side writes only for a
  * device whose backup is end-to-end encrypted, so `isAvailable` reads that.
  * On iOS it is a keychain item that syncs through iCloud Keychain, available
- * after the first unlock, and there is no public call that says whether the
- * athlete has iCloud Keychain on, so `isAvailable` is true.
+ * after the first unlock. No public call says whether iCloud Keychain is on,
+ * so `isAvailable` reads whether an iCloud account is signed in.
  */
 export interface PlatformKeyStore {
   /** Whether this device can keep the key where a new phone gets it back. */

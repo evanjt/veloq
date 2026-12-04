@@ -7,6 +7,11 @@
  * - Missing startIndex < endIndex validation
  */
 
+import {
+  RecoveryKeyNotSavedError,
+  SEAL_WITHHELD,
+  setBackupSealSource,
+} from '@/features/settings/lib/backupSeal';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 
@@ -128,6 +133,14 @@ jest.mock('@/features/settings/lib/platformKey', () => {
     ),
   };
 });
+
+const mockTypedKey = jest.fn<string | null, []>();
+jest.mock('@/features/settings/lib/recoveryKeySheet', () => ({
+  askRecoveryKey: async (attempt: (typed: string) => Promise<boolean>) => {
+    const typed = mockTypedKey();
+    return typed === null ? false : attempt(typed);
+  },
+}));
 
 jest.mock('@/shared/query/QueryProvider', () => ({
   queryClient: { invalidateQueries: jest.fn() },
@@ -284,6 +297,17 @@ describe('record backup export', () => {
     expect(mockEngine.runRecordBackup).toHaveBeenCalledTimes(2);
     expect(shareExistingFile).toHaveBeenCalledTimes(1);
   });
+
+  it('writes and shares nothing while the recovery key is not saved', async () => {
+    setBackupSealSource(async () => SEAL_WITHHELD);
+    try {
+      await expect(exportRecordBackup()).rejects.toBeInstanceOf(RecoveryKeyNotSavedError);
+      expect(mockEngine.runRecordBackup).not.toHaveBeenCalled();
+      expect(shareExistingFile).not.toHaveBeenCalled();
+    } finally {
+      setBackupSealSource(null);
+    }
+  });
 });
 
 describe('record backup import', () => {
@@ -353,16 +377,28 @@ describe('record backup import', () => {
       expect(mockEngine.checkRecordZip).not.toHaveBeenCalled();
     });
 
-    it('falls back to the engine without a key when none is held or the held one opens nothing', async () => {
+    it('opens with the typed recovery key when no platform key is held or the held one opens nothing', async () => {
+      mockTypedKey.mockReturnValue('abcd efgh');
       mockEngine.sealedKeyId.mockResolvedValue(keyId);
       await restoreRecordBackup('content://picked/backup.sealed');
       expect(mockEngine.restoreRecordZipWithPlatformKey).not.toHaveBeenCalled();
       expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
+      const [, secret] = mockEngine.restoreRecordZip.mock.calls[0];
+      expect(new TextDecoder().decode(secret as ArrayBuffer)).toBe('abcd efgh');
 
       mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
       mockEngine.restoreRecordZipWithPlatformKey.mockRejectedValueOnce(new Error('wrong secret'));
       await restoreRecordBackup('content://picked/backup.sealed');
       expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses the restore when the athlete cancels the recovery key', async () => {
+      mockTypedKey.mockReturnValue(null);
+      mockEngine.sealedKeyId.mockResolvedValue(new Uint8Array(8).fill(9).buffer);
+      await expect(restoreRecordBackup('content://picked/backup.sealed')).rejects.toMatchObject({
+        refusal: 'recoveryKeyNeeded',
+      });
+      expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
     });
 
     it('does not look for a key for a plain zip', async () => {
@@ -415,7 +451,7 @@ describe('record backup import', () => {
 
     const destination = (FileSystem.copyAsync as jest.Mock).mock.calls[0][0].to as string;
     expect(destination).toMatch(/^file:\/\/\/cache\/.*\.zip$/);
-    expect(mockEngine.restoreRecordZip).toHaveBeenCalledWith(destination.slice(7));
+    expect(mockEngine.restoreRecordZip).toHaveBeenCalledWith(destination.slice(7), undefined);
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(destination, { idempotent: true });
     expect(result).toMatchObject({ placed: 2, unplaced: 1 });
   });
@@ -470,7 +506,7 @@ describe('legacy database conversion', () => {
     await checked.release();
 
     const [, recordPath] = mockNativeModule.convertLegacyDatabaseToRecordBackup.mock.calls[0];
-    expect(mockEngine.checkRecordZip).toHaveBeenCalledWith(recordPath);
+    expect(mockEngine.checkRecordZip).toHaveBeenCalledWith(recordPath, undefined);
     expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
     expect(mockEngine.destroyEngine).not.toHaveBeenCalled();
     expect(restored).toMatchObject({ unplaced: 1 });

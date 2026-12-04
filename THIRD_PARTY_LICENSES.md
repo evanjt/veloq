@@ -339,6 +339,7 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | expo | MIT | https://github.com/expo/expo |
 | expo-build-properties | MIT | https://github.com/expo/expo |
 | expo-camera | MIT | https://github.com/expo/expo |
+| expo-clipboard | MIT | https://github.com/expo/expo |
 | expo-constants | MIT | https://github.com/expo/expo |
 | expo-crypto | MIT | https://github.com/expo/expo |
 | expo-document-picker | MIT | https://github.com/expo/expo |
@@ -347,6 +348,7 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | expo-keep-awake | MIT | https://github.com/expo/expo |
 | expo-linear-gradient | MIT | https://github.com/expo/expo |
 | expo-linking | MIT | https://github.com/expo/expo |
+| expo-local-authentication | MIT | https://github.com/expo/expo |
 | expo-localization | MIT | https://github.com/expo/expo |
 | expo-location | MIT | https://github.com/expo/expo |
 | expo-network | MIT | https://github.com/expo/expo |

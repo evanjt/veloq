@@ -66,6 +66,7 @@ import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 import { InfoButton } from './InfoButton';
 import { RecoveryKeyRow } from './RecoveryKeyRow';
+import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
 import { ExportPrivacyRow } from './ExportPrivacyRow';
 import {
   WebdavConfigForm,
@@ -339,6 +340,12 @@ export function BackupSection() {
           return;
         }
         const result = await start();
+        // Nothing leaves the phone until the recovery key is saved, which is
+        // not a failure: the key screen opens and the run waits on it.
+        if (result.waitingOnRecoveryKey) {
+          await openRecoverySetupStep();
+          return;
+        }
         const success = result.wroteZip;
         setRunResult(result);
         setBackupResult(success ? 'success' : 'error');
@@ -361,8 +368,11 @@ export function BackupSection() {
   const handleToggleAutoBackup = useCallback(
     async (value: boolean) => {
       setAutoEnabled(value);
-      if (value) await runBackup(turnOnAutoBackup);
-      else setAutoBackupEnabled(false);
+      if (!value) {
+        setAutoBackupEnabled(false);
+        return;
+      }
+      await runBackup(turnOnAutoBackup);
     },
     [runBackup]
   );

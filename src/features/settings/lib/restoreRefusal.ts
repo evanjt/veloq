@@ -10,13 +10,19 @@
 import { engineErrorTag } from '@/shared/native/engineError';
 
 export type RestoreRefusal =
-  'signInRequired' | 'differentAccount' | 'missing' | 'unavailable' | 'failed';
+  | 'signInRequired'
+  | 'differentAccount'
+  | 'missing'
+  | 'unavailable'
+  | 'recoveryKeyNeeded'
+  | 'failed';
 
 export type RestoreRefusalKey =
   | 'backup.signInRequired'
   | 'backup.backupDifferentAccount'
   | 'backup.backupMissing'
   | 'backup.readerUnavailable'
+  | 'backup.recoveryKeyNeeded'
   | 'backup.importError';
 
 /** The locale key that words each refusal. */
@@ -25,6 +31,7 @@ export const RESTORE_REFUSAL_KEYS: Record<RestoreRefusal, RestoreRefusalKey> = {
   differentAccount: 'backup.backupDifferentAccount',
   missing: 'backup.backupMissing',
   unavailable: 'backup.readerUnavailable',
+  recoveryKeyNeeded: 'backup.recoveryKeyNeeded',
   failed: 'backup.importError',
 };
 
@@ -33,6 +40,7 @@ const DEVELOPER_MESSAGES: Record<RestoreRefusal, string> = {
   differentAccount: 'Record belongs to another athlete',
   missing: 'Backup file is empty or missing',
   unavailable: 'Backup reader is unavailable',
+  recoveryKeyNeeded: 'Backup is sealed and no recovery key was given',
   failed: 'Backup import failed',
 };
 
@@ -58,11 +66,24 @@ export function isRestoreRefusedError(error: unknown): error is RestoreRefusedEr
  * from its message: "another athlete" crosses as `Database` and the signed-out
  * refusal as `NotFound`, and either would otherwise read as a failed database.
  */
+/** The engine's refusal of a sealed backup opened with no secret. */
+const SEALED_NEEDS_SECRET = 'This backup is sealed and needs its secret';
+/** The engine's refusal of a secret no wrap of the backup opens. */
+const SEALED_WRONG_SECRET = 'The secret does not open this backup';
+
+/** Whether a restore was refused because the key typed does not open the backup. */
+export function isWrongSecretError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(SEALED_WRONG_SECRET);
+}
+
 export function restoreRefusal(error: unknown): RestoreRefusal {
   if (isRestoreRefusedError(error)) return error.refusal;
   const message = error instanceof Error ? error.message : '';
   if (message.includes('another athlete')) return 'differentAccount';
   if (message.includes('Sign in before importing')) return 'signInRequired';
+  if (message.includes(SEALED_NEEDS_SECRET) || isWrongSecretError(error)) {
+    return 'recoveryKeyNeeded';
+  }
   if (engineErrorTag(error) === 'NotInitialized') return 'signInRequired';
   return 'failed';
 }

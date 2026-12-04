@@ -10,8 +10,13 @@ import { shareExistingFile, type ShareAnchor } from '@/features/settings/lib/sha
 import { inBackupSlot } from '@/features/settings/lib/backupSlot';
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { sweepBackupFiles } from './backupCache';
-import { readBackupSeal } from '@/features/settings/lib/backupSeal';
+import {
+  readBackupSeal,
+  RecoveryKeyNotSavedError,
+  SEAL_WITHHELD,
+} from '@/features/settings/lib/backupSeal';
 import { platformKey } from '@/features/settings/lib/platformKey';
+import { backupKey } from '@/features/settings/lib/backupKey';
 import { backupFileName } from '@/features/settings/lib/autobackup/backends/backupName';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../stores/summaryCardPreferences';
@@ -72,7 +77,9 @@ async function writeRecordArchive(
   engine: NonNullable<ReturnType<typeof getEngine>>
 ): Promise<string> {
   await sweepBackupFiles();
-  const seal = await readBackupSeal();
+  const read = await readBackupSeal();
+  if (read === SEAL_WITHHELD) throw new RecoveryKeyNotSavedError();
+  const seal = read;
   const uri = await exportFileUri(backupFileName(new Date().toISOString(), seal !== undefined));
   const path = uri.startsWith('file://') ? uri.slice(7) : uri;
   // A sealed run was asked for a `.sealed` name, so the file is where it was named.
@@ -271,21 +278,24 @@ function hexOf(bytes: ArrayBuffer): string {
 }
 
 /**
- * Open a record file. A sealed one is tried with the platform key held for its
- * key id before anything asks for a typed secret, and `withoutKey` runs for a
- * plain zip, for a sealed file with no key held, and when the held key opens
- * nothing, where the engine's own refusal says the secret is needed.
+ * Open a record file. A plain zip opens with no key. A sealed one is tried
+ * with the platform key held for its key id first, and with the recovery key
+ * when none is held or the held one opens nothing.
  */
 async function openRecordFile<T>(
   engine: RecordEngine,
   path: string,
-  openers: { withPlatformKey: (key: ArrayBuffer) => Promise<T>; withoutKey: () => Promise<T> }
+  openers: {
+    withPlatformKey: (key: ArrayBuffer) => Promise<T>;
+    withSecret: (secret: ArrayBuffer | undefined) => Promise<T>;
+  }
 ): Promise<T> {
   const keyId = await engine.sealedKeyId(path);
-  if (!keyId) return openers.withoutKey();
-  return platformKey.openSealedBackup(hexOf(keyId), {
+  if (!keyId) return openers.withSecret(undefined);
+  const id = hexOf(keyId);
+  return platformKey.openSealedBackup(id, {
     withPlatformKey: (key) => openers.withPlatformKey(Uint8Array.from(key).buffer),
-    withRecoveryKey: openers.withoutKey,
+    withRecoveryKey: () => backupKey.openWithRecoveryKey(id, openers.withSecret),
   });
 }
 
@@ -299,7 +309,7 @@ export async function checkRecordBackup(fileUri: string): Promise<RestoreCheck> 
   return restoreCheck(
     await openRecordFile(engine, path, {
       withPlatformKey: (key) => engine.checkRecordZipWithPlatformKey(path, key),
-      withoutKey: () => engine.checkRecordZip(path),
+      withSecret: (secret) => engine.checkRecordZip(path, secret),
     })
   );
 }
@@ -327,7 +337,7 @@ export async function restoreRecordBackup(fileUri: string): Promise<RecordRestor
     const path = copyUri.startsWith('file://') ? copyUri.slice(7) : copyUri;
     const result = await openRecordFile(engine, path, {
       withPlatformKey: (key) => engine.restoreRecordZipWithPlatformKey(path, key),
-      withoutKey: () => engine.restoreRecordZip(path),
+      withSecret: (secret) => engine.restoreRecordZip(path, secret),
     });
     requestRecordActivities(result);
     await mirrorRestoredPreferences();

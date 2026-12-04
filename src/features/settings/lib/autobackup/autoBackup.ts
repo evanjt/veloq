@@ -25,8 +25,9 @@ import { RecordScope, type FfiSeal, type FfiUnplacedRecord, settings } from 'vel
 import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
+import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
 import { inBackupSlot } from '@/features/settings/lib/backupSlot';
-import { readBackupSeal } from '@/features/settings/lib/backupSeal';
+import { readBackupSeal, SEAL_WITHHELD } from '@/features/settings/lib/backupSeal';
 import { debug } from '@/shared/debug/debug';
 import type { BackupBackend, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
@@ -406,9 +407,17 @@ export type CarrierOutcome =
 export interface BackupRunResult {
   wroteZip: boolean;
   carriers: Record<string, CarrierOutcome>;
+  /** Nothing ran because the recovery key is not saved yet. */
+  waitingOnRecoveryKey?: true;
 }
 
 const NOTHING_WRITTEN: BackupRunResult = { wroteZip: false, carriers: {} };
+
+const WAITING_ON_RECOVERY_KEY: BackupRunResult = {
+  wroteZip: false,
+  carriers: {},
+  waitingOnRecoveryKey: true,
+};
 
 /**
  * The backup this process is already doing, if any.
@@ -473,6 +482,18 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     }
   };
 
+  // Nothing leaves the phone unencrypted, and nothing is sealed under a key the
+  // athlete cannot recover, so the run writes and sends nothing until then. A
+  // plain record an earlier version left stays on the phone, out of the device
+  // backup, until a sealed run replaces it.
+  const read = await readBackupSeal();
+  if (read === SEAL_WITHHELD) {
+    const plain = platformRecordUri();
+    if (plain) excludeExistingFromBackup(plain);
+    return WAITING_ON_RECOVERY_KEY;
+  }
+  const seal = read;
+
   const targets = await carriersToRun(force);
   if (!targets) {
     if (!libraryMoved()) await sendOwedObjects(libraryMoved);
@@ -489,7 +510,6 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     // The engine seals exactly when it is handed a seal, and the sealed file
     // takes the `.sealed` name and removes the plain zip, so every carrier is
     // handed whichever file the run wrote.
-    const seal = await readBackupSeal();
     const sealed = seal !== undefined;
     await inBackupSlot(() =>
       libraryMoved()

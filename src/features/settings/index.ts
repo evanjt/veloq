@@ -24,6 +24,8 @@ export { useNotificationPreferences } from './stores/NotificationPreferencesStor
 export type { NotificationPreferences } from './stores/NotificationPreferencesStore';
 export { LibraryRebuiltNotice } from './components/LibraryRebuiltNotice';
 export { RestoreOfferCard } from './components/RestoreOfferCard';
+export type { RecoveryKeySheetInput } from './lib/recoveryKeySheet';
+export { RecoveryKeyScreen } from './components/RecoveryKeyScreen';
 export { WhatsNewCard } from './components/WhatsNewCard';
 export { TourOfferCard } from './components/TourOfferCard';
 export { GarminOfferCard } from './components/GarminOfferCard';

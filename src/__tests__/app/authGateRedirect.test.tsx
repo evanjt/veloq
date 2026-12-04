@@ -328,7 +328,8 @@ describe('the decisions zip a device backup brought back', () => {
 
     await waitFor(() => expect(useWhatsNewStore.getState().restoreOffer).not.toBeNull());
     expect(mockEngineHolder.engine?.checkRecordZip).toHaveBeenCalledWith(
-      '/docs/veloq-decisions.zip'
+      '/docs/veloq-decisions.zip',
+      undefined
     );
     expect(useWhatsNewStore.getState().restoreOffer).toEqual(
       expect.objectContaining({

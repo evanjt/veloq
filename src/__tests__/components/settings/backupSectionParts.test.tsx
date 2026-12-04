@@ -3,14 +3,16 @@
  *
  * Expected behaviour: it has four parts in order, Status, Destinations,
  * Recovery key and More. The recovery key row states whether the key is saved
- * and offers Show and Change through the key owner. More holds Export,
- * Import and History, and no whole-library GPX or GeoJSON row remains.
+ * and, while unsaved, what that costs. A tap opens the key screen, and Change
+ * goes through the key owner. More holds Export, Import and History, and no whole-library GPX or GeoJSON row remains.
  */
 
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { BackupSection } from '@/features/settings/components/BackupSection';
+import { router } from 'expo-router';
+
 import { inform, confirmAction } from '@/shared/ui/dialog';
 
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysWithValues());
@@ -79,6 +81,7 @@ jest.mock('@/features/settings/lib/backupKey', () => ({
     recoveryStatus: () => mockRecoveryStatus(),
     showRecoveryKey: () => mockShowRecoveryKey(),
     changeRecoveryKey: () => mockChangeRecoveryKey(),
+    onRecoveryStatusChanged: () => () => {},
   },
 }));
 
@@ -128,7 +131,10 @@ it('says the recovery key is not saved when the owner holds no saved date', asyn
 });
 
 it('says when the recovery key was saved', async () => {
-  mockRecoveryStatus.mockResolvedValue({ saved: true, savedOn: '2026-12-01' });
+  mockRecoveryStatus.mockResolvedValue({
+    saved: true,
+    savedOn: '2026-12-01',
+  });
   await renderScreen();
 
   expect(screen.getByTestId('backup-recovery-key-status')).toHaveTextContent(
@@ -136,23 +142,25 @@ it('says when the recovery key was saved', async () => {
   );
 });
 
-it('shows the key the owner returns, and says so when the owner refuses', async () => {
+it('opens the recovery key screen from the row', async () => {
   await renderScreen();
 
   await act(async () => {
-    fireEvent.press(screen.getByTestId('backup-recovery-key-show'));
+    fireEvent.press(screen.getByTestId('backup-recovery-key'));
   });
-  expect(inform).toHaveBeenLastCalledWith(
-    expect.objectContaining({ message: 'ABCD EFGH IJKL MNOP QRST UVWX YZ' })
-  );
+  expect(router.push).toHaveBeenCalledWith('/recovery-key');
+});
 
-  mockShowRecoveryKey.mockResolvedValue(null);
-  await act(async () => {
-    fireEvent.press(screen.getByTestId('backup-recovery-key-show'));
-  });
-  expect(inform).toHaveBeenLastCalledWith(
-    expect.objectContaining({ title: 'backup.recoveryKeyNotShownTitle' })
+it('says backups wait on an unsaved key, and nothing once it is saved', async () => {
+  await renderScreen();
+  expect(screen.getByTestId('backup-recovery-key-consequence')).toHaveTextContent(
+    'backup.recoveryKeyConsequence'
   );
+  screen.unmount();
+
+  mockRecoveryStatus.mockResolvedValue({ saved: true, savedOn: '2026-12-01' });
+  await renderScreen();
+  expect(screen.queryByTestId('backup-recovery-key-consequence')).toBeNull();
 });
 
 it('changes the key only once the athlete confirms', async () => {

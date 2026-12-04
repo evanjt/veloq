@@ -3,13 +3,20 @@
  *
  * Every run that writes the record, the automatic one and the share-sheet
  * export alike, reads its seal here, so both write the same kind of file. A
- * run with no key yet writes the plain zip. The key itself never passes
- * through a log or the backup screen's read.
+ * backup never leaves the phone unencrypted and is never sealed under a key the
+ * athlete cannot recover, so until the key is recoverable the source answers
+ * `withheld` and the run writes nothing. The key itself never passes through a
+ * log or the backup screen's read.
  */
 
 import type { FfiSeal } from 'veloqrs';
 
-type SealSource = () => Promise<FfiSeal | undefined>;
+/** The answer while the key is not yet recoverable: write nothing. */
+export const SEAL_WITHHELD = 'withheld' as const;
+
+type RunSeal = FfiSeal | typeof SEAL_WITHHELD | undefined;
+
+type SealSource = () => Promise<FfiSeal | typeof SEAL_WITHHELD>;
 
 let source: SealSource | null = null;
 
@@ -18,7 +25,19 @@ export function setBackupSealSource(next: SealSource | null): void {
   source = next;
 }
 
-/** The seal the next record run writes under, or undefined for a plain zip. */
-export async function readBackupSeal(): Promise<FfiSeal | undefined> {
+/**
+ * The seal the next record run writes under, `withheld` while the key is not
+ * yet recoverable, or undefined for a plain zip where no source is installed,
+ * which only a test harness leaves.
+ */
+export async function readBackupSeal(): Promise<RunSeal> {
   return source ? source() : undefined;
+}
+
+/** An export refused because the recovery key is not saved yet. */
+export class RecoveryKeyNotSavedError extends Error {
+  constructor() {
+    super('The recovery key is not saved, so nothing leaves the phone');
+    this.name = 'RecoveryKeyNotSavedError';
+  }
 }

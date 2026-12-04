@@ -17,6 +17,8 @@ import type { ShareAnchor } from '@/features/settings/lib/shareFile';
 import { isPickerCopy } from '@/shared/storage/cacheFiles';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { inform } from '@/shared/ui/dialog';
+import { RecoveryKeyNotSavedError } from '@/features/settings/lib/backupSeal';
+import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
 
 /** `anchor` is the control the export starts from, which the share sheet points at on iPad. */
 export function useExportRecordBackup(anchor?: ShareAnchor) {
@@ -42,6 +44,11 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
       setStillRunning(false);
       if (engineErrorTag(err) === 'Cancelled') {
         if (live.current) setCancelled(true);
+        return;
+      }
+      // An export waits on the recovery key like a backup, and is not a failure.
+      if (err instanceof RecoveryKeyNotSavedError) {
+        void openRecoverySetupStep();
         return;
       }
       inform({ title: t('backup.notSavedTitle'), message: t('backup.exportError') });

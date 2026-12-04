@@ -988,6 +988,8 @@ fn write_record_zip_for(
     };
     let sealed_path = PathBuf::from(record_output_path(path, true));
     let sealed = stage_sealed_record(&staged, sealing, &sealed_path)?;
+    let plaintext = std::fs::read(staged.path()).map_err(|e| e.to_string())?;
+    check_sealed_record(sealed.path(), &plaintext, sealing)?;
     drop(staged);
     publish_record(install, cancel, || {
         sealed.persist(&sealed_path).map_err(|e| e.to_string())?;
@@ -1000,6 +1002,28 @@ fn write_record_zip_for(
         }
         Ok(())
     })
+}
+
+/// What a run answers when the sealed record it wrote does not open again.
+pub(crate) const SEALED_DID_NOT_OPEN: &str =
+    "The sealed backup did not open again, so the previous backup was kept";
+
+/// Read the staged sealed file back from disk and open it with the data key.
+/// It replaces the previous backup only when it opens to the same record under
+/// the same key id and wraps, so a backup that does not open never overwrites
+/// one that does.
+fn check_sealed_record(
+    path: &Path,
+    plaintext: &[u8],
+    sealing: &super::seal::Sealing,
+) -> Result<(), String> {
+    let refused = || SEALED_DID_NOT_OPEN.to_string();
+    let bytes = std::fs::read(path).map_err(|_| refused())?;
+    let opened = super::seal::open_with_dek(&bytes, sealing.dek.clone()).map_err(|_| refused())?;
+    let same = opened.plaintext == plaintext
+        && opened.sealing.key_id == sealing.key_id
+        && opened.sealing.wraps == sealing.wraps;
+    if same { Ok(()) } else { Err(refused()) }
 }
 
 fn publish_record(
@@ -1034,13 +1058,34 @@ pub(crate) struct OpenedRecord {
 /// Read a record file of either kind. The first bytes decide, never the name:
 /// `VQSEALED` is a sealed container, which opens with `secret`, and anything
 /// else is the plain zip, which restores without one.
+///
+/// A secret is tried as given and then as a recovery key, which the athlete
+/// types back with the spacing and case they wrote it down in.
 pub(crate) fn read_record_file(path: &str, secret: Option<&[u8]>) -> Result<OpenedRecord, String> {
     read_record_file_by(path, |bytes| {
         match secret.filter(|secret| !secret.is_empty()) {
-            Some(secret) => super::seal::open(bytes, secret).map_err(seal_refusal),
+            Some(secret) => open_with_typed_secret(bytes, secret).map_err(seal_refusal),
             None => Err(SEALED_NEEDS_SECRET.to_string()),
         }
     })
+}
+
+fn open_with_typed_secret(
+    bytes: &[u8],
+    secret: &[u8],
+) -> Result<super::seal::Opened, super::seal::SealError> {
+    match super::seal::open(bytes, secret) {
+        Err(super::seal::SealError::WrongSecret) => {
+            let Ok(text) = std::str::from_utf8(secret) else {
+                return Err(super::seal::SealError::WrongSecret);
+            };
+            if super::seal::normalise_recovery_key(text).as_bytes() == secret {
+                return Err(super::seal::SealError::WrongSecret);
+            }
+            super::seal::open_with_recovery_key(bytes, text)
+        }
+        other => other,
+    }
 }
 
 /// The same read for a restore that holds the platform key and no typed
@@ -1393,6 +1438,42 @@ mod tests {
         crate::persistence::seal::Sealing::new(b"correct horse", &mut rng).unwrap()
     }
 
+    /// Scenario: a sealed record is staged beside the previous backup, and the
+    /// staged file is damaged on disk or sealed under other wraps.
+    /// Expected behaviour: a staged file that opens to the same record passes,
+    /// and a damaged one, a truncated one, or one whose wraps are not the run's
+    /// is refused, so it never replaces the previous backup.
+    #[test]
+    fn a_sealed_record_that_does_not_open_again_is_refused() {
+        let documents = tempfile::tempdir().unwrap();
+        let destination = documents.path().join("veloq-backup.sealed");
+        let mut plain = super::record_temporary(&destination).unwrap();
+        std::io::Write::write_all(plain.as_file_mut(), b"record bytes").unwrap();
+        let sealing = sealing_for_tests();
+
+        let staged = super::stage_sealed_record(&plain, &sealing, &destination).unwrap();
+        let good = std::fs::read(staged.path()).unwrap();
+        assert!(super::check_sealed_record(staged.path(), b"record bytes", &sealing).is_ok());
+
+        let mut damaged = good.clone();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 0xff;
+        std::fs::write(staged.path(), &damaged).unwrap();
+        assert_eq!(
+            super::check_sealed_record(staged.path(), b"record bytes", &sealing).unwrap_err(),
+            super::SEALED_DID_NOT_OPEN
+        );
+
+        std::fs::write(staged.path(), &good[..good.len() / 2]).unwrap();
+        assert!(super::check_sealed_record(staged.path(), b"record bytes", &sealing).is_err());
+
+        std::fs::write(staged.path(), &good).unwrap();
+        let mut other = sealing.clone();
+        other.wraps = sealing_for_tests().wraps;
+        assert!(super::check_sealed_record(staged.path(), b"record bytes", &other).is_err());
+        assert!(super::check_sealed_record(staged.path(), b"other bytes", &sealing).is_err());
+    }
+
     /// Scenario: automatic backup runs with a data key, then the athlete
     /// restores the file from another install.
     /// Expected behaviour: the run leaves one file, a sealed container beside
@@ -1523,6 +1604,48 @@ mod tests {
         .unwrap();
         let old = super::read_record_file_with_platform_key(plain.to_str().unwrap(), &key).unwrap();
         assert!(!old.sealed);
+    }
+
+    /// Scenario: a restore on a new phone holds no platform key, and the
+    /// athlete types the recovery key as they wrote it down, in lower case
+    /// with spaces and hyphens.
+    /// Expected behaviour: the typed key opens the record to the same payload
+    /// the secret does, and another key is refused as a wrong secret.
+    #[test]
+    fn a_sealed_record_opens_with_its_recovery_key_as_typed() {
+        use crate::persistence::seal::{OsRandom, rewrap_recovery_key};
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let recovery = "ABCDEFGHJKMNPQRSTVWXYZ2345";
+        let sealing = rewrap_recovery_key(&sealing_for_tests(), recovery, &mut OsRandom).unwrap();
+        let requested = documents.path().join("recovery.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            requested.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing),
+        )
+        .unwrap();
+        let written = super::record_output_path(requested.to_str().unwrap(), true);
+
+        let typed = "abcd efgh-jkmn pqrs tvwx yz23 45";
+        let by_recovery = super::read_record_file(&written, Some(typed.as_bytes())).unwrap();
+        let by_secret = super::read_record_file(&written, Some(b"correct horse")).unwrap();
+        assert!(by_recovery.sealed);
+        assert_eq!(
+            serde_json::to_value(&by_recovery.payload.entries).unwrap(),
+            serde_json::to_value(&by_secret.payload.entries).unwrap()
+        );
+
+        let other = super::read_record_file(&written, Some(b"abcd efgh jkmn pqrs tvwx yz23 44"))
+            .unwrap_err();
+        assert_eq!(other, super::SEALED_WRONG_SECRET);
     }
 
     /// Scenario: the restore reads the key id from a sealed file to find the

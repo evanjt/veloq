@@ -7,16 +7,20 @@
  * and no question is asked. The engine does the cryptography; this module
  * decides when to make, keep, show, change and remove the key.
  *
- * Where there is no platform key the recovery key is the only way in, so a run
- * keeps writing the plain backup until the athlete has typed part of it back.
- * The key never passes through a log.
+ * Nothing leaves the phone unencrypted and nothing is sealed under a key the
+ * athlete cannot recover on a new phone. The one wrap confirmed recoverable is
+ * the recovery key once the athlete has typed part of it back, so until then a
+ * run writes nothing. The key never passes through a log.
  */
 
 import * as SecureStore from 'expo-secure-store';
 import { engine, type FfiBackupKey, type FfiSeal } from 'veloqrs';
 
 import { platformKey } from '@/features/settings/lib/platformKey';
-import { setBackupSealSource } from '@/features/settings/lib/backupSeal';
+import { SEAL_WITHHELD, setBackupSealSource } from '@/features/settings/lib/backupSeal';
+import { deviceAuthenticator } from '@/features/settings/lib/deviceAuthentication';
+import { askRecoveryKey } from '@/features/settings/lib/recoveryKeySheet';
+import { isWrongSecretError, RestoreRefusedError } from '@/features/settings/lib/restoreRefusal';
 import { CREDENTIAL_KEYCHAIN_OPTIONS } from '@/shared/app/credentialKeychain';
 
 /** The keychain item holding the backup key entry. */
@@ -61,7 +65,28 @@ interface SerialSeal {
   wraps: { by: string; nonce: string; wrapped: string }[];
 }
 
+/**
+ * Ask the athlete for the recovery key. Each key typed goes to `attempt`, which
+ * answers false for a key that does not open the backup, so the question stays
+ * open and says so. Resolves false when the athlete cancels.
+ */
+export type AskRecoveryKey = (attempt: (typed: string) => Promise<boolean>) => Promise<boolean>;
+
 export type RecoveryStatus = { saved: false } | { saved: true; savedOn: string };
+
+/** How many groups the athlete types back to mark the key saved. */
+export const CONFIRM_GROUP_COUNT = 2;
+
+/**
+ * The positions of the groups the athlete types back: distinct, in key order,
+ * and drawn afresh each time so a key copied in part does not pass.
+ */
+export function pickConfirmGroups(groupCount: number, random: () => number): number[] {
+  const wanted = Math.min(CONFIRM_GROUP_COUNT, groupCount);
+  const picked = new Set<number>();
+  while (picked.size < wanted) picked.add(Math.floor(random() * groupCount) % groupCount);
+  return [...picked].sort((a, b) => a - b);
+}
 
 export interface ConfirmGroup {
   /** Zero-based position of the group of four in the key. */
@@ -119,13 +144,9 @@ function groupsOf(text: string): string[] {
   return groups;
 }
 
-function hasPlatformWrap(seal: SerialSeal): boolean {
-  return seal.wraps.some((w) => w.by === 'platform');
-}
-
 export interface BackupKeyState {
   seal: FfiSeal | undefined;
-  /** No platform wrap and the recovery key not yet typed back. */
+  /** The recovery key is not yet typed back, so no wrap is confirmed recoverable. */
   recoveryRequired: boolean;
 }
 
@@ -135,9 +156,13 @@ export function createBackupKeyOwner(deps: {
   platform: PlatformKeys;
   /** The device's local authentication. False refuses. */
   authenticate: () => Promise<boolean>;
+  /** Asks for the recovery key at a restore. Absent, a restore that needs one is refused. */
+  askRecoveryKey?: AskRecoveryKey | undefined;
   now: () => Date;
 }) {
-  const { engine, vault, platform, authenticate, now } = deps;
+  const { engine, vault, platform, authenticate, askRecoveryKey, now } = deps;
+  /** Recovery keys that opened a backup in this session, by key id, never written anywhere. */
+  const opened = new Map<string, string>();
 
   /**
    * A read that throws is not an empty keychain: it is let through, so a
@@ -153,13 +178,23 @@ export function createBackupKeyOwner(deps: {
     }
   }
 
+  const listeners = new Set<() => void>();
+
   async function writeEntry(entry: Entry): Promise<void> {
     await vault.write(JSON.stringify(entry));
+    for (const listener of listeners) listener();
+  }
+
+  /** Called after every write of the entry, so a row showing its state reads it again. */
+  function onRecoveryStatusChanged(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   }
 
   function stateOf(entry: Entry): BackupKeyState {
-    const required = !hasPlatformWrap(entry.seal) && entry.savedOn === null;
-    return { seal: deserialise(entry.seal), recoveryRequired: required };
+    return { seal: deserialise(entry.seal), recoveryRequired: entry.savedOn === null };
   }
 
   /**
@@ -167,7 +202,23 @@ export function createBackupKeyOwner(deps: {
    * the device keeps one, and the recovery key, written together. A second call
    * returns the same key.
    */
-  async function ensureBackupKey(): Promise<BackupKeyState> {
+  let making: Promise<BackupKeyState> | null = null;
+
+  /**
+   * One key at a time: a run and the recovery key screen opened together would
+   * otherwise each make a key, and the run's backup would be sealed under one
+   * whose recovery key the other overwrote.
+   */
+  function ensureBackupKey(): Promise<BackupKeyState> {
+    if (!making) {
+      making = ensureBackupKeyOnce().finally(() => {
+        making = null;
+      });
+    }
+    return making;
+  }
+
+  async function ensureBackupKeyOnce(): Promise<BackupKeyState> {
     const held = await readEntry();
     if (held) return stateOf(held);
     const made = engine.makeBackupKey(undefined);
@@ -186,9 +237,8 @@ export function createBackupKeyOwner(deps: {
   }
 
   /**
-   * The seal a record run writes under. Undefined keeps the plain backup: no
-   * key is held, or the device has no platform wrap and the recovery key is
-   * not yet typed back.
+   * The seal a record run writes under. Undefined while no key is held or the
+   * recovery key is not yet typed back, and the run then writes nothing.
    */
   async function sealForRun(): Promise<FfiSeal | undefined> {
     const held = await readEntry();
@@ -211,15 +261,22 @@ export function createBackupKeyOwner(deps: {
     return held?.savedOn ? { saved: true, savedOn: held.savedOn } : { saved: false };
   }
 
+  /** Whether turning backup on shows the recovery key screen: until the key is saved. */
+  async function recoverySetupDue(): Promise<boolean> {
+    return !(await recoveryStatus()).saved;
+  }
+
   /**
    * The recovery key in groups of four, once the device's authentication
-   * agrees. Null when it refuses or no key is held.
+   * agrees. A library with no key yet gets one here, as its first run would
+   * make it, so the key can be saved before that run. Null when the
+   * authentication refuses.
    */
   async function showRecoveryKey(): Promise<string | null> {
-    const held = await readEntry();
-    if (!held) return null;
     if (!(await authenticate())) return null;
-    return groupsOf(held.recoveryKey).join(' ');
+    if (!(await readEntry())) await ensureBackupKey();
+    const held = await readEntry();
+    return held ? groupsOf(held.recoveryKey).join(' ') : null;
   }
 
   /** Mark the key saved when every group typed back matches. */
@@ -245,13 +302,58 @@ export function createBackupKeyOwner(deps: {
     if (!held) return null;
     const recoveryKey = engine.makeRecoveryKey();
     const seal = engine.rewrapBackupKey(deserialise(held.seal), recoveryKey);
-    await writeEntry({ seal: serialise(seal), recoveryKey, savedOn: null });
+    await writeEntry({ ...held, seal: serialise(seal), recoveryKey, savedOn: null });
     return seal;
   }
 
   /** Remove the entry, as sign-out and a wipe do. Archives keep their wraps. */
   async function removeBackupKey(): Promise<void> {
+    opened.clear();
     await vault.remove();
+    for (const listener of listeners) listener();
+  }
+
+  /**
+   * Open a sealed backup with its recovery key. A key that opened the same key
+   * id in this session, or this library's own, is tried first and asks
+   * nothing. Otherwise the athlete is asked until a key opens it or they
+   * cancel, which refuses the restore. A refusal other than a wrong key ends
+   * the question and is thrown.
+   */
+  async function openWithRecoveryKey<T>(
+    keyId: string,
+    open: (secret: ArrayBuffer) => Promise<T>
+  ): Promise<T> {
+    const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
+    // empty-on-error: an unreadable keychain only skips the silent try, and the athlete is asked.
+    const held = await readEntry().catch(() => null);
+    const known = [
+      opened.get(keyId),
+      held && held.seal.keyId === keyId ? held.recoveryKey : undefined,
+    ].filter((key): key is string => key !== undefined);
+    for (const key of new Set(known)) {
+      try {
+        return await open(encode(key));
+      } catch (error) {
+        if (!isWrongSecretError(error)) throw error;
+      }
+    }
+    let outcome: { opened: T } | { failed: unknown } | null = null;
+    const attempt = async (typed: string): Promise<boolean> => {
+      try {
+        outcome = { opened: await open(encode(typed)) };
+        opened.set(keyId, typed);
+      } catch (error) {
+        if (isWrongSecretError(error)) return false;
+        outcome = { failed: error };
+      }
+      return true;
+    };
+    if (askRecoveryKey) await askRecoveryKey(attempt);
+    const settled = outcome as { opened: T } | { failed: unknown } | null;
+    if (settled && 'failed' in settled) throw settled.failed;
+    if (!settled) throw new RestoreRefusedError('recoveryKeyNeeded');
+    return settled.opened;
   }
 
   return {
@@ -259,10 +361,13 @@ export function createBackupKeyOwner(deps: {
     sealForRun,
     upgradeExistingBackup,
     recoveryStatus,
+    recoverySetupDue,
+    onRecoveryStatusChanged,
     showRecoveryKey,
     confirmRecoverySaved,
     changeRecoveryKey,
     removeBackupKey,
+    openWithRecoveryKey,
   };
 }
 
@@ -286,16 +391,20 @@ export const backupKey = createBackupKeyOwner({
   },
   platform: platformKey,
   authenticate: () => authenticator(),
+  askRecoveryKey,
   now: () => new Date(),
 });
 
 /**
- * Make every record run write under the held key. A run happens only with a
- * carrier on, so a run with no key held is the upgrade from a plain backup.
+ * Make every record run write under the held key, or write nothing until the
+ * recovery key is saved, and Show ask the device's lock. A run happens only
+ * with a carrier on, so a run with no key held is the upgrade from a plain
+ * backup.
  */
 export function installBackupKey(): void {
+  setRecoveryKeyAuthenticator(deviceAuthenticator);
   setBackupSealSource(async () => {
     await backupKey.upgradeExistingBackup({ carrierOn: true });
-    return backupKey.sealForRun();
+    return (await backupKey.sealForRun()) ?? SEAL_WITHHELD;
   });
 }

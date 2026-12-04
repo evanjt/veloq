@@ -1,18 +1,19 @@
 /**
  * Scenario: turning backup on makes one data key, a platform key and a
  * recovery key per library and keeps them in one keychain entry, and an
- * athlete upgrading with backup already on is turned to sealing with no step
- * of their own.
+ * athlete upgrading with backup already on gets a key with no step of their
+ * own.
  *
- * Expected behaviour: a second run reads the same key, a device that cannot
- * keep a platform key reports the recovery key required until it is
- * confirmed, Change keeps the data key under a new recovery key, and sign-out
- * removes the entry.
+ * Expected behaviour: a second run reads the same key, no run is sealed until
+ * the recovery key is typed back on any device, Change keeps the data key
+ * under a new recovery key that must be saved again, and sign-out removes the
+ * entry.
  */
 import type { FfiSeal } from 'veloqrs';
 
 import {
   createBackupKeyOwner,
+  pickConfirmGroups,
   type BackupKeyEngine,
   type BackupKeyVault,
 } from '@/features/settings/lib/backupKey';
@@ -85,7 +86,13 @@ function platform(available: boolean) {
 
 const NOW = new Date('2026-12-03T10:00:00Z');
 
-function owner(opts: { available?: boolean; authenticated?: boolean } = {}) {
+function owner(
+  opts: {
+    available?: boolean;
+    authenticated?: boolean;
+    ask?: (attempt: (typed: string) => Promise<boolean>) => Promise<boolean>;
+  } = {}
+) {
   const engine = fakeEngine();
   const { vault, held } = memoryVault();
   const keys = platform(opts.available ?? true);
@@ -94,6 +101,7 @@ function owner(opts: { available?: boolean; authenticated?: boolean } = {}) {
     vault,
     platform: keys,
     authenticate: async () => opts.authenticated ?? true,
+    askRecoveryKey: opts.ask,
     now: () => NOW,
   });
   return { instance, engine, vault, held, keys };
@@ -108,7 +116,7 @@ describe('ensureBackupKey', () => {
 
     expect(engine.made).toBe(1);
     expect(vault.write).toHaveBeenCalledTimes(1);
-    expect(first.recoveryRequired).toBe(false);
+    expect(first.recoveryRequired).toBe(true);
     expect(second.seal && Array.from(new Uint8Array(second.seal.dek))).toEqual(Array.from(DEK));
     expect(first.seal?.wraps.map((w) => w.by)).toEqual(['recovery', 'platform']);
   });
@@ -139,6 +147,23 @@ describe('ensureBackupKey', () => {
     expect(await instance.confirmRecoverySaved([{ index: 0, text: 'abcd' }])).toBe(true);
     expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toEqual(['recovery']);
     expect((await instance.ensureBackupKey()).recoveryRequired).toBe(false);
+  });
+});
+
+describe('a run and the recovery key screen at once', () => {
+  it('makes one key, so the backup is sealed under the key the athlete is shown', async () => {
+    const { instance, engine, vault } = owner();
+
+    const [run, screen] = await Promise.all([
+      instance.ensureBackupKey(),
+      instance.ensureBackupKey(),
+    ]);
+
+    expect(engine.made).toBe(1);
+    expect(vault.write).toHaveBeenCalledTimes(1);
+    expect(run.seal && Array.from(new Uint8Array(run.seal.keyId))).toEqual(
+      screen.seal && Array.from(new Uint8Array(screen.seal.keyId))
+    );
   });
 });
 
@@ -189,8 +214,51 @@ describe('the recovery key row', () => {
     );
   });
 
-  it('shows nothing when there is no key', async () => {
-    await expect(owner().instance.showRecoveryKey()).resolves.toBeNull();
+  it('makes the key on Show when no run has made one yet, so it can be saved first', async () => {
+    const { instance, engine } = owner();
+    await expect(instance.showRecoveryKey()).resolves.toBe('ABCD EFGH IJKL MNOP QRST UVWX YZ');
+    expect(engine.made).toBe(1);
+  });
+
+  it('makes no key when the device refuses Show', async () => {
+    const { instance, engine } = owner({ authenticated: false });
+    await expect(instance.showRecoveryKey()).resolves.toBeNull();
+    expect(engine.made).toBe(0);
+  });
+});
+
+describe('nothing leaves the phone until the recovery key is saved', () => {
+  it('writes nothing under a platform wrap alone, and seals once two groups are typed back', async () => {
+    const { instance } = owner();
+    const made = await instance.ensureBackupKey();
+
+    expect(made.seal?.wraps.map((w) => w.by)).toEqual(['recovery', 'platform']);
+    expect(made.recoveryRequired).toBe(true);
+    expect(await instance.sealForRun()).toBeUndefined();
+    expect(await instance.recoverySetupDue()).toBe(true);
+
+    await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+    expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toEqual(['recovery', 'platform']);
+    expect(await instance.recoverySetupDue()).toBe(false);
+  });
+
+  it('asks for the key on a device with no platform wrap too, and before any key is made', async () => {
+    const { instance, engine } = owner({ available: false });
+    expect(await instance.recoverySetupDue()).toBe(true);
+    expect(engine.made).toBe(0);
+    await instance.ensureBackupKey();
+    expect(await instance.recoverySetupDue()).toBe(true);
+  });
+});
+
+describe('pickConfirmGroups', () => {
+  it('picks two distinct groups in key order', () => {
+    const draws = [0.9, 0.9, 0.1];
+    expect(pickConfirmGroups(7, () => draws.shift()!)).toEqual([0, 6]);
+  });
+
+  it('picks the one group of a one-group key', () => {
+    expect(pickConfirmGroups(1, () => 0.5)).toEqual([0]);
   });
 });
 
@@ -211,6 +279,8 @@ describe('changeRecoveryKey', () => {
     );
     expect(await instance.recoveryStatus()).toEqual({ saved: false });
     expect(await instance.showRecoveryKey()).toBe('ZYXW VUTS RQPO NMLK JIHG FEDC BA');
+    expect(await instance.sealForRun()).toBeUndefined();
+    await instance.confirmRecoverySaved([{ index: 0, text: 'ZYXW' }]);
     expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toContain('recovery');
   });
 
@@ -220,18 +290,19 @@ describe('changeRecoveryKey', () => {
 });
 
 describe('upgrade from a build that wrote plain backups', () => {
-  it('seals the next run when a carrier is on and no key is held, and makes no second key', async () => {
+  it('makes one key when a carrier is on and none is held, and seals once the key is saved', async () => {
     const { instance, engine } = owner();
 
     await instance.upgradeExistingBackup({ carrierOn: true });
-    const seal = await instance.sealForRun();
+    expect(await instance.sealForRun()).toBeUndefined();
     await instance.upgradeExistingBackup({ carrierOn: true });
+    await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
 
-    expect(seal).toBeDefined();
+    expect(await instance.sealForRun()).toBeDefined();
     expect(engine.made).toBe(1);
   });
 
-  it('keeps the plain backup on a device with no platform wrap until the recovery key is saved', async () => {
+  it('writes nothing on a device with no platform wrap until the recovery key is saved', async () => {
     const { instance } = owner({ available: false });
     await instance.upgradeExistingBackup({ carrierOn: true });
     expect(await instance.sealForRun()).toBeUndefined();
@@ -253,5 +324,89 @@ describe('removeBackupKey', () => {
     await instance.removeBackupKey();
     expect(held.size).toBe(0);
     expect(await instance.sealForRun()).toBeUndefined();
+  });
+});
+
+const WRONG = new Error('Database error: The secret does not open this backup');
+
+function opener(opensWith: string) {
+  return jest.fn(async (secret: ArrayBuffer) => {
+    const typed = new TextDecoder().decode(secret).replace(/[\s-]/g, '').toUpperCase();
+    if (typed !== opensWith) throw WRONG;
+    return 'restored';
+  });
+}
+
+/** The athlete types each key in turn until one is taken, then cancels if none was. */
+function typing(...keys: string[]) {
+  const answers: boolean[] = [];
+  const ask = jest.fn(async (attempt: (typed: string) => Promise<boolean>) => {
+    for (const key of keys) {
+      const taken = await attempt(key);
+      answers.push(taken);
+      if (taken) return true;
+    }
+    return false;
+  });
+  return { ask, answers };
+}
+
+describe('openWithRecoveryKey', () => {
+  const OTHER_KEY_ID = '1111111111111111';
+
+  it('says a wrong recovery key is wrong and asks again', async () => {
+    const { ask, answers } = typing('abcd abcd abcd', 'abcd efgh ijkl mnop qrst uvwx yz');
+    const { instance } = owner({ ask });
+    const open = opener(RECOVERY);
+
+    await expect(instance.openWithRecoveryKey(OTHER_KEY_ID, open)).resolves.toBe('restored');
+
+    expect(answers).toEqual([false, true]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses as needing the recovery key when the athlete cancels', async () => {
+    const { ask } = typing();
+    const { instance } = owner({ ask });
+    const open = opener(RECOVERY);
+
+    await expect(instance.openWithRecoveryKey(OTHER_KEY_ID, open)).rejects.toMatchObject({
+      refusal: 'recoveryKeyNeeded',
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('asks once for the check and the restore of one backup', async () => {
+    const { ask } = typing(RECOVERY.toLowerCase());
+    const { instance } = owner({ ask });
+
+    await instance.openWithRecoveryKey(OTHER_KEY_ID, opener(RECOVERY));
+    await instance.openWithRecoveryKey(OTHER_KEY_ID, opener(RECOVERY));
+
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a backup of this library with the key it holds, asking nothing', async () => {
+    const { ask } = typing();
+    const { instance } = owner({ ask });
+    await instance.ensureBackupKey();
+
+    await expect(instance.openWithRecoveryKey('0102030405060708', opener(RECOVERY))).resolves.toBe(
+      'restored'
+    );
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('ends the question when the file is refused for another reason', async () => {
+    const { ask, answers } = typing(RECOVERY, RECOVERY);
+    const { instance } = owner({ ask });
+    const damaged = jest.fn(async () => {
+      throw new Error('The container is damaged');
+    });
+
+    await expect(instance.openWithRecoveryKey(OTHER_KEY_ID, damaged)).rejects.toThrow('damaged');
+    expect(answers).toEqual([true]);
+    expect(damaged).toHaveBeenCalledTimes(1);
   });
 });

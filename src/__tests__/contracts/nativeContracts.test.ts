@@ -410,6 +410,17 @@ const CONTRACTS: Contract[] = [
       has: `RECORD_TEMP_PREFIX = '${RECORD_TEMP_PREFIX}'`,
     },
   },
+  ...[
+    'SEALED_NEEDS_SECRET: &str = "This backup is sealed and needs its secret"',
+    'SEALED_WRONG_SECRET: &str = "The secret does not open this backup"',
+  ].map((rust) => ({
+    agree: `a restore reads the engine's sealed refusal ${rust.split(':')[0]}`,
+    a: { file: `${RUST}/persistence/record_backup.rs`, has: rust },
+    b: {
+      file: 'src/features/settings/lib/restoreRefusal.ts',
+      has: `${rust.split(':')[0]} = '${rust.split('"')[1]}'`,
+    },
+  })),
   {
     agree: 'the native activity entry names its athlete where the app reads it',
     a: {

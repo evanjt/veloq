@@ -1,0 +1,94 @@
+/**
+ * Asks for the recovery key when a restore opens a sealed backup that no key
+ * on this phone opens. A wrong key says so under the field and the sheet stays
+ * open with what was typed, so a slip can be corrected. Cancel refuses the
+ * restore.
+ */
+import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Text } from 'react-native-paper';
+import { useTranslation } from 'react-i18next';
+
+import { useSheetRequest } from '@/shared/app/sheetRequest';
+import { goBack } from '@/shared/app/navigation';
+import { useTheme } from '@/shared/app';
+import { SheetActions, SheetHeader, TextField } from '@/shared/ui';
+import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import type { RecoveryKeySheetInput } from '@/features/settings';
+
+function RecoveryKeySheetContent() {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const { input, resolve } = useSheetRequest<RecoveryKeySheetInput, void>();
+  const [text, setText] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const [opening, setOpening] = useState(false);
+  if (!input) return null;
+
+  const canOpen = text.trim() !== '' && !opening;
+
+  const open = async () => {
+    if (!canOpen) return;
+    setOpening(true);
+    const settled = await input.attempt(text);
+    setOpening(false);
+    if (settled) {
+      resolve();
+      return;
+    }
+    setWrong(true);
+  };
+
+  const actions = {
+    onCancel: () => goBack(),
+    cancelTestID: 'recovery-key-cancel',
+    confirm: {
+      label: t('backup.recoveryKeyOpen'),
+      onPress: () => void open(),
+      disabled: !canOpen,
+      testID: 'recovery-key-open',
+    },
+  };
+
+  return (
+    <View testID="recovery-key-sheet" style={styles.sheet}>
+      <SheetHeader title={t('backup.recoveryKeyPromptTitle')} {...actions} />
+      <View style={styles.body}>
+        <Text
+          style={[
+            styles.intro,
+            { color: isDark ? darkColors.textSecondary : colors.textSecondary },
+          ]}
+        >
+          {t('backup.recoveryKeyPromptBody')}
+        </Text>
+        <TextField
+          testID="recovery-key-input"
+          label={t('backup.recoveryKeyLabel')}
+          value={text}
+          onChangeText={(next) => {
+            setText(next);
+            setWrong(false);
+          }}
+          onSubmitEditing={() => void open()}
+          returnKeyType="done"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoComplete="off"
+          autoFocus
+          error={wrong ? t('backup.recoveryKeyWrong') : null}
+        />
+      </View>
+      <SheetActions {...actions} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheet: { flex: 1 },
+  body: { flex: 1, paddingHorizontal: layout.screenPadding, gap: spacing.md },
+  intro: { ...typography.body },
+});
+
+export default withScreenBoundary(RecoveryKeySheetContent, 'RecoveryKey');

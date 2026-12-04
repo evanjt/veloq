@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { isAutoBackupEnabled, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
+import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
@@ -32,7 +33,11 @@ export function BackupSlide() {
   const turnOn = useCallback(() => {
     setAutoEnabled(true);
     answerSetup('backup', 'on');
-    turnOnAutoBackup().catch(() => undefined);
+    turnOnAutoBackup()
+      .then((result) => {
+        if (result.waitingOnRecoveryKey) void openRecoverySetupStep();
+      })
+      .catch(() => undefined);
   }, [answerSetup]);
 
   const never = useCallback(() => answerSetup('backup', 'never'), [answerSetup]);

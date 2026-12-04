@@ -44,9 +44,12 @@ public final class VeloqBackupExclusionModule: Module {
     }
 
     // The platform key for a sealed backup, in the synced keychain. No public
-    // call says whether iCloud Keychain is on, so the store reports available
-    // and a restore that finds no key asks for the recovery key.
-    AsyncFunction("platformKeyAvailable") { () -> Bool in true }
+    // call says whether iCloud Keychain is on, so the nearest check is an
+    // iCloud account signed in on this device. No account, or no answer, makes
+    // no platform wrap. Either way the recovery key opens the backup.
+    AsyncFunction("platformKeyAvailable") { () -> Bool in
+      FileManager.default.ubiquityIdentityToken != nil
+    }
 
     AsyncFunction("readPlatformKey") { (keyId: String) throws -> String? in
       try PlatformKeychain.read(keyId)

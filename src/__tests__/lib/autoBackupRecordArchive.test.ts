@@ -8,7 +8,7 @@ import { performBackup, type BackupBackend } from '@/features/settings/lib/autob
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import type { FfiSeal } from 'veloqrs';
-import { setBackupSealSource } from '@/features/settings/lib/backupSeal';
+import { SEAL_WITHHELD, setBackupSealSource } from '@/features/settings/lib/backupSeal';
 
 const mockSettings = new Map<string, string>();
 const mockRunRecordBackup = jest.fn(async (_path: string, _scope?: number, _seal?: unknown) => {});
@@ -37,6 +37,12 @@ jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///docs/',
   getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
   deleteAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
+const mockExcludeExisting = jest.fn();
+jest.mock('@/shared/native/backupExclusion', () => ({
+  ...jest.requireActual('@/shared/native/backupExclusion'),
+  excludeExistingFromBackup: (path: string) => mockExcludeExisting(path),
 }));
 
 jest.mock('expo-network', () => ({
@@ -122,6 +128,17 @@ describe('the record archive used by auto-backup', () => {
       'file:///docs/veloq-decisions.sealed',
       expect.objectContaining({ sealed: true })
     );
+  });
+
+  it('writes and sends nothing while the recovery key is not saved, and keeps an older plain record out of the device backup', async () => {
+    setBackupSealSource(async () => SEAL_WITHHELD);
+
+    const result = await performBackup(true);
+
+    expect(result).toEqual({ wroteZip: false, carriers: {}, waitingOnRecoveryKey: true });
+    expect(mockRunRecordBackup).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(mockExcludeExisting).toHaveBeenCalledWith('file:///docs/veloq-decisions.zip');
   });
 
   it('uploads the record archive and refreshes the native backup copy', async () => {

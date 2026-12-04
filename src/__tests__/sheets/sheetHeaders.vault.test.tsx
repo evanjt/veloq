@@ -128,6 +128,11 @@ const SHEETS: Record<
     input: { label: 'Section name', initial: 'Old climb', save: async () => ({ saved: true }) },
     dismiss: 'cancel',
   },
+  'sheets/recovery-key': {
+    load: () => require('@/app/sheets/recovery-key').default,
+    input: { attempt: async () => true },
+    dismiss: 'cancel',
+  },
   'sheets/day-activities': {
     load: () => require('@/app/sheets/day-activities').default,
     input: { activities: [{ id: 'a1', name: 'Morning spin', type: 'Ride', load: 40 }] },
