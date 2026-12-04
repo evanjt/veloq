@@ -87,7 +87,7 @@ quick-xml = "0.41"
 # `unicode-normalization` puts a typed secret in NFC. Its
 # AES-256-GCM comes from the operating system on Apple targets, and from
 # `aes-gcm` in the non-Apple table below.
-argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
 zeroize = "1.9"
 # NFC for a typed backup secret, so the same text derives the same key whichever
