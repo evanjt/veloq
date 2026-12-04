@@ -5,47 +5,34 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { Button, InlineNotice } from '@/shared/ui';
+import { spacing } from '@/theme';
 
 interface SectionStreamsNoticeProps {
-  isDark: boolean;
   /** Activities whose time streams are still missing. */
   outstanding: number;
   onRetry: () => void;
 }
 
-export function SectionStreamsNotice({ isDark, outstanding, onRetry }: SectionStreamsNoticeProps) {
+export function SectionStreamsNotice({ outstanding, onRetry }: SectionStreamsNoticeProps) {
   const { t } = useTranslation();
-  const tint = isDark ? darkColors.textSecondary : colors.textSecondary;
   return (
-    <View testID="section-streams-partial" style={styles.row}>
-      <Icon name="cloud-off-outline" size={iconSize.sm} color={tint} />
-      <Text style={[styles.text, isDark && styles.textDark]}>
-        {t('sections.effortsNotDownloaded', { count: outstanding })}
-      </Text>
-      <Button label={t('common.retry')} variant="ghost" size="sm" onPress={onRetry} />
-    </View>
+    <InlineNotice
+      testID="section-streams-partial"
+      tone="neutral"
+      icon="cloud-off-outline"
+      title={t('sections.effortsNotDownloaded', { count: outstanding })}
+      action={<Button label={t('common.retry')} variant="ghost" size="sm" onPress={onRetry} />}
+      style={styles.notice}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
+  notice: {
+    marginHorizontal: spacing.md,
     marginBottom: spacing.sm,
-  },
-  text: {
-    ...typography.caption,
-    flex: 1,
-    color: colors.textSecondary,
-  },
-  textDark: {
-    color: darkColors.textSecondary,
   },
 });

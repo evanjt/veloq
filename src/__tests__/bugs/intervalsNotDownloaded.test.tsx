@@ -142,21 +142,15 @@ function renderSection(props: {
       onRetryIntervals={props.onRetryIntervals}
       heldBack={props.heldBack ?? null}
       activityWellness={null}
-      coordinates={[]}
       isDark={false}
       isMetric
       debugEnabled={false}
-      gpxExporting={false}
       chartInteracting={false}
       engineSectionCount={0}
       customSectionCount={0}
       transitionSettled={false}
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
-      onExportGpx={() => {}}
-      onExportFit={() => {}}
-      heatmapHidden={false}
-      onToggleHeatmapHidden={() => {}}
     />
   );
 }
@@ -216,19 +210,17 @@ describe('the charts section with no intervals', () => {
     expect(queryByTestId('activity-interval-table')).toBeNull();
   });
 
-  vaultIt(
-    'says the laps are not shared for a ride intervals.icu holds, with no download line',
-    async () => {
-      const { getByTestId, queryByTestId } = await renderSection({
-        intervalsOutcome: 'pending',
-        heldBack: { source: 'GARMIN_CONNECT', externalId: '5550001' },
-      });
+  it('draws no laps row for a ride intervals.icu holds, so the not-shared line shows once', async () => {
+    const { queryByTestId, queryByText } = await renderSection({
+      intervalsOutcome: 'pending',
+      heldBack: { source: 'GARMIN_CONNECT', externalId: '5550001' },
+    });
 
-      expect(getByTestId('intervals-held-back').props.children).toBe('activity.heldBack.title');
-      expect(queryByTestId('intervals-not-downloaded')).toBeNull();
-      expect(queryByTestId('activity-interval-table')).toBeNull();
-    }
-  );
+    expect(queryByText('activity.heldBack.title')).toBeNull();
+    expect(queryByTestId('intervals-held-back')).toBeNull();
+    expect(queryByTestId('intervals-not-downloaded')).toBeNull();
+    expect(queryByTestId('activity-interval-table')).toBeNull();
+  });
 
   it.each<EngineBodyStatus>(['timedOut', 'refused'])(
     'offers a Retry that asks again once the wait is %s',

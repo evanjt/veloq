@@ -50,8 +50,6 @@ describe('MapNameSearch', () => {
         needle="vent"
         onChangeNeedle={onChangeNeedle}
         results={[ride('a1', 'Mont Ventoux'), ride('a2', 'Ventoux again')]}
-        total={2}
-        filters={[]}
         onChoose={onChoose}
       />
     );
@@ -69,14 +67,7 @@ describe('MapNameSearch', () => {
   it('shows no list without results and clears the field on request', async () => {
     const onChangeNeedle = jest.fn();
     await render(
-      <MapNameSearch
-        needle="x"
-        onChangeNeedle={onChangeNeedle}
-        results={[]}
-        total={0}
-        filters={[]}
-        onChoose={jest.fn()}
-      />
+      <MapNameSearch needle="x" onChangeNeedle={onChangeNeedle} results={[]} onChoose={jest.fn()} />
     );
 
     expect(screen.queryByTestId('map-search-results')).toBeNull();
@@ -86,14 +77,7 @@ describe('MapNameSearch', () => {
 
   vaultIt('offers no clear control for an empty field', async () => {
     await render(
-      <MapNameSearch
-        needle=""
-        onChangeNeedle={jest.fn()}
-        results={[]}
-        total={0}
-        filters={[]}
-        onChoose={jest.fn()}
-      />
+      <MapNameSearch needle="" onChangeNeedle={jest.fn()} results={[]} onChoose={jest.fn()} />
     );
 
     expect(screen.queryByLabelText('common.clearSearch')).toBeNull();
@@ -102,14 +86,7 @@ describe('MapNameSearch', () => {
   vaultIt('draws the shared search bar, so input handling follows the app theme', async () => {
     mockIsDark = true;
     await render(
-      <MapNameSearch
-        needle=""
-        onChangeNeedle={jest.fn()}
-        results={[]}
-        total={0}
-        filters={[]}
-        onChoose={jest.fn()}
-      />
+      <MapNameSearch needle="" onChangeNeedle={jest.fn()} results={[]} onChoose={jest.fn()} />
     );
 
     const input = screen.getByTestId('map-search-input');
@@ -126,8 +103,6 @@ describe('MapNameSearch', () => {
         needle="ride"
         onChangeNeedle={jest.fn()}
         results={[activity]}
-        total={1}
-        filters={[]}
         onChoose={jest.fn()}
       />
     );
@@ -144,8 +119,6 @@ describe('MapNameSearch', () => {
         needle="orchard"
         onChangeNeedle={jest.fn()}
         results={[activity]}
-        total={1}
-        filters={[]}
         onChoose={jest.fn()}
       />
     );
@@ -170,8 +143,6 @@ describe('MapNameSearch', () => {
         needle="ride"
         onChangeNeedle={jest.fn()}
         results={[afternoon, dawn]}
-        total={2}
-        filters={[]}
         onChoose={jest.fn()}
       />
     );
@@ -182,47 +153,28 @@ describe('MapNameSearch', () => {
   });
 });
 
-describe('MapNameSearch count and rows', () => {
+describe('MapNameSearch rows', () => {
   const six = Array.from({ length: 6 }, (_, i) => ({
     ...ride(`m${i}`, `Harbour loop ${i}`),
     distance: 42_300 + i * 1_000,
   }));
 
-  vaultIt(
-    'states how many of the matches it shows and names the filters that narrowed them',
-    async () => {
-      await initialiseI18n('en-GB');
-      await render(
-        <MapNameSearch
-          needle="harbour"
-          onChangeNeedle={jest.fn()}
-          results={six.slice(0, 5)}
-          total={six.length}
-          filters={['Ride', '10–50km']}
-          onChoose={jest.fn()}
-        />
-      );
-
-      const count = screen.getByTestId('map-search-count');
-      expect(count).toHaveTextContent('5 of 6 · filtered by Ride, 10–50km');
-      expect(screen.queryByTestId('map-search-result-m5')).toBeNull();
-    }
-  );
-
-  vaultIt('names no filter when none narrowed the matches', async () => {
+  it('lists the matches with no count or filter line, which the sheet already shows', async () => {
     await initialiseI18n('en-GB');
     await render(
       <MapNameSearch
         needle="harbour"
         onChangeNeedle={jest.fn()}
-        results={six.slice(0, 2)}
-        total={2}
-        filters={[]}
+        results={six.slice(0, 5)}
         onChoose={jest.fn()}
       />
     );
 
-    expect(screen.getByTestId('map-search-count')).toHaveTextContent('2 of 2', { exact: true });
+    expect(screen.getByTestId('map-search-result-m4')).toBeTruthy();
+    expect(screen.queryByTestId('map-search-result-m5')).toBeNull();
+    expect(screen.queryByTestId('map-search-count')).toBeNull();
+    expect(screen.queryByText(/ of /)).toBeNull();
+    expect(screen.queryByText(/filtered by/)).toBeNull();
   });
 
   vaultIt('draws sport, distance and date on each row and says all of them', async () => {
@@ -232,8 +184,6 @@ describe('MapNameSearch count and rows', () => {
         needle="harbour"
         onChangeNeedle={jest.fn()}
         results={six.slice(0, 5)}
-        total={six.length}
-        filters={[]}
         onChoose={jest.fn()}
       />
     );

@@ -57,14 +57,11 @@ describe('a section row tap shows the section on the map', () => {
           activityId="a1"
           sportType="Ride"
           encounters={encounters as never}
-          coordinates={[]}
           isDark={false}
           isMetric
-          sectionCreationMode={false}
           cacheDays={30}
           highlightedSectionId={highlightedSectionId}
           onHighlightedSectionIdChange={jest.fn()}
-          onSectionCreationModeChange={jest.fn()}
           removeSection={jest.fn()}
         />
       </MapSheetCardContext.Provider>

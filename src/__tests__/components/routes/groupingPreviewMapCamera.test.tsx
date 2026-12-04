@@ -81,7 +81,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[LOOP, COMMUTE]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -92,7 +92,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[LOOP, COMMUTE]}
         centre={AARE_TOWN}
         painted={[PAINT_LOOP]}
-        mergedCount={1}
+
         mapStyle="light"
       />
     );
@@ -106,7 +106,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[LOOP, COMMUTE]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -116,7 +116,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[LOOP, COMMUTE]}
         centre={FAR_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -130,7 +130,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -141,7 +141,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[LOOP, COMMUTE]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -160,7 +160,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={routes}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -171,7 +171,7 @@ describe('GroupingPreviewMap camera', () => {
         routes={[...routes]}
         centre={AARE_TOWN}
         painted={[PAINT_LOOP]}
-        mergedCount={1}
+
         mapStyle="light"
       />
     );

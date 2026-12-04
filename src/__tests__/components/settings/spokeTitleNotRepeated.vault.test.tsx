@@ -58,7 +58,6 @@ const SPOKES: [route: string, element: () => React.ReactElement][] = [
         primarySport="Running"
         onSportChange={jest.fn()}
         language="en-GB"
-        onLanguageChange={jest.fn()}
       />
     ),
   ],

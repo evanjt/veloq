@@ -1,6 +1,6 @@
 /**
- * Scenario: the athlete opens the export sheet from a route's or a section's card and chooses one
- * of its two formats.
+ * Scenario: the athlete opens the export sheet from a route's, a section's or an activity's card
+ * and chooses one of its two formats.
  *
  * Expected behaviour: the row chosen calls its own format's export for the subject and sport the
  * card passed, the other format is never built, and while one runs only its row reads as busy.
@@ -18,6 +18,8 @@ const mockExports = {
   exportRouteFit: jest.fn(),
   exportSectionGpx: jest.fn(),
   exportSectionFit: jest.fn(),
+  exportGpx: jest.fn(),
+  exportFit: jest.fn(),
 };
 
 jest.mock('@/shared/app/sheetRequest', () => ({
@@ -82,5 +84,40 @@ describe('the export sheet', () => {
 
     await fireEvent.press(view.getByTestId('export-sheet-gpx'));
     expect(mockExports.exportRouteGpx).not.toHaveBeenCalled();
+  });
+
+  it('shares an activity as GPX by its id when it holds a track', async () => {
+    mockInput = { subject: 'activity', id: 'a1', hasTrack: true, hasSamples: true };
+    const view = await render(<ExportSheet />);
+
+    await fireEvent.press(view.getByTestId('export-sheet-gpx'));
+
+    expect(mockExports.exportGpx).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }));
+    expect(mockExports.exportFit).not.toHaveBeenCalled();
+  });
+
+  it('offers an activity with no track as FIT only, and says why GPX is off', async () => {
+    mockInput = { subject: 'activity', id: 'a2', hasTrack: false, hasSamples: true };
+    const view = await render(<ExportSheet />);
+
+    expect(view.getByText('export.noTrack')).toBeTruthy();
+    expect(view.getByTestId('export-sheet-gpx').props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+    await fireEvent.press(view.getByTestId('export-sheet-gpx'));
+    expect(mockExports.exportGpx).not.toHaveBeenCalled();
+
+    await fireEvent.press(view.getByTestId('export-sheet-fit'));
+    expect(mockExports.exportFit).toHaveBeenCalledWith(expect.objectContaining({ id: 'a2' }));
+  });
+
+  it('turns both formats off for an activity with no samples, each with its reason', async () => {
+    mockInput = { subject: 'activity', id: 'a3', hasTrack: false, hasSamples: false };
+    const view = await render(<ExportSheet />);
+
+    expect(view.getByText('export.noTrack')).toBeTruthy();
+    expect(view.getByText('export.noSamples')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('export-sheet-fit'));
+    expect(mockExports.exportFit).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,7 @@ jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
   deleteAsync: jest.fn(),
 }));
+jest.mock('../backupKey', () => ({ backupKey: {} }));
 jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
 
 const SEAL = { keyId: new ArrayBuffer(8) } as never;
@@ -43,7 +44,8 @@ function engine(keyId: ArrayBuffer | null = new ArrayBuffer(8)) {
   const opened: string[] = [];
   const e: PackOfferEngine = {
     sealedKeyId: async () => keyId ?? undefined,
-    readRecordSeal: async (_p, _s, key) => {
+    readRecordSeal: async (_p, secret, key) => {
+      if (!secret && !key) throw new Error('This backup is sealed and needs its secret');
       opened.push(key ? 'platform' : 'secret');
       return SEAL;
     },
@@ -90,7 +92,31 @@ const platform = {
     o.withPlatformKey(new Uint8Array(32)),
 };
 
+const noPlatformKey = {
+  open: async <T>(_id: string, o: { withRecoveryKey: () => Promise<T> }) => o.withRecoveryKey(),
+};
+const typedRecoveryKey = {
+  openWithRecoveryKey: async <T>(_id: string, open: (secret: ArrayBuffer) => Promise<T>) =>
+    open(new TextEncoder().encode('abcd-efgh').buffer as ArrayBuffer),
+};
+
 describe('offerRestoredPacks', () => {
+  it('offers the packs from a fresh install that holds only the typed recovery key', async () => {
+    const { e, opened } = engine();
+    const result = await offerRestoredPacks({
+      engine: e,
+      carrier: carrier(),
+      entryId: 'rec.sealed',
+      recordPath: '/r',
+      files,
+      platformKey: noPlatformKey,
+      recoveryKey: typedRecoveryKey,
+      owed: store(),
+    });
+    expect(result?.offer.rides).toBe(3);
+    expect(opened).toEqual(['secret']);
+  });
+
   it('shows the ride count and size, with nothing fetched but the manifest', async () => {
     const { e, imported, opened } = engine();
     const c = carrier();

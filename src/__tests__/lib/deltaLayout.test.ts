@@ -8,7 +8,10 @@
  */
 
 import {
+  attemptComparable,
   deltasAgainst,
+  deltasAgainstAttempt,
+  lapAt,
   layoutDelta,
   layoutSplitSummary,
   pickEmphasisedLap,
@@ -520,5 +523,98 @@ describe('the percentage the map line bands', () => {
     const percents = splitPercents(emphasised.splitDeltaSecs, referenceSplitSecs(against.laps));
     expect(percents[1]).toBeCloseTo((-2 / 105) * 100);
     expect(percents[2]).toBeCloseTo((6 / 115) * 100);
+  });
+});
+
+describe('comparing against one attempt', () => {
+  const stored = lap('rec', 1, [0, 0, 0, 0], { endDeltaSecs: 0 });
+  const other = lap('other', 2, [0, 2, 3, 6], { endDeltaSecs: 6 });
+  const third = lap('third', 3, [0, 1, 5, 5], { endDeltaSecs: 5 });
+  const base: FfiDirectionDeltas = {
+    ...deltas([stored, other, third]),
+    referenceActivityId: 'rec',
+  };
+
+  it('offers an attempt only when the engine gave its curve', () => {
+    expect(attemptComparable(base, 'other')).toBe(true);
+    expect(attemptComparable(base, 'unknown')).toBe(false);
+  });
+
+  it('makes the attempt the flat line and rebases every other lap by its curve', () => {
+    const against = deltasAgainstAttempt(base, 'other');
+
+    expect(against.referenceActivityId).toBe('other');
+    expect(Array.from(against.laps[1]!.deltaSecs)).toEqual([0, 0, 0, 0]);
+    expect(Array.from(against.laps[2]!.deltaSecs)).toEqual([0, -1, 2, -1]);
+    expect(Array.from(against.laps[0]!.deltaSecs)).toEqual([0, -2, -3, -6]);
+    expect(against.laps[2]!.endDeltaSecs).toBe(-1);
+    expect(against.peakDeltaSecs).toBe(6);
+    expect(Array.from(other.deltaSecs)).toEqual([0, 2, 3, 6]);
+  });
+
+  it('keeps the engine deltas for an attempt with no curve', () => {
+    expect(deltasAgainstAttempt(base, 'unknown')).toBe(base);
+  });
+});
+
+describe('lapAt', () => {
+  const laps = [
+    lap('a', 3, [0, -2, -4, -4, -2, 0, 0, 0, 0]),
+    lap('b', 2, [0, 2, 4, 4, 2, 0, 0, 0, 0]),
+    lap('c', 1, [0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  ];
+  const shown = deltas(laps);
+  const plot = layoutDelta(shown, GRID_STEP_M, SECTION_LENGTH_M, FRAME, 'a');
+  const at = (index: number, secs: number) => ({
+    x: plot.xForDistance(index * GRID_STEP_M),
+    y: plot.yForSecs(secs),
+  });
+
+  it('picks the muted lap whose line passes within the radius', () => {
+    const p = at(2, 4);
+    expect(lapAt(shown, GRID_STEP_M, plot, p.x + 2, p.y - 3, 8, 'a')).toBe('b');
+  });
+
+  it('picks a point between two curve points on the segment joining them', () => {
+    const from = at(1, 2);
+    const to = at(2, 4);
+    expect(lapAt(shown, GRID_STEP_M, plot, (from.x + to.x) / 2, (from.y + to.y) / 2, 4, 'a')).toBe(
+      'b'
+    );
+  });
+
+  it('picks nothing when no muted line is within the radius', () => {
+    const p = at(2, 4);
+    expect(lapAt(shown, GRID_STEP_M, plot, p.x, p.y - 40, 8, 'a')).toBeNull();
+  });
+
+  it('never picks the emphasised lap', () => {
+    const p = at(2, -4);
+    expect(lapAt(shown, GRID_STEP_M, plot, p.x, p.y, 8, 'a')).toBeNull();
+  });
+
+  it('picks the nearer of two lines inside the radius', () => {
+    // At index 2 lap b is 4 s behind and lap c level, so 1 s is nearer c.
+    const q = at(2, 1);
+    expect(lapAt(shown, GRID_STEP_M, plot, q.x, q.y, 1e6, 'a')).toBe('c');
+  });
+
+  it('skips a gap in a curve and a lap with no finite point', () => {
+    const gappy = deltas([
+      lap('a', 3, [0, 0, 0, 0, 0, 0, 0, 0, 0]),
+      lap('g', 2, [1, 1, NaN, NaN, 1, 1, 1, 1, 1]),
+      lap('n', 1, [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]),
+    ]);
+    const gapPlot = layoutDelta(gappy, GRID_STEP_M, SECTION_LENGTH_M, FRAME, 'a');
+    const x = gapPlot.xForDistance(2.5 * GRID_STEP_M);
+    const y = gapPlot.yForSecs(1);
+    expect(lapAt(gappy, GRID_STEP_M, gapPlot, x, y, 4, 'a')).toBeNull();
+    expect(lapAt(gappy, GRID_STEP_M, gapPlot, gapPlot.xForDistance(0), y, 4, 'a')).toBe('g');
+  });
+
+  it('picks nothing from an empty direction', () => {
+    const none = deltas([]);
+    const nonePlot = layoutDelta(none, GRID_STEP_M, SECTION_LENGTH_M, FRAME, undefined);
+    expect(lapAt(none, GRID_STEP_M, nonePlot, 50, 50, 8, undefined)).toBeNull();
   });
 });

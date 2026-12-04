@@ -12,8 +12,11 @@ import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { useCameraPermissions } from 'expo-camera';
 
+import { goBack } from '@/shared/app/navigation';
 import { LinkedDevices } from '@/features/settings/components/LinkedDevices';
+import { LinkedDeviceScreen } from '@/features/settings/components/LinkedDeviceScreen';
 
+jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), goBack: jest.fn() }));
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysOnly());
 
 const listeners = new Map<string, Set<() => void>>();
@@ -143,8 +146,7 @@ async function scan(tree: Awaited<ReturnType<typeof render>>, data: string) {
 
 describe('linked devices', () => {
   it('removes a browser only once the athlete confirms, and closes its room', async () => {
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-7')));
+    const tree = await render(<LinkedDeviceScreen id="7" />);
     await act(async () => fireEvent.press(tree.getByTestId('linked-device-remove')));
     expect(mockRemote.removeLinkedDevice).not.toHaveBeenCalled();
 
@@ -153,8 +155,7 @@ describe('linked devices', () => {
 
     expect(mockRemote.removeLinkedDevice).toHaveBeenCalledWith('7');
     expect(mockLink.refresh).toHaveBeenCalled();
-    expect(tree.queryByTestId('linked-device-7')).toBeNull();
-    expect(tree.getByText('remoteLink.empty')).toBeTruthy();
+    expect(goBack).toHaveBeenCalledTimes(1);
   });
 
   it('opens a browser detail listing each stored connection with its network', async () => {
@@ -178,8 +179,7 @@ describe('linked devices', () => {
         client: { kind: 'browser', browser: 'Firefox', os: 'Linux' },
       },
     ];
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-7')));
+    const tree = await render(<LinkedDeviceScreen id="7" />);
 
     expect(mockRemote.linkedDevicesScreen).toHaveBeenCalledTimes(1);
     const rows = tree.getAllByTestId(/^linked-connection-/);
@@ -196,50 +196,6 @@ describe('linked devices', () => {
     expect(tree.queryByText('remoteLink.howRelay')).toBeNull();
     await act(async () => fireEvent.press(tree.getByTestId('remote-link-how')));
     expect(tree.getByText('remoteLink.howRelay')).toBeTruthy();
-  });
-
-  it('disconnects one connected browser by id and not every browser', async () => {
-    held.devices = [{ ...LAPTOP, connectedSince: 1_700_000_300 }, TABLET];
-    const tree = await render(<LinkedDevices />);
-    expect(tree.queryByTestId('linked-device-disconnect-8')).toBeNull();
-
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-disconnect-7')));
-
-    expect(mockRemote.disconnectLinkedDevice).toHaveBeenCalledWith('7');
-    expect(mockRemote.disconnectAll).not.toHaveBeenCalled();
-    expect(mockRemote.removeLinkedDevice).not.toHaveBeenCalled();
-  });
-
-  it('renames a browser to the trimmed name the athlete saves', async () => {
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-7')));
-    await act(async () =>
-      fireEvent.changeText(tree.getByTestId('linked-device-rename-field-7'), '   ')
-    );
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-save-7')));
-    expect(mockRemote.renameLinkedDevice).not.toHaveBeenCalled();
-
-    await act(async () =>
-      fireEvent.changeText(tree.getByTestId('linked-device-rename-field-7'), '  Desk  ')
-    );
-    held.devices = [{ ...LAPTOP, name: 'Desk' }];
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-save-7')));
-
-    expect(mockRemote.renameLinkedDevice).toHaveBeenCalledWith('7', 'Desk');
-    expect(tree.queryByTestId('linked-device-rename-field-7')).toBeNull();
-    expect(tree.getByText('Desk')).toBeTruthy();
-  });
-
-  it('keeps the name and closes the field when the athlete cancels a rename', async () => {
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-7')));
-    await act(async () =>
-      fireEvent.changeText(tree.getByTestId('linked-device-rename-field-7'), 'Desk')
-    );
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-cancel-7')));
-
-    expect(mockRemote.renameLinkedDevice).not.toHaveBeenCalled();
-    expect(tree.queryByTestId('linked-device-rename-field-7')).toBeNull();
   });
 
   it('joins no room for a code the engine refuses', async () => {
@@ -332,8 +288,7 @@ describe('one screen read', () => {
   it('reads every browser, its history and the refused count in one engine call', async () => {
     held.devices = [LAPTOP, TABLET];
     held.refusedToday = 3;
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId('linked-device-7')));
+    await render(<LinkedDeviceScreen id="7" />);
 
     expect(mockRemote.linkedDevicesScreen).toHaveBeenCalledTimes(1);
     expect(Object.keys(mockRemote)).not.toContain('recentConnections');
@@ -360,8 +315,7 @@ describe('recent changes', () => {
   });
 
   vaultIt('lists each browser changes under its own row, newest first', async () => {
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId(`linked-device-${LAPTOP.id}`)));
+    const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
     const laptop = within(tree.getByTestId(`linked-device-writes-${LAPTOP.id}`));
 
     expect(laptop.getAllByText(/^Renamed section/).map((node) => node.props.children)).toEqual([
@@ -372,8 +326,7 @@ describe('recent changes', () => {
   });
 
   vaultIt('says there are no changes under a browser that has made none', async () => {
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId(`linked-device-${TABLET.id}`)));
+    const tree = await render(<LinkedDeviceScreen id={TABLET.id} />);
     const tablet = within(tree.getByTestId(`linked-device-writes-${TABLET.id}`));
 
     expect(tablet.getByText('remoteLink.noChanges')).toBeTruthy();
@@ -382,8 +335,7 @@ describe('recent changes', () => {
 
   it('reads the changes again when a linked browser writes while the screen is open', async () => {
     held.writes = () => [];
-    const tree = await render(<LinkedDevices />);
-    await act(async () => fireEvent.press(tree.getByTestId(`linked-device-${LAPTOP.id}`)));
+    const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
     expect(tree.queryByText(NEWEST.summary)).toBeNull();
 
     held.writes = (id) => (id === LAPTOP.id ? [NEWEST] : []);

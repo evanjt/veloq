@@ -29,7 +29,8 @@ import {
   placeTickLabels,
 } from '@/features/maps/lib/timelineLayout';
 import { formatMonth, formatYear, getIntlLocale } from '@/shared/format/format';
-import { DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { denseExtent } from '@/shared/ui/DenseText';
+import { Txt } from '@/shared/ui/Txt';
 
 interface TimelineSliderProps {
   /** Minimum date (oldest activity) */
@@ -511,18 +512,20 @@ export function TimelineSlider({
                     ]}
                   />
                   {point.showLabel ? (
-                    <DenseText
+                    <Txt
+                      dense
+                      role="micro"
+                      tone="secondary"
                       testID={`timeline-tick-label-${index}`}
                       onLayout={(e) => measureLabel(labelText, e)}
                       style={[
                         styles.tickLabelBase,
-                        isDark && styles.tickLabelDark,
                         placement ? { left: placement.left } : styles.tickLabelUnplaced,
                       ]}
                       numberOfLines={1}
                     >
                       {labelText}
-                    </DenseText>
+                    </Txt>
                   ) : null}
                 </React.Fragment>
               );
@@ -532,11 +535,11 @@ export function TimelineSlider({
 
         {/* Activity count */}
         <View style={styles.footerRow}>
-          <DenseText style={[styles.countLabel, isDark && styles.countLabelDark]}>
+          <Txt dense role="captionBold">
             {isLoading
               ? t('common.loading')
               : t('maps.activitiesCount', { count: activityCount || 0 })}
-          </DenseText>
+          </Txt>
         </View>
       </View>
     </View>
@@ -642,10 +645,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.textSecondary,
   },
   tickLabelBase: {
-    ...typography.micro,
     position: 'absolute',
     top: TICK_LABEL_TOP,
-    color: colors.textSecondary,
   },
   tickLabelUnplaced: {
     left: 0,
@@ -656,10 +657,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: spacing.xs,
-  },
-  countLabel: {
-    ...typography.captionBold,
-    color: colors.textPrimary,
   },
   // Dark mode
   containerDark: {
@@ -673,11 +670,5 @@ const styles = StyleSheet.create({
   },
   tickMarkDark: {
     backgroundColor: darkColors.textSecondary,
-  },
-  tickLabelDark: {
-    color: darkColors.textSecondary,
-  },
-  countLabelDark: {
-    color: colors.textOnFill,
   },
 });

@@ -2,10 +2,11 @@
  * Scenario: the Map tab's control column over a library with activities,
  * sections, routes and the heatmap all available.
  *
- * Expected behaviour: the column holds only 3D, the compass, locate and one
- * layers control, each drawn at the icon-button size and lifted to the
- * platform tap minimum by hit slop. The layer toggles and fit-all live in the
- * menu the layers control opens.
+ * Expected behaviour: the column holds the 3D button only while there are
+ * activities to tilt, the compass only while the map is turned or tilted, then
+ * locate and one layers control, each drawn at the icon-button size and lifted
+ * to the platform tap minimum by hit slop. The layer toggles and fit-all live
+ * in the menu the layers control opens.
  */
 
 import React from 'react';
@@ -14,7 +15,8 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import { act, render, fireEvent, screen, within } from '@testing-library/react-native';
 import { MapControlStack } from '@/features/maps/components/regional/MapControlStack';
 import { Icon } from '@/shared/ui/Icon';
-import { controlHeight, layout, mapPalette, type MapPalette } from '@/theme';
+import { controlHeight, layout, mapPalette, spacing, type MapPalette } from '@/theme';
+import { MAP_CONTROL_SIZE } from '@/features/maps/components/MapControlButton';
 import { SECTION_LINE_DASH } from '@/features/maps/lib/mapLineWidths';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { initialiseI18n } from '@/i18n';
@@ -49,6 +51,7 @@ async function renderStack(props: Partial<React.ComponentProps<typeof MapControl
       isDark={false}
       is3DMode={false}
       can3D
+      compassShown={false}
       showActivities
       showHeatmap={false}
       showSections
@@ -71,7 +74,7 @@ describe('MapControlStack', () => {
   vaultIt(
     'keeps the layer toggles and fit-all out of the column until the layers menu opens',
     async () => {
-      await renderStack();
+      await renderStack({ compassShown: true });
 
       for (const id of ['map-toggle-3d', 'map-compass', 'map-location', 'map-layers']) {
         expect(screen.getByTestId(id)).toBeTruthy();
@@ -88,7 +91,7 @@ describe('MapControlStack', () => {
   vaultIt(
     'draws each column control at the icon-button size and reaches the tap minimum by slop',
     async () => {
-      await renderStack();
+      await renderStack({ compassShown: true });
 
       for (const id of ['map-toggle-3d', 'map-compass', 'map-location', 'map-layers']) {
         const node = screen.getByTestId(id);
@@ -103,6 +106,48 @@ describe('MapControlStack', () => {
           layout.minTapTarget
         );
       }
+    }
+  );
+
+  vaultIt('draws no compass while the map faces north and lies flat', async () => {
+    await renderStack({ compassShown: false });
+
+    expect(screen.queryByTestId('map-compass')).toBeNull();
+    expect(screen.getByTestId('map-toggle-3d')).toBeTruthy();
+    expect(screen.getByTestId('map-location')).toBeTruthy();
+  });
+
+  vaultIt('draws the compass while the map is turned or tilted', async () => {
+    const handlers = await renderStack({ compassShown: true });
+
+    await fireEvent.press(screen.getByTestId('map-compass'));
+
+    expect(handlers.onResetOrientation).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt(
+    'leaves the 3D button out, not greyed, when there are no activities to tilt',
+    async () => {
+      await renderStack({ can3D: false, compassShown: true });
+
+      expect(screen.queryByTestId('map-toggle-3d')).toBeNull();
+      expect(screen.getByTestId('map-compass')).toBeTruthy();
+      expect(screen.getByTestId('map-location')).toBeTruthy();
+    }
+  );
+
+  vaultIt.each([
+    ['all three controls above it', { can3D: true, compassShown: true }, 3],
+    ['only locate above it', { can3D: false, compassShown: false }, 1],
+    ['the compass and locate above it', { can3D: false, compassShown: true }, 2],
+  ])(
+    'lifts the layers menu beside %s',
+    async (_label, props: { can3D: boolean; compassShown: boolean }, buttonsAbove) => {
+      await renderStack(props);
+      await fireEvent.press(screen.getByTestId('map-layers'));
+
+      const menu = StyleSheet.flatten(screen.getByTestId('map-layers-menu').props.style);
+      expect(menu.top).toBe(100 + buttonsAbove * (MAP_CONTROL_SIZE + spacing.sm));
     }
   );
 

@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import { chartStyles, spacing } from '@/theme';
 import { Button } from '@/shared/ui';
-import { ChartMarkKey, type ChartMarkKeyKind } from '@/shared/charts';
+import { ChartKey, type ChartKeyEntry } from '@/shared/charts';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import type { ChartDirection } from '@/features/routes/lib/scatterData';
 
@@ -41,6 +41,42 @@ export function ScatterLegend({
   const { t } = useTranslation();
   const [showMethod, setShowMethod] = useState(false);
 
+  const entries: ChartKeyEntry[] = [];
+  if (showRecord) {
+    entries.push({
+      kind: 'mark',
+      mark: 'record',
+      label: t('sections.legendRecord'),
+      testID: 'scatter-legend-record',
+    });
+  }
+  if (showThisActivity) {
+    entries.push({
+      kind: 'mark',
+      mark: 'reticle',
+      label: t('sections.legendThisActivity'),
+      testID: 'scatter-legend-this-activity',
+    });
+  }
+  if (showOutsideBand) {
+    entries.push({
+      kind: 'mark',
+      mark: 'hollow',
+      color: colour,
+      label: t('sections.legendOutsideBand'),
+      testID: 'scatter-legend-outside-band',
+    });
+  }
+  if (showEstimated) {
+    entries.push({
+      kind: 'mark',
+      mark: 'hollow',
+      color: colour,
+      label: t('sections.legendEstimated'),
+      testID: 'scatter-legend-estimated',
+    });
+  }
+
   return (
     <View style={styles.legend} testID="scatter-legend">
       {showTrend ? (
@@ -53,39 +89,8 @@ export function ScatterLegend({
           onPress={() => setShowMethod((shown) => !shown)}
         />
       ) : null}
-      {showRecord ? (
-        <LegendKey
-          mark="record"
-          isDark={isDark}
-          label={t('sections.legendRecord')}
-          testID="scatter-legend-record"
-        />
-      ) : null}
-      {showThisActivity ? (
-        <LegendKey
-          mark="reticle"
-          isDark={isDark}
-          label={t('sections.legendThisActivity')}
-          testID="scatter-legend-this-activity"
-        />
-      ) : null}
-      {showOutsideBand ? (
-        <LegendKey
-          mark="hollow"
-          color={colour}
-          isDark={isDark}
-          label={t('sections.legendOutsideBand')}
-          testID="scatter-legend-outside-band"
-        />
-      ) : null}
-      {showEstimated ? (
-        <LegendKey
-          mark="hollow"
-          color={colour}
-          isDark={isDark}
-          label={t('sections.legendEstimated')}
-          testID="scatter-legend-estimated"
-        />
+      {entries.length > 0 ? (
+        <ChartKey isDark={isDark} testID="scatter-legend-key" entries={entries} />
       ) : null}
       {showTrend && showMethod ? (
         <Text
@@ -94,27 +99,6 @@ export function ScatterLegend({
           {t('sections.legendTrendMethod')}
         </Text>
       ) : null}
-    </View>
-  );
-}
-
-function LegendKey({
-  mark,
-  color,
-  isDark,
-  label,
-  testID,
-}: {
-  mark: ChartMarkKeyKind;
-  color?: string;
-  isDark: boolean;
-  label: string;
-  testID: string;
-}) {
-  return (
-    <View style={styles.legendItem} testID={testID}>
-      <ChartMarkKey mark={mark} {...(color ? { color } : {})} />
-      <Text style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>{label}</Text>
     </View>
   );
 }
@@ -128,11 +112,6 @@ const styles = StyleSheet.create({
     columnGap: spacing.md,
     marginTop: spacing.xs,
     paddingHorizontal: spacing.md,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
   methodText: {
     width: '100%',

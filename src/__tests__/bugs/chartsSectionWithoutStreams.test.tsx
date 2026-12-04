@@ -124,11 +124,9 @@ function renderSection(props: {
       onRetryStreams={props.onRetryStreams}
       intervalsData={props.intervalsData}
       activityWellness={null}
-      coordinates={[]}
       isDark={false}
       isMetric
       debugEnabled={false}
-      gpxExporting={false}
       chartInteracting={false}
       engineSectionCount={0}
       customSectionCount={0}
@@ -137,10 +135,6 @@ function renderSection(props: {
       transitionSettled={false}
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
-      onExportGpx={() => {}}
-      onExportFit={() => {}}
-      heatmapHidden={false}
-      onToggleHeatmapHidden={() => {}}
     />
   );
 }
@@ -155,35 +149,33 @@ it('shows the interval table for an activity with no streams', async () => {
   expect(queryByTestId('activity-streams')).toBeNull();
 });
 
-it('shows the power zone chart for an activity with no streams', async () => {
+it('shows the Zones row for an activity with power zones and no streams', async () => {
   const { getByTestId } = await renderSection({ streams: undefined, powerZones });
 
-  expect(getByTestId('power-zones-chart')).toBeTruthy();
+  expect(getByTestId('activity-zones-row')).toBeTruthy();
 });
 
-it('shows the HR zone card for an activity whose bands came from its body, with no streams', async () => {
+it('shows the Zones row for an activity whose bands came from its body, with no streams', async () => {
   const { getByTestId } = await renderSection({ streams: undefined, hrZones });
 
-  expect(getByTestId('activity-zone-chart')).toBeTruthy();
-  expect(getByTestId('hr-zones-chart')).toBeTruthy();
+  expect(getByTestId('activity-zones-row')).toBeTruthy();
 });
 
-it('hides the HR zone card when the engine has no bands, though a heart rate stream is there', async () => {
+it('hides the Zones row when the engine has no bands, though a heart rate stream is there', async () => {
   const { queryByTestId, getByTestId } = await renderSection({
     streams: { heartrate: [120, 130], time: [0, 1] } as unknown as ActivityStreams,
     hrZones: [],
   });
 
   expect(getByTestId('activity-streams')).toBeTruthy();
-  expect(queryByTestId('activity-zone-chart')).toBeNull();
+  expect(queryByTestId('activity-zones-row')).toBeNull();
 });
 
 it('shows neither when the activity carries neither', async () => {
   const { queryByTestId } = await renderSection({ streams: undefined });
 
   expect(queryByTestId('activity-interval-table')).toBeNull();
-  expect(queryByTestId('power-zones-chart')).toBeNull();
-  expect(queryByTestId('activity-zone-chart')).toBeNull();
+  expect(queryByTestId('activity-zones-row')).toBeNull();
 });
 
 vaultIt('still shows the chart and the HR zones when the streams are there', async () => {
@@ -198,9 +190,8 @@ vaultIt('still shows the chart and the HR zones when the streams are there', asy
   });
 
   expect(getByTestId('activity-streams')).toBeTruthy();
-  expect(getByTestId('hr-zones-chart')).toBeTruthy();
+  expect(getByTestId('activity-zones-row')).toBeTruthy();
   expect(getByTestId('activity-interval-table')).toBeTruthy();
-  expect(getByTestId('power-zones-chart')).toBeTruthy();
 });
 
 it('keeps independent sections while a stream download waits and offers retry after its deadline', async () => {
@@ -214,7 +205,7 @@ it('keeps independent sections while a stream download waits and offers retry af
   });
   expect(view.getByTestId('streams-not-downloaded')).toBeTruthy();
   expect(view.getByTestId('activity-interval-table')).toBeTruthy();
-  expect(view.getByTestId('power-zones-chart')).toBeTruthy();
+  expect(view.getByTestId('activity-zones-row')).toBeTruthy();
   await fireEvent.press(view.getByText('common.retry'));
   expect(retry).toHaveBeenCalledTimes(1);
 });

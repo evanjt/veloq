@@ -25,14 +25,11 @@ function renderTab(encounterCount: number) {
       activityId="a1"
       sportType="Ride"
       encounters={encounters as never}
-      coordinates={[]}
       isDark={false}
       isMetric
-      sectionCreationMode={false}
       cacheDays={30}
       highlightedSectionId={null}
       onHighlightedSectionIdChange={jest.fn()}
-      onSectionCreationModeChange={jest.fn()}
       removeSection={jest.fn()}
     />
   );

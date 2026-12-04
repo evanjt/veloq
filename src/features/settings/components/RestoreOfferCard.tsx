@@ -7,14 +7,10 @@
  * dismiss answers it for good: leaving the feed mid-restore does not.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { ButtonRow } from '@/shared/ui/ButtonRow';
-import { Icon } from '@/shared/ui/Icon';
-import { Card } from '@/shared/ui/Card';
-import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { inform } from '@/shared/ui/dialog';
 
@@ -22,7 +18,6 @@ import { backupEntryLabel } from '../lib/backupEntryLabel';
 import { describeBackupFailure } from '../lib/backupFailure';
 import { answerRestorePrompt, restoreFoundBackup, type BackupSource } from '../lib/restorePrompt';
 import { showRestoreNotice } from '../lib/restoreNotice';
-import { useLaunchSurfaces } from '../hooks/useLaunchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 const FOUND_KEYS = {
@@ -44,10 +39,8 @@ function foundKey(source: BackupSource) {
 
 export function RestoreOfferCard() {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  const holdsAsk = useLaunchSurfaces().ask === 'restore';
   const found = useWhatsNewStore((s) => s.restoreOffer);
 
   const handleRestore = useCallback(async () => {
@@ -72,87 +65,38 @@ export function RestoreOfferCard() {
     }
   }, [found, t]);
 
-  if (!holdsAsk || !found) return null;
+  if (!found) return null;
 
   return (
-    <View testID="restore-offer-card">
-      <Card variant="raised" style={{ gap: spacing.sm }}>
-        <View style={styles.header}>
-          <Icon
-            name="backup-restore"
-            size={iconSize.lg}
-            color={isDark ? darkColors.textPrimary : colors.textPrimary}
-          />
-          <Text style={[styles.title, isDark && styles.titleDark]}>
-            {t('backup.restorePromptTitle')}
-          </Text>
-        </View>
-        <Text style={[styles.description, isDark && styles.descriptionDark]}>
-          {t(foundKey(found.source))}
-        </Text>
-        <Text testID="restore-offer-entry" style={[styles.entry, isDark && styles.titleDark]}>
-          {backupEntryLabel(found.entry, t)}
-        </Text>
-        {busy ? (
-          <Text
-            testID="restore-offer-progress"
-            style={[styles.description, isDark && styles.descriptionDark]}
-          >
-            {t('backup.restoreOfferRestoring')}
-          </Text>
-        ) : (
-          <Text style={[styles.description, isDark && styles.descriptionDark]}>
-            {t('backup.restoreOfferLater')}
-          </Text>
-        )}
-        <ButtonRow
-          actions={[
-            {
-              testID: 'restore-offer-dismiss',
-              label: t('backup.restorePromptDismiss'),
-              variant: 'ghost',
-              size: 'sm',
-              onPress: answerRestorePrompt,
-              disabled: busy,
-            },
-            {
-              testID: 'restore-offer-restore',
-              label: t('common.restore'),
-              variant: 'primary',
-              size: 'sm',
-              onPress: handleRestore,
-              loading: busy,
-              disabled: busy,
-            },
-          ]}
-        />
-      </Card>
-    </View>
+    <OfferCard
+      testID="restore-offer-card"
+      icon="backup-restore"
+      title={t('backup.restorePromptTitle')}
+      dismiss={{
+        testID: 'restore-offer-dismiss',
+        label: t('backup.restorePromptDismiss'),
+        onPress: answerRestorePrompt,
+        disabled: busy,
+      }}
+      actions={[
+        {
+          testID: 'restore-offer-restore',
+          label: t('common.restore'),
+          onPress: handleRestore,
+          loading: busy,
+          disabled: busy,
+        },
+      ]}
+    >
+      <OfferLine>{t(foundKey(found.source))}</OfferLine>
+      <OfferLine testID="restore-offer-entry" tone="primary">
+        {backupEntryLabel(found.entry, t)}
+      </OfferLine>
+      {busy ? (
+        <OfferLine testID="restore-offer-progress">{t('backup.restoreOfferRestoring')}</OfferLine>
+      ) : (
+        <OfferLine>{t('backup.restoreOfferLater')}</OfferLine>
+      )}
+    </OfferCard>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  title: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  titleDark: {
-    color: darkColors.textPrimary,
-  },
-  description: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-  },
-  entry: {
-    ...typography.body,
-    color: colors.textPrimary,
-  },
-  descriptionDark: {
-    color: darkColors.textSecondary,
-  },
-});

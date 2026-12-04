@@ -23,7 +23,7 @@ async function harness(maxX = 42.2) {
 
   function Root() {
     renders();
-    return <ChartXAxisLabel ref={ref} xAxisMode="distance" maxX={maxX} xUnit="km" isDark={false} />;
+    return <ChartXAxisLabel ref={ref} xAxisMode="distance" maxX={maxX} xUnit="km" />;
   }
 
   return { renders, ref, tree: await render(<Root />) };

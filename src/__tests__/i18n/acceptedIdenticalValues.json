@@ -219,7 +219,9 @@
     "connectPage.settings.preferences.metrics.form": "Danish word or phrase with the same spelling.",
     "connectPage.table.actionOnMatching": "Danish word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "Danish word or phrase with the same spelling.",
-    "backup.sectionStatus": "Danish word or phrase with the same spelling."
+    "backup.sectionStatus": "Danish word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "mapScreen.distanceUnder": "Danish word, spelled as in English, followed by a placeholder."
   },
   "de-CH": {
     "activity.stats.maxLabel": "Abbreviation of the German label with the same spelling.",
@@ -389,7 +391,8 @@
     "connectPage.table.detail": "German word or phrase with the same spelling.",
     "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "German word or phrase with the same spelling.",
-    "backup.sectionStatus": "German word or phrase with the same spelling."
+    "backup.sectionStatus": "German word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "de-DE": {
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
@@ -586,7 +589,8 @@
     "connectPage.table.detail": "German word or phrase with the same spelling.",
     "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "German word or phrase with the same spelling.",
-    "backup.sectionStatus": "German word or phrase with the same spelling."
+    "backup.sectionStatus": "German word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "es-419": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -697,7 +701,8 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
-    "connectPage.table.colour": "Spanish word or phrase with the same spelling."
+    "connectPage.table.colour": "Spanish word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "es-ES": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -813,7 +818,8 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
-    "connectPage.table.colour": "Spanish word or phrase with the same spelling."
+    "connectPage.table.colour": "Spanish word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "es": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -921,7 +927,8 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
-    "connectPage.table.colour": "Spanish word or phrase with the same spelling."
+    "connectPage.table.colour": "Spanish word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "fr": {
     "feed.filter.distance": "French word or phrase with the same spelling.",
@@ -1163,7 +1170,10 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.notifications.enabled": "French word or phrase with the same spelling.",
-    "connectPage.table.actionOnMatching": "French word or phrase with the same spelling."
+    "connectPage.table.actionOnMatching": "French word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "mapScreen.distanceFilter": "French word or phrase with the same spelling.",
+    "activityDetail.zones.title": "French word or phrase with the same spelling."
   },
   "it": {
     "activity.stats.maxLabel": "Abbreviation of the Italian label with the same spelling.",
@@ -1365,7 +1375,8 @@
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
-    "connectPage.table.actionOnMatching": "Italian word or phrase with the same spelling."
+    "connectPage.table.actionOnMatching": "Italian word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "ja": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1428,9 +1439,12 @@
     "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
-    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation."
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "nl": {
+    "routes.filters": "Established Dutch loanword or technical term.",
+    "routes.filtersCount": "Established Dutch loanword or technical term.",
     "backup.carrierGoogleDrive": "Service and product names.",
     "backup.carrierIcloud": "Service and product names.",
     "maps.layerHeatmap": "Established Dutch loanword or technical term.",
@@ -1441,7 +1455,6 @@
     "settings.previewAreaRoutes_other": "Routes has the same spelling in Dutch and English.",
     "strength.setsCount_one": "Set is an established Dutch training term.",
     "strength.setsCount_other": "Sets is an established Dutch training term.",
-    "about.disclaimerTitle": "Established Dutch loanword or technical term.",
     "activity.muscle.setCount_one": "Established Dutch loanword or technical term.",
     "activity.muscle.setCount_other": "Established Dutch loanword or technical term.",
     "activity.stats.max": "Abbreviation of the Dutch label with the same spelling.",
@@ -1814,7 +1827,9 @@
     "connectPage.table.detail": "Dutch word or phrase with the same spelling.",
     "connectPage.selectionExport.details": "Dutch word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "Dutch word or phrase with the same spelling.",
-    "backup.sectionStatus": "Dutch word or phrase with the same spelling."
+    "backup.sectionStatus": "Dutch word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "activityDetail.zones.title": "Dutch word or phrase with the same spelling."
   },
   "pl": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1951,7 +1966,8 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Polish word or phrase with the same spelling.",
-    "connectPage.routes.statusLabel": "Polish word or phrase with the same spelling."
+    "connectPage.routes.statusLabel": "Polish word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "pt-BR": {
     "activity.stats.maxLabel": "Abbreviation of the Brazilian Portuguese label with the same spelling.",
@@ -2095,7 +2111,8 @@
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "Portuguese word or phrase with the same spelling.",
-    "backup.sectionStatus": "Portuguese word or phrase with the same spelling."
+    "backup.sectionStatus": "Portuguese word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "pt": {
     "activity.stats.maxLabel": "Abbreviation of the Portuguese label with the same spelling.",
@@ -2237,7 +2254,8 @@
     "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
-    "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling."
+    "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   },
   "zh-Hans": {
     "backgroundJobs.progressPercent": "Numeric percentage template.",
@@ -2289,6 +2307,7 @@
     "strength.recorder.groupTimes_other": "Multiplication sign, the same in every language.",
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
-    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation."
+    "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
   }
 }

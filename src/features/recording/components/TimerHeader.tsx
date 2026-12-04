@@ -16,9 +16,9 @@ import { GpsSignalIndicator } from './GpsSignalIndicator';
 import { RecordingCloseButton } from './RecordingCloseButton';
 import { styles } from '../RecordingScreen.styles';
 import { useTimer } from '../hooks/useTimer';
-import { FitText } from '@/shared/ui/FitText';
 import { Icon } from '@/shared/ui/Icon';
-import { PressTarget } from '@/shared/ui/PressTarget';
+import { Button } from '@/shared/ui/Button';
+import { selectLabel } from '@/shared/ui/SelectButton';
 
 /** The clock reads in the secondary ink while auto-pause holds it, and in the primary ink otherwise. */
 function ElapsedTime({ color }: { color: string }) {
@@ -44,7 +44,6 @@ function TimerHeaderInner({
   isLocked,
   textPrimary,
   textSecondary,
-  border,
   onOpenTypePicker,
   onLock,
 }: {
@@ -57,13 +56,13 @@ function TimerHeaderInner({
   isLocked: boolean;
   textPrimary: string;
   textSecondary: string;
-  border: string;
   onOpenTypePicker: () => void;
   onLock: () => void;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const currentActivityColor = sportMarkColour(currentActivityType, isDark);
+  const sportName = t(`activityTypes.${currentActivityType}`, currentActivityType);
   const statusSpoken = status === 'recording' ? t('spoken.rec') : t('recording.paused', 'Paused');
   // The phone is mounted or pocketed during a ride, so a change of state is
   // spoken: through the live regions below on Android, announced on iOS.
@@ -92,24 +91,17 @@ function TimerHeaderInner({
         ) : null}
       </View>
       <View style={styles.headerRight}>
-        <PressTarget
+        <Button
           testID="recording-type-badge"
-          style={[styles.typeBadge, { borderColor: border }]}
+          variant="secondary"
+          size="sm"
+          opensMenu
+          icon={{ name: getActivityIcon(currentActivityType), ink: currentActivityColor }}
+          label={sportName}
+          accessibilityLabel={selectLabel(t('recording.changeType'), sportName)}
           onPress={onOpenTypePicker}
           disabled={isLocked}
-          accessibilityRole="button"
-          accessibilityHint={t('recording.changeType')}
-        >
-          <Icon
-            name={getActivityIcon(currentActivityType)}
-            size={iconSize.sm}
-            color={currentActivityColor}
-          />
-          <FitText style={[styles.typeBadgeText, { color: textSecondary }]}>
-            {t(`activityTypes.${currentActivityType}`, currentActivityType)}
-          </FitText>
-          <Icon name="chevron-down" size={iconSize.sm} color={textSecondary} />
-        </PressTarget>
+        />
         <View style={styles.statusRow}>
           <IconButton
             testID="recording-lock-toggle"

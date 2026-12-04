@@ -188,7 +188,7 @@ describe('chart text', () => {
       });
     });
     expectChartText(tree);
-    const readouts = tree.getAllByTestId(/^wellness-value-/);
+    const readouts = tree.getAllByTestId(/^wellness-reading-.+-value$/);
     expect(readouts.length).toBe(3);
     for (const readout of readouts) {
       expect(StyleSheet.flatten(readout.props.style).fontVariant).toEqual(['tabular-nums']);

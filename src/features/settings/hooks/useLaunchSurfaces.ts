@@ -6,12 +6,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 
 import { getSlidesSince } from '../components/whatsNew/slides';
 import { useSurfaceShown } from '../lib/experimental';
-import {
-  launchSurfaces,
-  quietPeriod,
-  type LaunchAsk,
-  type LaunchSurfaces,
-} from '../lib/launchSurfaces';
+import { launchSurfaces, quietPeriod, type LaunchSurfaces } from '../lib/launchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 /**
@@ -62,19 +57,6 @@ export function useLaunchSurfaces(): LaunchSurfaces {
   }, [ask, takeSessionAsk]);
 
   return surfaces;
-}
-
-/**
- * Reports a card's own eligibility to the session's verdict and answers whether
- * the card holds the session's one ask. The report is withdrawn on unmount.
- */
-export function useSessionAsk(ask: LaunchAsk, eligible: boolean): boolean {
-  const setAskEligible = useWhatsNewStore((s) => s.setAskEligible);
-  useEffect(() => {
-    setAskEligible(ask, eligible);
-  }, [ask, eligible, setAskEligible]);
-  useEffect(() => () => setAskEligible(ask, false), [ask, setAskEligible]);
-  return useLaunchSurfaces().ask === ask;
 }
 
 /** Whether the quiet period holds, or null before the days of use are counted. */

@@ -31,7 +31,7 @@ jest.mock('@/features/settings/components/StreamHistoryRow', () => ({
   StreamHistoryRow: () => null,
 }));
 
-function panel(isDark: boolean, freeStorage: number | null = 50_000_000) {
+function panel(isDark: boolean, freeStorage: number | null = 50_000_000, routesSize = 1_000_000) {
   return render(
     <StorageStatsPanel
       isDark={isDark}
@@ -42,7 +42,7 @@ function panel(isDark: boolean, freeStorage: number | null = 50_000_000) {
       dateRangeText="range"
       lastSync={null}
       onClearMapCache={jest.fn()}
-      routesSize={1_000_000}
+      routesSize={routesSize}
       terrainCacheSize={2_000_000}
       heatmapCacheSize={6_000_000}
       basemapTiles={{ totalBytes: 8_000_000, vectorBytes: 3_000_000 }}
@@ -90,6 +90,12 @@ describe('the storage breakdown bar', () => {
     const bar = getByTestId('storage-device-usage');
     expect(bar.props.accessibilityRole).toBe('progressbar');
     expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 71_000_000, now: 21_000_000 });
+  });
+
+  it('states the database size once, as its legend segment', async () => {
+    const view = await panel(false, null, 300_000_000);
+    const printed = JSON.stringify(view.toJSON()).split(`"${formatFileSize(300_000_000)}"`);
+    expect(printed).toHaveLength(2);
   });
 
   vaultIt('draws no device bar while the free space is unknown', async () => {

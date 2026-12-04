@@ -45,14 +45,18 @@ describe('the fitness chart corner', () => {
     const tree = await render(<FitnessChart data={DAYS} />);
 
     expect(tree.getByTestId('fitness-form-value')).toHaveTextContent('+11', { exact: true });
-    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('+6.2', { exact: true });
+    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('+6.2 fitnessScreen.perWeek', {
+      exact: true,
+    });
   });
 
   it("follows the pinned day's own form and ramp", async () => {
     const tree = await render(<FitnessChart data={DAYS} selectedDate="2026-04-01" />);
 
     expect(tree.getByTestId('fitness-form-value')).toHaveTextContent('-8', { exact: true });
-    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('-1.3', { exact: true });
+    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('-1.3 fitnessScreen.perWeek', {
+      exact: true,
+    });
   });
 
   vaultIt('keys form to its zone by a swatch, with the number in text colour', async () => {
@@ -86,11 +90,15 @@ describe('the fitness chart corner', () => {
 
   vaultIt('moves with the pin and back to the newest day', async () => {
     const tree = await render(<FitnessChart data={DAYS} selectedDate="2026-04-01" />);
-    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('-1.3', { exact: true });
+    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('-1.3 fitnessScreen.perWeek', {
+      exact: true,
+    });
 
     await tree.rerender(<FitnessChart data={DAYS} selectedDate={null} />);
 
     expect(tree.getByTestId('fitness-form-value')).toHaveTextContent('+11', { exact: true });
-    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('+6.2', { exact: true });
+    expect(tree.getByTestId('fitness-ramp-value')).toHaveTextContent('+6.2 fitnessScreen.perWeek', {
+      exact: true,
+    });
   });
 });

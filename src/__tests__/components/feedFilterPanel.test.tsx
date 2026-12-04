@@ -32,7 +32,6 @@ const NONE: FeedFilter = {
 function renderPanel(filter: FeedFilter, expanded: boolean) {
   const handlers = {
     onExpand: jest.fn(),
-    onCollapse: jest.fn(),
     onRange: jest.fn(),
     onDistance: jest.fn(),
     onDuration: jest.fn(),
@@ -65,6 +64,17 @@ describe('the open panel', () => {
     }
     expect(screen.getByTestId('home-filter-run')).toBeTruthy();
     expect(screen.getByTestId('home-range-last90Days')).toBeTruthy();
+  });
+
+  it('states its result count under a filter and draws no close control of its own', async () => {
+    await renderPanel({ ...NONE, groups: new Set(['Ride'] as const) }, true);
+    expect(screen.getByTestId('home-filter-count')).toBeTruthy();
+    expect(screen.queryByTestId('home-filter-panel-close')).toBeNull();
+  });
+
+  it('draws no count while no filter is set, since the feed reads nothing to count', async () => {
+    await renderPanel(NONE, true);
+    expect(screen.queryByTestId('home-filter-count')).toBeNull();
   });
 
   it('commits a distance range after a step on a handle, and none while untouched', async () => {

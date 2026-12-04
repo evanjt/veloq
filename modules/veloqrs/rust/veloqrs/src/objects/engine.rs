@@ -43,6 +43,33 @@ pub struct FfiRecordRestoreResult {
     pub export_home_left_out: bool,
 }
 
+/// What an archive import did: which form the zip was, the record it restored,
+/// and what became of its rides.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[uniffi(name = "FfiArchiveImport")]
+#[serde(rename_all = "camelCase")]
+pub struct FfiArchiveImport {
+    pub form: crate::persistence::archive_import::ArchiveForm,
+    /// What the record placed, for every form but recordings.
+    pub record: Option<FfiRecordRestoreResult>,
+    pub rides_stored: u32,
+    pub rides_skipped: u32,
+    pub rides_refused: u32,
+    /// Whether the file import started on a zip of recordings, which the
+    /// import's progress then follows. Always false for a library.
+    pub job_started: bool,
+}
+
+impl FfiArchiveImport {
+    pub(crate) fn rides(&self) -> crate::persistence::archive_import::RideImport {
+        crate::persistence::archive_import::RideImport {
+            stored: self.rides_stored,
+            skipped: self.rides_skipped,
+            refused: self.rides_refused,
+        }
+    }
+}
+
 /// A record to check: a record zip on disk, or record JSON such as an older
 /// `.veloq` file converts to.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Enum)]
@@ -192,6 +219,22 @@ pub fn wrap_backup_key(seal: FfiSeal, platform_key: Vec<u8>) -> Result<FfiSeal, 
     let sealing = Sealing::try_from(seal)?;
     let next = rewrap_platform(&sealing, &key, &mut OsRandom).map_err(seal_error)?;
     Ok(FfiSeal::from(&next))
+}
+
+/// Hold the backup key a linked browser's sealed export seals under, or clear
+/// it with `None` while the recovery key is not saved, so that export is
+/// refused rather than written open.
+///
+/// # Errors
+///
+/// Fails when the key is malformed.
+#[uniffi::export]
+pub fn hold_link_export_seal(seal: Option<FfiSeal>) -> Result<(), VeloqError> {
+    let sealing = seal
+        .map(crate::persistence::seal::Sealing::try_from)
+        .transpose()?;
+    crate::remote::export::hold_seal(sealing);
+    Ok(())
 }
 
 /// The name of the manifest object the library sealed under `seal` keeps at a
@@ -922,22 +965,33 @@ impl VeloqEngine {
             .map_err(job_error)
     }
 
-    /// Read a record file and apply its decisions off the JS thread. A plain
-    /// zip restores as it always has. A sealed container needs `secret`, and a
-    /// missing one is refused before the library is touched.
-    async fn restore_record_zip(
+    /// Import the zip at `path`, whatever the athlete exported or backed up.
+    /// A library export restores its record and stores each ride under the
+    /// key it was packed with. A sealed one needs `secret`, a missing or wrong
+    /// one is refused before anything is written. A record restores through
+    /// the versioned record restore, and a zip of recordings starts the file
+    /// import. Off the JS thread.
+    async fn import_archive(
         &self,
         path: String,
         secret: Option<Vec<u8>>,
-    ) -> Result<FfiRecordRestoreResult, VeloqError> {
-        let opened = crate::runtime::ASYNC_RUNTIME
-            .spawn_blocking(move || {
-                crate::persistence::record_backup::read_record_file(&path, secret.as_deref())
-            })
-            .await
-            .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)?;
-        restore_record_payload(opened.payload).await
+    ) -> Result<FfiArchiveImport, VeloqError> {
+        let key = match secret.filter(|secret| !secret.is_empty()) {
+            Some(secret) => ArchiveSecret::Typed(secret),
+            None => ArchiveSecret::None,
+        };
+        import_archive_with(path, key).await
+    }
+
+    /// `import_archive` of a sealed zip opened with the platform key in place
+    /// of a typed secret.
+    async fn import_archive_with_platform_key(
+        &self,
+        path: String,
+        platform_key: Vec<u8>,
+    ) -> Result<FfiArchiveImport, VeloqError> {
+        let key = platform_key_from(&platform_key)?;
+        import_archive_with(path, ArchiveSecret::Platform(key)).await
     }
 
     /// Run the checks a restore of the record would run, the version, row
@@ -996,24 +1050,6 @@ impl VeloqEngine {
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
-    }
-
-    /// `restore_record_zip` of a record file opened with the platform key in
-    /// place of a typed secret.
-    async fn restore_record_zip_with_platform_key(
-        &self,
-        path: String,
-        platform_key: Vec<u8>,
-    ) -> Result<FfiRecordRestoreResult, VeloqError> {
-        let key = platform_key_from(&platform_key)?;
-        let opened = crate::runtime::ASYNC_RUNTIME
-            .spawn_blocking(move || {
-                crate::persistence::record_backup::read_record_file_with_platform_key(&path, &key)
-            })
-            .await
-            .map_err(|e| VeloqError::database(e.to_string()))?
-            .map_err(VeloqError::database)?;
-        restore_record_payload(opened.payload).await
     }
 
     /// A new random 32-byte platform key, for the operating system's key store.
@@ -1237,6 +1273,79 @@ impl VeloqEngine {
             .unwrap_or_else(|e| Err(format!("Export thread died without a result: {e}")))
             .map_err(job_error)
     }
+}
+
+/// Restore the record of an opened archive and store its rides. The archive
+/// is a library export or a record: recordings are the file import's.
+pub(crate) async fn import_prepared(
+    path: std::path::PathBuf,
+    prepared: crate::persistence::archive_import::Prepared,
+) -> Result<FfiArchiveImport, VeloqError> {
+    let install = crate::persistence::engine_install();
+    let form = prepared.form;
+    let record = match prepared.record.as_ref() {
+        Some(opened) => Some(restore_record_payload(opened.payload.clone()).await?),
+        None => None,
+    };
+    let rides = crate::runtime::ASYNC_RUNTIME
+        .spawn_blocking(move || crate::net::import::archive::rides(install, &path, &prepared))
+        .await
+        .map_err(|e| VeloqError::database(e.to_string()))?
+        .map_err(VeloqError::database)?;
+    crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+    Ok(FfiArchiveImport {
+        form,
+        record,
+        rides_stored: rides.stored,
+        rides_skipped: rides.skipped,
+        rides_refused: rides.refused,
+        job_started: false,
+    })
+}
+
+/// Read what the zip at `path` is and open its record with `key`, off the JS
+/// thread, then import it: a library export restores its record and rides, a
+/// record restores as it always has, and a zip of recordings starts the file
+/// import.
+async fn import_archive_with(
+    path: String,
+    key: ArchiveSecret,
+) -> Result<FfiArchiveImport, VeloqError> {
+    use crate::persistence::archive_import::{ArchiveForm, ArchiveKey, prepare};
+    let location = std::path::PathBuf::from(&path);
+    let opened = location.clone();
+    let prepared = crate::runtime::ASYNC_RUNTIME
+        .spawn_blocking(move || {
+            let key = match &key {
+                ArchiveSecret::None => ArchiveKey::None,
+                ArchiveSecret::Typed(secret) => ArchiveKey::Secret(secret),
+                ArchiveSecret::Platform(key) => ArchiveKey::Platform(key),
+            };
+            prepare(&opened, key)
+        })
+        .await
+        .map_err(|e| VeloqError::database(e.to_string()))?
+        .map_err(VeloqError::database)?;
+    if prepared.form == ArchiveForm::Files {
+        let install = crate::persistence::engine_install();
+        return Ok(FfiArchiveImport {
+            form: ArchiveForm::Files,
+            record: None,
+            rides_stored: 0,
+            rides_skipped: 0,
+            rides_refused: 0,
+            job_started: crate::net::import::start(install, location),
+        });
+    }
+    import_prepared(location, prepared).await
+}
+
+/// The key an archive import opens a sealed record with, owned so it crosses
+/// to the blocking thread.
+enum ArchiveSecret {
+    None,
+    Typed(Vec<u8>),
+    Platform(crate::persistence::seal::PlatformKey),
 }
 
 /// Apply a parsed record payload off the JS thread, for both the JSON and the

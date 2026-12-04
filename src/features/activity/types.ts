@@ -130,6 +130,9 @@ export interface WellnessData {
   formText?: string | undefined;
   /** The day's absolute TSB as printed, whatever unit `form` is in. */
   tsbText?: string | undefined;
+  /** The day's fitness and fatigue as the engine prints them, absent with the load. */
+  fitnessText?: string | undefined;
+  fatigueText?: string | undefined;
 }
 
 interface SportLoadInfo {

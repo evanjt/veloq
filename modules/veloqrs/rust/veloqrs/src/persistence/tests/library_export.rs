@@ -89,7 +89,7 @@ fn seed_detail(db: &Connection, key: &str) {
 /// A library with a synced ride holding every kind of row, an imported ride
 /// with its original, a named pinned section, two wellness days and a linked
 /// device with its certificate.
-fn seeded() -> PersistentEngine {
+pub(super) fn seeded() -> PersistentEngine {
     let mut engine = PersistentEngine::in_memory().unwrap();
     seed_ride(&engine.db, SYNCED, Some(SYNCED), SYNCED_START);
     seed_detail(&engine.db, SYNCED);
@@ -136,7 +136,7 @@ fn seeded() -> PersistentEngine {
     engine
 }
 
-fn export(
+pub(super) fn export(
     engine: &PersistentEngine,
     dir: &std::path::Path,
     name: &str,
@@ -154,7 +154,7 @@ fn export(
     path
 }
 
-fn all() -> LibraryExportOptions {
+pub(super) fn all() -> LibraryExportOptions {
     LibraryExportOptions {
         since: None,
         form: LibraryExportForm::Decrypted,
@@ -168,7 +168,7 @@ fn names(path: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
-fn read(path: &std::path::Path, entry: &str) -> Vec<u8> {
+pub(super) fn read(path: &std::path::Path, entry: &str) -> Vec<u8> {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
     let mut out = Vec::new();
     archive
@@ -288,6 +288,53 @@ fn the_record_carries_the_pin_and_the_table_file_its_two_rows() {
     assert!(named, "the section's name is in the record");
     let wellness = read(&path, "tables/wellness.jsonl");
     assert_eq!(String::from_utf8(wellness).unwrap().lines().count(), 2);
+}
+
+/// Scenario: the athlete relabelled two sets of a watch session before a plain
+/// export.
+///
+/// Expected behaviour: `record.json` holds both corrections with what the
+/// watch wrote and when the athlete chose, and no table file repeats them.
+#[test]
+fn the_record_carries_exercise_corrections_and_no_table_file_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = seeded();
+    let sets: Vec<crate::fit::FitExerciseSet> = (0..3)
+        .map(|order| crate::fit::FitExerciseSet {
+            set_order: order,
+            exercise_category: 23,
+            exercise_name: Some(2),
+            set_type: 0,
+            repetitions: Some(8),
+            weight_kg: Some(40.0),
+            duration_secs: None,
+            start_time: None,
+            corrected_from: None,
+        })
+        .collect();
+    engine.store_exercise_sets(SYNCED, &sets).unwrap();
+    crate::persistence::exercise_corrections::correct(&engine.db, SYNCED, &[0, 2], 28, Some(3))
+        .unwrap();
+    let path = export(&engine, dir.path(), "corrections.zip", all());
+
+    let record: serde_json::Value = serde_json::from_slice(&read(&path, "record.json")).unwrap();
+    let rows: Vec<&serde_json::Value> = record["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["table"] == "exercise_set_corrections")
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        let values = &row["values"];
+        assert_eq!(values["activity_id"], SYNCED);
+        assert_eq!(values["from_category"], 23);
+        assert_eq!(values["from_name"], 2);
+        assert_eq!(values["exercise_category"], 28);
+        assert_eq!(values["exercise_name"], 3);
+        assert!(values["corrected_at"].as_i64().unwrap() > 0);
+    }
+    assert!(!names(&path).contains(&"tables/exercise_set_corrections.jsonl".to_string()));
 }
 
 #[test]
@@ -667,14 +714,14 @@ fn seed_sampled_ride(db: &Connection, key: &str, start: i64, count: u32) {
 }
 
 /// Two rides in two months with samples, neither with an original.
-fn sampled() -> PersistentEngine {
+pub(super) fn sampled() -> PersistentEngine {
     let engine = PersistentEngine::in_memory().unwrap();
     seed_sampled_ride(&engine.db, "ride-a", NOVEMBER, 40);
     seed_sampled_ride(&engine.db, "ride-b", DECEMBER, 25);
     engine
 }
 
-fn sealing() -> Sealing {
+pub(super) fn sealing() -> Sealing {
     use crate::persistence::seal::{
         ARGON2_VERSION, KdfAlg, KdfParams, OsRandom, make_backup_key_with,
     };
@@ -689,9 +736,9 @@ fn sealing() -> Sealing {
     make_backup_key_with(kdf, RECOVERY_KEY, None, &mut OsRandom).unwrap()
 }
 
-const RECOVERY_KEY: &str = "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-23";
+pub(super) const RECOVERY_KEY: &str = "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-23";
 
-fn export_sealed(
+pub(super) fn export_sealed(
     engine: &PersistentEngine,
     dir: &std::path::Path,
     name: &str,

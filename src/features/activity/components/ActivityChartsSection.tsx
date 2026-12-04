@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   ScrollView,
@@ -6,9 +6,8 @@ import {
   useWindowDimensions,
   StyleSheet,
   type LayoutChangeEvent,
-  type ViewInstance,
 } from 'react-native';
-import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 import { Text } from 'react-native-paper';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
@@ -17,18 +16,14 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import { ActivityStreams } from './ActivityStreams';
 import { ChartTypeSelector } from './ChartTypeSelector';
 import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
-import { HRZonesChart } from './HRZonesChart';
-import { PowerZonesChart } from './PowerZonesChart';
 import { IntervalsTable } from './IntervalsTable';
 import { ActivityProvenanceLine } from './ActivityProvenance';
 import { InsightfulStats } from './stats';
 import {
   BodyNotDownloaded,
-  Button,
   Card,
   CardHeader,
   ComponentErrorBoundary,
@@ -54,7 +49,6 @@ import type {
   ActivitySummary,
   FfiMaxHrSource,
 } from 'veloqrs';
-import type { LatLng } from '@/shared/geo/polyline';
 import type { EngineBodyStatus } from '@/shared/native/engineBodies';
 import type { IntervalsOutcome } from '../hooks/useActivities';
 import type { ActivityNewGround } from '../hooks/useActivitySectionHighlights';
@@ -65,10 +59,7 @@ import {
 } from '@/features/activity/lib/chartConfig';
 import { engineLaneAverages } from '@/features/activity/lib/laneAverages';
 import { fullscreenPlotFrame } from '@/features/activity/lib/fullscreenPlotFrame';
-import {
-  fullscreenPlotOrientation,
-  type FullscreenPlotOrientation,
-} from '@/features/activity/lib/fullscreenPlotOrientation';
+import { fullscreenPlotOrientation } from '@/features/activity/lib/fullscreenPlotOrientation';
 import { formatDurationHuman } from '@/shared/format/format';
 import { type ChartTypeId } from '@/features/activity/lib/chartConfig';
 import {
@@ -93,6 +84,8 @@ import {
 } from '@/theme';
 import { ABSENT } from '@/shared/format/absent';
 import { useMapSheetCard } from '@/shared/app/MapSheetHost';
+import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { Row } from '@/shared/ui/Row';
 import { hostSelection } from '@/shared/app/mapSelection';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 import { ActivityGarminSwap } from './ActivityGarminSwap';
@@ -122,11 +115,9 @@ interface ActivityChartsSectionProps {
   intervalsStatus?: EngineBodyStatus | undefined;
   onRetryIntervals?: (() => void) | undefined;
   activityWellness: WellnessData | null | undefined;
-  coordinates: LatLng[];
   isDark: boolean;
   isMetric: boolean;
   debugEnabled: boolean;
-  gpxExporting: boolean;
   chartInteracting: boolean;
   engineSectionCount: number;
   customSectionCount: number;
@@ -143,8 +134,6 @@ interface ActivityChartsSectionProps {
   hrZones?: HrZoneBand[] | undefined;
   /** The engine-resolved power zone bands in watts and time in each, from the detail screen read */
   powerZones?: PowerZoneBand[] | undefined;
-  /** The intervals.icu id a web link may name, from the detail screen read */
-  intervalsId?: string | null | undefined;
   provenance?: FfiActivityProvenance | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
   heldBack?: FfiActivityHeldBack | null | undefined;
@@ -152,13 +141,11 @@ interface ActivityChartsSectionProps {
   transitionSettled: boolean;
   onPointSelect: (index: number | null) => void;
   onInteractionChange: (isInteracting: boolean) => void;
-  /** Takes the export button, which the share sheet points at on iPad. */
-  onExportGpx: (anchor: React.RefObject<ViewInstance | null>) => void;
-  onExportFit: (anchor: React.RefObject<ViewInstance | null>) => void;
-  /** Whether the athlete hid this activity from the heatmap, from the detail screen read */
-  heatmapHidden: boolean;
-  /** Hides the activity from the heatmap, or shows it again */
-  onToggleHeatmapHidden: () => void;
+  /**
+   * A block drawn above the first card, inside the page's scroll body. The section is memoised,
+   * so the caller passes a node that keeps its identity between renders.
+   */
+  leading?: React.ReactNode | undefined;
 }
 
 export const ActivityChartsSection = React.memo(function ActivityChartsSection({
@@ -173,11 +160,9 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   intervalsStatus = 'idle',
   onRetryIntervals,
   activityWellness,
-  coordinates,
   isDark,
   isMetric,
   debugEnabled,
-  gpxExporting,
   chartInteracting,
   engineSectionCount,
   customSectionCount,
@@ -188,23 +173,18 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   summary,
   hrZones,
   powerZones,
-  intervalsId,
   provenance,
   heldBack,
   transitionSettled,
   onPointSelect,
   onInteractionChange,
-  onExportGpx,
-  onExportFit,
-  heatmapHidden,
-  onToggleHeatmapHidden,
+  leading,
 }: ActivityChartsSectionProps) {
   const { t } = useTranslation();
   const pageScroll = usePagerPageScrollProps();
+  const openDetail = useOpenDetail();
   const sport = toActivityType(activity.sportType);
   const { getPageMetrics } = useFFITimer();
-  const exportAnchor = useRef<ViewInstance>(null);
-  const fitExportAnchor = useRef<ViewInstance>(null);
 
   // Chart state
   const [selectedCharts, setSelectedCharts] = useState<ChartTypeId[]>([]);
@@ -268,33 +248,13 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
     });
   }, []);
 
-  // The window decides whether the plot is turned, so a fold or a resize reads it again. The lock
-  // is taken and handed back with the orientation in force when the plot opened, since a window
-  // that changes while it is open must not release a lock it did not take.
+  // The window decides whether the plot is turned, so a fold or a resize reads it again; the
+  // surface takes it at open and hands the same one back.
   const windowSize = useWindowDimensions();
   const plotOrientation = fullscreenPlotOrientation({ os: Platform.OS, window: windowSize });
-  const [openPlot, setOpenPlot] = useState<FullscreenPlotOrientation | null>(null);
 
-  // A compact window's landscape lock lives exactly as long as the full-screen view, so
-  // closing it and unmounting the section with it open both hand the app back to
-  // portrait. A regular window is not rotated for the plot and takes no lock either way.
-  React.useEffect(() => {
-    if (openPlot === null) return undefined;
-    const { lockOnOpen, lockOnClose } = openPlot;
-    if (lockOnOpen !== null) void ScreenOrientation.lockAsync(lockOnOpen);
-    return () => {
-      if (lockOnClose !== null) void ScreenOrientation.lockAsync(lockOnClose);
-    };
-  }, [openPlot]);
-
-  const openChartFullscreen = useCallback(() => {
-    setOpenPlot(plotOrientation);
-    setIsChartFullscreen(true);
-  }, [plotOrientation]);
-  const closeChartFullscreen = useCallback(() => {
-    setOpenPlot(null);
-    setIsChartFullscreen(false);
-  }, []);
+  const openChartFullscreen = useCallback(() => setIsChartFullscreen(true), []);
+  const closeChartFullscreen = useCallback(() => setIsChartFullscreen(false), []);
 
   // The key above the intervals table, one chip per zone or role in its band's fill, a
   // neutral chip with no dot for an interval that has no band.
@@ -316,10 +276,11 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   const intervalsOwed = !hasIntervals && !intervalsHeld && intervalsOutcome === 'pending';
   const hasHrZones = (hrZones?.length ?? 0) > 0;
   const hasPowerZones = (powerZones?.length ?? 0) > 0;
+  const hasZones = hasHrZones || hasPowerZones;
   const lanesShown = streams !== undefined && selectedCharts.length > 0;
   // Anything the card draws above the Intervals row, which a divider then separates it from.
   const chartAboveIntervals = !streamsDownloaded || availableCharts.length > 0 || lanesShown;
-  const chartCardShown = chartAboveIntervals || hasIntervals || intervalsOwed || intervalsHeld;
+  const chartCardShown = chartAboveIntervals || hasIntervals || intervalsOwed;
 
   return (
     <>
@@ -331,11 +292,11 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
         scrollEnabled={!chartInteracting}
         {...pageScroll}
       >
+        {leading}
         {!streamsDownloaded ||
         availableCharts.length > 0 ||
         hasIntervals ||
         intervalsOwed ||
-        intervalsHeld ||
         hasHrZones ||
         hasPowerZones ? (
           <View style={styles.chartSection}>
@@ -403,19 +364,8 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
 
                   {/* The Intervals row. Its own source is the stored lap list, which is
                       persisted whether or not the streams were ever fetched. */}
-                  {(intervalsOwed || intervalsHeld || hasIntervals) && chartAboveIntervals ? (
+                  {(intervalsOwed || hasIntervals) && chartAboveIntervals ? (
                     <RowDivider inset="none" />
-                  ) : null}
-
-                  {intervalsHeld ? (
-                    <View style={styles.intervalsPending}>
-                      <Text
-                        testID="intervals-held-back"
-                        style={[styles.intervalsMessage, isDark && styles.textSecondary]}
-                      >
-                        {t('activity.heldBack.title')}
-                      </Text>
-                    </View>
                   ) : null}
 
                   {intervalsOwed ? (
@@ -494,28 +444,20 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
               </View>
             ) : null}
 
-            {/* HR Zones Chart */}
-            {hasHrZones ? (
-              <View testID="activity-zone-chart" style={styles.cardFrame}>
-                <Card variant="raised" padding="none">
-                  <View style={styles.chartBody}>
-                    <ComponentErrorBoundary part="hrZonesChart" debugName="HR Zones Chart">
-                      <HRZonesChart hrZones={hrZones} maxHR={maxHR} maxHrSource={maxHrSource} />
-                    </ComponentErrorBoundary>
-                  </View>
-                </Card>
-              </View>
-            ) : null}
-
-            {/* Power Zones Chart */}
-            {powerZones && hasPowerZones ? (
+            {/* One row opens both zone charts. */}
+            {hasZones ? (
               <View style={styles.cardFrame}>
                 <Card variant="raised" padding="none">
-                  <View style={styles.chartBody}>
-                    <ComponentErrorBoundary part="powerZonesChart" debugName="Power Zones Chart">
-                      <PowerZonesChart powerZones={powerZones} ftp={activity.ftp} />
-                    </ComponentErrorBoundary>
-                  </View>
+                  <Row
+                    testID="activity-zones-row"
+                    behaviour="navigate"
+                    accessibilityLabel={t('activityDetail.zones.title')}
+                    onPress={() => openDetail({ kind: 'activity-zones', id: activityId })}
+                  >
+                    <Text style={[styles.zonesLabel, isDark && styles.zonesLabelDark]}>
+                      {t('activityDetail.zones.title')}
+                    </Text>
+                  </Row>
                 </Card>
               </View>
             ) : null}
@@ -534,64 +476,23 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 fitnessImpact={fitnessImpact}
                 newGround={newGround}
                 summary={summary}
-                intervalsId={intervalsId}
                 heldBack={heldBack}
               />
             </ComponentErrorBoundary>
 
-            {/* Export GPX button */}
-            {coordinates.length > 0 && (
-              <Button
-                ref={exportAnchor}
-                testID="activity-export-gpx"
-                variant="secondary"
-                style={styles.exportGpxButton}
-                onPress={() => onExportGpx(exportAnchor)}
-                loading={gpxExporting}
-                label={t('export.gpx')}
-                icon={{ chrome: 'share' }}
-              />
-            )}
+            {/* With zones, the device line, provenance and the Garmin swap close the zones card. */}
+            {!hasZones ? (
+              <>
+                {activity.deviceName ? (
+                  <View style={styles.deviceAttributionContainer}>
+                    <DeviceAttribution deviceName={activity.deviceName} />
+                  </View>
+                ) : null}
+                <ActivityProvenanceLine provenance={provenance} />
 
-            {/* Export FIT button */}
-            {coordinates.length > 0 && (
-              <Button
-                ref={fitExportAnchor}
-                testID="activity-export-fit"
-                variant="secondary"
-                style={styles.exportGpxButton}
-                onPress={() => onExportFit(fitExportAnchor)}
-                loading={gpxExporting}
-                label={t('export.fit')}
-                icon={{ chrome: 'share' }}
-              />
-            )}
-
-            {/* Heatmap visibility */}
-            {coordinates.length > 0 && (
-              <Button
-                testID="activity-heatmap-toggle"
-                variant="secondary"
-                style={styles.exportGpxButton}
-                onPress={onToggleHeatmapHidden}
-                label={
-                  heatmapHidden
-                    ? t('activityDetail.showOnHeatmap')
-                    : t('activityDetail.hideFromHeatmap')
-                }
-                icon={heatmapHidden ? 'eye' : 'eye-off'}
-              />
-            )}
-
-            {/* Device attribution */}
-            {activity.deviceName ? (
-              <View style={styles.deviceAttributionContainer}>
-                <DeviceAttribution deviceName={activity.deviceName} />
-              </View>
+                <ActivityGarminSwap activityId={activityId} />
+              </>
             ) : null}
-            <ActivityProvenanceLine provenance={provenance} />
-
-            <ActivityGarminSwap activityId={activityId} />
 
             {debugEnabled && activity
               ? (() => {
@@ -677,12 +578,10 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
       </ScrollView>
 
       {/* Fullscreen Chart Modal */}
-      <FullWindowModal
+      <FullscreenSurface
         visible={isChartFullscreen}
-        animationType="fade"
-        statusBarTranslucent
+        orientation={plotOrientation}
         navigationBarTranslucent
-        supportedOrientations={(openPlot ?? plotOrientation).supportedOrientations}
         onRequestClose={closeChartFullscreen}
       >
         <GestureHandlerRootView style={{ flex: 1 }}>
@@ -728,7 +627,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
             />
           </SafeAreaProvider>
         </GestureHandlerRootView>
-      </FullWindowModal>
+      </FullscreenSurface>
     </>
   );
 });
@@ -801,6 +700,7 @@ function FullscreenPlotLayout({
       {chromeHeight !== null && (
         // The lanes share the plot height down to a floor each, so many of
         // them in landscape scroll rather than clip.
+        // sheet-scroll-exempt: the full-window modal is a window of its own, not the sheet's body.
         <ScrollView
           style={styles.fullscreenChartWrapper}
           contentContainerStyle={styles.fullscreenChartContent}
@@ -845,6 +745,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.sm,
   },
+  zonesLabel: { flex: 1, ...typography.body, color: colors.textPrimary },
+  zonesLabelDark: { color: darkColors.textPrimary },
   chartBody: {
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.xs,
@@ -950,10 +852,5 @@ const styles = StyleSheet.create({
   fullscreenChartContent: {
     flexGrow: 1,
     justifyContent: 'center',
-  },
-  exportGpxButton: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.lg,
-    marginBottom: spacing.md,
   },
 });

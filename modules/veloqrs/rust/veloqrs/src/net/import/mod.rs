@@ -19,6 +19,7 @@
 //! not after each file, since that work grows with the library. A file that
 //! does not decode is recorded against its key and the job goes on.
 
+pub(crate) mod archive;
 mod gpx;
 mod tcx;
 mod walk;
@@ -28,6 +29,7 @@ use crate::net::garmin::ingest::{
     IngestError, Ingested, Kept, Prepared, finish_batch_for, link_to_row, prepare_activity,
     prepare_file, same_ride, settle,
 };
+use crate::persistence::archive_import::{self, ArchiveForm};
 use crate::persistence::origin::file_source_key;
 use crate::persistence::ride_identity::Existing;
 use crate::poison::Recover;
@@ -173,13 +175,18 @@ pub fn start(install: u64, path: PathBuf) -> bool {
     crate::threads::spawn_named("veloq-import", move || {
         let _claim = claim;
         let last = Mutex::new(Progress::default());
-        let outcome = import_with(install, &path, &CANCEL, |progress| {
-            *last.lock_recover() = progress.clone();
-            publish(Snapshot {
-                state: State::Running,
-                progress: progress.clone(),
-            });
-        });
+        let outcome = match archive_import::archive_form(&path) {
+            ArchiveForm::Decrypted | ArchiveForm::Encrypted => import_library_archive(&path),
+            ArchiveForm::Files | ArchiveForm::Record => {
+                import_with(install, &path, &CANCEL, |progress| {
+                    *last.lock_recover() = progress.clone();
+                    publish(Snapshot {
+                        state: State::Running,
+                        progress: progress.clone(),
+                    });
+                })
+            }
+        };
         let (state, progress) = match outcome {
             Ok(progress) => (State::Done, progress),
             Err((halt, progress)) => (State::Stopped(halt), progress),
@@ -187,6 +194,21 @@ pub fn start(install: u64, path: PathBuf) -> bool {
         publish(Snapshot { state, progress });
     });
     true
+}
+
+/// Import a library export: its record, then its rides. The job holds no key,
+/// so an encrypted export is refused with the message that asks for one.
+fn import_library_archive(path: &Path) -> Result<Progress, (Halt, Progress)> {
+    let unreadable = |reason: String| (Halt::Unreadable(reason), Progress::default());
+    let prepared =
+        archive_import::prepare(path, archive_import::ArchiveKey::None).map_err(unreadable)?;
+    let report = crate::runtime::ASYNC_RUNTIME
+        .block_on(crate::objects::import_prepared(
+            path.to_path_buf(),
+            prepared,
+        ))
+        .map_err(|e| unreadable(e.to_string()))?;
+    Ok(archive::progress_of(report.rides()))
 }
 
 /// Stop the job at its next entry. What is stored stays, and the checkpoint

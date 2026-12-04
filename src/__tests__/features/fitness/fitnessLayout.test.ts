@@ -1,0 +1,76 @@
+/**
+ * Scenario: the engine returns the fitness tab's cards as one ordered list, hidden ones included,
+ * and the tab spreads them over four pages.
+ *
+ * Expected behaviour: each page draws exactly the shown cards that belong to it, in the order the
+ * engine returned them, and a hidden card is counted for the "hidden, edit" footer.
+ */
+import type { FfiLayoutBlock } from 'veloqrs';
+
+import {
+  FITNESS_BLOCK_LABEL_KEYS,
+  fitnessBlocksOnPage,
+  hiddenFitnessBlocks,
+} from '@/features/fitness/lib/fitnessLayout';
+
+const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
+
+const DEFAULT = [
+  block('chart', true, true),
+  block('wellness'),
+  block('definitions'),
+  block('week'),
+  block('calendar'),
+  block('season'),
+  block('performance'),
+  block('trends'),
+];
+
+describe('fitness layout', () => {
+  it('gives each page its own cards in the engine order', () => {
+    expect(fitnessBlocksOnPage(DEFAULT, 'fitness')).toEqual(['chart', 'wellness', 'definitions']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'calendar')).toEqual(['week', 'calendar', 'season']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'performance')).toEqual(['performance']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'trends')).toEqual(['trends']);
+  });
+
+  it('follows a reordered layout within a page', () => {
+    const moved = [
+      block('season'),
+      block('definitions'),
+      block('chart', true, true),
+      block('week'),
+      block('wellness'),
+      block('calendar'),
+      block('performance'),
+      block('trends'),
+    ];
+
+    expect(fitnessBlocksOnPage(moved, 'calendar')).toEqual(['season', 'week', 'calendar']);
+    expect(fitnessBlocksOnPage(moved, 'fitness')).toEqual(['definitions', 'chart', 'wellness']);
+  });
+
+  it('leaves a hidden card off its page and counts it', () => {
+    const hidden = DEFAULT.map((b) =>
+      b.id === 'wellness' || b.id === 'trends' ? { ...b, shown: false } : b
+    );
+
+    expect(fitnessBlocksOnPage(hidden, 'fitness')).toEqual(['chart', 'definitions']);
+    expect(fitnessBlocksOnPage(hidden, 'trends')).toEqual([]);
+    expect(hiddenFitnessBlocks(hidden)).toBe(2);
+    expect(hiddenFitnessBlocks(DEFAULT)).toBe(0);
+  });
+
+  it('ignores an id the app has no card for and draws nothing without a layout', () => {
+    expect(fitnessBlocksOnPage([...DEFAULT, block('unknown')], 'fitness')).toEqual([
+      'chart',
+      'wellness',
+      'definitions',
+    ]);
+    expect(fitnessBlocksOnPage([], 'fitness')).toEqual([]);
+  });
+
+  it('names every block the engine registry has', () => {
+    expect(Object.keys(FITNESS_BLOCK_LABEL_KEYS).sort()).toEqual(DEFAULT.map((b) => b.id).sort());
+  });
+});

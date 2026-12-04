@@ -287,6 +287,8 @@
     "lint:style-containers": "node scripts/lint-style-literals.mjs --class container",
     "lint:style-badges": "node scripts/lint-style-literals.mjs --class badge",
     "lint:style-theme-imports": "node scripts/lint-style-literals.mjs --class theme-import",
+    "lint:style-combos": "node scripts/lint-style-literals.mjs --class style-combo",
+    "lint:style-layout-constants": "node scripts/lint-style-literals.mjs --class layout-constant",
     "check:style-owners": "node scripts/check-style-owners.mjs",
     "lint:heading-tokens": "node scripts/lint-heading-tokens.mjs",
     "lint:icon-sizes": "node scripts/lint-icon-sizes.mjs",

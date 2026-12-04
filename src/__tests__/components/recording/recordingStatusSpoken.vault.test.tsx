@@ -32,7 +32,6 @@ const props = {
   isLocked: false,
   textPrimary: '#000',
   textSecondary: '#666',
-  border: '#ccc',
   onOpenTypePicker: () => {},
   onLock: () => {},
 };

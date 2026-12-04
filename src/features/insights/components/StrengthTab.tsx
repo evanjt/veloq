@@ -117,7 +117,6 @@ export const StrengthTab = React.memo(function StrengthTab({
     [balancePairs]
   );
 
-  const featuredBalancePair = visibleBalancePairs[0] ?? null;
   const hasRecentProgression = progression ? progression.peakWeightedSets > 0 : false;
   const maxProgressWeightedSets = Math.max(progression?.peakWeightedSets ?? 0, 1);
 
@@ -263,11 +262,7 @@ export const StrengthTab = React.memo(function StrengthTab({
             </StrengthProgressionCard>
           ) : null}
 
-          <StrengthBalanceView
-            visibleBalancePairs={visibleBalancePairs}
-            featuredBalancePair={featuredBalancePair}
-            periodLabel={periodLabel}
-          />
+          <StrengthBalanceView visibleBalancePairs={visibleBalancePairs} />
 
           <ExplanationCard {...strengthExplanation(t)} testID="strength-explanation" />
         </>

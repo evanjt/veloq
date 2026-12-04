@@ -15,7 +15,7 @@ import {
 import { Icon } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
 import { Shimmer, SkeletonGroup } from '@/shared/ui/Shimmer';
-import { IconButton } from '@/shared/ui/IconButton';
+import { Button } from '@/shared/ui/Button';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -29,7 +29,6 @@ import {
   opacity,
   spacing,
   typography,
-  themePalette,
 } from '@/theme';
 import { formatDateTime, formatDistance, formatDuration } from '@/shared/format/format';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
@@ -95,7 +94,6 @@ function RecordingRowsSkeleton() {
 function RecordingsLibraryScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const scrollEndInset = useScrollEndInset({ insetTaken: true });
   const isMetric = useMetricSystem();
   const { entries, isLoading, error, refresh, uploadNow, uploadingId } = useRecordingLibrary();
@@ -123,6 +121,9 @@ function RecordingsLibraryScreenContent() {
       const durationText = item.durationSeconds > 0 ? formatDuration(item.durationSeconds) : null;
       const statusText = t(`recording.library.status.${item.uploadStatus}`);
       const uploadLabel = t('recording.library.uploadNow', 'Upload now');
+      // A row with an upload to offer says so in that action, so the chip would only repeat it.
+      // A row with none keeps the chip, and an uploaded row never has one.
+      const showChip = item.uploadStatus !== 'uploaded' && !offerUpload;
       const upload = () => uploadNow(item.id);
       const label = [item.name, dateText, distanceText, durationText, statusText]
         .filter((part): part is string => !!part)
@@ -157,50 +158,39 @@ function RecordingsLibraryScreenContent() {
                 {durationText ? ` · ${durationText}` : ''}
               </FitText>
             </View>
-            <View
-              testID={`recording-status-${item.uploadStatus}`}
-              style={[
-                styles.statusChip,
-                { backgroundColor: colorWithOpacity(status.color, opacity.tint2) },
-              ]}
-            >
-              <Icon name={status.icon} size={iconSize.sm} color={status.color} />
-              <Text style={[styles.statusText, { color: status.color }]}>{statusText}</Text>
-            </View>
+            {showChip ? (
+              <View
+                testID={`recording-status-${item.uploadStatus}`}
+                style={[
+                  styles.statusChip,
+                  { backgroundColor: colorWithOpacity(status.color, opacity.tint2) },
+                ]}
+              >
+                <Icon name={status.icon} size={iconSize.sm} color={status.color} />
+                <Text style={[styles.statusText, { color: status.color }]}>{statusText}</Text>
+              </View>
+            ) : null}
             {isUploading ? (
               <View testID={`recording-uploading-${item.id}`} style={styles.rowAction}>
                 <Spinner label={t('recording.library.status.uploading')} />
               </View>
             ) : null}
             {offerUpload ? (
-              <IconButton
+              <Button
                 testID={`recording-retry-${item.id}`}
+                label={uploadLabel}
+                variant="secondary"
+                size="sm"
+                icon="cloud-upload-outline"
                 onPress={upload}
-                accessibilityLabel={uploadLabel}
-              >
-                <Icon
-                  name="cloud-upload-outline"
-                  size={iconSize.md}
-                  color={palette.actionPrimary}
-                />
-              </IconButton>
+                style={styles.uploadAction}
+              />
             ) : null}
           </Card>
         </View>
       );
     },
-    [
-      meta,
-      textPrimary,
-      textSecondary,
-      isMetric,
-      isDark,
-      palette.actionPrimary,
-      t,
-      uploadNow,
-      uploadingId,
-      sourceUploads,
-    ]
+    [meta, textPrimary, textSecondary, isMetric, isDark, t, uploadNow, uploadingId, sourceUploads]
   );
 
   return (
@@ -286,6 +276,9 @@ const styles = StyleSheet.create({
   rowAction: {
     marginLeft: spacing.xs,
     padding: spacing.xs,
+  },
+  uploadAction: {
+    marginLeft: spacing.xs,
   },
   statusChip: {
     flexDirection: 'row',

@@ -62,6 +62,12 @@ export interface MapCameraSpec {
   /** Clamp, so fitting a tiny bounding box cannot zoom past useful detail. */
   maxZoom?: number | undefined;
   /**
+   * The subject's own points, within `bounds`. A padded fit on a tilted map refines against them,
+   * since the bounds corners and the drawn line project to different places once the camera tilts.
+   * More than two, so the page never reads them as a bounds pair.
+   */
+  fitPoints?: readonly LngLat[] | undefined;
+  /**
    * The subject a sheet settle refits, held apart from the camera so a camera at a centre and zoom
    * still has it. Without it the page refits `bounds`.
    */
@@ -438,11 +444,15 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
     const maxZoom = Number.isFinite(camera.maxZoom)
       ? `maxZoom: ${jsNumber(camera.maxZoom, null)},`
       : '';
+    const fitPoints =
+      camera.fitPoints && camera.fitPoints.length > 2
+        ? camera.fitPoints
+        : [camera.bounds.sw, camera.bounds.ne];
     return `
     if (window.map) {
       if (window._veloqPadCamera) {
-        window._routeBounds = ${JSON.stringify([camera.bounds.sw, camera.bounds.ne])};
-        window._veloqFitInset(${JSON.stringify([camera.bounds.sw, camera.bounds.ne])}, ${jsPadding(camera.padding, 40)}, ${motionDurationExpression(duration)}, { ${maxZoom} });
+        window._routeBounds = ${JSON.stringify(fitPoints)};
+        window._veloqFitInset(window._routeBounds, ${jsPadding(camera.padding, 40)}, ${motionDurationExpression(duration)}, { ${maxZoom} });
       } else {
         window.map.fitBounds(${JSON.stringify([camera.bounds.sw, camera.bounds.ne])}, {
           padding: ${jsPadding(camera.padding, 40)},

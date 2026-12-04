@@ -70,3 +70,15 @@ export function formatClimbValue(best: ClimbBest, isMetric: boolean, units: Clim
     ? `${formatDecimal(best.vam, 0)} ${units.metresPerHour}`
     : `${formatDecimal(best.vam * M_TO_FT, 0)} ${units.feetPerHour}`;
 }
+
+/**
+ * How many rows each list of bests holds once read: the engine reads five
+ * power or run checkpoints, four swim ones and six climbing windows. A
+ * placeholder draws the same count, so the card does not grow when it arrives.
+ */
+export const BEST_EFFORT_ROW_COUNT: Record<PrimarySport | 'climbing', number> = {
+  Cycling: 5,
+  Running: 5,
+  Swimming: 4,
+  climbing: 6,
+};

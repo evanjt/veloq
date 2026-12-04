@@ -2,11 +2,11 @@ import React, { useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useTheme } from '@/shared/app';
 import { openExternal } from '@/shared/app/openExternal';
 import { useSupportStore } from '@/shared/app/SupportStore';
-import { useDaysOfUse, useSessionAsk } from '@/features/settings';
+import { useSupportEligible } from '@/features/settings';
 import {
   GITHUB_ISSUES_URL,
   openForum,
@@ -27,15 +27,8 @@ import {
 } from '@/theme';
 import { TipButtons } from '@/shared/ui/TipButtons';
 import { Card } from '@/shared/ui/Card';
-import {
-  Button,
-  ButtonRow,
-  DisclosureChevron,
-  TextSeparator,
-  useLargeText,
-  PressTarget,
-  type ButtonProps,
-} from '@/shared/ui';
+import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
+import { Button, DisclosureChevron, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 /**
@@ -46,13 +39,8 @@ import { Icon } from '@/shared/ui/Icon';
  * products on every feed mount, including the launches where this returns null,
  * which is most of them once the athlete has dismissed the card.
  */
-export function SupportCard() {
-  // Asked through the selector rather than pulled apart into the four fields
-  // it reads: the store re-runs it on every change, which is what the four
-  // subscriptions were for.
-  const { firstUseDate, useDays } = useDaysOfUse();
-  const shouldShow = useSupportStore((s) => s.isLoaded && s.shouldShow({ firstUseDate, useDays }));
-  const holdsAsk = useSessionAsk('support', shouldShow);
+export function SupportCard({ holdsAsk }: { holdsAsk: boolean }) {
+  const shouldShow = useSupportEligible();
   const [visible, setVisible] = useState(false);
 
   // The card appears as soon as it holds the session's one ask, decided while
@@ -78,9 +66,6 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
   const sponsorUrl = outsideTipUrl();
   // With no store tips and no outside link the panel would open on nothing.
   const offersTip = isAvailable || sponsorUrl !== null;
-  // Past the large-text cap the two dismiss labels cannot share a row, so they
-  // stack and the dot between them goes.
-  const stackDismiss = useLargeText();
 
   const toggleTips = useCallback(() => {
     setTipsExpanded((expanded) => !expanded);
@@ -135,38 +120,24 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
     );
   }
 
-  const actions: ButtonProps[] = [
-    { icon: 'star', label: t('support.review'), onPress: handleReview, variant: 'secondary' },
-    {
-      icon: 'lightbulb-outline',
-      label: t('support.idea'),
-      onPress: handleIdea,
-      variant: 'secondary',
-    },
-    {
-      icon: 'forum-outline',
-      label: t('support.forum'),
-      onPress: handleForum,
-      variant: 'secondary',
-    },
-  ];
-  const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <Animated.View testID="support-card" {...motionPresets.card}>
-      <Card variant="raised" style={{ gap: spacing.sm }}>
-        <View style={styles.header}>
-          <Icon name="star-outline" size={iconSize.md} color={textColor} />
-          <Text style={[styles.title, isDark && styles.titleDark]}>
-            {t('support.enjoyingTitle')}
-          </Text>
-        </View>
-        <Text style={[styles.description, isDark && styles.descriptionDark]}>
-          {t('support.feedbackDescription')}
-        </Text>
-
-        <ButtonRow testID="support-card-actions" actions={actions} />
+    <Animated.View {...motionPresets.card}>
+      <OfferCard
+        testID="support-card"
+        icon="star-outline"
+        title={t('support.enjoyingTitle')}
+        dismiss={{ label: t('support.remindLater'), onPress: handleRemindLater }}
+        dismissFor={{ label: t('support.neverShow'), onPress: handleNeverShow }}
+        actions={[
+          { label: t('support.review'), onPress: handleReview },
+          { label: t('support.idea'), onPress: handleIdea },
+          { label: t('support.forum'), onPress: handleForum },
+        ]}
+        actionsTestID="support-card-actions"
+      >
+        <OfferLine>{t('support.feedbackDescription')}</OfferLine>
 
         {offersTip ? (
           <>
@@ -209,28 +180,7 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
             ) : null}
           </>
         ) : null}
-
-        <Animated.View
-          layout={LinearTransition.duration(duration.standard)}
-          style={[styles.dismissRow, stackDismiss && styles.dismissStacked]}
-        >
-          <Button
-            label={t('support.remindLater')}
-            variant="ghost"
-            size="sm"
-            onPress={handleRemindLater}
-          />
-          {stackDismiss ? null : (
-            <TextSeparator style={[styles.dismissSeparator, isDark && styles.dismissTextDark]} />
-          )}
-          <Button
-            label={t('support.neverShow')}
-            variant="ghost"
-            size="sm"
-            onPress={handleNeverShow}
-          />
-        </Animated.View>
-      </Card>
+      </OfferCard>
     </Animated.View>
   );
 }
@@ -248,14 +198,6 @@ const styles = StyleSheet.create({
   titleDark: {
     color: darkColors.textPrimary,
   },
-  description: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-    lineHeight: 20,
-  },
-  descriptionDark: {
-    color: darkColors.textSecondary,
-  },
   tipToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -265,23 +207,5 @@ const styles = StyleSheet.create({
   tipToggleText: {
     ...typography.captionBold,
     flex: 1,
-  },
-  dismissRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: spacing.xs,
-  },
-  dismissStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-  },
-  dismissSeparator: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginHorizontal: spacing.sm,
-  },
-  dismissTextDark: {
-    color: darkColors.textSecondary,
   },
 });

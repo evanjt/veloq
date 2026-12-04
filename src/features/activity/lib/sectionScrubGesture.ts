@@ -13,6 +13,19 @@ export interface SectionScrubHandlers {
   end: () => void;
 }
 
+const ignoreHold = () => {};
+
+/**
+ * The press props of a row that holds a scrub. The scrub starts at the
+ * deliberate hold, and a press that has reached its long press does not fire
+ * on release, so the release that ends a scrub moves no held mark. The press
+ * delay is the scrub's hold, so the two start together.
+ */
+export const scrubRowPressProps = {
+  delayLongPress: DELIBERATE_HOLD_MS,
+  onLongPress: ignoreHold,
+} as const;
+
 /**
  * The hold-then-drag that scrubs the highlight through the section cards.
  *

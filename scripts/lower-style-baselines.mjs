@@ -30,22 +30,27 @@ const flag = (name) => {
   return i === -1 ? undefined : process.argv[i + 1];
 };
 
-const BASELINE_FILE = resolve(flag('--baseline') ?? join(HERE, 'style-literal-baseline.json'));
+const OVERRIDE = flag('--baseline') ? resolve(flag('--baseline')) : undefined;
 const rootArgs = flag('--root') ? ['--root', resolve(flag('--root'))] : [];
 const scratch = mkdtempSync(join(tmpdir(), 'lower-style-baselines-'));
 
-/** The keys one class lowered, read back from its own copy of the baseline. */
+/** The ratchet file a class is held in: its own when it names one, else the shared file. */
+const fileOf = (cls) =>
+  OVERRIDE ?? resolve(join(HERE, cls.baseline ?? 'style-literal-baseline.json'));
+
+/** The keys one class lowered, read back from its own copy of its baseline. */
 function lowerOne(cls) {
+  const file = fileOf(cls);
   const copy = join(scratch, `${cls.name}.json`);
-  writeFileSync(copy, readFileSync(BASELINE_FILE));
+  writeFileSync(copy, readFileSync(file));
   const args = [join(HERE, 'lint-style-literals.mjs'), '--class', cls.name, ...rootArgs];
   return new Promise((done) => {
     execFile('node', [...args, '--baseline', copy, '--lower'], (error, stdout) => {
       // Above its baseline: the gate that runs next names it.
-      if (error) return done({});
+      if (error) return done({ file, lowered: {} });
       const lowered = JSON.parse(readFileSync(copy, 'utf8'));
       const keys = stdout.split('\n').flatMap((line) => /^lowered (\S+)$/.exec(line)?.[1] ?? []);
-      done(Object.fromEntries(keys.map((key) => [key, lowered[key]])));
+      done({ file, lowered: Object.fromEntries(keys.map((key) => [key, lowered[key]])) });
     });
   });
 }
@@ -53,20 +58,28 @@ function lowerOne(cls) {
 async function main() {
   const classes = STYLE_CLASSES.filter((c) => c.guard?.startsWith('lint:style-'));
   const queue = [...classes];
-  const found = {};
+  /** The lowered entries, by the ratchet file they are written to. */
+  const found = new Map();
   const limit = Math.max(2, Math.floor(availableParallelism() / 2));
   await Promise.all(
     Array.from({ length: Math.min(limit, queue.length) }, async () => {
-      while (queue.length > 0) Object.assign(found, await lowerOne(queue.shift()));
+      while (queue.length > 0) {
+        const { file, lowered } = await lowerOne(queue.shift());
+        if (Object.keys(lowered).length > 0) {
+          found.set(file, { ...found.get(file), ...lowered });
+        }
+      }
     })
   );
   rmSync(scratch, { recursive: true, force: true });
-  const keys = Object.keys(found).sort((a, b) => a.localeCompare(b));
-  if (keys.length === 0) return;
-  const next = { ...JSON.parse(readFileSync(BASELINE_FILE, 'utf8')), ...found };
-  const sorted = Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
-  writeFileSync(BASELINE_FILE, JSON.stringify(sorted, null, 2) + '\n');
-  for (const key of keys) console.log(`${BASELINE_FILE}\t${key}`);
+  for (const [file, lowered] of found) {
+    const next = { ...JSON.parse(readFileSync(file, 'utf8')), ...lowered };
+    const sorted = Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
+    writeFileSync(file, JSON.stringify(sorted, null, 2) + '\n');
+    for (const key of Object.keys(lowered).sort((a, b) => a.localeCompare(b))) {
+      console.log(`${file}\t${key}`);
+    }
+  }
 }
 
 main();

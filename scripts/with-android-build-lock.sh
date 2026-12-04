@@ -68,9 +68,58 @@ if ! command -v flock >/dev/null 2>&1; then
   exec "$@"
 fi
 
-if ! flock -n "$lock" true 2>/dev/null; then
-  echo "with-android-build-lock: another build holds $lock, waiting" >&2
+# The host's cap on concurrent native builds: slot 0 is the lock itself and
+# slot N is `<lock>.N`, so a cap of one is the single lock it always was. A
+# host sets VELOQ_NATIVE_BUILD_CAP (or the number in `<lock>.cap`) to what its
+# memory carries, since one Gradle build with its Rust compile peaks at several
+# gigabytes. VELOQ_NATIVE_BUILD_NOWAIT=1 refuses with status 75 instead of
+# queueing, for a caller that would rather skip than wait.
+cap="${VELOQ_NATIVE_BUILD_CAP:-}"
+if [ -z "$cap" ] && [ -r "$lock.cap" ]; then
+  cap=$(sed -n '1p' "$lock.cap")
 fi
+case $cap in
+  '' | *[!0-9]* | 0) cap=1 ;;
+esac
+
+slot_file() {
+  if [ "$1" -eq 0 ]; then printf '%s' "$lock"; else printf '%s.%s' "$lock" "$1"; fi
+}
+
+announced=
+while :; do
+  n=0
+  while [ "$n" -lt "$cap" ]; do
+    f=$(slot_file "$n")
+    exec 9>>"$f"
+    if flock -n 9; then
+      break 2
+    fi
+    exec 9>&-
+    n=$((n + 1))
+  done
+  if [ -n "${VELOQ_NATIVE_BUILD_NOWAIT:-}" ]; then
+    echo "with-android-build-lock: $cap native builds already hold $lock, not waiting" >&2
+    exit 75
+  fi
+  if [ -z "$announced" ]; then
+    echo "with-android-build-lock: $cap native builds already hold $lock, waiting" >&2
+    announced=1
+  fi
+  sleep 2
+done
 
 export VELOQ_ANDROID_BUILD_LOCK_HELD=1
-exec flock "$lock" "$@"
+
+# The child does not inherit the lock's descriptor: a Gradle daemon it starts
+# would otherwise hold the slot for as long as the daemon lives.
+status=0
+"$@" 9>&- || status=$?
+
+# A daemon that outlives its build keeps gigabytes resident on the host. Stop
+# the one this tree's wrapper started; the build has finished, so nothing waits
+# on it.
+if [ -x ./android/gradlew ]; then
+  (cd android && ./gradlew --stop >/dev/null 2>&1) || true
+fi
+exit "$status"

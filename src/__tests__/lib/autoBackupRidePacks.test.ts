@@ -225,7 +225,7 @@ describe('carrying the month packs', () => {
   });
 
   it('never calls the engine for packs when there is no backup key', async () => {
-    setBackupSealSource(null);
+    setBackupSealSource(async () => undefined as never);
 
     await performBackup(true);
 

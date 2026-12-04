@@ -7,7 +7,6 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { act, render, within } from '@testing-library/react-native';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
@@ -171,11 +170,6 @@ jest.mock('@/shared/native/engine', () => ({
 
 type Screen = Awaited<ReturnType<typeof render>>;
 
-function chipMark(screen: Screen): unknown {
-  return StyleSheet.flatten(screen.getByTestId('section-chart-direction-forward-mark').props.style)
-    .backgroundColor;
-}
-
 function directionLineArrowColour(screen: Screen): unknown {
   const [arrow] = within(
     screen.getByTestId('section-direction-line-forward-cue')
@@ -192,12 +186,11 @@ describe('route page forward colour', () => {
     ['light', directionPair.light.forward],
     ['dark', directionPair.dark.forward],
   ] as const)(
-    'paints Forward in the %s direction colour on the chart and the hero averages',
+    'paints Forward in the %s direction colour on the hero averages',
     async (scheme, forward) => {
       act(() => useThemePreferenceStore.setState({ preference: scheme }));
       const screen = await render(<RouteDetailScreen />);
 
-      expect(chipMark(screen)).toBe(forward);
       expect(directionLineArrowColour(screen)).toBe(forward);
       expect(forward).not.toBe(sportMarkColour('Ride', scheme === 'dark'));
     }

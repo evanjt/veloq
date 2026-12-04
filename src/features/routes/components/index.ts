@@ -19,6 +19,7 @@ export { GroupingParamPanel } from './preview/GroupingParamPanel';
 export { GroupingPreviewMap, type GroupingRoute } from './preview/GroupingPreviewMap';
 export { PreviewMapView, type RetiredLayerProps } from './preview/PreviewMapView';
 export { RetiredPairCard } from './preview/RetiredPairCard';
+export { RetiredRowList } from './preview/RetiredRowList';
 export { PreviewDiffStrip } from './preview/PreviewDiffStrip';
 export { PreviewSheet } from './preview/PreviewSheet';
 export { PreviewRunCost } from './preview/PreviewRunCost';

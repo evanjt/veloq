@@ -3,8 +3,8 @@
  * swim pace per 100 m on the pace milestone and the stale record card, with the
  * engine's metric change in seconds per kilometre printed under a mile label.
  *
- * Expected behaviour: each pace figure, its suffix and the change in it follow
- * the unit preference.
+ * Expected behaviour: each pace figure and its suffix, on the data points and in
+ * the row sentence, follow the unit preference.
  */
 
 import type { StalePrOpportunity } from 'veloqrs';
@@ -62,10 +62,12 @@ describe('pace unit labels', () => {
 });
 
 describe('pace milestone under imperial units', () => {
-  it('states the run pace per mile with the change in seconds per mile', () => {
+  it('states the run pace per mile in its points and its sentence', () => {
     const [insight] = generateFitnessMilestoneInsights(null, trend({}), null, NOW, t, false);
 
-    expect(insight.title).toContain('"delta":"16 s/mi"');
+    expect(insight.line).toMatch(/i-now ?\/mi/);
+    expect(insight.line).toMatch(/i-then ?\/mi/);
+    expect(insight.line).not.toContain('/km');
     expect(point(insight, 'insights.data.currentPace')).toMatchObject({
       value: 'i-now',
       unit: '/mi',
@@ -76,7 +78,7 @@ describe('pace milestone under imperial units', () => {
     });
   });
 
-  it('states the swim pace per 100 yd with the change in seconds per 100 yd', () => {
+  it('states the swim pace per 100 yd in its points and its sentence', () => {
     const [insight] = generateFitnessMilestoneInsights(
       null,
       null,
@@ -91,7 +93,8 @@ describe('pace milestone under imperial units', () => {
       false
     );
 
-    expect(insight.title).toContain('"delta":"7 s/100yd"');
+    expect(insight.line).toMatch(/swim-i-now ?\/100yd/);
+    expect(insight.line).not.toContain('/100m');
     expect(point(insight, 'insights.data.currentPace')).toMatchObject({
       value: 'swim-i-now',
       unit: '/100yd',
@@ -101,7 +104,8 @@ describe('pace milestone under imperial units', () => {
   it('keeps the metric figures when metric', () => {
     const [insight] = generateFitnessMilestoneInsights(null, trend({}), null, NOW, t, true);
 
-    expect(insight.title).toContain('"delta":"10 s/km"');
+    expect(insight.line).toMatch(/m-now ?\/km/);
+    expect(insight.line).not.toContain('/mi');
     expect(point(insight, 'insights.data.currentPace')).toMatchObject({
       value: 'm-now',
       unit: '/km',

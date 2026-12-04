@@ -42,6 +42,7 @@ import {
 import { ABSENT } from '@/shared/format/absent';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
+import { StatTile } from '@/shared/ui/StatTile';
 import {
   smoothDataPoints,
   getEffectiveWindow,
@@ -58,7 +59,6 @@ import { logCommitMark } from '@/shared/debug/renderTimer';
 
 interface WellnessTrendsChartProps {
   data?: WellnessData[] | undefined;
-  height?: number | undefined;
   timeRange: TimeRange;
   smoothingWindow?: SmoothingWindow | undefined;
   /**
@@ -157,7 +157,6 @@ function buildSparklinePath(
 
 export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   data,
-  height = 200,
   timeRange,
   smoothingWindow = 'auto',
   coverage,
@@ -584,22 +583,20 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
 
   if (!data || data.length === 0 || !hasAnyData) {
     return (
-      <View style={[styles.container, { height }]}>
-        <View style={styles.emptyState}>
-          {coverage === RangeCoverage.NotFetched ? (
-            <EmptyState
-              variant="inline"
-              testID="wellness-trends-not-downloaded"
-              title={t('stats.rangeNotDownloaded')}
-            />
-          ) : (
-            <EmptyState
-              variant="inline"
-              title={t('wellness.noTrendData')}
-              description={t('wellness.trendHint')}
-            />
-          )}
-        </View>
+      <View style={styles.container}>
+        {coverage === RangeCoverage.NotFetched ? (
+          <EmptyState
+            variant="chart"
+            testID="wellness-trends-not-downloaded"
+            title={t('stats.rangeNotDownloaded')}
+          />
+        ) : (
+          <EmptyState
+            variant="chart"
+            title={t('wellness.noTrendData')}
+            description={t('wellness.trendHint')}
+          />
+        )}
       </View>
     );
   }
@@ -683,28 +680,25 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
                   testID={`wellness-readings-${metric.key}`}
                   onLayout={(e) => measureContent(`${metric.key}:values`, e)}
                 >
-                  <FitText
-                    maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                    testID={`wellness-value-${metric.key}`}
-                    style={[styles.metricValue, isDark && styles.textLight]}
-                  >
-                    {metricDisplayValues[i]?.displayValue
-                      ? metric.formatValue(metricDisplayValues[i].displayValue.value)
-                      : ABSENT}
-                  </FitText>
-                  {metric.unit ? (
-                    <FitText maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.metricUnit}>
-                      {metric.unit}
-                    </FitText>
-                  ) : null}
-                  {/* One caption line in both states, so the column keeps its height */}
-                  <FitText
-                    maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                    testID={metricDisplayValues[i]?.caption?.testID}
-                    style={styles.metricAvg}
-                  >
-                    {metricDisplayValues[i]?.caption?.text ?? ' '}
-                  </FitText>
+                  {/* The label column names the row, so the tile speaks it and does not draw it.
+                      One caption line in both states, so the column keeps its height. */}
+                  <StatTile
+                    testID={`wellness-reading-${metric.key}`}
+                    size="sm"
+                    figures="tabular"
+                    align="end"
+                    accessible={false}
+                    label={metric.label}
+                    hideLabel
+                    value={
+                      metricDisplayValues[i]?.displayValue
+                        ? metric.formatValue(metricDisplayValues[i].displayValue.value)
+                        : ABSENT
+                    }
+                    unit={metric.unit}
+                    caption={metricDisplayValues[i]?.caption?.text ?? ' '}
+                    captionTestID={metricDisplayValues[i]?.caption?.testID}
+                  />
                 </View>
               </View>
             ))}
@@ -781,12 +775,6 @@ const makeStyles = (palette: Palette) =>
       ...typography.caption,
       color: palette.textSecondary,
     },
-    emptyState: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: spacing.xl,
-    },
     textLight: {
       color: colors.textOnFill,
     },
@@ -810,18 +798,5 @@ const makeStyles = (palette: Palette) =>
     metricValues: {
       alignItems: 'flex-end',
       width: VALUE_COLUMN_WIDTH,
-    },
-    metricValue: {
-      ...typography.pillValue,
-      color: colors.textPrimary,
-    },
-    metricUnit: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
-    metricAvg: {
-      ...typography.caption,
-      color: palette.textSecondary,
-      marginTop: spacing.xxs,
     },
   });

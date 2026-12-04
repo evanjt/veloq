@@ -10,7 +10,7 @@ export {
   SectionCreationResult,
   type SectionOverlay,
 } from './components/ActivityMapView';
-export { FILTER_CHIP, groupTypesByCategory } from './lib/activityCategories';
+export { groupTypesByCategory } from './lib/activityCategories';
 export {
   ATTRIBUTION_CLEARANCE,
   AttributionOverlay,
@@ -119,7 +119,7 @@ export {
   type LineDirection,
 } from './lib/directionLayer';
 export { HIGHLIGHT_THROTTLE_MS } from './lib/mapBudgets';
-export { focusFitInset, selectionCameraSpec } from './lib/selectionFrame';
+export { focusFitInset, selectionCameraSpec, type MapSideCover } from './lib/selectionFrame';
 export {
   boundsOfLngLat,
   EMPTY_FEATURE_COLLECTION,
@@ -153,6 +153,7 @@ export {
   periodSelectLabelKey,
 } from './lib/mapPeriod';
 export { sportChipOrder } from './lib/sportChipOrder';
+export { mapDistanceBandOf, mapDistanceOptions, mapDistanceValue } from './lib/mapDistanceBand';
 export { offlineMapStyle } from './lib/offlineStyleFallback';
 export { recycleDrawnSurfaces } from './lib/mapSurfaceRegistry';
 export { readSnapshotQueueReport } from './lib/snapshotQueueTrace';

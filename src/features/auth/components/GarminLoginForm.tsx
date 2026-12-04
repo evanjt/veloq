@@ -4,8 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { Button, TextField, TextLink } from '@/shared/ui';
-import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
+import { Button, InlineNotice, TextField, TextLink, Txt } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
 interface GarminLoginFormProps {
@@ -13,6 +12,10 @@ interface GarminLoginFormProps {
   isLoading: boolean;
   disabled: boolean;
   onOpenKeyPage: () => void;
+  /** Focuses the key field, for an athlete who chose Garmin. */
+  startOpen?: boolean;
+  /** A refusal of this key, shown beside the field it concerns. */
+  error?: string | null;
 }
 
 /** Signing in with a Garmin Personal key and no intervals.icu account. */
@@ -21,26 +24,23 @@ export const GarminLoginForm = React.memo(function GarminLoginForm({
   isLoading,
   disabled,
   onOpenKeyPage,
+  startOpen = false,
+  error = null,
 }: GarminLoginFormProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [key, setKey] = useState('');
-  const [expanded, setExpanded] = useState(false);
 
   const handleSubmit = useCallback(() => {
     void onLogin(key);
   }, [onLogin, key]);
 
   return (
-    <CollapsibleSection
-      testID="login-garmin-section"
-      title={t('login.useGarminOnly')}
-      expanded={expanded}
-      onToggle={setExpanded}
-      icon="watch"
-      style={styles.section}
-    >
+    <View testID="login-garmin-section" style={styles.section}>
       <View style={styles.content}>
+        <Txt role="bodyBold" style={styles.formTitle}>
+          {t('login.useGarminOnly')}
+        </Txt>
         <Text style={[styles.description, isDark && styles.textDark]}>
           {t('login.garminOnlyDescription')}
         </Text>
@@ -57,6 +57,7 @@ export const GarminLoginForm = React.memo(function GarminLoginForm({
           value={key}
           onChangeText={setKey}
           secureTextEntry
+          autoFocus={startOpen}
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="go"
@@ -66,6 +67,15 @@ export const GarminLoginForm = React.memo(function GarminLoginForm({
           style={styles.input}
           editable={!(isLoading || disabled)}
         />
+        {error ? (
+          <InlineNotice
+            testID="login-garmin-error"
+            tone="error"
+            icon="alert-circle-outline"
+            title={error}
+            style={styles.input}
+          />
+        ) : null}
         <Button
           testID="login-garmin-button"
           label={isLoading ? t('login.connecting') : t('login.garminOnlyConnect')}
@@ -75,7 +85,7 @@ export const GarminLoginForm = React.memo(function GarminLoginForm({
           icon="login"
         />
       </View>
-    </CollapsibleSection>
+    </View>
   );
 });
 
@@ -84,8 +94,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   content: {
-    paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
+  },
+  formTitle: {
+    marginBottom: spacing.xs,
   },
   description: {
     ...typography.bodySmall,

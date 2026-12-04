@@ -205,6 +205,7 @@ fn synthetic(sets: usize, activities: usize) -> Vec<(String, FitExerciseSet)> {
                     weight_kg: Some(60.0),
                     duration_secs: None,
                     start_time: None,
+                    corrected_from: None,
                 },
             )
         })

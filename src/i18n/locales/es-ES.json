@@ -1,8 +1,6 @@
 {
   "about": {
     "intervalsTerms": "Términos del servicio de intervals.icu",
-    "mapAttribution": "Teselas de mapa proporcionadas por OpenStreetMap, swisstopo, IGN, USGS, EOX. Datos del mapa copyright contribuidores de OpenStreetMap.",
-    "mapData": "Datos del mapa",
     "veloqPrivacy": "Política de Privacidad de Veloq"
   },
   "activity": {
@@ -65,17 +63,15 @@
   "insights": {},
   "login": {
     "apiKeyConnect": "Conectar con clave API",
-    "apiKeyDescription": "Para modo solo local. Tu clave nunca sale de tu dispositivo.",
+    "apiKeyDescription": "Para modo solo local.",
     "createAccount": "Crear cuenta",
-    "createAccountHint": "Crea una cuenta gratuita para seguir tu entrenamiento.",
     "getApiKey": "Obtén tu clave API",
     "invalidApiKey": "Clave API no válida. Por favor, verifica tu clave e inténtalo de nuevo.",
-    "localModeNote": "Modo local: no interviene ningún servidor de Veloq",
     "oauthFailed": "Error al iniciar sesión. Por favor, inténtalo de nuevo.",
     "oauthInvalidCallback": "URL de callback OAuth no válida",
     "privacyPolicy": "Política de privacidad",
     "termsOfService": "Términos de servicio",
-    "useApiKey": "Usar clave API en su lugar"
+    "useApiKey": "Usar clave API"
   },
   "maps": {
     "unavailableHint": "No se ha podido cargar el mapa. Revisa tu conexión y ábrelo de nuevo."
@@ -93,9 +89,6 @@
     "shareDetailsWithDeveloper": "Copiar detalles y compartir con el desarrollador si informas de un problema"
   },
   "settings": {
-    "primarySportHintCycling": "eFTP se muestra en la tarjeta resumen. La pestaña Forma muestra Power Curve, zonas de potencia, tendencia eFTP y desacoplamiento.",
-    "primarySportHintRunning": "El ritmo umbral y LTHR se muestran en la tarjeta resumen. La pestaña Forma muestra Pace Curve, potencia de carrera y zonas de FC.",
-    "primarySportHintSwimming": "CSS (Critical Swim Speed) se muestra en la tarjeta resumen. La pestaña Forma muestra Swim Pace Curve y zonas de FC.",
     "unitsAuto": "Auto",
     "unitsAutoHint": "Usa la configuración regional del dispositivo",
     "unitsImperial": "Imperial",
@@ -203,6 +196,17 @@
         "fitness_milestone": "Forma física",
         "hrv_trend": "Variabilidad de la frecuencia cardíaca"
       }
+    },
+    "undo": {
+      "exercise": "Ejercicio cambiado"
+    },
+    "strength": {
+      "changeExercise": "Cambiar ejercicio",
+      "revertExercise": "Revertir",
+      "pickExercise": "Buscar un ejercicio",
+      "revertTitle": "¿Restaurar el ejercicio que registró el reloj?",
+      "revertBody": "Se descarta el ejercicio elegido para estas series y vuelve el que registró el reloj.",
+      "revertConfirm": "Revertir"
     }
   }
 }

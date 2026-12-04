@@ -1,7 +1,7 @@
 /**
  * Scenario: a job's checkout keeps a local `main` far behind the commit the job's branch was
- * made at, so the merge base with `main` reaches every file changed since, and the vault lanes
- * ran over thousands of unrelated files.
+ * made at, so the merge base with `main` reaches every file changed since, and the gate planned
+ * lanes for thousands of unrelated files.
  * Expected behaviour: without a landing base, `scripts/land-gate.sh --list-lanes` judges the
  * change from the commit the branch was created at, and falls back to the merge base with
  * `main` when the branch has no reflog entry.
@@ -34,7 +34,7 @@ function fixture(): string {
   runGit(['add', '-A'], root);
   runGit(['commit', '-q', '-m', 'Base'], root);
   runGit(['checkout', '-q', '-b', 'integration'], root);
-  write(root, 'src/elsewhere.ts', 'export const elsewhere = 1;\n');
+  write(root, 'modules/veloqrs/rust/veloqrs/src/lib.rs', 'pub fn elsewhere() {}\n');
   mkdirSync(join(root, 'scripts'));
   cpSync(join(ROOT, 'scripts/land-gate.sh'), join(root, 'scripts/land-gate.sh'));
   cpSync(join(ROOT, 'scripts/bounded-step.sh'), join(root, 'scripts/bounded-step.sh'));
@@ -62,21 +62,14 @@ describe('the job gate takes its base from the branch', () => {
   it('names only the files the branch changed when main is behind its start', () => {
     const root = fixture();
 
-    const planned = lanes(root);
-
-    const vault = planned.find((lane) => lane.startsWith('vault-jest: '));
-    expect(vault).toContain('src/feature.ts');
-    expect(vault).not.toContain('src/elsewhere.ts');
+    expect(lanes(root)).toEqual(['types', 'guards']);
   });
 
   it('falls back to the merge base with main when the branch has no reflog', () => {
     const root = fixture();
     rmSync(join(root, '.git/logs/refs/heads/job'), { force: true });
 
-    const vault = lanes(root).find((lane) => lane.startsWith('vault-jest: '));
-
-    expect(vault).toContain('src/elsewhere.ts');
-    expect(vault).toContain('src/feature.ts');
+    expect(lanes(root)).toContain('rust-check');
   });
 });
 
@@ -109,7 +102,7 @@ describe('the job gate with a base that shares no usable history', () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/changed since/);
     expect(result.stderr).toMatch(/LAND_GATE_MAX_CHANGED/);
-    expect(result.stdout).not.toContain('vault-jest');
+    expect(result.stdout).toBe('');
   });
 
   it('plans the lanes when the changed set is at the stated size', () => {
@@ -118,40 +111,5 @@ describe('the job gate with a base that shares no usable history', () => {
     const result = run(root, { LAND_GATE_MAX_CHANGED: '10' });
 
     expect(result.status).toBe(0);
-  });
-
-  it('names only test binaries the tree has in the vault Rust filter', () => {
-    const root = fixture();
-    const tests = 'modules/veloqrs/rust/veloqrs/tests';
-    write(root, `${tests}/present.rs`, 'fn t() {}\n');
-    write(root, `${tests}/gone.rs`, 'fn t() {}\n');
-    write(
-      root,
-      'modules/veloqrs/rust/veloqrs/Cargo.toml',
-      [
-        '[[test]]',
-        'name = "present"',
-        'path = "tests/present.rs"',
-        '',
-        '[[test]]',
-        'name = "gone"',
-        'path = "tests/gone.rs"',
-        '',
-      ].join('\n')
-    );
-    runGit(['add', '-A'], root);
-    runGit(['commit', '-q', '-m', 'Add binaries'], root);
-    runGit(['checkout', '-q', '-b', 'job2'], root);
-    write(root, `${tests}/present.rs`, 'fn t2() {}\n');
-    runGit(['add', '-A'], root);
-    runGit(['commit', '-q', '-m', 'Touch'], root);
-    rmSync(join(root, tests, 'gone.rs'));
-
-    const result = run(root);
-
-    expect(result.status).toBe(0);
-    const vault = result.stdout.split('\n').find((l) => l.startsWith('vault-rust: '));
-    expect(vault).toContain('binary(present)');
-    expect(vault).not.toContain('binary(gone)');
   });
 });

@@ -8,7 +8,6 @@ import { Picture, Skia } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { RangeCoverage } from 'veloqrs';
 import {
-  chartStyles,
   colors,
   colorWithOpacity,
   darkColors,
@@ -28,15 +27,11 @@ import type {
   TrainingCardsRead,
 } from '@/features/stats/hooks/useEngineStats';
 import { ChangeChip, ErrorState, ToggleButton, CardHeader, EmptyState } from '@/shared/ui';
+import { StatTile } from '@/shared/ui/StatTile';
 import { seasonChange } from '@/features/stats/lib/periodWindows';
 import { seasonColours } from '@/features/stats/lib/seasonColours';
 import { useWindowCoverage } from '@/shared/native/useRangeCoverage';
-import {
-  getIntlLocale,
-  hoursUnitLabel,
-  longDistanceUnitLabel,
-  metersToLongDistance,
-} from '@/shared/format/format';
+import { getIntlLocale, metersToLongDistance } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import {
@@ -49,8 +44,14 @@ import {
   YAxisLabels,
   type SummarySeries,
 } from '@/shared/charts';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import { formatDecimalTrimmed } from '@/shared/format';
+import {
+  seasonNumberText,
+  seasonUnit,
+  seasonValueText,
+  type SeasonMetric,
+} from '@/features/stats/lib/seasonValue';
 import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
 import { BAR_RADIUS } from '@/shared/charts/chartMarks';
 
@@ -60,8 +61,6 @@ interface SeasonComparisonProps {
   /** Height of the chart */
   height?: number;
 }
-
-type SeasonMetric = 'hours' | 'distance' | 'tss';
 
 /** The engine total each of the card's metrics reads. */
 const SEASON_STAT: Record<SeasonMetric, SummaryStat> = {
@@ -200,20 +199,24 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
     if (!active) setSelectedMonth(null);
   }, []);
   const metricLabels = {
-    hours: { label: t('stats.hours'), unit: hoursUnitLabel() },
-    distance: { label: t('activity.distance'), unit: longDistanceUnitLabel(isMetric) },
-    tss: { label: t('metrics.load'), unit: '' },
+    hours: { label: t('stats.hours') },
+    distance: { label: t('activity.distance') },
+    tss: { label: t('metrics.load') },
   };
 
-  const unit = metricLabels[metric].unit;
+  const unit = seasonUnit(metric, isMetric);
+  const valueText = useCallback(
+    (value: number | undefined) => seasonValueText(value, metric, isMetric),
+    [metric, isMetric]
+  );
   const describeMonth = useCallback(
     (month: (typeof data)[number]) =>
       [
         month.month,
-        `${currentYear - 1} ${formatDecimalTrimmed(month.previous, 1)} ${unit}`.trim(),
-        `${currentYear} ${formatDecimalTrimmed(month.current, 1)} ${unit}`.trim(),
+        `${currentYear - 1} ${valueText(month.previous)}`,
+        `${currentYear} ${valueText(month.current)}`,
       ].join(', '),
-    [unit, currentYear]
+    [valueText, currentYear]
   );
   // What a screen reader hears and the Show data sheet lists: each year's month totals. A month
   // of this year still to come is a gap, not a month with nothing in it.
@@ -228,7 +231,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
         name: String(name),
         unit: unit || undefined,
         points: data.map((month, idx) => ({ label: month.month, value: pick(month, idx) })),
-        format: (v: number) => `${formatDecimalTrimmed(v, 1)} ${unit}`.trim(),
+        format: valueText,
       }) satisfies SummarySeries;
     const lanes = [
       year(currentYear - 1, (month) => month.previous ?? null),
@@ -238,7 +241,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
       summary: lanesSummary(title, lanes, t),
       table: seriesTable(title, t('charts.column.month'), lanes),
     };
-  }, [data, unit, metricLabel, currentYear, currentMonth, t]);
+  }, [data, unit, valueText, metricLabel, currentYear, currentMonth, t]);
 
   const {
     gesture: panGesture,
@@ -447,13 +450,11 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
     return (
       <View style={styles.container}>
         <CardHeader title={t('stats.seasonComparison')} />
-        <View style={[styles.emptyState, { height }]}>
-          <EmptyState
-            variant="inline"
-            title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noActivityData')}
-            description={notDownloaded ? undefined : t('stats.completeActivitiesYearComparison')}
-          />
-        </View>
+        <EmptyState
+          variant="chart"
+          title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noActivityData')}
+          description={notDownloaded ? undefined : t('stats.completeActivitiesYearComparison')}
+        />
       </View>
     );
   }
@@ -492,26 +493,24 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
               {selectedMonthData.month}
             </Text>
             <View style={styles.tooltipValues}>
-              <View style={styles.tooltipItem}>
-                <View style={[styles.legendDot, { backgroundColor: colorPrevious }]} />
-                <Text style={[styles.summaryLabel, isDark && chartStyles.textDark]}>
-                  {currentYear - 1}
-                </Text>
-                <Text style={[styles.tooltipValue, isDark && styles.textLight]}>
-                  {formatDecimalTrimmed(selectedMonthData.previous, 1)}
-                  {metricLabels[metric].unit}
-                </Text>
-              </View>
-              <View style={styles.tooltipItem}>
-                <View style={[styles.legendDot, { backgroundColor: colorCurrent }]} />
-                <Text style={[styles.summaryLabel, isDark && chartStyles.textDark]}>
-                  {currentYear}
-                </Text>
-                <Text style={[styles.tooltipValue, isDark && styles.textLight]}>
-                  {formatDecimalTrimmed(selectedMonthData.current, 1)}
-                  {metricLabels[metric].unit}
-                </Text>
-              </View>
+              <StatTile
+                testID="season-tooltip-previous"
+                size="sm"
+                figures="tabular"
+                keyColor={colorPrevious}
+                keyTestID="season-tooltip-dot-previous"
+                label={String(currentYear - 1)}
+                value={`${seasonNumberText(selectedMonthData.previous, metric)}${unit}`}
+              />
+              <StatTile
+                testID="season-tooltip-current"
+                size="sm"
+                figures="tabular"
+                keyColor={colorCurrent}
+                keyTestID="season-tooltip-dot-current"
+                label={String(currentYear)}
+                value={`${seasonNumberText(selectedMonthData.current, metric)}${unit}`}
+              />
               {monthChange ? (
                 <ChangeChip text={monthChange.text} trend={monthChange.trend} isDark={isDark} />
               ) : null}
@@ -519,28 +518,24 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
           </>
         ) : (
           <>
-            <View style={styles.summaryItem}>
-              <View
-                testID="season-summary-dot-previous"
-                style={[styles.legendDot, { backgroundColor: colorPrevious }]}
-              />
-              <Text style={styles.summaryLabel}>{currentYear - 1}</Text>
-              <Text style={[styles.summaryValue, isDark && styles.textLight]}>
-                {formatDecimalTrimmed(totals.previousTotal, 1)}
-                {metricLabels[metric].unit}
-              </Text>
-            </View>
-            <View style={styles.summaryItem}>
-              <View
-                testID="season-summary-dot-current"
-                style={[styles.legendDot, { backgroundColor: colorCurrent }]}
-              />
-              <Text style={styles.summaryLabel}>{currentYear}</Text>
-              <Text style={[styles.summaryValue, isDark && styles.textLight]}>
-                {formatDecimalTrimmed(totals.currentTotal, 1)}
-                {metricLabels[metric].unit}
-              </Text>
-            </View>
+            <StatTile
+              testID="season-summary-previous"
+              size="sm"
+              figures="tabular"
+              keyColor={colorPrevious}
+              keyTestID="season-summary-dot-previous"
+              label={String(currentYear - 1)}
+              value={`${seasonNumberText(totals.previousTotal, metric)}${unit}`}
+            />
+            <StatTile
+              testID="season-summary-current"
+              size="sm"
+              figures="tabular"
+              keyColor={colorCurrent}
+              keyTestID="season-summary-dot-current"
+              label={String(currentYear)}
+              value={`${seasonNumberText(totals.currentTotal, metric)}${unit}`}
+            />
             {totalChange ? (
               <View style={styles.summaryItem}>
                 <ChangeChip text={totalChange.text} trend={totalChange.trend} isDark={isDark} />
@@ -574,18 +569,14 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
               {/* Month labels overlay */}
               <View style={styles.monthLabelsRow} pointerEvents="none">
                 {monthLabels.map((m, idx) => (
-                  <Text
+                  <ChartLabel
                     key={idx}
                     testID={`season-month-label-${idx}`}
-                    maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                    style={[
-                      styles.monthLabel,
-                      m.isCurrentMonth && styles.currentMonthLabel,
-                      m.isSelected && styles.selectedMonthLabel,
-                    ]}
+                    strong={m.isCurrentMonth || m.isSelected}
+                    style={styles.monthLabel}
                   >
                     {m.letter}
-                  </Text>
+                  </ChartLabel>
                 ))}
               </View>
             </View>
@@ -635,20 +626,6 @@ const makeStyles = (palette: Palette) =>
       flexDirection: 'row',
       gap: spacing.xsPlus,
     },
-    legendDot: {
-      width: spacing.sm,
-      height: spacing.sm,
-      borderRadius: layout.borderRadiusXs,
-    },
-    summaryLabel: {
-      fontSize: typography.label.fontSize,
-      color: palette.textSecondary,
-      marginRight: spacing.xs,
-    },
-    summaryValue: {
-      ...typography.bodySmallBold,
-      color: colors.textPrimary,
-    },
     tooltipMonth: {
       ...typography.bodyBold,
       color: colors.textPrimary,
@@ -658,15 +635,6 @@ const makeStyles = (palette: Palette) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-    },
-    tooltipItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
-    tooltipValue: {
-      ...typography.bodySmallBold,
-      color: colors.textPrimary,
     },
     plotRow: {
       flexDirection: 'row',
@@ -683,22 +651,8 @@ const makeStyles = (palette: Palette) =>
       justifyContent: 'space-around',
     },
     monthLabel: {
-      fontSize: typography.pillLabel.fontSize,
-      color: palette.textSecondary,
       textAlign: 'center',
       flex: 1,
-    },
-    currentMonthLabel: {
-      fontWeight: typography.label.fontWeight,
-      color: palette.textPrimary,
-    },
-    selectedMonthLabel: {
-      fontWeight: typography.label.fontWeight,
-      color: palette.textPrimary,
-    },
-    emptyState: {
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     partial: {
       marginTop: spacing.sm,

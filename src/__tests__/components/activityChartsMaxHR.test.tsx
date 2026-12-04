@@ -3,14 +3,15 @@
  * divided by a max HR, and the card once used a literal 200 while the chart
  * resolved its own. The detail screen read resolves it now.
  *
- * Expected behaviour: the charts section hands the one value it was given to
- * both, so the two cannot read different divisors.
+ * Expected behaviour: the stat card on the charts tab and the zones card each hand the one value
+ * the detail read gave them to their chart, so the two cannot read different divisors.
  */
 
 import React from 'react';
 import { render } from '@testing-library/react-native';
 
 import { ActivityChartsSection } from '@/features/activity/components/ActivityChartsSection';
+import { ActivityZonesContent } from '@/features/activity/components/ActivityZonesCard';
 import type { ActivityStreams } from '@/types';
 import { activityRecord } from '../__shared__/activityRecord';
 
@@ -76,7 +77,7 @@ const hrZones = [{ zone: 1, minBpm: 0, maxBpm: 140, seconds: 60, percent: 100, s
 
 afterEach(() => jest.restoreAllMocks());
 
-it('gives the zones chart and the stat card the one max HR the screen read resolved', async () => {
+it('gives the stat card the max HR the screen read resolved', async () => {
   jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
     callback(0);
     return 1;
@@ -89,11 +90,9 @@ it('gives the zones chart and the stat card the one max HR the screen read resol
       streamsDownloaded
       intervalsData={undefined}
       activityWellness={null}
-      coordinates={[]}
       isDark={false}
       isMetric
       debugEnabled={false}
-      gpxExporting={false}
       chartInteracting={false}
       engineSectionCount={0}
       customSectionCount={0}
@@ -102,15 +101,18 @@ it('gives the zones chart and the stat card the one max HR the screen read resol
       transitionSettled
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
-      onExportGpx={() => {}}
-      onExportFit={() => {}}
-      heatmapHidden={false}
-      onToggleHeatmapHidden={() => {}}
     />
   );
 
-  expect(mockHRZonesChart).toHaveBeenCalled();
   expect(mockInsightfulStats).toHaveBeenCalled();
-  expect(mockHRZonesChart.mock.calls.every(([props]) => props.maxHR === 185)).toBe(true);
   expect(mockInsightfulStats.mock.calls.every(([props]) => props.maxHR === 185)).toBe(true);
+});
+
+it('gives the zones chart the max HR the screen read resolved', async () => {
+  await render(
+    <ActivityZonesContent activity={activity} activityId="act-1" hrZones={hrZones} maxHR={185} />
+  );
+
+  expect(mockHRZonesChart).toHaveBeenCalled();
+  expect(mockHRZonesChart.mock.calls.every(([props]) => props.maxHR === 185)).toBe(true);
 });

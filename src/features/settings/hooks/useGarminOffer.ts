@@ -3,13 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { useHeldBackInLastDownload } from '@/shared/native/useSyncStatus';
 
+import { useSurfaceShown } from '../lib/experimental';
 import { afterGarminOfferDeclined, garminOffer, type GarminOffer } from '../lib/garminOffer';
 import {
   isGarminConnected,
   readGarminOfferDeclinedAt,
   saveGarminOfferDeclinedAt,
 } from '../lib/garminConnector';
-import { useSessionAsk } from './useLaunchSurfaces';
 
 /** Whether the athlete's intervals.icu uses Garmin, from the athlete record. */
 export function useUsesGarmin(): boolean {
@@ -17,10 +17,9 @@ export function useUsesGarmin(): boolean {
   return athlete?.garminSyncsActivities === true;
 }
 
-/** The feed offer to connect Garmin, and whether it holds the session's one ask. */
+/** The feed offer to connect Garmin, none while its experimental switch is off. */
 export function useGarminOffer(): {
   offer: GarminOffer | null;
-  holdsAsk: boolean;
   decline: () => void;
 } {
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -43,8 +42,11 @@ export function useGarminOffer(): {
     };
   }, []);
 
-  const offer = declinedAt === undefined ? null : garminOffer({ connected, heldBack, declinedAt });
-  const holdsAsk = useSessionAsk('garmin', offer !== null);
+  const switchedOn = useSurfaceShown()({ experimental: 'garminUpdate' });
+  const offer =
+    declinedAt === undefined || !switchedOn
+      ? null
+      : garminOffer({ connected, heldBack, declinedAt });
 
   const decline = useCallback(() => {
     const next = afterGarminOfferDeclined(heldBack, declinedAt ?? null);
@@ -52,5 +54,5 @@ export function useGarminOffer(): {
     void saveGarminOfferDeclinedAt(next);
   }, [heldBack, declinedAt]);
 
-  return { offer, holdsAsk, decline };
+  return { offer, decline };
 }

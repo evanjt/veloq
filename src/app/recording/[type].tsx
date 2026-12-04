@@ -345,7 +345,6 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
             isLocked={isLocked}
             textPrimary={textPrimary}
             textSecondary={textSecondary}
-            border={border}
             onOpenTypePicker={openTypePicker}
             onLock={lock}
           />

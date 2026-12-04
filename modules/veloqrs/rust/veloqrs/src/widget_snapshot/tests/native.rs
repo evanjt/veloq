@@ -135,6 +135,7 @@ fn the_native_path_composes_the_same_strength_block() {
                 weight_kg: Some(60.0),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             })
             .collect();
         engine

@@ -116,16 +116,16 @@ describe('the eFTP milestone', () => {
     return insight;
   }
 
-  it('spaces the symbol on the card for a rise and a fall', () => {
-    expect(power(12).title).toBe('Cycling eFTP: 252 W (+12 W)');
-    expect(power(12).subtitle).toBe('From 240 W to 252 W');
-    expect(power(-12).title).toBe('Cycling eFTP: 252 W (-12 W)');
+  it('spaces the symbol in the row sentence for a rise and a fall', () => {
+    expect(power(12).line).toBe('Cycling eFTP +12 W to 252 W, from 240 W');
+    expect(power(-12).line).toBe('Cycling eFTP -12 W to 252 W, from 264 W');
   });
 
-  it('spaces the symbol in the sheet summary', () => {
+  it('spaces the symbol on the sheet', () => {
     const text = textOf(render(<FitnessMilestoneContent insight={power(12)} />).toJSON()).join(' ');
 
-    expect(text).toMatch(/from 240 W on [^.]+ to 252 W on [^.]+\./);
+    expect(text).toMatch(/\+12 W/);
+    expect(text).toMatch(/240\s+W/);
     expect(text).not.toMatch(/\dW\b/);
   });
 });

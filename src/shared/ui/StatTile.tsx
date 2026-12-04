@@ -9,21 +9,14 @@
  */
 
 import React from 'react';
-import { StyleSheet, View, type TextStyle } from 'react-native';
+import { StyleSheet, View, type PressableProps, type TextStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { absentLabel } from '@/shared/format/absent';
-import {
-  spacing,
-  themedStyles,
-  typography,
-  verdictColor,
-  type Palette,
-  type VerdictRung,
-} from '@/theme';
+import { layout, opacity, spacing, verdictColor, type VerdictRung } from '@/theme';
 import { composeAccessibilityLabel, type AccessibilityLabelPart } from './accessibilityLabel';
-import { DenseText } from './DenseText';
 import { PressTarget } from './PressTarget';
+import { Txt, type TextRole } from './Txt';
 
 /**
  * A change beside the value. The glyph is the arrow or sign the move is drawn
@@ -37,13 +30,25 @@ export interface StatTileDelta {
   spoken: string;
 }
 
-export type StatTileSize = 'md' | 'lg';
+/**
+ * `sm` is a readout beside a chart, `md` a tile in a grid, `lg` a lone figure and
+ * `hero` the one figure a sheet leads with.
+ */
+export type StatTileSize = 'sm' | 'md' | 'lg' | 'hero';
 
-/** `stacked` puts the value over its label, `inline` sets them on one baseline. */
-export type StatTileLayout = 'stacked' | 'inline';
+/**
+ * `stacked` puts the value over its label, `inline` sets them on one baseline, and
+ * `row` sets the label first and the value at the trailing edge, a named value in a list.
+ */
+export type StatTileLayout = 'stacked' | 'inline' | 'row';
 
 export interface StatTileProps {
   label: string;
+  /**
+   * The label is spoken and not drawn, where a heading or a column beside the tile
+   * already names the figure.
+   */
+  hideLabel?: boolean;
   /** The value as the engine's formatter printed it; the tile derives nothing. */
   value: string | number;
   unit?: string | undefined;
@@ -51,12 +56,31 @@ export interface StatTileProps {
   caption?: string | undefined;
   size?: StatTileSize;
   layout?: StatTileLayout;
-  align?: 'start' | 'center';
+  align?: 'start' | 'center' | 'end';
+  /**
+   * `proportional` for a figure that is printed once; `tabular` for a readout whose
+   * figure changes in place, so its width holds while the digits move.
+   */
+  figures?: 'proportional' | 'tabular';
   /** A text-grade colour the value is keyed to, such as a sport's; the primary text otherwise. */
   valueColor?: string | undefined;
   /** The tile is one button, and its label is drawn as the action. */
   onPress?: (() => void) | undefined;
   disabled?: boolean;
+  /** A series colour drawn as a dot before the label, the key to a line on a chart. */
+  keyColor?: string | undefined;
+  keyTestID?: string | undefined;
+  captionTestID?: string | undefined;
+  /**
+   * With `onPress`, `switch` makes the tile a toggle that speaks `checked`, and a tile
+   * that is off is drawn dimmed with its label struck through.
+   */
+  pressRole?: 'button' | 'switch';
+  checked?: boolean | undefined;
+  /** Extra reach for a small tile, so a press still meets the minimum target. */
+  hitSlop?: PressableProps['hitSlop'];
+  /** The tile's own height, which `hitSlop` is sized against. */
+  minHeight?: number | undefined;
   /** Replaces the label spoken from the tile's own parts. */
   accessibilityLabel?: string | undefined;
   /**
@@ -67,16 +91,15 @@ export interface StatTileProps {
   testID?: string | undefined;
 }
 
-const VALUE_ROLE: Record<StatTileSize, TextStyle> = {
-  md: typography.statsValue,
-  lg: typography.statsValueLarge,
+const VALUE_ROLE: Record<StatTileSize, TextRole> = {
+  sm: 'pillValue',
+  md: 'statsValue',
+  lg: 'statsValueLarge',
+  hero: 'headlineNumber',
 };
 
-/** The stat role with its figure variant switched off and every other attribute kept. */
-function proportionalFigures(role: TextStyle): TextStyle {
-  const { fontVariant: _tabular, ...rest } = role;
-  return rest;
-}
+/** The stat role's figure variant switched off, every other attribute kept. */
+const PROPORTIONAL_FIGURES: TextStyle = { fontVariant: [] };
 
 /** The value as the tile prints it: the figure, then its unit after a space when there is one. */
 export function printedStatValue(value: string | number, unit?: string | undefined): string {
@@ -94,6 +117,7 @@ function speak(t: Parameters<typeof absentLabel>[1], ...parts: AccessibilityLabe
 
 export function StatTile({
   label,
+  hideLabel = false,
   value,
   unit,
   delta,
@@ -101,7 +125,15 @@ export function StatTile({
   size = 'md',
   layout = 'stacked',
   align = 'start',
+  figures = 'proportional',
   valueColor,
+  keyColor,
+  keyTestID,
+  captionTestID,
+  pressRole = 'button',
+  checked,
+  hitSlop,
+  minHeight,
   onPress,
   disabled = false,
   accessibilityLabel,
@@ -110,45 +142,70 @@ export function StatTile({
 }: StatTileProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
-  const styles = themedStyles(makeStyles, isDark);
   const isAction = onPress !== undefined && !disabled;
   const centred = align === 'center';
+  const ended = align === 'end';
   const printedValue = printedStatValue(value, unit);
   const spoken =
     accessibilityLabel ??
     speak(t, label, printedValue, delta && speak(t, delta.spoken, delta.text), caption);
 
   const valueLine = (
-    <View style={[styles.valueRow, centred && styles.centredRow]}>
-      <DenseText
+    <View style={[styles.valueRow, centred && styles.centredRow, ended && styles.endedRow]}>
+      <Txt
+        dense
+        role={VALUE_ROLE[size]}
         testID={testID ? `${testID}-value` : undefined}
-        style={[styles.value, sizeStyles[size], valueColor !== undefined && { color: valueColor }]}
+        style={[
+          figures !== 'tabular' && PROPORTIONAL_FIGURES,
+          valueColor !== undefined && { color: valueColor },
+        ]}
       >
         {value}
-        {unit ? <DenseText style={styles.unit}> {unit}</DenseText> : null}
-      </DenseText>
+        {unit ? (
+          <Txt dense role="captionBold" tone="secondary">
+            {' '}
+            {unit}
+          </Txt>
+        ) : null}
+      </Txt>
       {delta ? (
-        <DenseText
+        <Txt
+          dense
+          role="captionBold"
           testID={testID ? `${testID}-delta` : undefined}
           accessibilityLabel={speak(t, delta.spoken, delta.text)}
-          style={[styles.delta, { color: verdictColor(delta.tone, isDark) }]}
+          style={{ color: verdictColor(delta.tone, isDark) }}
         >
           {delta.text ? `${delta.glyph} ${delta.text}` : delta.glyph}
-        </DenseText>
+        </Txt>
       ) : null}
     </View>
   );
-  const labelLine = (
-    <DenseText
+  const isOff = pressRole === 'switch' && checked === false;
+  const labelText = (
+    <Txt
+      dense
+      role="statsLabel"
+      tone={isAction && pressRole === 'button' ? 'accent' : 'secondary'}
       style={[
-        styles.label,
-        layout === 'stacked' && styles.stackedLabel,
+        layout === 'stacked' && keyColor === undefined && styles.stackedLabel,
+        layout === 'row' && styles.rowLabel,
         centred && styles.centredText,
-        isAction && styles.actionLabel,
+        ended && styles.endedText,
+        isOff && styles.struck,
       ]}
     >
       {label}
-    </DenseText>
+    </Txt>
+  );
+  const labelLine = hideLabel ? null : keyColor === undefined ? (
+    labelText
+  ) : (
+    <View style={[styles.keyedLabel, layout === 'stacked' && styles.stackedLabel]}>
+      <View testID={keyTestID} style={[styles.keyDot, { backgroundColor: keyColor }]} />
+      {labelText}
+    </View>
   );
   const body = (
     <>
@@ -157,6 +214,11 @@ export function StatTile({
           {valueLine}
           {labelLine}
         </View>
+      ) : layout === 'row' ? (
+        <View style={styles.labelFirstRow}>
+          {labelLine}
+          {valueLine}
+        </View>
       ) : (
         <>
           {valueLine}
@@ -164,19 +226,37 @@ export function StatTile({
         </>
       )}
       {caption ? (
-        <DenseText style={[styles.caption, centred && styles.centredText]}>{caption}</DenseText>
+        <Txt
+          dense
+          role="caption"
+          tone="secondary"
+          testID={captionTestID}
+          style={[styles.captionGap, centred && styles.centredText, ended && styles.endedText]}
+        >
+          {caption}
+        </Txt>
       ) : null}
     </>
   );
-  const frame = [styles.tile, centred && styles.centred];
+  const frame = [
+    styles.tile,
+    centred && styles.centred,
+    ended && styles.ended,
+    layout === 'row' && styles.rowTile,
+    isOff && styles.off,
+    minHeight !== undefined && { minHeight },
+  ];
 
   if (onPress !== undefined) {
     return (
       <PressTarget
         testID={testID}
-        accessibilityRole="button"
+        accessibilityRole={pressRole}
         accessibilityLabel={spoken}
-        accessibilityState={{ disabled }}
+        accessibilityState={
+          pressRole === 'switch' ? { checked: checked ?? false, disabled } : { disabled }
+        }
+        hitSlop={hitSlop}
         disabled={disabled}
         onPress={onPress}
         style={frame}
@@ -197,58 +277,70 @@ export function StatTile({
   );
 }
 
-const sizeStyles = StyleSheet.create({
-  md: proportionalFigures(VALUE_ROLE.md),
-  lg: proportionalFigures(VALUE_ROLE.lg),
+const styles = StyleSheet.create({
+  tile: {},
+  off: {
+    opacity: opacity.dim,
+  },
+  struck: {
+    textDecorationLine: 'line-through',
+  },
+  keyedLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  keyDot: {
+    width: spacing.xsPlus,
+    height: spacing.xsPlus,
+    borderRadius: layout.borderRadiusFull,
+    marginRight: spacing.xs,
+  },
+  centred: {
+    alignItems: 'center',
+  },
+  valueRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    columnGap: spacing.xs,
+  },
+  centredRow: {
+    justifyContent: 'center',
+  },
+  ended: {
+    alignItems: 'flex-end',
+  },
+  endedRow: {
+    justifyContent: 'flex-end',
+  },
+  endedText: {
+    textAlign: 'right',
+  },
+  labelFirstRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    columnGap: spacing.xs,
+  },
+  rowTile: {
+    justifyContent: 'center',
+  },
+  rowLabel: {
+    flexShrink: 1,
+  },
+  inlineRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    columnGap: spacing.xs,
+  },
+  stackedLabel: {
+    marginTop: spacing.xxs,
+  },
+  centredText: {
+    textAlign: 'center',
+  },
+  captionGap: {
+    marginTop: spacing.xxs,
+  },
 });
-
-const makeStyles = (palette: Palette) =>
-  StyleSheet.create({
-    tile: {},
-    centred: {
-      alignItems: 'center',
-    },
-    valueRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'baseline',
-      columnGap: spacing.xs,
-    },
-    centredRow: {
-      justifyContent: 'center',
-    },
-    inlineRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'baseline',
-      columnGap: spacing.xs,
-    },
-    value: {
-      color: palette.textPrimary,
-    },
-    unit: {
-      ...typography.captionBold,
-      color: palette.textSecondary,
-    },
-    delta: {
-      ...typography.captionBold,
-    },
-    label: {
-      ...typography.statsLabel,
-      color: palette.textSecondary,
-    },
-    stackedLabel: {
-      marginTop: spacing.xxs,
-    },
-    actionLabel: {
-      color: palette.actionLink,
-    },
-    centredText: {
-      textAlign: 'center',
-    },
-    caption: {
-      ...typography.caption,
-      color: palette.textSecondary,
-      marginTop: spacing.xxs,
-    },
-  });

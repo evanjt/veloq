@@ -116,6 +116,16 @@ describe('export compliance declaration guard', () => {
     expect(result.stderr).toContain(KEY);
   });
 
+  it('passes an app target whose Info.plist is not prebuilt yet, and says so', () => {
+    const dir = root(appJson(DECLARED));
+    mkdirSync(join(dir, 'ios', 'Veloq'), { recursive: true });
+    writeFileSync(join(dir, 'ios', 'Veloq', 'AppDelegate.swift'), '');
+    const result = run(dir);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('skipped');
+    expect(result.stdout).toContain('Info.plist');
+  });
+
   it('fails an iOS project with no app target folder rather than passing it', () => {
     const dir = root(appJson(DECLARED), {
       infoPlist: plist('<false/>'),

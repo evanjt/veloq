@@ -5,8 +5,9 @@
  * scope so the backups show in the Files app under Veloq: a backup is worth
  * having precisely when the app is not, and a delete and reinstall finds them
  * again. Each run adds one `veloq-<timestamp>.zip` under `/Veloq`, named as the
- * folder carrier names them, and nothing here deletes one: what the folder
- * keeps is the athlete's to manage.
+ * folder carrier names them. A run deletes only a plain zip an older build
+ * left, once a sealed copy is verified: what else the folder keeps is the
+ * athlete's to manage.
  *
  * It is on with nothing to set up. The athlete can turn it off; that switch is
  * held with the rest of the backup settings in `autoBackup.ts`, and forgetting
@@ -203,6 +204,12 @@ export const icloudBackend: BackupBackend = {
       })
     );
     return name;
+  },
+
+  async deleteBackup(backupId: string): Promise<void> {
+    const api = cloudStorage();
+    if (!api) throw new Error('iCloud is not available on this device');
+    await attempt('Delete backup', () => api.cs.unlink(remotePath(backupId), api.scope));
   },
 
   async download(backupId: string, destPath: string): Promise<void> {

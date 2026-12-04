@@ -2476,15 +2476,16 @@ pub fn week_bounds(now_wall_seconds: i64) -> (i64, i64, i64, i64) {
     )
 }
 
-/// The weekly card's five periods to now, each against the period before it,
+/// The weekly card's four periods to now, each against the period before it,
 /// as `(current_start, current_end, previous_start, previous_end)`: the week,
-/// the calendar month, three and six calendar months, and the calendar year.
+/// the calendar month, and three and six calendar months. The calendar year
+/// is the season card's, which compares it on its own.
 ///
 /// Every previous window ends the same elapsed span after its own start as the
 /// current one has run, to the second, as [`week_bounds`] does for the week.
 /// It never runs into the current period, so a previous month shorter than
 /// the elapsed part of this one is taken whole.
-pub fn summary_period_bounds(now_wall_seconds: i64) -> [(i64, i64, i64, i64); 5] {
+pub fn summary_period_bounds(now_wall_seconds: i64) -> [(i64, i64, i64, i64); 4] {
     use chrono::{Datelike, Months, NaiveDate};
     let today = chrono::DateTime::from_timestamp(now_wall_seconds, 0)
         .map_or(NaiveDate::default(), |now| now.date_naive());
@@ -2506,10 +2507,6 @@ pub fn summary_period_bounds(now_wall_seconds: i64) -> [(i64, i64, i64, i64); 5]
         bounds(months_back(0), months_back(1)),
         bounds(months_back(2), months_back(5)),
         bounds(months_back(5), months_back(11)),
-        bounds(
-            months_back(today.month0()),
-            months_back(today.month0() + 12),
-        ),
     ]
 }
 

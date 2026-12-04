@@ -113,7 +113,7 @@ export function trainingEngineWindows(w: TrainingWindows, now: Date): FitnessScr
 }
 
 /** The weekly card's ranges. */
-export type SummaryRange = 'week' | 'month' | '3m' | '6m' | 'year';
+export type SummaryRange = 'week' | 'month' | '3m' | '6m';
 
 /** The four totals the weekly card compares. */
 export type SummaryStat = keyof PeriodTotals;
@@ -216,7 +216,6 @@ export function trainingCardsView(read: FitnessScreenData): TrainingCards {
       month: comparison(read.comparisons.month),
       '3m': comparison(read.comparisons.threeMonths),
       '6m': comparison(read.comparisons.sixMonths),
-      year: comparison(read.comparisons.year),
     },
   };
 }

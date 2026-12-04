@@ -2,8 +2,8 @@ import React from 'react';
 import { Dot } from './Dot';
 
 interface KeyDotProps {
-  /** The colour of the series the dot keys. */
-  color: string;
+  /** The colour of the series the dot keys, unset while it is still to be read. */
+  color: string | undefined;
   testID?: string | undefined;
 }
 

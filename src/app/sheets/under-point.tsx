@@ -35,8 +35,9 @@ import type { FfiActivitiesUnderPoint, FfiUnderPointGroup } from 'veloqrs';
  * sheet, and `null` asks for none.
  *
  * A segment row above the list narrows it to the routes, the sections or the
- * activities alone. The narrowing is the sheet's own choice and is not kept
- * past it.
+ * activities alone. It names the kinds only: the total is the title's, and
+ * each group row carries its own count. The narrowing is the sheet's own
+ * choice and is not kept past it.
  */
 
 export interface UnderPointInput {
@@ -86,16 +87,11 @@ function UnderPointSheetContent() {
   // A row narrows nothing when the tap holds one kind of group, so it is drawn when two are present.
   const kindsPresent = [routeCount, sectionCount, looseCount].filter((count) => count > 0).length;
   const showFilter = kindsPresent >= 2;
-  const total = input?.total ?? 0;
   const filterOptions: SegmentedSwitchOption<KindFilter>[] = [
-    { value: 'all', label: t('maps.underPointFilterAll'), count: total },
-    ...(routeCount > 0
-      ? [{ value: 'routes' as const, label: t('maps.layerRoutes'), count: routeCount }]
-      : []),
-    ...(sectionCount > 0
-      ? [{ value: 'sections' as const, label: t('maps.layerSections'), count: sectionCount }]
-      : []),
-    { value: 'activities', label: t('maps.layerActivities'), count: total },
+    { value: 'all', label: t('maps.underPointFilterAll') },
+    ...(routeCount > 0 ? [{ value: 'routes' as const, label: t('maps.layerRoutes') }] : []),
+    ...(sectionCount > 0 ? [{ value: 'sections' as const, label: t('maps.layerSections') }] : []),
+    { value: 'activities', label: t('maps.layerActivities') },
   ];
   const shownGroups = groups.filter((candidate) => {
     if (filter === 'routes') return candidate.kind === FfiUnderPointKind.Route;
@@ -104,8 +100,6 @@ function UnderPointSheetContent() {
   });
   // A filter that hides the chosen group keeps its traces drawn, and lists none of its activities.
   const chosenShown = group !== null && shownGroups.includes(group);
-  const listed =
-    filter === 'activities' ? (input?.activities ?? []) : chosenShown ? group.activities : [];
 
   const onGroup = input?.onGroup;
   useEffect(() => {
@@ -154,6 +148,36 @@ function UnderPointSheetContent() {
 
   const overCap = chosenShown && input !== undefined && group.count > input.traceCap;
 
+  /** One activity: a tap resolves the sheet with its id. */
+  const activityRow = (activity: FfiUnderPointGroup['activities'][number]) => {
+    const details = [
+      formatEpochDayUtc(activity.date),
+      formatDuration(activity.duration),
+      activity.distance > 0 ? formatDistance(activity.distance, isMetric) : null,
+    ].filter((part): part is string => part !== null);
+    return (
+      <Row
+        key={activity.id}
+        testID={`under-point-activity-${activity.id}`}
+        behaviour="navigate"
+        accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
+        onPress={() => resolve(activity.id)}
+      >
+        <Icon
+          name={getActivityIcon(toActivityType(activity.sportType))}
+          size={iconSize.lg}
+          color={sportMarkColour(toActivityType(activity.sportType), isDark)}
+        />
+        <View style={styles.details}>
+          <NameText style={[styles.name, { color: textPrimary }]}>{activity.name}</NameText>
+          <FitText style={[styles.caption, { color: textSecondary }]}>
+            {details.join(' · ')}
+          </FitText>
+        </View>
+      </Row>
+    );
+  };
+
   return (
     <View style={styles.sheet} testID="under-point">
       <SheetHeader
@@ -171,6 +195,7 @@ function UnderPointSheetContent() {
         />
       ) : null}
       <ScrollView {...sheetScrollProps}>
+        {filter === 'activities' ? (input?.activities ?? []).map(activityRow) : null}
         {shownGroups.map((candidate) => {
           const count = t('maps.underPointCount', { count: candidate.count });
           const details = [...groupDetails(candidate), count];
@@ -188,77 +213,51 @@ function UnderPointSheetContent() {
             ? toActivityType(candidate.sportTypes[0])
             : undefined;
           return (
-            <Row
-              key={groupKey(candidate)}
-              testID={`under-point-group-${groupKey(candidate)}`}
-              behaviour="act"
-              onPress={() => choose(candidate)}
-              accessibilityLabel={composeAccessibilityLabel(label(candidate), ...details)}
-              selected={selected}
-              accessory={
-                page ? (
-                  <IconButton
-                    compact
-                    variant="secondary"
-                    accessibilityLabel={page}
-                    onPress={() => openPage(candidate)}
-                    testID={`under-point-open-${groupKey(candidate)}`}
-                  >
-                    <IconButton.Glyph name="arrow-right" size={iconSize.sm} />
-                  </IconButton>
-                ) : undefined
-              }
-            >
-              {sport ? (
-                <Icon
-                  name={getActivityIcon(sport)}
-                  size={iconSize.lg}
-                  color={sportMarkColour(sport, isDark)}
-                />
+            <React.Fragment key={groupKey(candidate)}>
+              <Row
+                testID={`under-point-group-${groupKey(candidate)}`}
+                behaviour="act"
+                onPress={() => choose(candidate)}
+                accessibilityLabel={composeAccessibilityLabel(label(candidate), ...details)}
+                selected={selected}
+                accessory={
+                  page ? (
+                    <IconButton
+                      compact
+                      variant="secondary"
+                      accessibilityLabel={page}
+                      onPress={() => openPage(candidate)}
+                      testID={`under-point-open-${groupKey(candidate)}`}
+                    >
+                      <IconButton.Glyph name="arrow-right" size={iconSize.sm} />
+                    </IconButton>
+                  ) : undefined
+                }
+              >
+                {sport ? (
+                  <Icon
+                    name={getActivityIcon(sport)}
+                    size={iconSize.lg}
+                    color={sportMarkColour(sport, isDark)}
+                  />
+                ) : null}
+                <View style={styles.details}>
+                  <NameText style={[styles.name, { color: textPrimary }]}>
+                    {label(candidate)}
+                  </NameText>
+                  <FitText style={[styles.caption, { color: textSecondary }]}>
+                    {details.join(' · ')}
+                  </FitText>
+                </View>
+                {selected ? <Icon name="check" size={iconSize.md} color={textPrimary} /> : null}
+              </Row>
+              {selected && overCap && input ? (
+                <Text testID="under-point-drawn" style={[styles.drawn, { color: textSecondary }]}>
+                  {t('maps.underPointDrawn', { drawn: input.traceCap, total: candidate.count })}
+                </Text>
               ) : null}
-              <View style={styles.details}>
-                <NameText style={[styles.name, { color: textPrimary }]}>
-                  {label(candidate)}
-                </NameText>
-                <FitText style={[styles.caption, { color: textSecondary }]}>
-                  {details.join(' · ')}
-                </FitText>
-              </View>
-              {selected ? <Icon name="check" size={iconSize.md} color={textPrimary} /> : null}
-            </Row>
-          );
-        })}
-        {overCap && input ? (
-          <Text testID="under-point-drawn" style={[styles.drawn, { color: textSecondary }]}>
-            {t('maps.underPointDrawn', { drawn: input.traceCap, total: group.count })}
-          </Text>
-        ) : null}
-        {listed.map((activity) => {
-          const details = [
-            formatEpochDayUtc(activity.date),
-            formatDuration(activity.duration),
-            activity.distance > 0 ? formatDistance(activity.distance, isMetric) : null,
-          ].filter((part): part is string => part !== null);
-          return (
-            <Row
-              key={activity.id}
-              testID={`under-point-activity-${activity.id}`}
-              behaviour="navigate"
-              accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
-              onPress={() => resolve(activity.id)}
-            >
-              <Icon
-                name={getActivityIcon(toActivityType(activity.sportType))}
-                size={iconSize.lg}
-                color={sportMarkColour(toActivityType(activity.sportType), isDark)}
-              />
-              <View style={styles.details}>
-                <NameText style={[styles.name, { color: textPrimary }]}>{activity.name}</NameText>
-                <FitText style={[styles.caption, { color: textSecondary }]}>
-                  {details.join(' · ')}
-                </FitText>
-              </View>
-            </Row>
+              {selected ? candidate.activities.map(activityRow) : null}
+            </React.Fragment>
           );
         })}
       </ScrollView>

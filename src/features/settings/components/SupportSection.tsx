@@ -15,7 +15,7 @@ import {
   outsideTipUrl,
 } from '@/shared/app/supportLinks';
 import { colors, darkColors, iconSize, layout, spacing, typography, themePalette } from '@/theme';
-import { Button, Card, ExternalLinkRow, ListSectionHeader } from '@/shared/ui';
+import { Button, Card, ExternalLinkRow, SectionTitle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 export function SupportSection() {
@@ -34,7 +34,7 @@ export function SupportSection() {
 
   return (
     <>
-      <ListSectionHeader>{t('settings.support')}</ListSectionHeader>
+      <SectionTitle level="group">{t('settings.support')}</SectionTitle>
 
       <View testID="support-section" style={styles.frame}>
         <Card variant="raised">

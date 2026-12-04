@@ -4,7 +4,7 @@ import { fireEvent, render, within } from '@testing-library/react-native';
 
 import { IconButton } from '@/shared/ui';
 import { Row } from '@/shared/ui/Row';
-import { SettingsNavRow } from '@/features/settings/components/SettingsNavRow';
+import { NavRow } from '@/shared/ui/NavRow';
 import { layout } from '@/theme';
 
 jest.mock('@/shared/app', () => ({
@@ -12,6 +12,18 @@ jest.mock('@/shared/app', () => ({
 }));
 
 describe('Row', () => {
+  it('prints its value after its name and before its accessory', async () => {
+    const tree = await render(
+      <Row testID="row" value="12 MB" valueTestID="row-value" accessory={<Text>Reset</Text>}>
+        <Text>Stored</Text>
+      </Row>
+    );
+
+    const texts = tree.getByTestId('row').findAll((node) => String(node.type) === 'Text');
+    expect(texts.map((node) => node.props.children)).toEqual(['Stored', '12 MB', 'Reset']);
+    expect(tree.getByTestId('row-value')).toHaveTextContent('12 MB');
+  });
+
   it('makes a navigating row a full-height button with a chevron', async () => {
     const onPress = jest.fn();
     const { getByRole, getByTestId } = await render(
@@ -91,10 +103,10 @@ describe('Row', () => {
   });
 });
 
-describe('SettingsNavRow', () => {
+describe('NavRow', () => {
   it('uses the shared row frame and one chevron', async () => {
     const { getByTestId, getAllByTestId } = await render(
-      <SettingsNavRow icon="cog" title="Settings" onPress={() => {}} testID="settings-row" />
+      <NavRow icon="cog" title="Settings" onPress={() => {}} testID="settings-row" />
     );
     expect(StyleSheet.flatten(getByTestId('settings-row').props.style) as object).toMatchObject({
       minHeight: layout.minTapTarget,

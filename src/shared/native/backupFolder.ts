@@ -45,6 +45,7 @@ interface VeloqBackupFolderModule {
     bookmark: string
   ): Promise<BookmarkedResult & { files: { name: string; size: number }[] }>;
   readFromBookmarkedFolder(bookmark: string, name: string, to: string): Promise<BookmarkedResult>;
+  deleteFromBookmarkedFolder(bookmark: string, name: string): Promise<BookmarkedResult>;
   releaseFolderGrant(uri: string): void;
   sharedDocumentsSupported?(): boolean;
   writeSharedDocument(
@@ -54,6 +55,7 @@ interface VeloqBackupFolderModule {
     replace: boolean
   ): Promise<string>;
   listSharedDocuments(): Promise<{ name: string; size: number }[]>;
+  deleteSharedDocument(name: string): Promise<void>;
   readSharedDocument(name: string, to: string): Promise<void>;
   saveDocument(
     from: string,
@@ -188,6 +190,11 @@ export async function readFromSharedFolder(name: string, to: string): Promise<vo
   await nativeModule().readSharedDocument(name, plainPath(to));
 }
 
+/** Delete the file `name` this install wrote to the shared `Documents/Veloq`. */
+export async function deleteFromSharedFolder(name: string): Promise<void> {
+  await nativeModule().deleteSharedDocument(name);
+}
+
 /**
  * Run a native call through the held iOS bookmark, keeping the bookmark it
  * refreshed. The call runs off the JavaScript thread, since a folder in a cloud
@@ -232,6 +239,13 @@ export async function listBookmarkedFolder(): Promise<{ name: string; size: numb
 export async function readFromBookmarkedFolder(name: string, to: string): Promise<void> {
   await throughBookmark(
     async (bookmark) => await nativeModule().readFromBookmarkedFolder(bookmark, name, plainPath(to))
+  );
+}
+
+/** Delete the file `name` from the held iOS folder. */
+export async function deleteFromBookmarkedFolder(name: string): Promise<void> {
+  await throughBookmark(
+    async (bookmark) => await nativeModule().deleteFromBookmarkedFolder(bookmark, name)
   );
 }
 

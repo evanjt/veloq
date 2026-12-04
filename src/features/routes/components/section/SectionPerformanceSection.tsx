@@ -1,6 +1,6 @@
 /**
  * The performance block of the section and route detail pages: one row of the
- * sport and range menus, then the panel with the timing method under
+ * sport, view and range menus, the panel with the timing method under
  * the plot, or what stands in for it while the time streams load, after they
  * failed, or when nothing is left.
  */
@@ -9,7 +9,8 @@ import React, { useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { ExcludedAttemptsLink } from './ExcludedAttemptsLink';
-import { PerformanceChartPanel } from './PerformanceChartPanel';
+import { PerformanceControlsRow } from './PerformanceControlsRow';
+import { PerformanceChartPanel, type ShowAttemptRequest } from './PerformanceChartPanel';
 import { SectionStreamsNotice } from './SectionStreamsNotice';
 import { SportSelectButton, type SportTypeOption } from '../SportSelectButton';
 import type {
@@ -110,6 +111,9 @@ export interface SectionPerformanceSectionProps {
   excludedCount?: number | undefined;
   onToggleShowExcluded?: (() => void) | undefined;
   highlightedActivityId?: string | undefined;
+  /** An attempt the chart is asked to select, and the call that spends the request. */
+  showAttempt?: ShowAttemptRequest | null | undefined;
+  onShowAttemptDone?: (() => void) | undefined;
   sectionTimeRange: SectionTimeRange;
   onTimeRangeChange: (range: SectionTimeRange) => void;
   /** Absent means settled. While streams load or failed, an empty chart is not a result. */
@@ -150,6 +154,8 @@ export function SectionPerformanceSection({
   excludedCount = 0,
   onToggleShowExcluded,
   highlightedActivityId,
+  showAttempt,
+  onShowAttemptDone,
   sectionTimeRange,
   onTimeRangeChange,
   streams,
@@ -172,47 +178,54 @@ export function SectionPerformanceSection({
     completeFlowAfterFrame(FLOW_EXPAND);
   }, [sectionTimeRange, chartData]);
 
+  const sportMenu =
+    sportOptions && sportOptions.length > 0 && onSelectSport ? (
+      <SportSelectButton
+        options={sportOptions}
+        selectedType={sportType}
+        onSelect={onSelectSport}
+        style={styles.sport}
+        subject={subject}
+      />
+    ) : null;
+  const rangeMenu = (
+    <>
+      <SelectButton
+        testID="section-time-range"
+        style={styles.timeRange}
+        accessibilityLabel={t('settings.dateRange')}
+        options={SECTION_TIME_RANGES.map((r) => ({
+          value: r.id,
+          label: t(PERIOD_LABEL_KEYS.long[r.id]),
+        }))}
+        value={sectionTimeRange}
+        onChange={(id) => {
+          markFlow(FLOW_EXPAND);
+          onTimeRangeChange(id);
+        }}
+      />
+      <InfoButton
+        testID={`${subject}-time-method`}
+        title={t('sections.performanceOverTime')}
+        message={methodLine}
+      />
+    </>
+  );
+
+  const notice =
+    streams?.status === 'partial' ? (
+      <SectionStreamsNotice outstanding={streams.outstanding} onRetry={streams.onRetry} />
+    ) : null;
+
   return (
     <View style={styles.chartSection}>
-      <View testID="performance-controls" style={styles.controls}>
-        {sportOptions && sportOptions.length > 0 && onSelectSport ? (
-          <SportSelectButton
-            options={sportOptions}
-            selectedType={sportType}
-            onSelect={onSelectSport}
-            style={styles.sport}
-          />
-        ) : null}
-        <View style={styles.spacer} />
-        <SelectButton
-          testID="section-time-range"
-          style={styles.timeRange}
-          accessibilityLabel={t('settings.dateRange')}
-          options={SECTION_TIME_RANGES.map((r) => ({
-            value: r.id,
-            label: t(PERIOD_LABEL_KEYS.long[r.id]),
-          }))}
-          value={sectionTimeRange}
-          onChange={(id) => {
-            markFlow(FLOW_EXPAND);
-            onTimeRangeChange(id);
-          }}
-        />
-        <InfoButton
-          testID={`${subject}-time-method`}
-          title={t('sections.performanceOverTime')}
-          message={methodLine}
-        />
-      </View>
-      {streams?.status === 'partial' ? (
-        <SectionStreamsNotice
-          isDark={isDark}
-          outstanding={streams.outstanding}
-          onRetry={streams.onRetry}
-        />
-      ) : null}
+      {hasEfforts ? null : <PerformanceControlsRow sport={sportMenu} range={rangeMenu} />}
+      {hasEfforts ? null : notice}
       {hasEfforts ? (
         <PerformanceChartPanel
+          sportMenu={sportMenu}
+          rangeMenu={rangeMenu}
+          belowControls={notice}
           chartData={chartData}
           trendCurves={trendCurves}
           histograms={histograms}
@@ -242,9 +255,11 @@ export function SectionPerformanceSection({
           excludedCount={excludedCount}
           onToggleShowExcluded={onToggleShowExcluded}
           highlightedActivityId={highlightedActivityId}
+          showAttempt={showAttempt}
+          onShowAttemptDone={onShowAttemptDone}
         />
       ) : streams?.status === 'loading' ? (
-        <View testID="section-performance-pending" style={styles.emptyState}>
+        <View testID="section-performance-pending" style={styles.inset}>
           <Shimmer height={PERFORMANCE_PLACEHOLDER_HEIGHT} />
         </View>
       ) : streams?.status === 'failed' ? (
@@ -255,7 +270,7 @@ export function SectionPerformanceSection({
           onRetry={streams.onRetry}
         />
       ) : streams?.status === 'partial' ? null : (
-        <View testID="section-performance-empty" style={styles.emptyState}>
+        <View testID="section-performance-empty" style={styles.inset}>
           {/* Every attempt excluded leaves no chart to carry the eye, so it stays here. */}
           {excludedCount > 0 && onToggleShowExcluded ? (
             <ExcludedAttemptsLink
@@ -264,7 +279,7 @@ export function SectionPerformanceSection({
               onToggle={onToggleShowExcluded}
             />
           ) : null}
-          <EmptyState variant="inline" title={t('sections.noActivitiesFound')} />
+          <EmptyState variant="chart" title={t('sections.noActivitiesFound')} />
         </View>
       )}
     </View>
@@ -273,25 +288,13 @@ export function SectionPerformanceSection({
 
 const styles = StyleSheet.create({
   chartSection: {},
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-  },
   sport: {
     flexShrink: 1,
-  },
-  spacer: {
-    flex: 1,
   },
   timeRange: {
     flexShrink: 0,
   },
-  emptyState: {
-    height: 120,
-    alignItems: 'center',
-    justifyContent: 'center',
+  inset: {
     paddingHorizontal: spacing.md,
   },
 });

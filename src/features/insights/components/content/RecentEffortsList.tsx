@@ -1,14 +1,13 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { navigateTo } from '@/shared/app/navigation';
 import { formatDuration, formatShortDate, safeGetTime } from '@/shared/format/format';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import type { SectionPerformanceRecord } from '@/features/routes';
-import { Badge, PressTarget } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Badge } from '@/shared/ui';
+import { ValueRow } from '@/shared/ui/ValueRow';
 import { directionEfforts, type DirectionBests } from '@/features/insights/lib/directionBests';
 
 const MAX_EFFORTS = 5;
@@ -20,7 +19,8 @@ interface RecentEffortsListProps {
 
 /**
  * Shows the most recent efforts on a section with date, time, and
- * delta from the best of its own direction. An out-and-back shows one row per direction. Tapping navigates to the activity detail page.
+ * delta from the best of its own direction. An out-and-back shows one row per direction.
+ * Each is the shared navigating row, so a tap anywhere on it opens the activity.
  */
 export const RecentEffortsList = React.memo(function RecentEffortsList({
   records,
@@ -36,10 +36,6 @@ export const RecentEffortsList = React.memo(function RecentEffortsList({
       .slice(0, MAX_EFFORTS);
   }, [records, bests]);
 
-  const handlePress = useCallback((activityId: string) => {
-    navigateTo(`/activity/${activityId}`);
-  }, []);
-
   if (recentEfforts.length === 0) return null;
 
   return (
@@ -47,45 +43,29 @@ export const RecentEffortsList = React.memo(function RecentEffortsList({
       <Text style={[styles.heading, isDark && styles.headingDark]}>
         {t('insights.data.recentEfforts')}
       </Text>
-      {recentEfforts.map(({ record, direction, time, isPr: isPR, delta }) => {
-        return (
-          <PressTarget
-            accessibilityRole="button"
-            accessibilityLabel={`${formatShortDate(record.activityDate)}, ${formatDuration(time)}`}
-            key={`${record.activityId}-${direction}`}
-            style={[styles.row, isDark && styles.rowDark]}
-            onPress={() => handlePress(record.activityId)}
-          >
-            <View style={styles.rowLeft}>
-              <Text style={[styles.date, isDark && styles.dateDark]}>
-                {formatShortDate(record.activityDate)}
-              </Text>
-            </View>
-            <View style={styles.rowRight}>
-              <Text style={[styles.time, isDark && styles.timeDark]}>{formatDuration(time)}</Text>
-              {isPR ? (
-                <Badge tone="record" icon="trophy" text={t('sections.legendPr')} isDark={isDark} />
-              ) : delta != null ? (
-                <Text style={[styles.delta, isDark && styles.deltaDark]}>
-                  +{formatDuration(delta)}
-                </Text>
-              ) : null}
-              <Icon
-                name="chevron-right"
-                size={iconSize.sm}
-                color={isDark ? darkColors.textSecondary : colors.textSecondary}
-              />
-            </View>
-          </PressTarget>
-        );
-      })}
+      {recentEfforts.map(({ record, direction, time, isPr: isPR, delta }, index) => (
+        <ValueRow
+          key={`${record.activityId}-${direction}`}
+          label={formatShortDate(record.activityDate)}
+          value={formatDuration(time)}
+          valueColor={isDark ? darkColors.textPrimary : colors.textPrimary}
+          secondary={!isPR && delta != null ? `+${formatDuration(delta)}` : null}
+          accessory={
+            isPR ? (
+              <Badge tone="record" icon="trophy" text={t('sections.legendPr')} isDark={isDark} />
+            ) : null
+          }
+          activity={{ id: record.activityId, name: record.activityName }}
+          isLast={index === recentEfforts.length - 1}
+        />
+      ))}
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.xs,
+    gap: spacing.xxs,
   },
   heading: {
     ...typography.captionBold,
@@ -93,47 +73,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xxs,
   },
   headingDark: {
-    color: darkColors.textSecondary,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xsPlus,
-    paddingHorizontal: spacing.sm,
-    borderRadius: layout.borderRadiusSm,
-    backgroundColor: opacity.overlay.subtle,
-  },
-  rowDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  rowLeft: {
-    flex: 1,
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  date: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  dateDark: {
-    color: darkColors.textPrimary,
-  },
-  time: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  timeDark: {
-    color: darkColors.textPrimary,
-  },
-  delta: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  deltaDark: {
     color: darkColors.textSecondary,
   },
 });

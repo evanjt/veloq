@@ -31,10 +31,8 @@ tags:
 
 - takeScreenshot: "screenshots/fitness-performance-header"
 
-# Zones section, just verify presence, don't try to expand.
-# CollapsibleSection headers stay in the accessibility tree even when off-screen,
-# which causes `runFlow when visible` + `tapOn` to fire on an untappable element.
-# Zones, the eFTP trend, thresholds and decoupling are on the trends page.
+# Zones, the eFTP trend, thresholds and decoupling are on the trends page, as open cards.
+# Their charts are drawn without a press, so the flow scrolls to each card and never taps it.
 - tapOn:
     id: "tab-trends"
 

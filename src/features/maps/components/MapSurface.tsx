@@ -681,7 +681,7 @@ const styles = StyleSheet.create({
     backgroundColor: darkColors.surfacePage,
   },
   unavailableTitle: {
-    ...typography.cardTitle,
+    ...typography.bodyBold,
     color: darkColors.textPrimary,
     marginTop: spacing.sm,
   },

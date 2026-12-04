@@ -62,8 +62,6 @@ jest.mock('@/features/settings', () => ({
   useExperimental: () => false,
   useAutoBackupEnabled: () => true,
   ActivityHistoryRow: () => null,
-  SettingsNavRow: jest.requireActual('@/features/settings/components/SettingsNavRow')
-    .SettingsNavRow,
   RecordingPermissionSection: jest.requireActual(
     '@/features/settings/components/RecordingPermissionSection'
   ).RecordingPermissionSection,

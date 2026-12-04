@@ -43,13 +43,7 @@ beforeEach(() => mockPush.mockClear());
 
 describe('the strength pairs info sheet', () => {
   it('is pushed as a plain route from the info control on the balance card', async () => {
-    await render(
-      <StrengthBalanceView
-        visibleBalancePairs={[PAIR]}
-        featuredBalancePair={PAIR}
-        periodLabel="4 weeks"
-      />
-    );
+    await render(<StrengthBalanceView visibleBalancePairs={[PAIR]} />);
     await fireEvent.press(screen.getByLabelText(i18n.t('strength.pairsInfoTitle')));
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/sheets/strength-pairs-info');
@@ -65,5 +59,11 @@ describe('the strength pairs info sheet', () => {
     }
     expect(sheet.getByText(i18n.t('strength.pairsInfoThresholds'))).toBeTruthy();
     expect(sheet.getByText(i18n.t('strength.pairsInfoMinSignal'))).toBeTruthy();
+  });
+
+  it('states how sets are weighted, so the method lives behind the info control', async () => {
+    await render(<StrengthPairsInfoSheet />);
+    const sheet = within(screen.getByTestId('strength-pairs-info-sheet'));
+    expect(sheet.getByText(i18n.t('strength.balanceFootnote'))).toBeTruthy();
   });
 });

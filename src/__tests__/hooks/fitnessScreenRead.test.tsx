@@ -52,9 +52,15 @@ const paceText = (speed: number, metricText: string, imperialText: string) => ({
 });
 
 function screenRead(
-  over: { changes?: unknown[]; history?: unknown[]; dominant?: string | undefined } = {}
+  over: {
+    changes?: unknown[];
+    history?: unknown[];
+    dominant?: string | undefined;
+    blocks?: unknown[];
+  } = {}
 ) {
   return {
+    blocks: over.blocks ?? [],
     ftpTrend: {
       latestFtp: 260,
       previousFtp: 240,
@@ -128,6 +134,29 @@ describe('the fitness screen read', () => {
     expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1);
     expect(engine.getFtpTrend).not.toHaveBeenCalled();
     expect(engine.getSummaryCardData).not.toHaveBeenCalled();
+  });
+
+  it('hands the screen the layout the read returned, in its order', async () => {
+    const blocks = [
+      { id: 'season', shown: true, anchor: false },
+      { id: 'chart', shown: true, anchor: true },
+      { id: 'wellness', shown: false, anchor: false },
+    ];
+    engine.getFitnessScreenData.mockImplementation(() => screenRead({ blocks }));
+
+    const { result } = await renderHook(useFitnessScreenRead);
+
+    expect(result.current.blocks).toEqual(blocks);
+  });
+
+  it('gives no layout when the read is refused', async () => {
+    engine.getFitnessScreenData.mockImplementation(() => {
+      throw new Error('read failed');
+    });
+
+    const { result } = await renderHook(useFitnessScreenRead);
+
+    expect(result.current.blocks).toEqual([]);
   });
 
   it('asks for every span of the range picker and keys each decoupling ride by its days', async () => {

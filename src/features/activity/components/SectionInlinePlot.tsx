@@ -10,6 +10,7 @@ import { Text } from 'react-native-paper';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { GestureDetector } from 'react-native-gesture-handler';
 import {
+  scrubRowPressProps,
   useSectionScrubGesture,
   type SectionScrubHandlers,
 } from '@/features/activity/lib/sectionScrubGesture';
@@ -399,6 +400,7 @@ export const SectionInlinePlot = memo(
               sparklines
             )}
             {...cardActions}
+            {...scrubRowPressProps}
             onPress={handlePress}
             style={[
               styles.card,

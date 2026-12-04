@@ -7,7 +7,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/shared/app';
 import { useSource } from '@/shared/app/source/useSource';
 import { spacing, opacity, stroke, typography, themedStyles, type Palette } from '@/theme';
-import { Card } from '@/shared/ui/Card';
+import { ChartCard } from '@/shared/ui/ChartCard';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { HeldRender } from '@/shared/ui/HeldRender';
 import type { DayLoad, RangeCoverage } from 'veloqrs';
@@ -67,21 +67,21 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   if (readError != null && onRetry) {
     return (
       <View style={styles.chartFrame}>
-        <Card variant="flat" title={t('fitnessScreen.fitnessAndFatigue')}>
+        <ChartCard blockId="fitness-chart" title={t('fitnessScreen.fitnessAndFatigue')}>
           <ErrorState
             variant="inline"
             error={readError}
             onRetry={onRetry}
             testID="fitness-chart-failed"
           />
-        </Card>
+        </ChartCard>
       </View>
     );
   }
 
   return (
     <View style={styles.chartFrame}>
-      <Card variant="flat" title={t('fitnessScreen.fitnessAndFatigue')}>
+      <ChartCard blockId="fitness-chart" title={t('fitnessScreen.fitnessAndFatigue')}>
         {fromGarmin ? (
           <Text testID="fitness-provenance" style={provenanceStyle}>
             {t('fitnessScreen.provenanceGarmin')}
@@ -141,7 +141,7 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
             onAxisWidth={onAxisWidth}
           />
         </View>
-      </Card>
+      </ChartCard>
     </View>
   );
 });

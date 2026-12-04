@@ -347,6 +347,10 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_func_get_routes_status_data(
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_hold_link_export_seal(
+    seal: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_func_is_cutover_held(
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
@@ -1585,10 +1589,19 @@ interface NativeModuleInterface {
     bpm: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_purpose_state(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_record_screen_data(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_reset_screen_layout(
+    uniffiSelf: bigint,
+    screen: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_athlete_profile(
     uniffiSelf: bigint,
     json: Uint8Array,
@@ -1600,6 +1613,17 @@ interface NativeModuleInterface {
     templates: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_purpose(
+    uniffiSelf: bigint,
+    purpose: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_screen_layout(
+    uniffiSelf: bigint,
+    screen: Uint8Array,
+    blocks: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_setting(
     uniffiSelf: bigint,
     key: Uint8Array,
@@ -1637,6 +1661,14 @@ interface NativeModuleInterface {
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_strengthmanager_batch_fetch_owed_fit_files(
     uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_strengthmanager_correct_exercise_sets(
+    uniffiSelf: bigint,
+    activityId: Uint8Array,
+    setOrders: Uint8Array,
+    category: number,
+    name: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_strengthmanager_discard_live_strength_session(
@@ -1730,6 +1762,12 @@ interface NativeModuleInterface {
     id: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_strengthmanager_revert_exercise_corrections(
+    uniffiSelf: bigint,
+    activityId: Uint8Array,
+    setOrders: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_strengthmanager_search_exercises(
     uniffiSelf: bigint,
     query: Uint8Array,
@@ -1977,6 +2015,16 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_import_archive(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    secret: Uint8Array,
+  ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_veloqengine_import_archive_with_platform_key(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    platformKey: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_import_pack(
     uniffiSelf: bigint,
     path: Uint8Array,
@@ -2040,16 +2088,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_json(
     uniffiSelf: bigint,
     json: Uint8Array,
-  ): bigint;
-  ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip(
-    uniffiSelf: bigint,
-    path: Uint8Array,
-    secret: Uint8Array,
-  ): bigint;
-  ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip_with_platform_key(
-    uniffiSelf: bigint,
-    path: Uint8Array,
-    platformKey: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_routes(
     uniffiSelf: bigint,
@@ -2134,6 +2172,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_get_engine_open_progress(): number;
   ubrn_uniffi_veloqrs_checksum_func_get_fetch_run_progress(): number;
   ubrn_uniffi_veloqrs_checksum_func_get_routes_status_data(): number;
+  ubrn_uniffi_veloqrs_checksum_func_hold_link_export_seal(): number;
   ubrn_uniffi_veloqrs_checksum_func_is_cutover_held(): number;
   ubrn_uniffi_veloqrs_checksum_func_make_backup_key(): number;
   ubrn_uniffi_veloqrs_checksum_func_make_recovery_key(): number;
@@ -2381,9 +2420,13 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_get_setting(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_history_range_estimate(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_hr_zone_for(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_purpose_state(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_record_screen_data(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_athlete_profile(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_purpose(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_setting(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_settings(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_sport_settings(): number;
@@ -2392,6 +2435,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_thresholds_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_strengthmanager_new(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_batch_fetch_owed_fit_files(): number;
+  ubrn_uniffi_veloqrs_checksum_method_strengthmanager_correct_exercise_sets(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_discard_live_strength_session(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_edit_live_strength_session(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_fetch_and_parse_exercise_sets(): number;
@@ -2409,6 +2453,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_is_fit_processed(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_record_live_heart_rate(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_recover_strength_workout(): number;
+  ubrn_uniffi_veloqrs_checksum_method_strengthmanager_revert_exercise_corrections(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_search_exercises(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_set_exercise_labels(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_start_live_strength_session(): number;
@@ -2463,6 +2508,8 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_get_stats(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_get_unplaced_backup_records(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_heatmap(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_archive(): number;
+  ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_archive_with_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_pack(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_outcome(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_init_storage_shortfall(): number;
@@ -2477,8 +2524,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_release_memory(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_remote(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_json(): number;
-  ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip(): number;
-  ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_routes(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_all(): number;
   ubrn_uniffi_veloqrs_checksum_method_veloqengine_run_clear_derived(): number;

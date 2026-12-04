@@ -150,9 +150,9 @@ jest.mock('@/features/activity/components/ActivityChartsSection', () => ({
 jest.mock('@/features/activity/components/ActivityRoutesSection', () => ({
   ActivityRoutesSection: () => null,
 }));
-let mockSectionsProps: {
-  focusSectionId?: string | null;
-  onSectionCreationModeChange?: (mode: boolean) => void;
+let mockSectionsProps: { focusSectionId?: string | null } = {};
+let mockHeaderOptions: {
+  headerRight?: () => React.ReactElement<{ onCreateSection?: () => void }>;
 } = {};
 jest.mock('@/features/activity/components/ActivitySectionsSection', () => ({
   ActivitySectionsSection: (props: typeof mockSectionsProps) => {
@@ -177,7 +177,15 @@ jest.mock('@/features/maps/components/ActivityMapView', () => ({
 function InHost({ kind, id }: { kind: MapSheetKind; id: string }) {
   const key = useMapSheetHostEntry(kind, id);
   const host = useMemo<MapSheetHostValue>(
-    () => ({ kind, id, key, focused: true, setHeaderOptions: () => {} }),
+    () => ({
+      kind,
+      id,
+      key,
+      focused: true,
+      setHeaderOptions: (options) => {
+        mockHeaderOptions = options as typeof mockHeaderOptions;
+      },
+    }),
     [kind, id, key]
   );
   return (
@@ -223,6 +231,7 @@ beforeEach(() => {
   mockChartsRenders = 0;
   mockOnPointSelect = null;
   mockSectionsProps = {};
+  mockHeaderOptions = {};
   mockMapProps = {};
   mockTapHandle = null;
 });
@@ -280,14 +289,11 @@ describe("an activity's map sheet", () => {
 
   it('puts the sheet away while a section is drawn on the map', async () => {
     await render(<InHost kind="activity" id="act-7" />);
-    await fireEvent.press(screen.getByTestId('tab-sections'));
 
-    await act(async () => mockSectionsProps.onSectionCreationModeChange?.(true));
+    await act(async () => mockHeaderOptions.headerRight?.().props.onCreateSection?.());
     expect(mockMapProps.creationMode).toBe(true);
     expect(useMapSheetStops.getState().sheets[ACTIVITY_HOST]?.toolReturn).not.toBeNull();
-
-    await act(async () => mockSectionsProps.onSectionCreationModeChange?.(false));
-    expect(mockMapProps.creationMode).toBe(false);
+    expect(mockHeaderOptions.headerRight?.()).toBeNull();
   });
 
   it("arrives as a card in another subject's sheet", async () => {

@@ -1,4 +1,4 @@
-import { MAP_ACTIVITY_GROUPS } from '@/features/settings/components/MapsSection';
+import { MAP_ACTIVITY_GROUPS } from '@/features/settings/components/MapOverridesSection';
 import { SPORT_FAMILY_MEMBERS } from '@/shared/native/sportTaxonomy.generated';
 
 describe('map style groups', () => {

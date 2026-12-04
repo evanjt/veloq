@@ -9,11 +9,16 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { RecentEffortsList } from '@/features/insights/components/content/RecentEffortsList';
 import type { DirectionBests } from '@/features/insights/lib/directionBests';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
+import { navigateTo } from '@/shared/app/navigation';
+import { Row } from '@/shared/ui/Row';
+import { ValueRow } from '@/shared/ui/ValueRow';
+import { layout } from '@/theme';
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -125,5 +130,42 @@ describe('the recent efforts list', () => {
 
     getByText('6:40');
     expect(queryAllByText(/^\+/)).toHaveLength(0);
+  });
+
+  it('draws each effort as a navigating row one tap target tall that opens its activity', async () => {
+    const bests: DirectionBests = {
+      forward: climbBest,
+      reverse: records[3],
+      forwardIsPr: true,
+      reverseIsPr: false,
+    };
+    const tree = await render(<RecentEffortsList records={records} bests={bests} />);
+
+    const rows = tree.UNSAFE_getAllByType(Row);
+    expect(rows).toHaveLength(records.length);
+    expect(rows.map((row) => row.props.behaviour)).toEqual(records.map(() => 'navigate'));
+    for (const target of tree.getAllByRole('button')) {
+      const style = StyleSheet.flatten(target.props.style);
+      expect(style.minHeight).toBeGreaterThanOrEqual(layout.minTapTarget);
+    }
+
+    await fireEvent.press(tree.getAllByRole('button')[0]);
+    expect(navigateTo).toHaveBeenCalledWith('/activity/descent');
+  });
+
+  it('draws every effort through ValueRow, naming the activity it opens', async () => {
+    const bests: DirectionBests = {
+      forward: climbBest,
+      reverse: records[3],
+      forwardIsPr: true,
+      reverseIsPr: false,
+    };
+    const tree = await render(<RecentEffortsList records={records} bests={bests} />);
+
+    const rows = tree.UNSAFE_getAllByType(ValueRow);
+    expect(rows).toHaveLength(records.length);
+    expect(rows.map((row) => row.props.activity?.id).sort()).toEqual(
+      records.map((r) => r.activityId).sort()
+    );
   });
 });

@@ -6,6 +6,9 @@ export const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
+  hiddenBlocks: {
+    alignSelf: 'flex-start',
+  },
   rescanRefusal: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { elevation, FfiHoldCause } from 'veloqrs';
-import { Button, Card, CollapsibleSection, RowGroup, Spinner, Dot } from '@/shared/ui';
+import { Button, Card, CollapsibleSection, Dot, EmptyState, RowGroup, Spinner } from '@/shared/ui';
 import { summariseBackgroundJobs } from '../lib/backgroundJobsSummary';
 import { Icon } from '@/shared/ui/Icon';
 import { getPhaseDisplayKey } from '@/features/routes';
@@ -82,8 +82,12 @@ const OUTCOME_KEYS: Record<
   stopped: 'backgroundJobs.lastRunStopped',
 };
 
-/** The detail line under a job's title: what it is doing, or what waits. */
-function useDetail(job: BackgroundJob): string {
+/**
+ * The detail line under a job's title: what it is doing, or what waits. Returns
+ * null where the state alone is the whole line, since the tone label above it
+ * already names that state.
+ */
+function useDetail(job: BackgroundJob): string | null {
   const { t } = useTranslation();
 
   // What a row owes: its count, then for the stream download the days the
@@ -121,7 +125,7 @@ function useDetail(job: BackgroundJob): string {
     if (job.total > 0) {
       return t('backgroundJobs.progressCount', { completed: job.completed, total: job.total });
     }
-    return t('backgroundJobs.stateRunning');
+    return null;
   }
 
   // A hold names who asked and until when, ahead of the engine's own
@@ -149,18 +153,21 @@ function useDetail(job: BackgroundJob): string {
         ? t('backgroundJobs.resumesAt', { time: formatClockOrDate(job.resumesAt) })
         : null,
     ].filter((part): part is string => part !== null);
-    return parts.length > 0 ? parts.join(' · ') : t('backgroundJobs.stateWaiting');
+    return parts.length > 0 ? parts.join(' · ') : null;
   }
 
   switch (job.state) {
+    // Finished, stopped and paused rows are named by their tone label. A paused
+    // download still shows what it owes, since the label does not say that.
     case 'complete':
-      return t('backgroundJobs.stateComplete');
+    case 'failed':
+      return null;
     case 'partial':
       return t('backgroundJobs.statePartial');
-    case 'failed':
-      return t('backgroundJobs.stateFailed');
-    case 'paused':
-      return t('backgroundJobs.statePaused');
+    case 'paused': {
+      const owed = owedParts();
+      return owed.length > 0 ? owed.join(' · ') : null;
+    }
     default:
       return t('backgroundJobs.stateIdle');
   }
@@ -204,19 +211,24 @@ function canRetry(job: BackgroundJob): boolean {
   );
 }
 
-type JobTone = 'running' | 'finished' | 'waiting' | 'failed';
+type JobTone = 'running' | 'finished' | 'paused' | 'waiting' | 'failed';
 
-/** The tone a job's state is drawn in: running, finished, waiting, or stopped early. */
+/**
+ * The tone a job's state is drawn in: running, finished, paused, waiting, or
+ * stopped early.
+ */
 function toneOf(job: BackgroundJob): JobTone {
   if (job.state === 'running') return 'running';
   if (summariseBackgroundJobs([job]).kind === 'failed') return 'failed';
   if (job.state === 'waiting' || job.held !== null) return 'waiting';
+  if (job.state === 'paused') return 'paused';
   return 'finished';
 }
 
 const TONE_LABEL_KEYS = {
   running: 'backgroundJobs.stateRunning',
   finished: 'backgroundJobs.stateComplete',
+  paused: 'backgroundJobs.statePaused',
   waiting: 'backgroundJobs.stateWaiting',
   failed: 'backgroundJobs.stateFailed',
 } as const satisfies Record<JobTone, string>;
@@ -235,6 +247,7 @@ function JobRow({ job }: { job: BackgroundJob }) {
   const toneInk = {
     running: palette.actionLink,
     finished: palette.successText,
+    paused: textSecondary,
     waiting: palette.warningText,
     failed: palette.errorText,
   }[tone];
@@ -248,12 +261,14 @@ function JobRow({ job }: { job: BackgroundJob }) {
           <Dot color={toneInk} />
           <Text style={[styles.detail, { color: toneInk }]}>{t(TONE_LABEL_KEYS[tone])}</Text>
         </View>
-        <Text
-          style={[styles.detail, { color: job.state === 'failed' ? danger : textSecondary }]}
-          testID={`background-job-${job.id}-detail`}
-        >
-          {detail}
-        </Text>
+        {detail !== null ? (
+          <Text
+            style={[styles.detail, { color: job.state === 'failed' ? danger : textSecondary }]}
+            testID={`background-job-${job.id}-detail`}
+          >
+            {detail}
+          </Text>
+        ) : null}
         {lastRun ? (
           <Text
             style={[styles.detail, { color: textSecondary }]}
@@ -336,9 +351,11 @@ export function BackgroundJobsActivityBar() {
           </Card>
         </View>
       ) : (
-        <Text style={styles.empty} testID="background-jobs-empty">
-          {t('backgroundJobs.headerIdle')}
-        </Text>
+        <EmptyState
+          variant="inline"
+          testID="background-jobs-empty"
+          title={t('backgroundJobs.headerIdle')}
+        />
       )}
       {past.length > 0 ? (
         <Card variant="flat" padding="none">
@@ -376,10 +393,6 @@ const styles = StyleSheet.create({
   },
   card: {
     marginBottom: spacing.sm,
-  },
-  empty: {
-    ...typography.body,
-    padding: spacing.md,
   },
   status: {
     flexDirection: 'row',

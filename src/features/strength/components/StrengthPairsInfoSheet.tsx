@@ -13,7 +13,7 @@ interface StrengthPairsInfoSheetProps {
   onClose: () => void;
 }
 
-/** The pairs the balance view compares and the thresholds that flag one, shown in the pairs info sheet route. */
+/** The pairs the balance view compares, how sets are weighted and the thresholds that flag one, shown in the pairs info sheet route. */
 export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoSheetProps) {
   const { t } = useTranslation();
 
@@ -29,10 +29,13 @@ export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoShe
             • {label}
           </Text>
         ))}
-        <Text style={[styles.thresholds, isDark && styles.thresholdsDark]}>
+        <Text style={[styles.note, isDark && styles.noteDark]}>
+          {t('strength.balanceFootnote')}
+        </Text>
+        <Text style={[styles.note, isDark && styles.noteDark]}>
           {t('strength.pairsInfoThresholds')}
         </Text>
-        <Text style={[styles.thresholds, isDark && styles.thresholdsDark]}>
+        <Text style={[styles.note, isDark && styles.noteDark]}>
           {t('strength.pairsInfoMinSignal')}
         </Text>
       </View>
@@ -64,13 +67,13 @@ const styles = StyleSheet.create({
   pairDark: {
     color: darkColors.textPrimary,
   },
-  thresholds: {
+  note: {
     ...typography.caption,
     color: colors.textSecondary,
     marginTop: spacing.xs,
     lineHeight: 17,
   },
-  thresholdsDark: {
+  noteDark: {
     color: darkColors.textSecondary,
   },
 });

@@ -45,7 +45,7 @@ import {
   insightCategories,
   insightGraphicColour,
 } from '@/features/insights/lib/insightCategory';
-import { colors, colourTokens, darkColors, insightToneColor } from '@/theme';
+import { colors, colourTokens, darkColors, insightToneColor, layout } from '@/theme';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysWithValues());
@@ -341,6 +341,14 @@ describe('the insight row', () => {
 
     expect(typeof heights[0]).toBe('number');
     expect(new Set(heights).size).toBe(1);
+  });
+
+  it('is at least one tap target tall, so the whole row is a target a thumb can hit', async () => {
+    const tree = await render(<InsightListCard insight={hrvCard()} onPress={jest.fn()} />);
+
+    const height = StyleSheet.flatten(tree.getByTestId('insight-row').props.style).height;
+    expect(height).toBeGreaterThanOrEqual(44);
+    expect(height).toBeGreaterThanOrEqual(layout.minTapTarget);
   });
 
   vaultIt.each([

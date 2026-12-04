@@ -74,6 +74,7 @@ pub const SETTING_KEYS: &[&str] = &[
     "veloq-heatmap-enabled",
     "veloq-recording-preferences",
     "veloq-experimental",
+    "veloq-layout-fitness",
 ];
 
 /// A setting a linked browser may write: the one key, and every value the
@@ -1363,6 +1364,33 @@ pub struct FfiLinkLiveEditAsk {
     pub edit: crate::FfiLiveEdit,
 }
 
+/// What `strength.correctSets` is asked: the sets of one watch-recorded session
+/// to take one exercise, the name absent for an exercise with none.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkCorrectSetsAsk {
+    pub activity_id: String,
+    /// The `set_order` of each set to change.
+    /// Unit: identifier.
+    pub set_orders: Vec<u32>,
+    /// Unit: identifier.
+    pub category: u16,
+    /// Unit: identifier.
+    #[serde(default)]
+    pub name: Option<u16>,
+}
+
+/// What `strength.revertSets` is asked: the sets of one watch-recorded session
+/// to put back to the exercise the watch wrote.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkRevertSetsAsk {
+    pub activity_id: String,
+    /// The `set_order` of each set to put back.
+    /// Unit: identifier.
+    pub set_orders: Vec<u32>,
+}
+
 /// What `strength.renameWorkout` is asked: the workout and its new name.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -1710,17 +1738,29 @@ pub struct FfiLinkWriteDone {
     pub ok: bool,
 }
 
-/// What `export.begin` is asked: which rides the library export carries.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+/// Which archive `export.begin` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
+pub enum FfiLinkExportForm {
+    /// The sealed objects a backup carrier holds. The phone seals them, and the
+    /// keys never leave it.
+    Encrypted,
+    /// Open files: the record as JSON and each ride as a FIT file. The phone
+    /// unseals them, so the page holds no key.
+    Decrypted,
+}
+
+/// What `export.begin` is asked: which rides the library export carries and
+/// in which form.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FfiLinkExportBeginAsk {
     /// Keep the rides that start at this Unix time or later; the record and the
     /// library tables are written whole whatever this says.
     /// Unit: second.
     pub since: Option<f64>,
-    /// Read and ignored: a kept original is always written when one is held.
-    #[serde(default)]
-    pub originals: bool,
+    /// Which archive to write.
+    pub form: FfiLinkExportForm,
 }
 
 /// What `export.begin` answers: the id of the spool the export is written to.
@@ -2930,6 +2970,20 @@ pub const METHODS: &[Method] = &[
         params: "FfiLinkLiveEditAsk",
         result: "FfiLiveStrengthOutcome",
         run: Run::Write(strength_live_edit),
+    },
+    Method {
+        name: "strength.correctSets",
+        doc: "Takes the given sets of a watch-recorded session to one exercise, and answers the session as the activity's exercise sets read it.",
+        params: "FfiLinkCorrectSetsAsk",
+        result: "FfiExerciseSession",
+        run: Run::Write(strength_correct_sets),
+    },
+    Method {
+        name: "strength.revertSets",
+        doc: "Puts the given sets of a watch-recorded session back to the exercise the watch wrote, and answers the session as the activity's exercise sets read it.",
+        params: "FfiLinkRevertSetsAsk",
+        result: "FfiExerciseSession",
+        run: Run::Write(strength_revert_sets),
     },
     Method {
         name: "import.begin",
@@ -4758,6 +4812,48 @@ fn strength_live_edit(
     })
 }
 
+fn strength_correct_sets(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkCorrectSetsAsk = params(ask)?;
+    let session = crate::objects::strength::correct_session(
+        &engine.db,
+        &ask.activity_id,
+        &ask.set_orders,
+        ask.category,
+        ask.name,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(Written {
+        result: to_result(&session)?,
+        moved: "strength",
+        summary: format!("Changed the exercise on {} sets", ask.set_orders.len()),
+        target_id: ask.activity_id,
+        starts_backfill: false,
+    })
+}
+
+fn strength_revert_sets(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkRevertSetsAsk = params(ask)?;
+    let session =
+        crate::objects::strength::revert_session(&engine.db, &ask.activity_id, &ask.set_orders)
+            .map_err(|error| error.to_string())?;
+    Ok(Written {
+        result: to_result(&session)?,
+        moved: "strength",
+        summary: format!(
+            "Put the watch's exercise back on {} sets",
+            ask.set_orders.len()
+        ),
+        target_id: ask.activity_id,
+        starts_backfill: false,
+    })
+}
+
 fn strength_rename_workout(
     engine: &mut crate::persistence::PersistentEngine,
     ask: Value,
@@ -5085,18 +5181,26 @@ pub fn answer_spool_bytes(browser: &str, request: &str) -> Answer {
     }
 }
 
-fn export_begin(browser: &str, ask: Value) -> Result<Value, String> {
+/// The writer's options for an `export.begin` ask.
+fn export_options(
+    ask: Value,
+) -> Result<crate::persistence::library_export::LibraryExportOptions, String> {
+    use crate::persistence::library_export::{LibraryExportForm, LibraryExportOptions};
     let ask: FfiLinkExportBeginAsk = params(ask)?;
     if ask.since.is_some_and(|since| !since.is_finite()) {
         return Err("since is not a time".into());
     }
-    let export_id = super::export::begin(
-        browser,
-        crate::persistence::library_export::LibraryExportOptions {
-            since: ask.since,
-            form: crate::persistence::library_export::LibraryExportForm::Decrypted,
+    Ok(LibraryExportOptions {
+        since: ask.since,
+        form: match ask.form {
+            FfiLinkExportForm::Encrypted => LibraryExportForm::Encrypted,
+            FfiLinkExportForm::Decrypted => LibraryExportForm::Decrypted,
         },
-    )?;
+    })
+}
+
+fn export_begin(browser: &str, ask: Value) -> Result<Value, String> {
+    let export_id = super::export::begin(browser, export_options(ask)?)?;
     to_result(&FfiLinkExportBegun { export_id })
 }
 

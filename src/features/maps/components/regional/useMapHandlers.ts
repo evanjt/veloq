@@ -3,10 +3,11 @@
  * Extracts handler logic from the main component for better organization.
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated } from 'react-native';
 import { useLocateUser } from '@/features/maps/hooks/useLocateUser';
 import { normaliseBounds } from '@/shared/geo/polyline';
+import { isNorthUpFlat } from '@/features/maps/lib/northUpFlat';
 import { planClusterZoom, stackedOn } from '@/features/maps/lib/clusterZoom';
 import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 import type { MapEdgeInset } from '@/features/maps/lib/activityCamera';
@@ -25,7 +26,6 @@ import {
   SPIDER_POINT_LAYER_ID,
   UNCLUSTERED_POINT_LAYER_ID,
 } from './regionalMapLayerSpecs';
-import { REGIONAL_FIT_PADDING } from './regionalCamera';
 import { REGION_SETTLE_DEBOUNCE_MS } from '@/features/maps/lib/mapBudgets';
 import { navigateTo } from '@/shared/app/navigation';
 import { cameraMove } from '@/theme';
@@ -70,6 +70,8 @@ interface UseMapHandlersOptions {
   lookUpUnderPoint: (latitude: number, longitude: number, zoom: number) => void;
   /** What the sheet and the popup leave clear, or null before the map is measured. */
   fitPadding: MapEdgeInset | null;
+  /** What the sheet leaves clear for a fit that opens no popup, or null until measured. */
+  overviewPadding: MapEdgeInset | null;
 }
 
 interface UseMapHandlersResult {
@@ -93,6 +95,8 @@ interface UseMapHandlersResult {
   toggleRoutes: () => void;
   resetOrientation: () => void;
   handleFitAll: () => void;
+  /** Whether the reported camera is turned or tilted, so the compass has something to show. */
+  compassShown: boolean;
 }
 
 function asPointFeature(hit: MapFeatureHit): GeoJSON.Feature {
@@ -123,6 +127,7 @@ export function useMapHandlers({
   heatmapShown,
   lookUpUnderPoint,
   fitPadding,
+  overviewPadding,
 }: UseMapHandlersOptions): UseMapHandlersResult {
   // Ref to access current selected without adding it as callback dependency
   // This keeps callbacks stable for React.memo optimisation
@@ -273,9 +278,10 @@ export function useMapHandlers({
 
         const plan = planClusterZoom(leaves, coords, pointCount || leaves.length);
         if (plan.kind === 'fitBounds') {
+          if (!overviewPadding) return;
           surfaceRef.current?.fitBounds(
             { sw: plan.bounds.sw, ne: plan.bounds.ne },
-            REGIONAL_FIT_PADDING,
+            overviewPadding,
             plan.durationMs
           );
         } else if (plan.kind === 'stacked') {
@@ -332,6 +338,7 @@ export function useMapHandlers({
       currentZoomRef,
       heatmapShown,
       lookUpUnderPoint,
+      overviewPadding,
     ]
   );
 
@@ -341,9 +348,14 @@ export function useMapHandlers({
   const spiderDismissedRef = useRef(false);
 
   // Handle map region change to update compass (real-time during gesture)
+  // The compass rotates per frame from bearingAnim. Its visibility is state that changes only when
+  // the camera crosses north-up flat, so the per-frame path stays on the animated value.
+  const [compassShown, setCompassShown] = useState(false);
+
   const handleRegionIsChanging = useCallback(
     (state: MapCameraState) => {
       bearingAnim.setValue(-state.bearing);
+      setCompassShown(!isNorthUpFlat(state.bearing, state.pitch));
       currentZoomLevel.current = state.zoom;
       // Dismiss spider on first gesture frame (avoid repeated calls)
       if (!spiderDismissedRef.current) {
@@ -367,6 +379,7 @@ export function useMapHandlers({
 
       // Update immediately for handlers that read it synchronously
       currentZoomLevel.current = zoom;
+      setCompassShown(!isNorthUpFlat(state.bearing, state.pitch));
 
       if (zoomCenterDebounceRef.current) clearTimeout(zoomCenterDebounceRef.current);
       zoomCenterDebounceRef.current = setTimeout(() => {
@@ -427,7 +440,7 @@ export function useMapHandlers({
 
   // Fit all activities in view - recalculates bounds from all current activities
   const handleFitAll = useCallback(() => {
-    if (activities.length === 0) return;
+    if (activities.length === 0 || !overviewPadding) return;
 
     // Calculate bounds from all activities
     // bounds format: [[minLat, minLng], [maxLat, maxLng]]
@@ -454,10 +467,10 @@ export function useMapHandlers({
 
     surfaceRef.current?.fitBounds(
       { sw: [minLng, minLat], ne: [maxLng, maxLat] },
-      REGIONAL_FIT_PADDING,
+      overviewPadding,
       cameraMove.move
     );
-  }, [activities, surfaceRef]);
+  }, [activities, surfaceRef, overviewPadding]);
 
   return {
     handleMarkerTap,
@@ -477,5 +490,6 @@ export function useMapHandlers({
     toggleRoutes,
     resetOrientation,
     handleFitAll,
+    compassShown,
   };
 }

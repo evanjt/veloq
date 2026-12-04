@@ -4,8 +4,9 @@
  * until one is picked, the shared `Documents/Veloq`, written through the media
  * store.
  *
- * Each run adds one `veloq-<timestamp>.zip` and nothing here deletes one: the
- * folder is the athlete's, so what it keeps is theirs to manage. Which folder
+ * Each run adds one record file and deletes only a plain zip an older build
+ * left, once a sealed copy is verified: the folder is the athlete's, so what
+ * else it keeps is theirs to manage. Which folder
  * is held, and how, is `shared/native/backupFolder.ts`. On Android the picker
  * takes a persistable grant on the tree and the files are reached through it
  * here. On iOS every call goes through the native module, which resolves the
@@ -19,6 +20,8 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { safeGetTime } from '@/shared/format/format';
 import {
   backupFolderTarget,
+  deleteFromBookmarkedFolder,
+  deleteFromSharedFolder,
   forgetBackupFolder,
   heldBackupFolder,
   heldBackupFolderName,
@@ -193,6 +196,21 @@ export const folderBackend: BackupBackend = {
       throw e;
     }
     return name;
+  },
+
+  async deleteBackup(backupId: string): Promise<void> {
+    const operation = 'Delete backup';
+    if (Platform.OS === 'ios') {
+      await onIos(operation, () => deleteFromBookmarkedFolder(backupId));
+      return;
+    }
+    if (isSharedBackupFolder()) {
+      await deleteFromSharedFolder(backupId);
+      return;
+    }
+    for (const file of treeFiles(operation)) {
+      if (file.name === backupId) file.delete();
+    }
   },
 
   async download(backupId: string, destPath: string): Promise<void> {

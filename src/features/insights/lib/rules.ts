@@ -86,7 +86,8 @@ export function passesRepetition(
  * R5 - proximal specificity (Bandura & Schunk 1981). +10 if all three of
  * {concrete number, concrete place, a moment other than now}; +5 for two.
  *
- * Read off the strings the athlete sees rather than asserted by the generator.
+ * Read off the strings the athlete sees rather than asserted by the generator:
+ * the row sentence the list draws, and the sheet's title, caption and body.
  * Eleven of fifteen emit sites used to assert a constant triple, and an
  * assertion is a claim about copy that the copy can stop honouring: a locale
  * that drops the number, or a title rewritten to lose the section name, left
@@ -98,7 +99,9 @@ export function passesRepetition(
  * computed in.
  */
 export function specificityScore(insight: Insight, cfg: InsightsConfig = INSIGHTS_CONFIG): number {
-  const rendered = `${insight.title}\n${insight.subtitle ?? ''}\n${insight.body ?? ''}`;
+  const rendered = [insight.line, insight.title, insight.subtitle, insight.body]
+    .filter((text) => text != null)
+    .join('\n');
   const place = insight.meta?.placeName;
   const source = insight.meta?.sourceTimestamp;
 

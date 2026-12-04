@@ -50,6 +50,7 @@ describe('zone shares', () => {
   it('the activity card prints the shares the engine gave, totalling 100', async () => {
     const view = await render(
       <ZoneTimeCard
+        blockId="zones"
         title="Zones"
         zoneTotalLabel={(duration) => duration}
         bands={THIRDS.map((band, i) => ({ zone: i + 1, min: i * 10, max: i * 10 + 10, ...band }))}
@@ -59,5 +60,6 @@ describe('zone shares', () => {
     );
 
     expect(printedShares(allText(view))).toEqual([34, 33, 33]);
+    expect(view.getByTestId('zones-header-title')).toBeTruthy();
   });
 });

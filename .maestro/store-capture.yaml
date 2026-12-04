@@ -41,7 +41,17 @@ tags:
       - tapOn:
           id: "theme-button-dark"
 
-# The language this run captures, picked by its code.
+# The language this run captures, picked by its code in the language sheet the row opens.
+- scrollUntilVisible:
+    element:
+      id: "settings-language-row"
+    direction: DOWN
+- tapOn:
+    id: "settings-language-row"
+- extendedWaitUntil:
+    visible:
+      id: "language-sheet"
+    timeout: 10000
 - scrollUntilVisible:
     element:
       id: "language-${STORE_LANGUAGE}"
@@ -510,6 +520,16 @@ tags:
     env:
       LINK: "veloq://display-settings"
       TARGET: "display-settings-screen"
+- scrollUntilVisible:
+    element:
+      id: "settings-language-row"
+    direction: DOWN
+- tapOn:
+    id: "settings-language-row"
+- extendedWaitUntil:
+    visible:
+      id: "language-sheet"
+    timeout: 10000
 - scrollUntilVisible:
     element:
       id: "language-system"

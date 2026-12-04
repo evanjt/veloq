@@ -7,7 +7,7 @@
  */
 
 import { i18n, initialiseI18n } from '@/i18n';
-import { directionLineText } from '@/features/routes/lib/directionLine';
+import { directionLineParts, directionLineText } from '@/features/routes/lib/directionLine';
 import type { FfiDirectionLine } from 'veloqrs';
 
 const t = i18n.t.bind(i18n);
@@ -44,6 +44,31 @@ describe('a direction line', () => {
     };
 
     expect(directionLineText(paced, 'pace', true, t)).toBe('PR 4:52 /km · 5:09 /km avg');
+  });
+
+  it('names the record beside a range best that is not the record', () => {
+    const ranged: FfiDirectionLine = {
+      ...reverse,
+      recordTimeSecs: 409,
+      recordActivityId: 'act-old',
+    };
+
+    expect(directionLineText(ranged, 'time', true, t)).toBe('6:58 best · PR 6:49 · 7:30 avg');
+    expect(directionLineParts(ranged, 'time', true, t).record).toEqual({
+      text: 'PR 6:49',
+      activityId: 'act-old',
+    });
+  });
+
+  it('states the record once when the best is the record, and carries its ride', () => {
+    const held: FfiDirectionLine = { ...forward, recordTimeSecs: 409, recordActivityId: 'act-1' };
+
+    expect(directionLineText(held, 'time', true, t)).toBe('PR 6:49 · 7:12 avg');
+    expect(directionLineParts(held, 'time', true, t).record?.activityId).toBe('act-1');
+  });
+
+  it('draws no record when the direction holds none', () => {
+    expect(directionLineParts(reverse, 'time', true, t).record).toBeNull();
   });
 
   vaultIt('marks an estimated best and leaves out an average not read', () => {

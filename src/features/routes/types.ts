@@ -85,8 +85,8 @@ export interface RouteGroup {
   sportTypes?: string[] | undefined;
   /** Distance in meters (from representative activity) */
   distance?: number | undefined;
-  /** Pre-computed center point for proximity sorting */
-  center?: LatLngShort | undefined;
+  /** Distance from the athlete to the route's centre, as the engine measured it */
+  nearbyDistance?: number | undefined;
   /** Average match quality for grouped activities (0-100) - optional for engine groups */
   averageMatchQuality?: number | undefined;
   /** Best moving time in seconds (fastest completion) */
@@ -155,6 +155,11 @@ export interface Section {
   activityIds: string[];
   /** Number of times traversed */
   visitCount: number;
+  /**
+   * Start of the newest included, complete traversal, in epoch seconds of the
+   * athlete's own day. Null when the section has none.
+   */
+  lastDate?: number | null | undefined;
 
   // Auto-specific metadata (null for custom sections)
   /** Confidence score (0.0-1.0) based on observation density */
@@ -214,8 +219,8 @@ export interface Section {
   activityPortions?: ActivitySectionRecord[] | undefined;
   /** Activity traces (loaded on-demand for section detail) */
   activityTraces?: Record<string, RoutePoint[]> | undefined;
-  /** Pre-computed center point for proximity sorting */
-  center?: LatLngShort | undefined;
+  /** Distance from the athlete to the section's centre, as the engine measured it */
+  nearbyDistanceMeters?: number | undefined;
   /** Whether the user has disabled (hidden) this section */
   disabled?: boolean | undefined;
   /** If superseded by a custom section, stores its ID */

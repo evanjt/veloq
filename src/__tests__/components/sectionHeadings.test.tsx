@@ -9,12 +9,13 @@
  */
 
 import React from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { WhatsNewSlide } from '@/features/settings/components/whatsNew/WhatsNewSlide';
 import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
+import { colors, typography } from '@/theme';
 
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 
@@ -23,6 +24,17 @@ describe('a section title', () => {
     await render(<SectionTitle>Climbs near home</SectionTitle>);
 
     expect(screen.getByRole('header', { name: 'Climbs near home' })).toBeTruthy();
+  });
+
+  vaultIt('heads a group of rows in the group heading role, as a heading', async () => {
+    await render(<SectionTitle level="group">Recording</SectionTitle>);
+
+    const heading = screen.getByRole('header', { name: 'Recording' });
+    const style = StyleSheet.flatten(heading.props.style);
+    expect(style.fontSize).toBe(typography.sectionHeader.fontSize);
+    expect(style.fontWeight).toBe(typography.sectionHeader.fontWeight);
+    expect(style.textTransform).toBe(typography.sectionHeader.textTransform);
+    expect(style.color).toBe(colors.textSecondary);
   });
 });
 

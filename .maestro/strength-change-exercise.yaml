@@ -1,0 +1,32 @@
+# Strength, change the exercise on a watch session's first group, then revert
+# Opens the demo watch strength session, picks a new exercise for the first
+# group, checks the new name and the watch's own label show, reverts, and
+# checks both are gone. Not yet run on a handset.
+
+appId: ${APP_ID}
+tags:
+  - tier2
+  - pack-activity
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-strength-push-0"
+      TARGET: "exercise-table-header"
+
+- tapOn:
+    id: "exercise-change-0"
+- tapOn:
+    id: "picker-search"
+- inputText: "Lat Pulldown"
+- tapOn:
+    id: "picker-row-.*lat_pulldown.*"
+- assertVisible: "Lat Pulldown"
+- assertVisible: "Watch: .*"
+
+- tapOn:
+    id: "exercise-revert-0"
+- assertNotVisible: "Watch: .*"

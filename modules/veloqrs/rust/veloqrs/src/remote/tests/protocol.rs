@@ -549,6 +549,8 @@ fn the_write_table_is_exactly_these_methods() {
             "strength.deleteWorkout",
             "strength.restoreWorkout",
             "strength.liveEdit",
+            "strength.correctSets",
+            "strength.revertSets",
             "import.begin",
             "import.commit",
             "import.cancel",
@@ -669,6 +671,10 @@ fn sample_params(method: &str) -> &'static str {
         "strength.restoreWorkout" => r#"{"id":"saved-1","name":"Push","createdAt":1737050000.0}"#,
         "strength.live" => "{}",
         "strength.liveEdit" => r#"{"edit":{"kind":"begin"}}"#,
+        "strength.correctSets" => {
+            r#"{"activityId":"watch-1","setOrders":[0],"category":28,"name":3}"#
+        }
+        "strength.revertSets" => r#"{"activityId":"watch-1","setOrders":[0]}"#,
         "recordings.list" => "{}",
         "recordings.get" => r#"{"id":"b1"}"#,
         "routes.screen" | "sections.retired" => "{}",
@@ -892,6 +898,9 @@ fn every_listed_method_answers_a_well_formed_ask() {
             1_700_000_000,
         )
         .expect("a live session for the live edit ask");
+    sections
+        .store_exercise_sets("watch-1", &[a_set(0, 40.0)])
+        .expect("a watch session for the correction asks");
     for method in METHODS {
         if phone_kind(method.name).is_some() {
             // Held for the app, which answers it; `phone_ask` tests drive them.
@@ -1725,6 +1734,7 @@ fn a_set(order: u32, weight_kg: f64) -> crate::fit::FitExerciseSet {
         weight_kg: Some(weight_kg),
         duration_secs: None,
         start_time: None,
+        corrected_from: None,
     }
 }
 
@@ -2214,6 +2224,7 @@ fn engine_with_a_whole_ride() -> PersistentEngine {
                 weight_kg: Some(40.0),
                 duration_secs: Some(30.0),
                 start_time: None,
+                corrected_from: None,
             }],
         )
         .expect("sets");
@@ -5022,6 +5033,112 @@ fn a_refused_live_edit_leaves_the_session_and_logs_nothing() {
     assert_eq!(engine.live_strength_session().unwrap(), before);
 }
 
+/// The exercise `s1`'s file gives every set of `linked_strength_engine`.
+fn file_exercise_name() -> String {
+    crate::fit::exercise_display_name(CATEGORY, None)
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_correction_over_the_link_changes_the_named_sets_and_the_read_shows_them() {
+    let mut engine = linked_strength_engine();
+    let got = written(
+        &mut engine,
+        &write_request(
+            "strength.correctSets",
+            r#"{"activityId":"s1","setOrders":[1],"category":28,"name":3}"#,
+        ),
+    );
+    assert!(got.get("error").is_none(), "{got}");
+    assert_eq!(
+        got["result"]["sets"][1]["displayName"],
+        crate::fit::exercise_display_name(28, Some(3))
+    );
+    assert_eq!(
+        got["result"]["sets"][1]["recordedDisplayName"],
+        file_exercise_name()
+    );
+    assert_eq!(got["result"]["sets"][0]["recordedDisplayName"], Value::Null);
+
+    let read = result_of(&engine, "activity.exerciseSets", r#"{"id":"s1"}"#);
+    assert_eq!(
+        read["sets"][1]["displayName"],
+        got["result"]["sets"][1]["displayName"]
+    );
+    assert_eq!(read["sets"][1]["recordedDisplayName"], file_exercise_name());
+    let row = &logged(&engine)[0];
+    assert_eq!(row.method, "strength.correctSets");
+    assert_eq!(row.target_id, "s1");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_correction_of_a_session_the_phone_recorded_is_refused_and_changes_nothing() {
+    let mut engine = linked_strength_engine();
+    engine
+        .db
+        .execute(
+            "INSERT INTO strength_sessions (id, kind, activity_key, started_at, ended_at, created_at)
+             VALUES ('phone-1', 'finished', 's1', 1, 2, 3)",
+            [],
+        )
+        .expect("a phone session");
+    let before = result_of(&engine, "activity.exerciseSets", r#"{"id":"s1"}"#);
+
+    let got = written(
+        &mut engine,
+        &write_request(
+            "strength.correctSets",
+            r#"{"activityId":"s1","setOrders":[1],"category":28,"name":3}"#,
+        ),
+    );
+
+    assert!(
+        got["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("recorded on the phone")),
+        "{got}"
+    );
+    assert_eq!(
+        result_of(&engine, "activity.exerciseSets", r#"{"id":"s1"}"#),
+        before
+    );
+    assert!(logged(&engine).is_empty());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_revert_over_the_link_puts_the_watch_exercise_back() {
+    let mut engine = linked_strength_engine();
+    written(
+        &mut engine,
+        &write_request(
+            "strength.correctSets",
+            r#"{"activityId":"s1","setOrders":[0,1],"category":28,"name":3}"#,
+        ),
+    );
+
+    let got = written(
+        &mut engine,
+        &write_request(
+            "strength.revertSets",
+            r#"{"activityId":"s1","setOrders":[1]}"#,
+        ),
+    );
+
+    assert!(got.get("error").is_none(), "{got}");
+    assert_eq!(
+        got["result"]["sets"][1]["displayName"],
+        file_exercise_name()
+    );
+    assert_eq!(got["result"]["sets"][1]["recordedDisplayName"], Value::Null);
+    assert_eq!(
+        got["result"]["sets"][0]["displayName"],
+        crate::fit::exercise_display_name(28, Some(3))
+    );
+    assert_eq!(logged(&engine)[0].method, "strength.revertSets");
+}
+
 fn add_a_second_section(engine: &PersistentEngine) {
     engine
         .db
@@ -6037,6 +6154,27 @@ fn export_read_is_a_spool_write_and_the_other_export_methods_are_too() {
     }
     assert!(is_spool_bytes("export.read"));
     assert!(!is_spool_bytes("export.status"));
+}
+
+#[test]
+fn export_begin_maps_its_form_to_the_one_writer() {
+    use crate::persistence::library_export::LibraryExportForm;
+    let encrypted = export_options(json!({"since": 12.0, "form": "encrypted"})).unwrap();
+    assert_eq!(encrypted.form, LibraryExportForm::Encrypted);
+    assert_eq!(encrypted.since, Some(12.0));
+    let decrypted = export_options(json!({"since": null, "form": "decrypted"})).unwrap();
+    assert_eq!(decrypted.form, LibraryExportForm::Decrypted);
+    assert_eq!(decrypted.since, None);
+}
+
+#[test]
+fn export_begin_refuses_a_missing_form_an_unknown_form_and_the_retired_originals_field() {
+    assert!(export_options(json!({"since": null})).is_err());
+    assert!(export_options(json!({"since": null, "form": "plain"})).is_err());
+    let error =
+        export_options(json!({"since": null, "form": "encrypted", "originals": true})).unwrap_err();
+    assert!(error.contains("originals"), "{error}");
+    assert!(export_options(json!({"since": "soon", "form": "encrypted"})).is_err());
 }
 
 fn a_pound_athlete(engine: &PersistentEngine) {

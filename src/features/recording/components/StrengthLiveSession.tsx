@@ -11,9 +11,12 @@ import { useStrengthHeartRate } from '@/features/recording/hooks/useStrengthHear
 import { dropPoint, resolveDrop, type CardBox } from '@/features/recording/lib/strengthDrop';
 import { ExercisePicker } from '@/features/strength';
 import { Button } from '@/shared/ui/Button';
+import { InlineNotice } from '@/shared/ui/InlineNotice';
+import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
+import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { confirmAction } from '@/shared/ui/dialog';
-import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 
 import { StrengthExerciseCard, StrengthRestControl } from './StrengthExerciseCard';
 import { StrengthFocusView } from './StrengthFocusView';
@@ -23,32 +26,34 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
-/** How long the rest in progress has run, ticking once a second. */
+/**
+ * How long the rest in progress has run, ticking once a second. It is not
+ * spoken on each tick: the screen reader would read the clock every second.
+ */
 function RestBanner({ startedAt, onSkip }: { startedAt: number; onSkip: () => void }) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const palette = isDark ? darkColors : colors;
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() / 1000), 1000);
     return () => clearInterval(timer);
   }, []);
   return (
-    <View style={[styles.banner, { backgroundColor: palette.fillNeutral }]}>
-      <Text
-        testID="strength-rest-elapsed"
-        style={[styles.bannerText, { color: palette.textPrimary }]}
-      >
-        {t('strength.recorder.resting', { time: clock(now - startedAt) })}
-      </Text>
-      <Button
-        testID="strength-rest-skip"
-        size="sm"
-        variant="secondary"
-        label={t('strength.recorder.skipRest')}
-        onPress={onSkip}
-      />
-    </View>
+    <InlineNotice
+      testID="strength-rest-elapsed"
+      tone="neutral"
+      icon="timer-outline"
+      title={t('strength.recorder.resting', { time: clock(now - startedAt) })}
+      announce={false}
+      action={
+        <Button
+          testID="strength-rest-skip"
+          size="sm"
+          variant="secondary"
+          label={t('strength.recorder.skipRest')}
+          onPress={onSkip}
+        />
+      }
+    />
   );
 }
 
@@ -188,79 +193,85 @@ export function StrengthLiveSession({ live, onFinish }: StrengthLiveSessionProps
   const exercises = session.exercises;
   return (
     <View style={[styles.fill, { backgroundColor: palette.surfacePage }]} testID="strength-session">
-      <ScrollView
-        contentContainerStyle={styles.content}
-        onScroll={(event) => {
-          scrollY.current = event.nativeEvent.contentOffset.y;
-        }}
-        scrollEventThrottle={16}
-        scrollEnabled={!dragging}
-      >
-        {session.restStartedAt != null ? (
-          <RestBanner startedAt={session.restStartedAt} onSkip={() => send({ kind: 'EndRest' })} />
-        ) : null}
-        {refused ? (
-          <Text style={[styles.note, { color: palette.textSecondary }]}>
-            {t('strength.recorder.refused')}
-          </Text>
-        ) : null}
-        {prefilledDaysAgo != null ? (
-          <Text style={[styles.note, { color: palette.textSecondary }]}>
-            {t('strength.recorder.prefilled', { count: prefilledDaysAgo })}
-          </Text>
-        ) : null}
+      <KeyboardClearance>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          {...formKeyboardProps}
+          onScroll={(event) => {
+            scrollY.current = event.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={16}
+          scrollEnabled={!dragging}
+        >
+          {session.restStartedAt != null ? (
+            <RestBanner
+              startedAt={session.restStartedAt}
+              onSkip={() => send({ kind: 'EndRest' })}
+            />
+          ) : null}
+          {refused ? (
+            <Text style={[styles.note, { color: palette.textSecondary }]}>
+              {t('strength.recorder.refused')}
+            </Text>
+          ) : null}
+          {prefilledDaysAgo != null ? (
+            <Text style={[styles.note, { color: palette.textSecondary }]}>
+              {t('strength.recorder.prefilled', { count: prefilledDaysAgo })}
+            </Text>
+          ) : null}
 
-        {exercises.map((exercise, index) => {
-          const startsGroup =
-            exercise.groupNo != null && exercises[index - 1]?.groupNo !== exercise.groupNo;
-          const groupRest = session.groups.find((g) => g.groupNo === exercise.groupNo)?.restSecs;
-          return (
-            // The list is the session's order; an exercise has no id of its own.
-            <View key={index} onLayout={measure(index)} style={styles.item}>
-              {startsGroup && exercise.groupNo != null ? (
-                <View style={styles.groupHeader}>
-                  <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>
-                    {t('strength.recorder.groupLabel', { n: exercise.groupNo })}
-                  </Text>
-                  <StrengthRestControl
-                    testID={`strength-group-${exercise.groupNo}-rest`}
-                    label={t('strength.recorder.restGroup')}
-                    secs={groupRest}
-                    onChange={(secs) =>
-                      send({
-                        kind: 'GroupRest',
-                        groupNo: exercise.groupNo as number,
-                        ...(secs == null ? {} : { value: secs }),
-                      })
-                    }
-                  />
-                </View>
-              ) : null}
-              <StrengthExerciseCard
-                index={index}
-                exercise={exercise}
-                weightUnit={session.weightUnit}
-                currentSet={session.currentExercise === index ? session.currentSet : undefined}
-                hasPrevious={index > 0}
-                hasNext={index < exercises.length - 1}
-                edit={send}
-                toggleDone={(set) => toggleDone(index, set)}
-                onDragStart={dragStart}
-                onDragEnd={dragEnd}
-                onDrop={(translationY) => drop(index, translationY)}
-              />
-            </View>
-          );
-        })}
+          {exercises.map((exercise, index) => {
+            const startsGroup =
+              exercise.groupNo != null && exercises[index - 1]?.groupNo !== exercise.groupNo;
+            const groupRest = session.groups.find((g) => g.groupNo === exercise.groupNo)?.restSecs;
+            return (
+              // The list is the session's order; an exercise has no id of its own.
+              <View key={index} onLayout={measure(index)} style={styles.item}>
+                {startsGroup && exercise.groupNo != null ? (
+                  <View style={styles.groupHeader}>
+                    <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>
+                      {t('strength.recorder.groupLabel', { n: exercise.groupNo })}
+                    </Text>
+                    <StrengthRestControl
+                      testID={`strength-group-${exercise.groupNo}-rest`}
+                      label={t('strength.recorder.restGroup')}
+                      secs={groupRest}
+                      onChange={(secs) =>
+                        send({
+                          kind: 'GroupRest',
+                          groupNo: exercise.groupNo as number,
+                          ...(secs == null ? {} : { value: secs }),
+                        })
+                      }
+                    />
+                  </View>
+                ) : null}
+                <StrengthExerciseCard
+                  index={index}
+                  exercise={exercise}
+                  weightUnit={session.weightUnit}
+                  currentSet={session.currentExercise === index ? session.currentSet : undefined}
+                  hasPrevious={index > 0}
+                  hasNext={index < exercises.length - 1}
+                  edit={send}
+                  toggleDone={(set) => toggleDone(index, set)}
+                  onDragStart={dragStart}
+                  onDragEnd={dragEnd}
+                  onDrop={(translationY) => drop(index, translationY)}
+                />
+              </View>
+            );
+          })}
 
-        <Button
-          testID="strength-add-exercise"
-          variant="secondary"
-          icon="plus"
-          label={t('strength.recorder.addExercise')}
-          onPress={() => setPicking(true)}
-        />
-      </ScrollView>
+          <Button
+            testID="strength-add-exercise"
+            variant="secondary"
+            icon="plus"
+            label={t('strength.recorder.addExercise')}
+            onPress={() => setPicking(true)}
+          />
+        </ScrollView>
+      </KeyboardClearance>
 
       <View style={[styles.bar, { paddingBottom: bottomClearance }]}>
         <Button
@@ -288,14 +299,6 @@ const styles = StyleSheet.create({
   groupHeader: { gap: spacing.xs },
   groupLabel: { ...typography.caption },
   note: { ...typography.caption },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: spacing.sm,
-    borderRadius: layout.borderRadiusMd,
-  },
-  bannerText: { ...typography.bodyCompactBold },
   bar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

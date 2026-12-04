@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 
 import { i18n, initialiseI18n } from '@/i18n';
 import { SectionHeader } from '@/features/routes/components/section/SectionHeader';
@@ -73,6 +73,20 @@ describe('section card direction line', () => {
     expect(getByTestId('section-direction-line-reverse')).toHaveTextContent('6:58 best · 7:30 avg');
     expect(getByTestId('section-direction-line-forward-cue')).toBeTruthy();
     expect(getByTestId('section-detail-stats')).not.toHaveTextContent(/6:49|6:58|PR|best/);
+  });
+
+  it('names a record outside the range as a press that shows its ride', async () => {
+    const onShowRecord = jest.fn();
+    const { getByTestId, getByLabelText } = await header({
+      forwardLine: { ...line(430, 440, false), recordTimeSecs: 409, recordActivityId: 'old-ride' },
+      reverseLine: null,
+      onShowRecord,
+    });
+
+    expect(getByTestId('section-direction-line-forward')).toHaveTextContent('7:10 best');
+    expect(getByTestId('section-direction-record-forward')).toHaveTextContent('PR 6:49');
+    fireEvent.press(getByLabelText('PR 6:49, show the ride'));
+    expect(onShowRecord).toHaveBeenCalledWith('old-ride');
   });
 
   vaultIt('draws one direction when only one has attempts', async () => {

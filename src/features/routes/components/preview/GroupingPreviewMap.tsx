@@ -11,26 +11,18 @@
  * nothing to draw, so a knob move is a data swap and never a layer rebuild.
  */
 
-import React, { useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { decodeCoords } from 'veloqrs';
-import {
-  cameraMove,
-  colors,
-  darkColors,
-  layout,
-  mapPalette,
-  spacing,
-  stroke,
-  typography,
-} from '@/theme';
-import { useTheme } from '@/shared/app/useTheme';
-import { Text } from 'react-native-paper';
-import { useTranslation } from 'react-i18next';
-import { useIsFocused } from 'expo-router';
+import React, { useEffect, useMemo, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import { decodeCoords } from "veloqrs";
+import { cameraMove, layout, mapPalette, spacing } from "@/theme";
+import { useTheme } from "@/shared/app/useTheme";
+import { useTranslation } from "react-i18next";
+import { useIsFocused } from "expo-router";
 import {
   AttributionOverlay,
   EMPTY_FEATURE_COLLECTION,
+  MapKey,
+  MapKeySwatch,
   MapSurface,
   boundsOfLngLat,
   type LngLat,
@@ -39,19 +31,24 @@ import {
   type MapStyleType,
   type MapSurfaceRef,
   useSurfaceAttribution,
-} from '@/features/maps';
-import type { PaintedRoute } from '../../lib/groupingParams';
-import { groupingLegendRows, groupingPreviewLayers } from '../../lib/groupingLegend';
-import { groupingAreaBounds } from '../../lib/groupingAreaCamera';
-import { previewAreaOutline } from '../../lib/previewAreaOutline';
-import type { PreviewAreaCentre } from '../../lib/previewMapCamera';
+} from "@/features/maps";
+import type { PaintedRoute } from "../../lib/groupingParams";
+import {
+  groupingLegendRows,
+  groupingPreviewLayers,
+} from "../../lib/groupingLegend";
+import { groupingAreaBounds } from "../../lib/groupingAreaCamera";
+import { previewAreaOutline } from "../../lib/previewAreaOutline";
+import type { PreviewAreaCentre } from "../../lib/previewMapCamera";
 
 /** One of today's routes, with the line the routes screen already holds. */
 export interface GroupingRoute {
   groupId: string;
   encodedPolyline: ArrayBuffer;
   /** The route's own box, for framing. Absent on a route with no track. */
-  bounds?: { minLat: number; maxLat: number; minLng: number; maxLng: number } | undefined;
+  bounds?:
+    | { minLat: number; maxLat: number; minLng: number; maxLng: number }
+    | undefined;
 }
 
 interface GroupingPreviewMapProps {
@@ -60,13 +57,13 @@ interface GroupingPreviewMapProps {
   centre: PreviewAreaCentre | null;
   /** The paint for each route, or empty until a preview has answered. */
   painted: PaintedRoute[];
-  /** Every route the setting would merge, the largest group's included. */
-  mergedCount: number;
   mapStyle: MapStyleType;
 }
 
 function collection(features: GeoJSON.Feature[]): GeoJSON.FeatureCollection {
-  return features.length === 0 ? EMPTY_FEATURE_COLLECTION : { type: 'FeatureCollection', features };
+  return features.length === 0
+    ? EMPTY_FEATURE_COLLECTION
+    : { type: "FeatureCollection", features };
 }
 
 // Keyed on the buffer, so a knob answer that rebuilds the route list decodes
@@ -77,7 +74,10 @@ function lineOf(encodedPolyline: ArrayBuffer): LngLat[] | null {
   let line = decodedLines.get(encodedPolyline);
   if (line === undefined) {
     const points = decodeCoords(encodedPolyline);
-    line = points.length >= 2 ? points.map((p) => [p.longitude, p.latitude] as LngLat) : null;
+    line =
+      points.length >= 2
+        ? points.map((p) => [p.longitude, p.latitude] as LngLat)
+        : null;
     decodedLines.set(encodedPolyline, line);
   }
   return line;
@@ -87,7 +87,6 @@ export function GroupingPreviewMap({
   routes,
   centre,
   painted,
-  mergedCount,
   mapStyle,
 }: GroupingPreviewMapProps) {
   const { t } = useTranslation();
@@ -115,10 +114,10 @@ export function GroupingPreviewMap({
       const coords = lines.get(route.groupId);
       if (!coords) continue;
       const feature: GeoJSON.Feature = {
-        type: 'Feature',
+        type: "Feature",
         id: route.groupId,
         properties: { groupId: route.groupId },
-        geometry: { type: 'LineString', coordinates: coords },
+        geometry: { type: "LineString", coordinates: coords },
       };
       const paint = paintOf.get(route.groupId);
       // Before the first answer every route draws as itself, which is the
@@ -157,13 +156,15 @@ export function GroupingPreviewMap({
           : { center: [0, 0], zoom: 2 },
     // The first camera is a mount-time value; later moves go through the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The initial camera is captured once on mount.
-    []
+    [],
   );
 
   // The framing is a new object on every answer, so the refit keys on its
   // value. A knob move repaints the same routes and leaves the viewport alone.
   // A new area, or the routes read for it landing, moves the camera.
-  const framingKey = framing ? `${framing.sw.join(',')};${framing.ne.join(',')}` : null;
+  const framingKey = framing
+    ? `${framing.sw.join(",")};${framing.ne.join(",")}`
+    : null;
   const framedKey = useRef<string | null>(null);
   useEffect(() => {
     if (!framing || framedKey.current === framingKey) return;
@@ -176,24 +177,30 @@ export function GroupingPreviewMap({
 
   const sources: Record<string, MapSourceSpec> = useMemo(
     () => ({
-      'preview-area': { kind: 'geojson', data: area },
-      'grouping-dropped': { kind: 'geojson', data: collection(features.dropped) },
-      'grouping-other': { kind: 'geojson', data: collection(features.other) },
-      'grouping-merging': { kind: 'geojson', data: collection(features.merging) },
-      'grouping-largest': { kind: 'geojson', data: collection(features.largest) },
+      "preview-area": { kind: "geojson", data: area },
+      "grouping-dropped": {
+        kind: "geojson",
+        data: collection(features.dropped),
+      },
+      "grouping-other": { kind: "geojson", data: collection(features.other) },
+      "grouping-merging": {
+        kind: "geojson",
+        data: collection(features.merging),
+      },
+      "grouping-largest": {
+        kind: "geojson",
+        data: collection(features.largest),
+      },
     }),
-    [features, area]
+    [features, area],
   );
 
   const palette = mapPalette(mapStyle);
   const layers = useMemo(() => groupingPreviewLayers(palette), [palette]);
-  const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(mapStyle, {
-    center: centre ? [centre.lng, centre.lat] : null,
-  });
-
-  const chipBg = isDark ? darkColors.surface : colors.surface;
-  const chipBorder = isDark ? darkColors.border : colors.border;
-  const chipText = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const { attributionRef, initialAttribution, trackAttribution } =
+    useSurfaceAttribution(mapStyle, {
+      center: centre ? [centre.lng, centre.lat] : null,
+    });
 
   return (
     <View style={styles.container}>
@@ -207,28 +214,35 @@ export function GroupingPreviewMap({
         onRegionDidChange={trackAttribution}
         testID="grouping-preview-map"
       />
-      <AttributionOverlay ref={attributionRef} initialAttribution={initialAttribution} />
-      <View
-        style={[styles.legend, { backgroundColor: chipBg, borderColor: chipBorder }]}
-        pointerEvents="none"
+      <AttributionOverlay
+        ref={attributionRef}
+        initialAttribution={initialAttribution}
+      />
+      <MapKey
+        isDark={isDark}
+        style={styles.legend}
+        testID="grouping-preview-key"
       >
-        {groupingLegendRows(mergedCount, palette, hasArea).map((row) => (
+        {groupingLegendRows(palette, hasArea).map((row) => (
           <LegendRow
             key={row.kind}
             kind={row.kind}
             dashed={row.dashed === true}
             colour={row.colour}
             opacity={row.opacity}
-            label={t(row.labelKey, { count: row.count ?? 0 })}
-            textColour={chipText}
+            label={t(row.labelKey)}
+            isDark={isDark}
           />
         ))}
-      </View>
+      </MapKey>
     </View>
   );
 }
 
-const DASH_KEYS = ['a', 'b', 'c'];
+/** A dashed row's dashes and gaps, each a multiple of the key's line width. */
+const DASH: readonly [number, number] = [1, 1];
+/** Three dashes, as the map draws the line this row keys. */
+const DASHES = 3;
 
 function LegendRow({
   kind,
@@ -236,47 +250,32 @@ function LegendRow({
   colour,
   opacity,
   label,
-  textColour,
+  isDark,
 }: {
   kind: string;
   dashed: boolean;
   colour: string;
   opacity: number;
   label: string;
-  textColour: string;
+  isDark: boolean;
 }) {
   return (
-    <View style={styles.legendRow} testID={`grouping-legend-${kind}`}>
+    <View style={{ opacity }} testID={`grouping-legend-${kind}`}>
       {dashed ? (
-        // Three short bars, the way the map dashes the line this row keys.
-        <View style={styles.swatchDashed}>
-          {DASH_KEYS.map((k) => (
-            <View key={k} style={[styles.dash, { backgroundColor: colour, opacity }]} />
-          ))}
-        </View>
+        <MapKeySwatch
+          swatch={Array.from({ length: DASHES }, () => colour)}
+          dash={DASH}
+          label={label}
+          isDark={isDark}
+        />
       ) : (
-        <View style={[styles.swatch, { backgroundColor: colour, opacity }]} />
+        <MapKeySwatch swatch={colour} label={label} isDark={isDark} />
       )}
-      <Text style={[styles.legendLabel, { color: textColour }]}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, overflow: 'hidden', borderRadius: layout.borderRadius },
-  legend: {
-    position: 'absolute',
-    right: spacing.sm,
-    top: spacing.sm,
-    borderRadius: layout.borderRadius,
-    borderWidth: stroke.hairline,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    gap: spacing.xxs,
-  },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  swatch: { width: 12, height: 3, borderRadius: layout.borderRadiusFull },
-  swatchDashed: { width: 12, height: 3, flexDirection: 'row', justifyContent: 'space-between' },
-  dash: { width: 3, height: 3, borderRadius: layout.borderRadiusFull },
-  legendLabel: { ...typography.caption },
+  container: { flex: 1, overflow: "hidden", borderRadius: layout.borderRadius },
+  legend: { left: undefined, right: spacing.sm, top: spacing.sm },
 });

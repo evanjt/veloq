@@ -44,21 +44,28 @@ import { RANGE_DAYS } from '../constants';
 import { hasPartialExclusion } from '../hooks/useSectionLaps';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
 import { rescanRefusalKey } from '../lib/rescanRefusal';
+import { BLOCK_LABEL_KEYS, hiddenCount, linkRowsAround } from '../lib/sectionLayout';
 import { sectionActionChips } from '../lib/sectionActionChips';
 import { detailCardWriter } from '../lib/detailCardState';
 import { useDebugStore } from '@/features/settings';
 import { useTheme } from '@/shared/app';
 import { openExportSheet } from '@/shared/app/exportSheet';
+import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
-import { useMapSheetStop } from '@/shared/app/mapSheetStop';
+import {
+  MAP_SHEET_HALF_STOP,
+  useMapSheetStopActions,
+  useMapSheetToolActive,
+} from '@/shared/app/mapSheetStop';
+import type { ShowAttemptRequest } from '@/features/routes/components/section/PerformanceChartPanel';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { returnTo } from '@/shared/app/navigation';
 import { sectionOpenRange } from '@/shared/app/sectionOrigin';
 import { isWatchLinkEnabled, sendSectionGuide } from '@/shared/native/watchLink';
 import { useReadRetry } from '@/shared/native/useEngineSubscription';
 import { useFFITimer } from '@/shared/debug/useFFITimer';
-import { EmptyState, ErrorState, useBottomClearance } from '@/shared/ui';
+import { Button, EmptyState, ErrorState, useBottomClearance } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
@@ -105,7 +112,8 @@ function SectionDetailCardContent({
   const pageScroll = usePagerPageScrollProps();
   const { hostKey, index: cardIndex } = useMapSheetCardAddress('section', id);
   const card = useMemo(() => detailCardWriter(hostKey, cardIndex), [hostKey, cardIndex]);
-  const { enterTool, toolActive } = useMapSheetStop(hostKey);
+  const { enterTool, request: requestStop } = useMapSheetStopActions(hostKey);
+  const toolActive = useMapSheetToolActive(hostKey);
   const openDetail = useOpenDetail();
 
   // Everything the card can paint before its time streams land, in one call.
@@ -220,6 +228,16 @@ function SectionDetailCardContent({
   ) {
     setSelectedSportType(undefined);
   }
+  // A pressed PR asks the chart for its ride. A record older than the range is not plotted, so
+  // the range widens to all time before the chart can select it, and the sheet comes to Half so
+  // the attempt's card is on screen.
+  const [showAttempt, setShowAttempt] = useState<ShowAttemptRequest | null>(null);
+  const showRecordRide = (activityId: string) => {
+    const plotted = performance?.chartData.points.some((point) => point.activityId === activityId);
+    if (!plotted) setSectionTimeRange('all');
+    setShowAttempt((last) => ({ activityId, nonce: (last?.nonce ?? 0) + 1 }));
+    requestStop(MAP_SHEET_HALF_STOP);
+  };
   // The open is timed to the frame that draws the visits, which the
   // performance read carries, not to the mount that shows the header alone.
   const visitsRead = performance != null;
@@ -317,6 +335,23 @@ function SectionDetailCardContent({
       void sendSectionGuide(id).catch(() => false);
     };
   }, [sectionLine, id, watchLinkOn]);
+  const layoutBlocks = detail?.blocks;
+  const editLayout = useMemo(() => {
+    if (!layoutBlocks) return undefined;
+    return () => {
+      const labels = Object.fromEntries(
+        Object.entries(BLOCK_LABEL_KEYS).map(([block, key]) => [block, t(key)])
+      );
+      void openLayoutSheet({
+        screen: 'section',
+        title: t('layout.editTitle'),
+        blocks: layoutBlocks,
+        labels,
+      }).then((changed) => {
+        if (changed) bumpSectionRefresh();
+      });
+    };
+  }, [layoutBlocks, t, bumpSectionRefresh]);
   const headerOptions = useMemo(() => {
     // While Edit bounds runs the header names the tool and offers no menu: the tool's own bar is
     // the one way out, and back is its Cancel.
@@ -342,6 +377,7 @@ function SectionDetailCardContent({
           onShowOnMap={showOnMap}
           onEditBounds={startTrim}
           onSendToWatch={sendToWatch}
+          onEditLayout={editLayout}
           tint={options.headerTintColor}
         />
       ),
@@ -360,6 +396,7 @@ function SectionDetailCardContent({
     handleRematchActivities,
     showOnMap,
     sendToWatch,
+    editLayout,
     startTrim,
   ]);
   useMapSheetHostHeader(headerOptions);
@@ -398,6 +435,32 @@ function SectionDetailCardContent({
     isUserDefined: section.isUserDefined === true,
     pinnedVersion: ledger.pinnedVersion,
   });
+  const { above, below } = linkRowsAround(layoutBlocks ?? []);
+  const hidden = hiddenCount(layoutBlocks ?? []);
+  const cardLinks = (rows: ReturnType<typeof linkRowsAround>['above']) =>
+    rows.length > 0 ? (
+      <DetailCardLinks
+        subject="section"
+        rows={rows}
+        onOpenCalendar={() =>
+          openDetail({
+            kind: 'section-calendar',
+            id,
+            params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
+          })
+        }
+        onOpenLaps={
+          lapRecords.some((record) => record.laps.length > 1) ? () => openLaps() : undefined
+        }
+        onOpenHistory={() => openDetail({ kind: 'section-history', id })}
+        historyCount={ledger.history.length}
+        onOpenExport={
+          section.polyline?.length > 0
+            ? () => openExportSheet({ subject: 'section', id, sport: effectiveSportType })
+            : undefined
+        }
+      />
+    ) : null;
   return (
     <View testID="section-detail-screen" style={styles.scrollView}>
       <ScrollView
@@ -420,6 +483,7 @@ function SectionDetailCardContent({
           forwardLine={performance?.forwardLine}
           reverseLine={performance?.reverseLine}
           basis={attemptBasis(effectiveSportType, false)}
+          onShowRecord={showRecordRide}
           chips={chips}
           partlyExcluded={partlyExcluded}
           customName={customName}
@@ -473,6 +537,8 @@ function SectionDetailCardContent({
           recordsSettled={recordsSettled}
           effectiveSportType={effectiveSportType}
           navActivityId={navActivityId}
+          showAttempt={showAttempt}
+          onShowAttemptDone={() => setShowAttempt(null)}
           effectiveReferenceId={effectiveReferenceId}
           showExcluded={showExcluded}
           excludedCount={excludedPoints.length}
@@ -486,33 +552,22 @@ function SectionDetailCardContent({
           onTimeRangeChange={setSectionTimeRange}
           streams={streams}
           sportOptions={sportOptions}
-          onSelectSport={(st) => {
-            // Tapping the chip already picked hands the choice back to the engine's default.
-            setSelectedSportType(selectedSportType === st ? undefined : st);
-          }}
+          onSelectSport={setSelectedSportType}
           onToggleDisable={handleToggleDisable}
           onMergePress={startMerge}
+          above={cardLinks(above)}
         >
-          <DetailCardLinks
-            subject="section"
-            onOpenCalendar={() =>
-              openDetail({
-                kind: 'section-calendar',
-                id,
-                params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
-              })
-            }
-            onOpenLaps={
-              lapRecords.some((record) => record.laps.length > 1) ? () => openLaps() : undefined
-            }
-            onOpenHistory={() => openDetail({ kind: 'section-history', id })}
-            historyCount={ledger.history.length}
-            onOpenExport={
-              section.polyline?.length > 0
-                ? () => openExportSheet({ subject: 'section', id, sport: effectiveSportType })
-                : undefined
-            }
-          />
+          {cardLinks(below)}
+          {hidden > 0 && editLayout ? (
+            <Button
+              testID="section-layout-hidden"
+              label={t('layout.hiddenEdit', { count: hidden })}
+              variant="ghost"
+              size="sm"
+              onPress={editLayout}
+              style={styles.hiddenBlocks}
+            />
+          ) : null}
         </SectionContentArea>
 
         <View style={styles.listFooterContainer}>

@@ -31,7 +31,9 @@ export { TourOfferCard } from './components/TourOfferCard';
 export { GarminOfferCard } from './components/GarminOfferCard';
 export { NotificationsCard } from './components/NotificationsCard';
 export { SectionsChangedCard } from './components/SectionsChangedCard';
-export { useDaysOfUse, useLaunchSurfaces, useSessionAsk } from './hooks/useLaunchSurfaces';
+export { useDaysOfUse, useLaunchSurfaces } from './hooks/useLaunchSurfaces';
+export { useFeedAsk, useSupportEligible } from './hooks/useFeedAsk';
+export { useGarminOffer } from './hooks/useGarminOffer';
 export { RestoreChooser } from './components/RestoreChooser';
 export { captureQuarantineReport } from './lib/quarantineReport';
 export { cleanUpRetiredBackupSettings } from './lib/autobackup/autoBackup';
@@ -45,6 +47,7 @@ export { useLastBackupTimestamp, useAutoBackupEnabled } from './hooks/useLastBac
 export { resumeRecordImport } from './lib/backup';
 export { sweepIdleBackupFiles } from './lib/backupCache';
 export { settingsStyles } from './components/settingsStyles';
+export { TERRAIN_LABELS, mapsHubSubtitle } from './lib/mapOverrides';
 export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
 export { StreamConsentCard } from './components/StreamConsentCard';
@@ -85,6 +88,7 @@ export {
   DataCacheSection,
   AccountConnectionsSection,
   DisplaySettings,
+  PurposeChooser,
   ElevationBackfillStatus,
   GarminPullRow,
   StreamBackfillRow,
@@ -92,12 +96,12 @@ export {
   DeveloperRows,
   FooterSection,
   MapsSection,
+  MapOverridesSection,
   NotificationSection,
   WatchLinkRow,
   ProfileAccountSection,
   OfflineRow,
   RecordingPermissionSection,
-  SettingsNavRow,
   SummaryCardSection,
   SupportSection,
   SyncRangePanel,
@@ -119,6 +123,7 @@ export {
 } from './lib/garminConnector';
 export { useGarminConnectorState } from './hooks/useGarminConnectorState';
 export { LinkedDevices } from './components/LinkedDevices';
+export { LinkedDeviceScreen } from './components/LinkedDeviceScreen';
 export { RemoteLinkBanner } from './components/RemoteLinkBanner';
 export { RemoteLinkHeaderItem } from './components/RemoteLinkHeaderItem';
 export { RemoteLinkSheet } from './components/RemoteLinkSheet';

@@ -31,7 +31,7 @@ tags:
     timeout: 30000
 
 - tapOn:
-    id: "login-apikey-section"
+    id: "login-other-ways-button"
 - extendedWaitUntil:
     visible:
       id: "login-apikey-input"

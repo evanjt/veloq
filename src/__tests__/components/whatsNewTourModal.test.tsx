@@ -13,13 +13,11 @@ import { SyncState } from 'veloqrs';
 import React from 'react';
 import { Modal } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { advanceAnimationByTime, getAnimatedStyle } from '../__shared__/reanimatedJest';
+import { advanceAnimationByTime } from '../__shared__/reanimatedJest';
 import { WhatsNewModal } from '@/features/settings/components/whatsNew/WhatsNewModal';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { flattenStyle } from '@/shared/ui/flattenStyle';
-import { layout, spacing } from '@/theme';
 
 const mockWindow = { width: 750, height: 1334, scale: 2, fontScale: 1 };
 jest.mock('@/features/settings/hooks/useGarminOffer', () => ({ useUsesGarmin: () => false }));
@@ -220,42 +218,34 @@ describe('the tour footer on a narrow card', () => {
   });
 });
 
-describe('the tour when the window changes width', () => {
+describe('the tour pager', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => {
     mockWindow.width = 750;
     jest.useRealTimers();
   });
 
-  const rowOffset = () =>
-    flattenStyle(getAnimatedStyle(screen.getByTestId('whats-new-slide-row'))).transform?.[0];
+  it('pages through the shared pager, with no tab strip of its own', () => {
+    openTour();
+
+    expect(screen.getByTestId('swipeable-tabs')).toBeTruthy();
+    expect(screen.queryByRole('tablist', visible)).toBeNull();
+    expect(screen.queryByTestId('tab-indicator')).toBeNull();
+    expect(screen.queryByTestId('whats-new-slide-row')).toBeNull();
+  });
 
   it('keeps the current slide in view after a fold, split or rotation', () => {
     openTour();
     fireEvent.press(screen.getByRole('button', { name: 'whatsNew.nextButton' }));
     fireEvent.press(screen.getByRole('button', { name: 'whatsNew.nextButton' }));
     act(() => advanceAnimationByTime(300));
-    // At 750 the card is held to the readable column.
-    expect(rowOffset()).toEqual({ translateX: -layout.maxContentWidth * 2 });
-
-    mockWindow.width = 500;
-    screen.rerender(tourTree());
-    act(() => advanceAnimationByTime(300));
-
-    expect(rowOffset()).toEqual({ translateX: -(500 - spacing.xl * 2) * 2 });
     expect(exposedTitles()).toStrictEqual(['tour.jetty']);
-  });
-
-  vaultIt('snaps without an animation, so no frame shows two slides', () => {
-    openTour();
-    fireEvent.press(screen.getByRole('button', { name: 'whatsNew.nextButton' }));
-    act(() => advanceAnimationByTime(300));
 
     mockWindow.width = 500;
     screen.rerender(tourTree());
-    act(() => advanceAnimationByTime(0));
+    act(() => advanceAnimationByTime(300));
 
-    expect(rowOffset()).toEqual({ translateX: -(500 - spacing.xl * 2) });
+    expect(exposedTitles()).toStrictEqual(['tour.jetty']);
   });
 });
 

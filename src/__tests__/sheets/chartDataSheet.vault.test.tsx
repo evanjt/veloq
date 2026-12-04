@@ -51,3 +51,18 @@ it('keeps its scroll view first inside the sheet frame on iOS', async () => {
   expect(screen.getByText('Weekly hours')).toBeTruthy();
   expect(screen.getByText('Week 2')).toBeTruthy();
 });
+
+it("lists a series' notes under its rows", async () => {
+  void openSheet<ChartTable, never>('sheets/chart-data', {
+    ...table,
+    notes: ["D' 180 m", 'R² 0.9800'],
+  });
+  mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+  await render(
+    rootScreenLayout({ route: { name: 'sheets/chart-data' }, children: <ChartDataSheet /> })
+  );
+  expect(screen.getAllByTestId('chart-data-note').map((note) => note.props.children)).toEqual([
+    "D' 180 m",
+    'R² 0.9800',
+  ]);
+});

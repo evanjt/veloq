@@ -5,14 +5,14 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { CurveChart, useChartColors, type PlacedLabel } from '@/shared/charts';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
-import { colors, typography, spacing, themedStyles, type Palette } from '@/theme';
+import { typography, spacing, themedStyles, type Palette } from '@/theme';
 import { CURVE_PLOT_HEIGHT, powerChartSeries } from '../lib/curveChartSeries';
 import { usePowerCurve } from '../hooks/usePowerCurve';
-import { formatDurationHuman, formatEnergy, formatPower } from '@/shared/format/format';
+import { formatDurationHuman, formatEnergy, formatPower, powerParts } from '@/shared/format/format';
 import { getCurrentLanguage } from '@/i18n';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { CurveEmptyState } from './CurveEmptyState';
-import { ErrorState, ToggleButton } from '@/shared/ui';
+import { ChartReadout, ErrorState, ToggleButton } from '@/shared/ui';
 import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
 import { formatDecimal } from '@/shared/format';
 
@@ -75,6 +75,15 @@ const MODEL_LABELS: Record<string, string> = {
   ECP: 'ECP',
   CP_LINEAR: 'CP',
 };
+
+/** The value apart from its unit, for the readout's stat. */
+function readoutValue(
+  value: number,
+  perKg: boolean,
+  unit: string
+): { value: string; unit: string | undefined } {
+  return perKg ? { value: formatDecimal(value, 2), unit } : powerParts(value);
+}
 
 /** `260 W` or `3.25 W/kg`, the way the header, the axis and the FTP line print a value. */
 function formatValue(value: number, perKg: boolean, unit: string): string {
@@ -217,7 +226,6 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
           coverage={coverage}
           bodyStatus={bodyStatus}
           onRetry={retryBody}
-          plotHeight={plotHeight}
           testIDPrefix="power-curve"
           emptyTitle={t('stats.noPowerData')}
         />
@@ -231,32 +239,23 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
   return (
     <View style={styles.container} testID="power-curve-chart">
       {/* The scrubbed point, or the longest effort at rest; the section names the curve. */}
-      <View style={styles.valuesRow}>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('stats.time')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            testID="power-curve-duration"
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {formatDurationHuman(displayData.secs)}
-          </Text>
-        </View>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('activity.power')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            testID="power-curve-watts"
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {formatValue(displayData.watts, perKg, unit)}
-          </Text>
-        </View>
-      </View>
+      <ChartReadout
+        testID="power-curve-readout"
+        items={[
+          {
+            key: 'duration',
+            label: t('stats.time'),
+            value: formatDurationHuman(displayData.secs),
+            testID: 'power-curve-duration',
+          },
+          {
+            key: 'power',
+            label: t('activity.power'),
+            ...readoutValue(displayData.watts, perKg, unit),
+            testID: 'power-curve-watts',
+          },
+        ]}
+      />
 
       {perKgAvailable ? (
         <View style={styles.unitToggle}>
@@ -332,24 +331,6 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     container: {},
-    textLight: { color: colors.textOnFill },
-    valuesRow: {
-      flexDirection: 'row',
-      alignSelf: 'flex-end',
-      gap: spacing.md,
-      marginBottom: spacing.sm,
-    },
-    valueItem: {
-      alignItems: 'flex-end',
-    },
-    valueLabel: {
-      fontSize: typography.pillLabel.fontSize,
-      color: palette.textSecondary,
-      marginBottom: spacing.xxs,
-    },
-    valueNumber: {
-      ...typography.pillValue,
-    },
     models: {
       flexDirection: 'row',
       flexWrap: 'wrap',

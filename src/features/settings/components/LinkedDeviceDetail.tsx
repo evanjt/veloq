@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -11,8 +11,10 @@ import {
 } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { formatDateTime, formatRelativeDateTime } from '@/shared/format';
-import { Button, SectionTitle } from '@/shared/ui';
+import { useBackDismiss } from '@/shared/app/useBackDismiss';
+import { Button, SectionTitle, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { linkedDeviceState } from '../lib/linkedDeviceState';
 import { settingsStyles } from './settingsStyles';
 
 /** What a client said it is, in the athlete's words. */
@@ -56,13 +58,15 @@ export function LinkedDeviceDetail({
   device,
   writes,
   connections,
-  onBack,
+  onRename,
+  onDisconnect,
   onRemove,
 }: {
   device: FfiLinkedDevice;
   writes: FfiRemoteWrite[];
   connections: FfiLinkedConnection[];
-  onBack: () => void;
+  onRename: (name: string) => void;
+  onDisconnect: () => void;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
@@ -70,6 +74,8 @@ export function LinkedDeviceDetail({
   const palette = isDark ? darkColors : colors;
   const self = describeClient(connections[0]?.client, t);
   const muted = [styles.detail, { color: palette.textSecondary }];
+  const [draft, setDraft] = useState<string | null>(null);
+  useBackDismiss(draft !== null, () => setDraft(null));
 
   return (
     <View style={styles.page} testID={`linked-device-detail-${device.id}`}>
@@ -79,13 +85,7 @@ export function LinkedDeviceDetail({
         <Text style={muted}>
           {t('remoteLink.linkedOn', { date: formatDateTime(device.createdAt * 1000) })}
         </Text>
-        <Text style={muted}>
-          {device.connectedSince != null
-            ? t('remoteLink.connectedNow')
-            : device.lastSeenAt == null
-              ? t('remoteLink.neverSeen')
-              : t('remoteLink.lastSeen', { date: formatDateTime(device.lastSeenAt * 1000) })}
-        </Text>
+        <Text style={muted}>{linkedDeviceState(device, t)}</Text>
         <Text style={[styles.body, { color: palette.textPrimary }]}>{t('remoteLink.scope')}</Text>
       </View>
 
@@ -129,18 +129,56 @@ export function LinkedDeviceDetail({
       </Section>
 
       <View style={styles.actions}>
-        <Button
-          label={t('remoteLink.remove')}
-          onPress={onRemove}
-          testID="linked-device-remove"
-          variant="destructive"
-        />
-        <Button
-          label={t('common.back')}
-          onPress={onBack}
-          variant="ghost"
-          testID="linked-device-back"
-        />
+        {draft !== null ? (
+          <>
+            <TextField
+              label={t('remoteLink.renameLabel')}
+              value={draft}
+              onChangeText={setDraft}
+              testID={`linked-device-rename-field-${device.id}`}
+            />
+            <View style={styles.buttons}>
+              <Button
+                label={t('common.cancel')}
+                variant="ghost"
+                onPress={() => setDraft(null)}
+                testID={`linked-device-rename-cancel-${device.id}`}
+              />
+              <Button
+                label={t('common.save')}
+                disabled={draft.trim() === ''}
+                onPress={() => {
+                  onRename(draft.trim());
+                  setDraft(null);
+                }}
+                testID={`linked-device-rename-save-${device.id}`}
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <Button
+              label={t('remoteLink.rename')}
+              variant="ghost"
+              onPress={() => setDraft(device.name)}
+              testID={`linked-device-rename-${device.id}`}
+            />
+            {device.connectedSince != null ? (
+              <Button
+                label={t('remoteLink.disconnect')}
+                variant="ghost"
+                onPress={onDisconnect}
+                testID={`linked-device-disconnect-${device.id}`}
+              />
+            ) : null}
+            <Button
+              label={t('remoteLink.remove')}
+              onPress={onRemove}
+              testID="linked-device-remove"
+              variant="destructive"
+            />
+          </>
+        )}
       </View>
     </View>
   );
@@ -176,4 +214,5 @@ const styles = StyleSheet.create({
   entries: { gap: spacing.sm, padding: spacing.md },
   entry: { gap: spacing.xs },
   actions: { gap: spacing.sm, paddingHorizontal: layout.screenPadding },
+  buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
 });

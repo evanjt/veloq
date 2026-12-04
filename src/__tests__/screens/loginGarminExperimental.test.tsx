@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import LoginScreen from '@/app/login';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
@@ -62,6 +62,9 @@ describe('the Garmin-only sign-in', () => {
       useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
     });
     await render(<LoginScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('login-other-ways-button'));
+    });
     expect(screen.getByTestId('login-garmin-section')).toBeTruthy();
   });
 });

@@ -1,11 +1,9 @@
 /**
- * Scenario: About named the project and its licence but not the terms the
- * sign-in and notification service runs on, so an athlete could not tell from
- * the app that purchases fund development or that the service is best effort.
+ * Scenario: About printed the terms text beside the link to the terms page, and
+ * a map-data credit that the Licences screen lists in full from one source table.
  *
- * Expected behaviour: About carries a terms section whose text comes from the
- * translation keys, below the disclaimer, and a link that opens the website's
- * terms page through the one terms URL.
+ * Expected behaviour: About prints neither the terms text nor the map credit, and
+ * its link to the website's terms page opens the one terms URL.
  */
 
 import React from 'react';
@@ -25,11 +23,14 @@ jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   useScreenSafeAreaEdges: () => [],
 }));
 
-describe('the About terms section', () => {
-  it('renders the terms text from its translation key under a terms heading', async () => {
-    const { getByText } = await render(<AboutScreen />);
-    expect(getByText('about.termsTitle')).toBeTruthy();
-    expect(getByText('about.terms')).toBeTruthy();
+describe('the About terms and map credit', () => {
+  it('prints no terms card and no map-data credit', async () => {
+    const { queryByTestId, queryByText } = await render(<AboutScreen />);
+    expect(queryByTestId('about-terms')).toBeNull();
+    expect(queryByText('about.termsTitle')).toBeNull();
+    expect(queryByText('about.terms')).toBeNull();
+    expect(queryByText('about.mapAttribution')).toBeNull();
+    expect(queryByText('about.mapData')).toBeNull();
   });
 
   it('opens the website terms page through the one terms URL', async () => {

@@ -17,21 +17,15 @@
  */
 import React, { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import {
-  CUTOVER_FAILURE_KEYS,
-  useArchivedRetiredCount,
-  useCutoverSummary,
-} from '@/features/routes';
+import { useArchivedRetiredCount, useCutoverSummary } from '@/features/routes';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { openHistoryRange } from '@/shared/app/historyRange';
-import { ButtonRow } from '@/shared/ui/ButtonRow';
-import { Card } from '@/shared/ui/Card';
 import { Icon } from '@/shared/ui/Icon';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
+import { iconSize, spacing, themePalette } from '@/theme';
 
 import {
   describeCutoverCounts,
@@ -39,22 +33,19 @@ import {
   type Translate,
 } from '../lib/cutoverDescribe';
 import { useStagedHistory } from '../hooks/useBackgroundJobs';
-import { useSessionAsk } from '../hooks/useLaunchSurfaces';
+import { useSectionsChangedEligible } from '../hooks/useFeedAsk';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 export function SectionsChangedCard() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const palette = themePalette(isDark);
   const total = useArchivedRetiredCount();
-  const { isRunning, phase, counts, countsOwed, settingsReset } = useCutoverSummary();
-  const failed = phase in CUTOVER_FAILURE_KEYS;
+  const { counts, countsOwed, settingsReset } = useCutoverSummary();
   const staged = useStagedHistory();
   const state = countsOwed ? 'owed' : 'final';
-  const dismissed = useWhatsNewStore((s) => s.sectionsChangedDismissed.includes(state));
   const dismissState = useWhatsNewStore((s) => s.dismissSectionsChanged);
-  const eligible =
-    (total > 0 || counts !== null || countsOwed) && !isRunning && !failed && !dismissed;
-  const holdsAsk = useSessionAsk('sectionsChanged', eligible);
+  const eligible = useSectionsChangedEligible();
 
   const changes = settingsReset ? describeSettingsReset(settingsReset, t as Translate) : '';
 
@@ -68,119 +59,70 @@ export function SectionsChangedCard() {
     openHistoryRange();
   }, [dismiss]);
 
-  if (!eligible || !holdsAsk) return null;
+  if (!eligible) return null;
 
   return (
-    <View testID="sections-changed-card">
-      <Card variant="raised" style={{ gap: spacing.sm }}>
-        <View style={styles.header}>
-          <Icon
-            name="archive-outline"
-            size={iconSize.lg}
-            color={isDark ? darkColors.textPrimary : colors.textPrimary}
-          />
-          <Text style={[styles.title, isDark && styles.titleDark]}>
-            {countsOwed ? t('feed.sectionsChangedTitleOwed') : t('feed.sectionsChangedTitleDone')}
-          </Text>
-        </View>
-        <Text
-          testID="sections-changed-body"
-          style={[styles.description, isDark && styles.descriptionDark]}
-        >
-          {countsOwed
-            ? t('feed.sectionsChangedBodyOwed')
-            : total > 0
-              ? t('feed.sectionsChangedBody', { total })
-              : t('feed.sectionsChangedBodyNone')}
-        </Text>
-        {countsOwed && staged !== null ? (
-          <Text
-            testID="sections-changed-ready"
-            style={[styles.description, isDark && styles.descriptionDark]}
-          >
-            {t('feed.sectionsChangedReady', { count: staged.done })}
-            {typeof staged.daysToFinish === 'number'
-              ? ` ${t('backgroundJobs.pacedOnCaps', { count: staged.daysToFinish })}`
-              : ''}
-          </Text>
-        ) : null}
-        {counts !== null && (
-          <Text
-            testID="sections-changed-counts"
-            style={[styles.description, isDark && styles.descriptionDark]}
-          >
-            {describeCutoverCounts(counts, t as Translate)}
-          </Text>
-        )}
-        {counts !== null && changes !== '' && (
-          <View style={styles.header} testID="sections-changed-settings-reset">
-            <Icon
-              name="tune-variant"
-              size={iconSize.md}
-              color={isDark ? darkColors.actionPrimary : colors.actionPrimary}
-            />
-            <Text style={[styles.description, styles.flex, isDark && styles.descriptionDark]}>
-              {t('whatsNew.v040.settingsReset', { changes })}
-            </Text>
+    <OfferCard
+      testID="sections-changed-card"
+      icon="archive-outline"
+      title={countsOwed ? t('feed.sectionsChangedTitleOwed') : t('feed.sectionsChangedTitleDone')}
+      dismiss={{
+        testID: 'sections-changed-dismiss',
+        label: t('feed.sectionsChangedDismiss'),
+        onPress: dismiss,
+      }}
+      actions={[
+        ...(countsOwed
+          ? [
+              {
+                testID: 'sections-changed-progress',
+                label: t('feed.sectionsChangedProgress'),
+                onPress: openProgress,
+              },
+            ]
+          : []),
+        ...(total > 0 && !countsOwed
+          ? [{ testID: 'sections-changed-see', label: t('feed.sectionsChangedSee'), onPress: open }]
+          : []),
+      ]}
+    >
+      <OfferLine testID="sections-changed-body">
+        {countsOwed
+          ? t('feed.sectionsChangedBodyOwed')
+          : total > 0
+            ? t('feed.sectionsChangedBody', { total })
+            : t('feed.sectionsChangedBodyNone')}
+      </OfferLine>
+      {countsOwed && staged !== null ? (
+        <OfferLine testID="sections-changed-ready">
+          {t('feed.sectionsChangedReady', { count: staged.done })}
+          {typeof staged.daysToFinish === 'number'
+            ? ` ${t('backgroundJobs.pacedOnCaps', { count: staged.daysToFinish })}`
+            : ''}
+        </OfferLine>
+      ) : null}
+      {counts !== null && (
+        <OfferLine testID="sections-changed-counts">
+          {describeCutoverCounts(counts, t as Translate)}
+        </OfferLine>
+      )}
+      {counts !== null && changes !== '' && (
+        <View style={styles.reset} testID="sections-changed-settings-reset">
+          <Icon name="tune-variant" size={iconSize.md} color={palette.actionPrimary} />
+          <View style={styles.flex}>
+            <OfferLine>{t('whatsNew.v040.settingsReset', { changes })}</OfferLine>
           </View>
-        )}
-        <ButtonRow
-          actions={[
-            {
-              testID: 'sections-changed-dismiss',
-              label: t('feed.sectionsChangedDismiss'),
-              variant: 'ghost',
-              size: 'sm',
-              onPress: dismiss,
-            },
-            ...(countsOwed
-              ? [
-                  {
-                    testID: 'sections-changed-progress',
-                    label: t('feed.sectionsChangedProgress'),
-                    variant: 'primary' as const,
-                    size: 'sm' as const,
-                    onPress: openProgress,
-                  },
-                ]
-              : []),
-            ...(total > 0 && !countsOwed
-              ? [
-                  {
-                    testID: 'sections-changed-see',
-                    label: t('feed.sectionsChangedSee'),
-                    variant: 'primary' as const,
-                    size: 'sm' as const,
-                    onPress: open,
-                  },
-                ]
-              : []),
-          ]}
-        />
-      </Card>
-    </View>
+        </View>
+      )}
+    </OfferCard>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
+  reset: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  title: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  titleDark: {
-    color: darkColors.textPrimary,
-  },
   flex: { flex: 1 },
-  description: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-  },
-  descriptionDark: {
-    color: darkColors.textSecondary,
-  },
 });

@@ -188,6 +188,7 @@ jest.mock('@/features/routes/components', () => {
       .PreviewSheet,
     PreviewSectionPopover: slot('PreviewSectionPopover'),
     RetiredPairCard: slot('RetiredPairCard'),
+    RetiredRowList: slot('RetiredRowList'),
   };
 });
 
@@ -200,6 +201,7 @@ const NO_CHILDREN: Record<string, Slot> = {
   PreviewParamPanel: null,
   PreviewSectionPopover: null,
   RetiredPairCard: null,
+  RetiredRowList: null,
 };
 
 /** The surroundings each describe starts from before it sets its own. */
@@ -892,7 +894,10 @@ describe('keeping a preview starts an observable re-cut', () => {
       const tree = await render(<DetectionPreviewScreen />);
 
       expect(tree.getByTestId('preview-keep-button').props.accessibilityState?.disabled).toBe(true);
-      expect(tree.getByTestId('preview-keep-after-upgrade')).toBeTruthy();
+      expect(tree.getByTestId('preview-migrating').props.children).toBe(
+        'settings.previewKeepAfterUpgrade'
+      );
+      expect(tree.queryAllByText('settings.previewMigrating')).toHaveLength(0);
     });
 
     it('writes no config when Keep is pressed', async () => {
@@ -906,7 +911,7 @@ describe('keeping a preview starts an observable re-cut', () => {
   vaultIt('shows no upgrade notice and an enabled Keep once the cutover has run', async () => {
     const tree = await render(<DetectionPreviewScreen />);
 
-    expect(tree.queryByTestId('preview-keep-after-upgrade')).toBeNull();
+    expect(tree.queryByTestId('preview-migrating')).toBeNull();
     expect(tree.getByTestId('preview-keep-button').props.accessibilityState?.disabled).toBeFalsy();
   });
 
@@ -1056,7 +1061,6 @@ describe('preview screen layout', () => {
 
   vaultIt('holds the map and all five sliders in the tree at once', async () => {
     const tree = await render(<DetectionPreviewScreen />);
-    await fireEvent.press(tree.getByTestId('preview-control-panel-handle'));
 
     expect(tree.getByTestId('preview-map')).toBeTruthy();
     const panel = tree.getByTestId('preview-param-panel');
@@ -1109,6 +1113,11 @@ describe('preview screen layout', () => {
       ).toBeNull();
     }
   );
+
+  it('shows the sliders on the first render while no result exists', async () => {
+    const tree = await render(<DetectionPreviewScreen />);
+    expect(tree.getByTestId('preview-param-panel')).toBeTruthy();
+  });
 
   vaultIt('keeps Keep and Discard in view while the sheet is collapsed', async () => {
     mockResult.value = RESULT_WITH_COUNTS;
@@ -1517,7 +1526,6 @@ describe('detection preview sensitivity controls', () => {
   vaultIt('offers no Keep until a run has produced a result', async () => {
     mockResult = null;
     const tree = await render(<DetectionPreviewScreen />);
-    await fireEvent.press(tree.getByTestId('preview-control-panel-handle'));
     expect(tree.queryByTestId('preview-keep-button')).toBeNull();
     expect(tree.getByTestId('preview-param-panel')).toBeTruthy();
   });
@@ -1660,6 +1668,22 @@ describe('preview run progress', () => {
     mockProgress.value = null;
     mockStatus.value = 'idle';
     mockLapsed.value = false;
+  });
+
+  vaultIt('draws one progress mark for a run, not a button-shaped box and a bar', async () => {
+    mockStatus.value = 'running';
+    mockProgress.value = {
+      phase: 'analyzing',
+      displayName: 'Analysing',
+      completed: 4,
+      total: 10,
+      percent: 40,
+    };
+
+    const tree = await render(<DetectionPreviewScreen />);
+    expect(tree.getAllByRole('progressbar')).toHaveLength(1);
+    expect(tree.queryByTestId('preview-run-box')).toBeNull();
+    expect(tree.queryAllByText('settings.previewRun')).toHaveLength(0);
   });
 
   vaultIt('draws a bar at the reported percentage', async () => {
@@ -1840,6 +1864,9 @@ describe('the retired layer on the detection preview', () => {
   const { RetiredPairCard } = jest.requireActual(
     '@/features/routes/components/preview/RetiredPairCard'
   );
+  const { RetiredRowList } = jest.requireActual(
+    '@/features/routes/components/preview/RetiredRowList'
+  );
 
   const line = (lat: number, lng: number) =>
     encodeTrack([
@@ -1947,6 +1974,7 @@ describe('the retired layer on the detection preview', () => {
       ...NO_CHILDREN,
       PreviewMapView: CapturingMap,
       RetiredPairCard,
+      RetiredRowList,
     };
     mockEnv.retiredMap = () => RETIRED_MAP;
   });
@@ -2068,12 +2096,66 @@ describe('the retired layer on the detection preview', () => {
     expect(tree.getByTestId('retired-pair-card')).toBeTruthy();
   });
 
-  vaultIt('keeps the list reachable from the layer', async () => {
+  it('re-points at the section the list returns with, without a second screen', async () => {
+    mockEnv.params = { layer: 'retired', retired: 'old-far' };
+    const tree = await render(<DetectionPreviewScreen />);
+
+    mockEnv.params = { layer: 'retired', retired: 'old-1' };
+    await tree.rerender(<DetectionPreviewScreen />);
+
+    expect(
+      layerOf().lines.selection.features.map((f: GeoJSON.Feature) => f.properties?.id)
+    ).toEqual(['old-1', 'new-1']);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('lists every retired section in the sheet and a row selects it with its pair', async () => {
     mockEnv.params = { layer: 'retired' };
     const tree = await render(<DetectionPreviewScreen />);
 
-    await fireEvent.press(tree.getByTestId('preview-retired-list-link'));
+    expect(tree.getByTestId('retired-row-old-1')).toBeTruthy();
+    expect(tree.getByTestId('retired-row-old-2')).toBeTruthy();
+    expect(tree.getByTestId('retired-row-old-far')).toBeTruthy();
+    expect(tree.queryByTestId('retired-pair-card')).toBeNull();
 
-    expect(router.push).toHaveBeenCalledWith('/section-retired');
+    await fireEvent.press(tree.getByTestId('retired-row-old-1'));
+
+    expect(
+      layerOf().lines.selection.features.map((f: GeoJSON.Feature) => f.properties?.id)
+    ).toEqual(['old-1', 'new-1']);
+    expect(tree.getByTestId('retired-pair-card')).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('lists a retired section that has no line to draw, and selects it', async () => {
+    mockEnv.retiredMap = () => ({
+      ...RETIRED_MAP,
+      retired: [
+        ...RETIRED_MAP.retired,
+        { section: { sectionId: 'old-bare', kind: 'dissolved', name: 'Old Bare' } },
+      ],
+    });
+    mockEnv.params = { layer: 'retired' };
+    const tree = await render(<DetectionPreviewScreen />);
+
+    await fireEvent.press(tree.getByTestId('retired-row-old-bare'));
+
+    expect(tree.getByTestId('retired-pair-card')).toBeTruthy();
+  });
+
+  it('offers Restore only on a row the engine can restore', async () => {
+    mockEnv.retiredMap = () => ({
+      ...RETIRED_MAP,
+      retired: RETIRED_MAP.retired.map((r) =>
+        r.section.sectionId === 'old-1'
+          ? { ...r, section: { ...r.section, restorableVersion: 3 } }
+          : r
+      ),
+    });
+    mockEnv.params = { layer: 'retired' };
+    const tree = await render(<DetectionPreviewScreen />);
+
+    expect(tree.getByTestId('retired-row-restore-old-1')).toBeTruthy();
+    expect(tree.queryByTestId('retired-row-restore-old-2')).toBeNull();
   });
 });

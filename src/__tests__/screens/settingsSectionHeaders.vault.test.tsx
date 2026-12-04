@@ -83,8 +83,6 @@ jest.mock('@/features/settings', () => ({
   ).BackgroundJobsHeaderItem,
   RemoteLinkHeaderItem: jest.requireActual('@/features/settings/components/RemoteLinkHeaderItem')
     .RemoteLinkHeaderItem,
-  SettingsNavRow: jest.requireActual('@/features/settings/components/SettingsNavRow')
-    .SettingsNavRow,
   RecordingPermissionSection: () => null,
   settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
     .settingsStyles,
@@ -126,7 +124,6 @@ function renderDisplay() {
       primarySport="Running"
       onSportChange={jest.fn()}
       language="en-GB"
-      onLanguageChange={jest.fn()}
     />
   );
 }
@@ -151,11 +148,10 @@ describe('settings group headers', () => {
       'Library & backup',
     ]);
     await collect('about', await render(<AboutScreen />), [
-      'about.disclaimerTitle',
       'intervals.icu',
       'Veloq',
       'about.dataAttribution',
-      'about.mapData',
+      'about.developer',
     ]);
 
     expect(looks[0].look.textTransform).toBe('uppercase');
@@ -166,12 +162,7 @@ describe('settings group headers', () => {
   it('give every Display sub-heading one colour and one icon size in dark', async () => {
     mockIsDark = true;
     const screen = await renderDisplay();
-    const subHeadings = [
-      'settings.appearance',
-      'settings.units',
-      'settings.language',
-      'settings.primarySport',
-    ];
+    const subHeadings = ['settings.appearance', 'settings.units', 'settings.primarySport'];
 
     const colours = new Set(
       subHeadings.map(
@@ -183,9 +174,7 @@ describe('settings group headers', () => {
     const iconSizes = new Set(
       screen
         .UNSAFE_getAllByType(MaterialCommunityIcons)
-        .filter((icon) =>
-          ['theme-light-dark', 'ruler', 'translate', 'run'].includes(icon.props.name)
-        )
+        .filter((icon) => ['theme-light-dark', 'ruler', 'run'].includes(icon.props.name))
         .map((icon) => icon.props.size)
     );
     expect(iconSizes.size).toBe(1);

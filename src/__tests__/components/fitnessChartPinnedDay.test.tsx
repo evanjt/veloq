@@ -24,18 +24,66 @@ jest.mock('@/i18n', () => ({
 }));
 
 const DAYS: WellnessData[] = [
-  { id: '2026-03-01', ctl: 40, atl: 50, formZone: 'greyZone', formText: '-10' },
-  { id: '2026-03-02', ctl: 41, atl: 49, formZone: 'greyZone', formText: '-8' },
-  { id: '2026-03-04', ctl: 60, atl: 40, formZone: 'fresh', formText: '+20' },
+  {
+    id: '2026-03-01',
+    ctl: 40,
+    atl: 50,
+    fitnessText: '40',
+    fatigueText: '50',
+    formZone: 'greyZone',
+    formText: '-10',
+  },
+  {
+    id: '2026-03-02',
+    ctl: 41,
+    atl: 49,
+    fitnessText: '41',
+    fatigueText: '49',
+    formZone: 'greyZone',
+    formText: '-8',
+  },
+  {
+    id: '2026-03-04',
+    ctl: 60,
+    atl: 40,
+    fitnessText: '60',
+    fatigueText: '40',
+    formZone: 'fresh',
+    formText: '+20',
+  },
 ] as WellnessData[];
 
 // The same days as the engine states them for an athlete who reads form as a share of fitness.
 const PERCENT_DAYS: WellnessData[] = [
-  { id: '2026-03-01', ctl: 40, atl: 50, formZone: 'optimal', formText: '-25%' },
-  { id: '2026-03-02', ctl: 41, atl: 49, formZone: 'optimal', formText: '-20%' },
-  { id: '2026-03-04', ctl: 60, atl: 40, formZone: 'transition', formText: '+33%' },
+  {
+    id: '2026-03-01',
+    ctl: 40,
+    atl: 50,
+    fitnessText: '40',
+    fatigueText: '50',
+    formZone: 'optimal',
+    formText: '-25%',
+  },
+  {
+    id: '2026-03-02',
+    ctl: 41,
+    atl: 49,
+    fitnessText: '41',
+    fatigueText: '49',
+    formZone: 'optimal',
+    formText: '-20%',
+  },
+  {
+    id: '2026-03-04',
+    ctl: 60,
+    atl: 40,
+    fitnessText: '60',
+    fatigueText: '40',
+    formZone: 'transition',
+    formText: '+33%',
+  },
   // No fitness to divide by: the engine states no form for the day.
-  { id: '2026-03-05', ctl: 0, atl: 12 },
+  { id: '2026-03-05', ctl: 0, atl: 12, fitnessText: '0', fatigueText: '12' },
 ] as WellnessData[];
 
 /** 3 March sits between two rows and has none of its own. */

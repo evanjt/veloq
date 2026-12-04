@@ -9,7 +9,7 @@ import {
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { spacing } from '@/theme';
-import { DisplaySettings } from '@/features/settings';
+import { DisplaySettings, PurposeChooser } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function DisplaySettingsScreenContent() {
@@ -17,7 +17,6 @@ function DisplaySettingsScreenContent() {
   const primarySport = useSportPreference((s) => s.primarySport);
   const setPrimarySport = useSportPreference((s) => s.setPrimarySport);
   const language = useLanguageStore((s) => s.language);
-  const setLanguage = useLanguageStore((s) => s.setLanguage);
   const unitPreference = useUnitPreference((s) => s.unitPreference);
   const setUnitPreference = useUnitPreference((s) => s.setUnitPreference);
   const intervalsPreferences = useUnitPreference((s) => s.intervalsPreferences);
@@ -36,8 +35,8 @@ function DisplaySettingsScreenContent() {
           primarySport={primarySport}
           onSportChange={(v) => setPrimarySport(v as PrimarySport)}
           language={language ?? 'en-GB'}
-          onLanguageChange={(v) => setLanguage(v)}
         />
+        <PurposeChooser />
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

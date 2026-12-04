@@ -127,6 +127,7 @@ fn weekly_session(template: Template, weeks_ago: u32) -> Vec<FitExerciseSet> {
                 weight_kg: lift.kg.map(|kg| kg + steps * WEIGHT_STEP_KG),
                 duration_secs: lift.hold_secs,
                 start_time: None,
+                corrected_from: None,
             });
         }
     }
@@ -148,6 +149,7 @@ fn stable_session() -> Vec<FitExerciseSet> {
                 weight_kg: Some(kg),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             });
         }
     };

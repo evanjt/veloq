@@ -15,7 +15,8 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
-import { DENSE_TEXT_SCALE, DenseText } from '@/shared/ui/DenseText';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { Txt } from '@/shared/ui/Txt';
 import { TextLink } from '@/shared/ui/TextLink';
 import { ChartXAxisLabel } from '@/features/activity/components/ChartXAxisLabel';
 import { ActivityStreams } from '@/features/activity/components/ActivityStreams';
@@ -38,29 +39,27 @@ import type { WellnessData } from '@/types';
  */
 const DENSE_SURFACES = [
   'src/features/activity/components/ChartTypeSelector.tsx',
-  'src/features/activity/components/ChartXAxisLabel.tsx',
   'src/features/activity/components/ActivityStreams.tsx',
   'src/features/activity/components/SectionInlinePlot.tsx',
   'src/features/activity/lib/sectionInlineRowLayout.ts',
   'src/features/recording/components/DataFieldGrid.tsx',
   'src/features/recording/components/TimerHeader.tsx',
   'src/features/recording/components/UnlockTrack.tsx',
+  'src/shared/charts/ChartLabel.tsx',
   'src/shared/charts/CurveChart.tsx',
   'src/features/fitness/components/FormZoneChart.tsx',
   'src/features/routes/components/section/AttemptHistogramChart.tsx',
-  'src/features/routes/components/section/SectionDeltaChart.tsx',
   'src/features/routes/components/section/SectionDeltaSummaryChart.tsx',
   'src/features/routes/components/section/SectionScatterChart.tsx',
   'src/features/stats/components/FTPTrendChart.tsx',
+  'src/shared/ui/DataTable.tsx',
   'src/shared/ui/BottomTabBar.tsx',
   'src/shared/ui/MapSheetCreditLine.tsx',
   'src/shared/ui/StatTile.tsx',
   'src/features/wellness/components/WellnessTrendsChart.tsx',
-  'src/shared/charts/YAxisLabels.tsx',
   'src/shared/charts/ZoneHistogram.tsx',
   'src/features/stats/components/ActivityHeatmap.tsx',
   'src/features/maps/components/timeline/TimelineSlider.tsx',
-  'src/features/stats/components/SeasonComparison.tsx',
   'src/features/maps/components/regional/ClusterCountOverlay.tsx',
   'src/features/strength/components/ExerciseTable.tsx',
   'src/features/home/components/SummaryCardSparkline.tsx',
@@ -68,7 +67,6 @@ const DENSE_SURFACES = [
   'src/shared/charts/Sparkline.tsx',
   'src/features/stats/components/PowerCurveChart.tsx',
   'src/features/stats/components/PaceCurveChart.tsx',
-  'src/features/stats/components/SwimPaceCurveChart.tsx',
   'src/features/maps/components/AttributionOverlay.tsx',
   'src/shared/ui/Button.tsx',
   'src/shared/ui/Badge.tsx',
@@ -120,13 +118,17 @@ describe('the dense text cap', () => {
     expect(DENSE_TEXT_SCALE).toBe(1.3);
   });
 
-  it('rides on every DenseText', async () => {
-    const tree = await render(<DenseText>44.2 km</DenseText>);
+  it('rides on every dense Txt', async () => {
+    const tree = await render(<Txt dense>44.2 km</Txt>);
     expect(capsOf(tree)).toEqual([DENSE_TEXT_SCALE]);
   });
 
   it('does not stop a caller overriding it deliberately', async () => {
-    const tree = await render(<DenseText maxFontSizeMultiplier={2}>44.2 km</DenseText>);
+    const tree = await render(
+      <Txt dense maxFontSizeMultiplier={2}>
+        44.2 km
+      </Txt>
+    );
     expect(capsOf(tree)).toEqual([2]);
   });
 
@@ -148,9 +150,7 @@ describe('the dense text cap', () => {
   });
 
   it('caps the activity lanes, their titles, value gutters and axis', async () => {
-    const x = await render(
-      <ChartXAxisLabel xAxisMode="distance" maxX={10} xUnit="km" isDark={false} />
-    );
+    const x = await render(<ChartXAxisLabel xAxisMode="distance" maxX={10} xUnit="km" />);
     expect(capsOf(x).every((cap) => cap === DENSE_TEXT_SCALE)).toBe(true);
 
     const time = Float64Array.from({ length: 10 }, (_, i) => i * 60);

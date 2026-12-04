@@ -59,6 +59,52 @@ describe('tap target guard', () => {
     ).toBe(0);
   });
 
+  it('refuses a PressTarget style that declares no height, vertical padding or slop', () => {
+    const bare = check(`
+      const styles = StyleSheet.create({ row: { flexDirection: 'row', gap: 8 } });
+      export const Row = () => <PressTarget style={styles.row} onPress={go} />;
+    `);
+    expect(bare.status).toBe(1);
+    expect(bare.output).toContain(
+      'src/features/example/Chip.tsx:3: no height, vertical padding or slop'
+    );
+
+    const conditional = check(`
+      const styles = StyleSheet.create({ row: { gap: 8 }, on: { opacity: 1 } });
+      export const Row = () => <PressTarget style={[styles.row, on && styles.on]} onPress={go} />;
+    `);
+    expect(conditional.status).toBe(1);
+  });
+
+  it('refuses an inline PressTarget style object that declares no size', () => {
+    const bare = check(
+      "export const Row = () => <PressTarget style={{ flexDirection: 'row', gap: 8 }} onPress={go} />;"
+    );
+    expect(bare.status).toBe(1);
+    expect(bare.output).toContain('no height, vertical padding or slop');
+    expect(
+      check(
+        'export const Row = () => <PressTarget style={[{ gap: 8 }, { height: mapHeight }]} onPress={go} />;'
+      ).status
+    ).toBe(0);
+  });
+
+  it('accepts a PressTarget style with a height, padding, slop or an unreadable style', () => {
+    const accepted = [
+      `const styles = StyleSheet.create({ row: { gap: 8, minHeight: layout.minTapTarget } });
+       export const Row = () => <PressTarget style={styles.row} onPress={go} />;`,
+      `const styles = StyleSheet.create({ row: { paddingVertical: spacing.sm } });
+       export const Row = () => <PressTarget style={styles.row} onPress={go} />;`,
+      `const styles = StyleSheet.create({ row: { gap: 8 } });
+       export const Row = () => <PressTarget style={styles.row} hitSlop={slop} onPress={go} />;`,
+      `const styles = StyleSheet.create({ row: { gap: 8 }, tall: { height } });
+       export const Row = () => <PressTarget style={[styles.row, styles.tall]} onPress={go} />;`,
+      `export const Row = () => <PressTarget style={imported} onPress={go} />;`,
+      `export const Row = () => <PressTarget style={{ ...base, gap: 8 }} onPress={go} />;`,
+    ];
+    for (const source of accepted) expect(check(source).status).toBe(0);
+  });
+
   it('accepts hit slop or a full sized style', () => {
     expect(
       check(`
@@ -148,7 +194,9 @@ describe('tap target guard', () => {
   });
 
   it('accepts a large width even when minWidth is lower', () => {
-    const result = check('<Pressable style={pressable({ width: 60, minWidth: 20 })} />');
+    const result = check(
+      '<Pressable style={pressable({ width: 60, minWidth: 20, height: layout.minTapTarget })} />'
+    );
     expect(result.status).toBe(0);
   });
 

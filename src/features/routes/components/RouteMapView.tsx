@@ -6,7 +6,7 @@
 
 import React, { useMemo, useState, useCallback, useRef } from 'react';
 import { View, StyleSheet, StatusBar } from 'react-native';
-import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
@@ -468,12 +468,7 @@ export function RouteMapView({
         </PressTarget>
       )}
 
-      <FullWindowModal
-        visible={isFullscreen}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={closeFullscreen}
-      >
+      <FullscreenSurface visible={isFullscreen} onRequestClose={closeFullscreen}>
         <StatusBar barStyle={`${statusBarStyleForMap(mapStyle)}-content`} />
         <BaseMapView
           routeCoordinates={routeCoords}
@@ -496,7 +491,7 @@ export function RouteMapView({
             {...legendLayers}
           />
         ) : null}
-      </FullWindowModal>
+      </FullscreenSurface>
     </>
   );
 }

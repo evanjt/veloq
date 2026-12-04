@@ -167,14 +167,20 @@ const SHEETS: Record<
     input: { activityType: 'Ride', selectedRouteId: null },
     dismiss: 'cancel',
   },
-  'sheets/merge-candidates': {
-    load: () => require('@/app/sheets/merge-candidates').default,
-    input: { candidates: [] },
-    dismiss: 'cancel',
-  },
   'sheets/merge-confirm': {
     load: () => require('@/app/sheets/merge-confirm').default,
-    input: { primary: SECTION('a', 'North loop', 5), secondary: SECTION('b', 'South loop', 2) },
+    input: {
+      primary: SECTION('a', 'North loop', 5),
+      candidates: [
+        {
+          ...SECTION('b', 'South loop', 2),
+          sectionId: 'b',
+          overlapPct: 0.5,
+          centerDistanceMeters: 120,
+          encodedPolyline: new ArrayBuffer(0),
+        },
+      ],
+    },
     dismiss: 'cancel',
   },
   'sheets/section-chooser': {
@@ -206,6 +212,28 @@ const SHEETS: Record<
     load: () => require('@/app/sheets/export').default,
     input: { subject: 'route', id: 'grp-heath', sport: 'Ride' },
     dismiss: 'close',
+  },
+  'sheets/language': {
+    load: () => require('@/app/sheets/language').default,
+    dismiss: 'cancel',
+  },
+  'sheets/insight-debug': {
+    load: () => require('@/app/sheets/insight-debug').default,
+    input: {},
+    dismiss: 'close',
+  },
+  'sheets/edit-layout': {
+    load: () => require('@/app/sheets/edit-layout').default,
+    input: {
+      screen: 'section',
+      title: 'Edit this screen',
+      blocks: [
+        { id: 'performance', shown: true, anchor: true },
+        { id: 'history', shown: true, anchor: false },
+      ],
+      labels: { performance: 'Performance', history: 'History' },
+    },
+    dismiss: 'cancel',
   },
 };
 

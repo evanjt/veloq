@@ -13,6 +13,8 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import type { ActivityType } from '@/types';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { inStack } from '../__shared__/testStack';
+import { reach } from '../__shared__/tapReach';
+import { layout } from '@/theme';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -51,10 +53,11 @@ jest.mock('@/features/recording', () =>
   })
 );
 jest.mock('@/features/recording/components/ReviewMapHero', () => ({ ReviewMapHero: () => null }));
+const mockSave = { isUploading: false };
 jest.mock('@/features/recording/hooks/useReviewSave', () => ({
   useReviewSave: () => ({
-    isUploading: false,
-    isProcessing: false,
+    isUploading: mockSave.isUploading,
+    isProcessing: mockSave.isUploading,
     leaving: false,
     saveError: null,
     handleSave: jest.fn(),
@@ -64,6 +67,7 @@ jest.mock('@/features/recording/hooks/useReviewSave', () => ({
 }));
 
 beforeEach(() => {
+  mockSave.isUploading = false;
   mockPush.mockClear();
   useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
   useRecordingStore.getState().reset();
@@ -90,5 +94,23 @@ describe('review activity type sheet', () => {
     await answerSheet(mockPush, mockParams, null);
     await act(async () => {});
     expect(within(draftType()).getByText('activityTypes.Ride')).toBeTruthy();
+  });
+
+  vaultIt('reaches the platform tap-target minimum with its drawn size and hit slop', async () => {
+    const review = await render(inStack(<ReviewScreen />));
+
+    expect(reach(review.getByTestId('review-activity-type')).height).toBeGreaterThanOrEqual(
+      layout.minTapTarget
+    );
+  });
+
+  it('is disabled and does not open the sheet while the save is in flight', async () => {
+    mockSave.isUploading = true;
+    const review = await render(inStack(<ReviewScreen />));
+
+    const draftType = review.getByTestId('review-activity-type');
+    expect(draftType.props.accessibilityState.disabled).toBe(true);
+    void fireEvent.press(draftType);
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

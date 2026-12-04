@@ -3,8 +3,8 @@
  *
  * Nothing writes there any more. On iOS the backups an older build made stay
  * listed for restore, and go only with a wipe. On Android they move to the
- * shared `Documents/Veloq` and the directory goes once they have, since Android
- * deletes it with the app.
+ * shared `Documents/Veloq` once sealed, since Android deletes the directory with
+ * the app. A plain zip or database copy stays in app storage.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
@@ -87,7 +87,6 @@ export function excludeLocalBackupsFromDeviceBackup(): void {
   }
 }
 
-/** A file the move accounts for: a backup, or the sidecar that describes one. */
 /** The kinds the device copy keeps: a record zip, a sealed record and a database copy. */
 const STORED_EXTENSIONS: readonly BackupExtension[] = ['.zip', '.sealed', '.veloqdb'];
 
@@ -96,16 +95,19 @@ function isStoredBackup(name: string): boolean {
   return extension !== null && STORED_EXTENSIONS.includes(extension);
 }
 
+/**
+ * Only a sealed record leaves app storage, with its sidecar. The shared folder
+ * is readable by every app with storage access, so a plain zip or database copy
+ * is never written there.
+ */
 function isMovableBackupFile(name: string): boolean {
-  return isStoredBackup(name) || name.endsWith('.meta.json');
+  const base = name.endsWith('.meta.json') ? name.slice(0, -'.meta.json'.length) : name;
+  return backupExtension(base) === '.sealed';
 }
 
 function sharedMimeType(name: string): string {
-  const extension = backupExtension(name);
-  if (extension === '.zip') return 'application/zip';
-  // A sealed record is opaque bytes to the media store, as a database copy is.
-  if (extension === '.veloqdb' || extension === '.sealed') return 'application/octet-stream';
-  return 'application/json';
+  // A sealed record is opaque bytes to the media store.
+  return backupExtension(name) === '.sealed' ? 'application/octet-stream' : 'application/json';
 }
 
 /**
@@ -128,12 +130,12 @@ async function copyChecked(source: string, name: string): Promise<void> {
 }
 
 /**
- * Move the old backup directory to the shared `Documents/Veloq` on Android.
- * Every backup and sidecar in it is copied there and checked by size, and its
+ * Move the sealed backups in the old backup directory to the shared
+ * `Documents/Veloq` on Android. Every sealed backup and its sidecar is copied there and checked by size, and its
  * private file is deleted only once that copy has checked. A copy that fails
  * throws, so the files not yet moved stay for the next launch. The directory
- * goes only when nothing in it is left: a file that is neither a backup nor a
- * sidecar is not accounted for, so it stays with the directory. While the
+ * goes only when nothing in it is left: a plain backup or any other file is not
+ * moved, so it stays with the directory. While the
  * athlete has stopped the device copy the directory is left alone.
  */
 export async function moveOlderBackupsToSharedFolder(): Promise<void> {

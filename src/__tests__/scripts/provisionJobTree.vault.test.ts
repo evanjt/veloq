@@ -320,6 +320,47 @@ it('reports the entries the install gained until a provisioning links them', () 
   expect(provision(first, '--stale').status).toBe(0);
 });
 
+/** A package.json declaring `probe-pkg`, which no fixture install holds until a test writes it. */
+const declaringProbe = (): string =>
+  `${JSON.stringify({ name: 'fixture', private: true, dependencies: { 'probe-pkg': '1.0.0' } })}\n`;
+
+it('refuses to link a main checkout install that lacks a package the tree declares, and names it', () => {
+  const { first } = fixture();
+  write(first, 'package.json', declaringProbe());
+
+  const { status, output } = provision(first);
+
+  expect(status).not.toBe(0);
+  expect(output).toContain('probe-pkg');
+  expect(existsSync(join(first, 'node_modules'))).toBe(false);
+  expect(count(npmLog())).toBe(0);
+});
+
+it('reports a declared package the tree’s install lacks until the main checkout holds it', () => {
+  const { main, first } = fixture();
+  expect(provision(first).status).toBe(0);
+  write(first, 'package.json', declaringProbe());
+
+  const stale = provision(first, '--stale');
+
+  expect(stale.status).toBe(1);
+  expect(stale.output).toContain('probe-pkg');
+
+  write(main, 'node_modules/probe-pkg/package.json', '{ "name": "probe-pkg" }\n');
+  expect(provision(first).status).toBe(0);
+  expect(provision(first, '--stale').status).toBe(0);
+});
+
+it('refuses the main checkout’s own install when it lacks a package the main checkout declares', () => {
+  const { main } = fixture();
+  write(main, 'package.json', declaringProbe());
+
+  const { status, output } = provision(main);
+
+  expect(status).not.toBe(0);
+  expect(output).toContain('probe-pkg');
+});
+
 it('reports nothing stale in a tree with its own install, or in the main checkout', () => {
   const { main, first } = fixture();
   write(main, 'node_modules/probe-pkg/index.js', 'module.exports = 3;\n');
@@ -328,6 +369,85 @@ it('reports nothing stale in a tree with its own install, or in the main checkou
 
   expect(provision(first, '--stale').status).toBe(0);
   expect(provision(main, '--stale').status).toBe(0);
+});
+
+it('reports a tree whose own install was made for an earlier lockfile than the tree holds', () => {
+  const { first } = fixture();
+  write(first, 'package-lock.json', '{ "lockfileVersion": 3, "packages": { "x": {} } }\n');
+  expect(provision(first).status).toBe(0);
+  expect(provision(first, '--stale').status).toBe(0);
+  write(first, 'package-lock.json', '{ "lockfileVersion": 3, "packages": { "y": {} } }\n');
+
+  const stale = provision(first, '--stale');
+
+  expect(stale.status).toBe(1);
+  expect(stale.output).toContain('lockfile');
+  expect(count(npmLog())).toBe(1);
+});
+
+it('reports a tree with an install by hand and no stamp, and one on another lockfile than its links', () => {
+  const { first, second } = fixture();
+  write(first, 'node_modules/.package-lock.json', '{}\n');
+  write(first, 'node_modules/left-pad/index.js', 'module.exports = 1;\n');
+
+  expect(provision(first, '--stale').status).toBe(1);
+
+  mkdirSync(join(second, 'node_modules'));
+  write(second, 'package-lock.json', '{ "lockfileVersion": 3, "packages": { "z": {} } }\n');
+  expect(provision(second, '--stale').status).toBe(1);
+});
+
+describe('an install against the lockfile’s top-level packages', () => {
+  const lockfile = (packages: Record<string, object>) =>
+    `${JSON.stringify({ lockfileVersion: 3, packages })}\n`;
+
+  it('reports a tree with an install of its own that omits a locked package, naming it', () => {
+    const { first } = fixture();
+    write(
+      first,
+      'package-lock.json',
+      lockfile({
+        '': {},
+        'node_modules/left-pad': { version: '1.0.0' },
+        'node_modules/@scope/locked-pkg': { version: '2.0.0' },
+        'node_modules/needs-os': { version: '1.0.0', optional: true },
+        'node_modules/host/node_modules/nested': { version: '1.0.0' },
+      })
+    );
+    expect(provision(first).status).toBe(0);
+    write(first, 'node_modules/left-pad/index.js', 'module.exports = 1;\n');
+
+    const stale = provision(first, '--stale');
+
+    expect(stale.status).toBe(1);
+    expect(stale.output).toContain('@scope/locked-pkg');
+    expect(stale.output).not.toContain('left-pad');
+    expect(stale.output).not.toContain('needs-os');
+    expect(stale.output).not.toContain('nested');
+  });
+
+  it('reports a linked tree whose main install omits a locked package', () => {
+    const { main, first } = fixture();
+    const locked = lockfile({ 'node_modules/locked-pkg': { version: '3.0.0' } });
+    write(main, 'package-lock.json', locked);
+    write(first, 'package-lock.json', locked);
+    expect(provision(first).status).toBe(0);
+
+    const stale = provision(first, '--stale');
+
+    expect(stale.status).toBe(1);
+    expect(stale.output).toContain('locked-pkg');
+  });
+
+  it('passes a tree whose install holds every locked package', () => {
+    const { main, first } = fixture();
+    const locked = lockfile({ 'node_modules/left-pad': { version: '1.0.0' } });
+    write(main, 'package-lock.json', locked);
+    write(first, 'package-lock.json', locked);
+    expect(provision(first).status).toBe(0);
+
+    expect(provision(first, '--stale').status).toBe(0);
+  });
 });
 
 describe('the main checkout’s install against its lockfile', () => {

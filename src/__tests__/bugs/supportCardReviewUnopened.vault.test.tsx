@@ -66,7 +66,7 @@ describe('SupportCard review', () => {
     openURL.mockRejectedValue(new Error('No Activity found to handle Intent'));
     openBrowserAsync.mockRejectedValue(new Error('No browser'));
 
-    render(<SupportCard />);
+    render(<SupportCard holdsAsk />);
     fireEvent.press(screen.getByText('support.review'));
 
     await waitFor(() => expect(openBrowserAsync).toHaveBeenCalled());
@@ -77,7 +77,7 @@ describe('SupportCard review', () => {
   it('records an action once the store opens', async () => {
     openURL.mockResolvedValue(true);
 
-    render(<SupportCard />);
+    render(<SupportCard holdsAsk />);
     fireEvent.press(screen.getByText('support.review'));
 
     await waitFor(() => expect(mockRecordAction).toHaveBeenCalledTimes(1));

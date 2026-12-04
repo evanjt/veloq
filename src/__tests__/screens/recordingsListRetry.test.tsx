@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import RecordingsLibraryScreen from '@/app/recordings/index';
 import type { RecordingLibraryEntry, RecordingUploadStatus } from '@/types';
@@ -129,13 +129,50 @@ describe('the recordings list', () => {
     expect(screen.queryByTestId('recording-retry-r2')).toBeNull();
   });
 
-  /** The mark the item asks for, which the screen already drew. */
-  vaultIt('marks a local-only recording as being on this device', async () => {
+  /** An owed row says it once, in its upload action, so no status chip repeats it. */
+  vaultIt('draws no status chip on a local-only row, which offers its upload', async () => {
     mockLibrary.entries = [entry('r1', 'localOnly')];
 
     await render(<RecordingsLibraryScreen />);
 
-    expect(screen.getByTestId('recording-status-localOnly')).toBeTruthy();
+    expect(screen.queryByTestId('recording-status-localOnly')).toBeNull();
+    expect(screen.getByTestId('recording-retry-r1')).toBeTruthy();
+  });
+
+  vaultIt('draws no status chip on a failed row, which offers its upload', async () => {
+    mockLibrary.entries = [entry('r1', 'failed')];
+
+    await render(<RecordingsLibraryScreen />);
+
+    expect(screen.queryByTestId('recording-status-failed')).toBeNull();
+    expect(screen.getByTestId('recording-retry-r1')).toBeTruthy();
+  });
+
+  vaultIt('draws no status chip on an uploaded row', async () => {
+    mockLibrary.entries = [entry('r1', 'uploaded')];
+
+    await render(<RecordingsLibraryScreen />);
+
+    expect(screen.queryByTestId('recording-status-uploaded')).toBeNull();
+  });
+
+  /** The upload action carries its words, so a row reads as owed without a chip. */
+  vaultIt('labels the upload action on an owed row', async () => {
+    mockLibrary.entries = [entry('r1', 'failed')];
+
+    await render(<RecordingsLibraryScreen />);
+
+    expect(within(screen.getByTestId('recording-retry-r1')).getByText('Upload now')).toBeTruthy();
+  });
+
+  /** A row with no action to offer keeps its chip, since the chip is then all it says. */
+  vaultIt('keeps the status chip on a row with no action to offer', async () => {
+    mockLibrary.entries = [entry('r1', 'uploading')];
+
+    await render(<RecordingsLibraryScreen />);
+
+    expect(screen.getByTestId('recording-status-uploading')).toBeTruthy();
+    expect(screen.queryByTestId('recording-retry-r1')).toBeNull();
   });
 });
 

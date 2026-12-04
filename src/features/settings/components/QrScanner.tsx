@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     backgroundColor: chrome.strip,
   },
   headerTitle: {
-    ...typography.cardTitle,
+    ...typography.bodyBold,
     color: chrome.text,
   },
   instructions: {

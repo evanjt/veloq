@@ -27,6 +27,7 @@ import {
   overMapHeaderOptions,
   screenGestureOptions,
   sheetFrame,
+  sheetDetents,
   sheetHasDetents,
   sheetScreenOptions,
   sheetStops,
@@ -193,7 +194,7 @@ describe('the over-map header', () => {
 describe('sheet routes', () => {
   it('presents each listed sheet as a formSheet with a grabber and no header', () => {
     expect(Object.keys(SCREEN_SHEETS)).toContain('sheets/activity-type');
-    expect(SCREEN_SHEETS['sheets/insight']).toEqual([0.5, 1]);
+    expect(sheetDetents('sheets/insight')).toEqual([0.5, 1]);
     for (const [os, version] of [
       ['ios', '26.2'],
       ['ios', '18.5'],
@@ -205,8 +206,8 @@ describe('sheet routes', () => {
           sheetGrabberVisible: true,
           headerShown: false,
         });
-        expect(sheetScreenOptions(name, os, version)?.sheetAllowedDetents).toBe(
-          SCREEN_SHEETS[name]
+        expect(sheetScreenOptions(name, os, version)?.sheetAllowedDetents).toEqual(
+          sheetDetents(name)
         );
       }
     }

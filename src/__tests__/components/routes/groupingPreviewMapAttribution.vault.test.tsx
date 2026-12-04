@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { act, render } from '@testing-library/react-native';
+import { act, render, within } from '@testing-library/react-native';
 import { GroupingPreviewMap } from '@/features/routes/components/preview/GroupingPreviewMap';
 import { MAP_ATTRIBUTIONS } from '@/features/maps/components/mapStyles';
 import type { MapCameraState, MapSurfaceProps } from '@/features/maps/components/MapSurface';
@@ -63,7 +63,7 @@ describe('GroupingPreviewMap', () => {
         routes={[]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -77,7 +77,7 @@ describe('GroupingPreviewMap', () => {
         routes={[]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="satellite"
       />
     );
@@ -95,7 +95,7 @@ describe('GroupingPreviewMap', () => {
         routes={[]}
         centre={AARE_TOWN}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     );
@@ -111,12 +111,26 @@ describe('GroupingPreviewMap', () => {
 
   it('draws no box and no legend entry without an area', async () => {
     const tree = await render(
-      <GroupingPreviewMap routes={[]} centre={null} painted={[]} mergedCount={0} mapStyle="light" />
+      <GroupingPreviewMap routes={[]} centre={null} painted={[]} mapStyle="light" />
     );
 
     const sources = mockSurfaceProps[mockSurfaceProps.length - 1].sources ?? {};
     const area = sources['preview-area'] as { data: GeoJSON.FeatureCollection };
     expect(area.data.features).toHaveLength(0);
     expect(tree.queryByTestId('grouping-legend-area')).toBeNull();
+  });
+
+  it('keys its rows on the map key card', async () => {
+    const tree = await render(
+      <GroupingPreviewMap
+        routes={[]}
+        centre={AARE_TOWN}
+        painted={[]}
+        mapStyle="light"
+      />
+    );
+
+    const key = tree.getByTestId('grouping-preview-key');
+    expect(within(key).getByTestId('grouping-legend-area')).toBeTruthy();
   });
 });

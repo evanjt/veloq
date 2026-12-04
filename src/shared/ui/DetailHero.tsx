@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { View, StyleSheet, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import {
   spacing,
   typography,
 } from '@/theme';
+import { FitText } from './FitText';
 import { Icon } from './Icon';
 import { HeadingControl } from './HeadingControl';
 import { NameText } from './NameText';
@@ -68,9 +69,10 @@ const surfaceTextStylesDark = surfaceText(darkColors);
 /**
  * The Peek block a map sheet shows at its lowest stop: the name row, the date line and the
  * numbers, at these insets. The activity, route and section cards and the skeleton standing in
- * for them all lay their Peek out on it, so nothing moves when the data lands.
+ * for them all lay their Peek out through `HeroPeek` and `HeroDateLine`, so nothing moves when
+ * the data lands.
  */
-export const heroPeekStyles = StyleSheet.create({
+const peekStyles = StyleSheet.create({
   peek: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.xs,
@@ -81,6 +83,40 @@ export const heroPeekStyles = StyleSheet.create({
     ...typography.bodyCompact,
   },
 });
+
+/** The Peek block's frame: its insets and the gap between its rows. */
+export function HeroPeek({ testID, children }: { testID?: string; children: React.ReactNode }) {
+  return (
+    <View testID={testID} style={peekStyles.peek}>
+      {children}
+    </View>
+  );
+}
+
+export interface HeroDateLineProps {
+  children: React.ReactNode;
+  testID?: string;
+  /**
+   * On, the line shrinks to fit rather than wrap, for a date or a span. Off for a word set
+   * beside it on the same row, which keeps its size.
+   */
+  fit?: boolean;
+}
+
+/** The line under a Peek's name: a date, a span, or a status word beside them, on the surface. */
+export function HeroDateLine({ children, testID, fit = true }: HeroDateLineProps) {
+  const { isDark } = useTheme();
+  const style = [peekStyles.dateLine, { color: (isDark ? darkColors : colors).textSecondary }];
+  return fit ? (
+    <FitText testID={testID} style={style}>
+      {children}
+    </FitText>
+  ) : (
+    <Text testID={testID} style={style}>
+      {children}
+    </Text>
+  );
+}
 
 /** The side of the sport chip before a hero's name. */
 const TYPE_ICON_SIZE = 28;
@@ -183,6 +219,14 @@ export interface HeroStatsRowProps {
   style?: StyleProp<ViewStyle>;
   /** Drawn on a sheet's surface in the theme's text, rather than over the map in white. */
   onSurface?: boolean;
+  /** Appended to each stat's text style, for a card with its own colours and size. */
+  statStyle?: StyleProp<TextStyle>;
+  /** Appended to each divider's style. */
+  dividerStyle?: StyleProp<TextStyle>;
+  /** Each stat shrinks to fit rather than wrap, for a row past the dense text cap. */
+  fit?: boolean;
+  /** The parent is one element and speaks these stats, so the row leaves the tree. */
+  spokenByParent?: boolean;
 }
 
 /**
@@ -195,8 +239,13 @@ export function HeroStatsRow({
   statTestIDs,
   style,
   onSurface = false,
+  statStyle,
+  dividerStyle,
+  fit = false,
+  spokenByParent = false,
 }: HeroStatsRowProps) {
   const { text } = useRowText(onSurface);
+  const StatText = fit ? FitText : Text;
   const visible = stats
     .map((stat, index) => (stat ? { ...stat, testID: statTestIDs?.[index] } : null))
     .filter((entry) => entry != null);
@@ -205,24 +254,28 @@ export function HeroStatsRow({
   return (
     <View
       testID={testID}
-      accessible
-      accessibilityLabel={visible.map((entry) => entry.label).join(', ')}
+      accessible={!spokenByParent}
+      accessibilityLabel={
+        spokenByParent ? undefined : visible.map((entry) => entry.label).join(', ')
+      }
+      accessibilityElementsHidden={spokenByParent || undefined}
+      importantForAccessibility={spokenByParent ? 'no-hide-descendants' : undefined}
       style={[styles.statsRow, style]}
     >
       {visible.map((entry, index) => (
         <React.Fragment key={index}>
           {index > 0 && (
             <Text
-              style={text.statDivider}
+              style={[text.statDivider, dividerStyle]}
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
             >
               ·
             </Text>
           )}
-          <Text testID={entry.testID} style={text.stat}>
+          <StatText testID={entry.testID} style={[text.stat, statStyle]}>
             {entry.text}
-          </Text>
+          </StatText>
         </React.Fragment>
       ))}
     </View>
@@ -260,7 +313,7 @@ export function HeroDateLineSkeleton({
 }) {
   return (
     <View testID={testID}>
-      <SkeletonLine text={heroPeekStyles.dateLine} width="45%" animated={animated} />
+      <SkeletonLine text={peekStyles.dateLine} width="45%" animated={animated} />
     </View>
   );
 }

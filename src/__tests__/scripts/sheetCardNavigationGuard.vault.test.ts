@@ -130,7 +130,6 @@ it.each([
 
 it('passes a push that is not a detail route', () => {
   expect(check(tree("navigateTo('/detection-settings')")).failed).toBe(false);
-  expect(check(tree("navigateTo('/section-retired')")).failed).toBe(false);
 });
 
 it('passes a barrel member the cards never import by name', () => {

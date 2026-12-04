@@ -46,7 +46,7 @@ describe('the decoupling card', () => {
 });
 
 describe('the efficiency section', () => {
-  function section(expanded: boolean) {
+  function section() {
     return render(
       <FitnessTrendSections
         sportMode="Cycling"
@@ -54,33 +54,19 @@ describe('the efficiency section', () => {
         powerZones={undefined}
         hrZones={undefined}
         periodCoverage={RangeCoverage.Loaded}
-        dominantZone={null}
-        zonesExpanded={false}
-        onZonesToggle={jest.fn()}
         eftpTrend={undefined}
         eftpCoverage={RangeCoverage.Loaded}
-        ftpTrend={null}
-        trendsExpanded={false}
-        onTrendsToggle={jest.fn()}
         thresholdPace={undefined}
         runLthr={undefined}
         decouplingSource={SOURCE}
-        efficiencyExpanded={expanded}
-        onEfficiencyToggle={jest.fn()}
       />
     );
   }
 
-  it('prints the figure once while open, in the tile', async () => {
-    const view = await section(true);
+  it('prints the figure once, in the tile', async () => {
+    const view = await section();
 
     expect(view.getAllByText(PRINTED)).toHaveLength(1);
     expect(view.UNSAFE_getByType(StatTile).props.value).toBe(PRINTED);
-  });
-
-  it('prints the figure once while closed, in the header', async () => {
-    const view = await section(false);
-
-    expect(view.getAllByText(PRINTED)).toHaveLength(1);
   });
 });

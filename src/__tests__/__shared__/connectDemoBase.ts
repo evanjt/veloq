@@ -657,6 +657,7 @@ export function routeGroups(): Result<'routes.screen'>['groups'] {
     encodedPolyline: encodeTrack(line),
     sportTypes: [ROUTE_SPORT[index] ?? 'Ride'],
     bestTime: 600 + index * 120,
+    nearbyDistanceMeters: null,
   }));
 }
 
@@ -694,6 +695,7 @@ export function sectionRows(): Result<'routes.screen'>['sections'] {
       sportRankScore: 1 - index / 10,
       latestIsRecord: index % 2 === 0,
       trend: index % 3 === 0 ? 1 : -1,
+      nearbyDistanceMeters: null,
     };
   });
 }
@@ -817,6 +819,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
     currentStats: stats(from, to),
   });
   return {
+    blocks: [],
     ftpTrend: {
       ...SUMMARY.ftpTrend,
       history: Array.from({ length: 90 }, (_, n) => ({
@@ -888,7 +891,6 @@ function fitnessScreen(): Result<'fitness.screen'> {
       month: comparison(30),
       threeMonths: comparison(90),
       sixMonths: comparison(180),
-      year: comparison(365),
     },
   };
 }
@@ -953,6 +955,8 @@ export const WELLNESS = {
   formZone: WELLNESS_DAYS.map((day) => zoneOfForm(formOfDay(day))),
   formText: WELLNESS_DAYS.map((day) => textOfForm(formOfDay(day))),
   tsbText: WELLNESS_DAYS.map((day) => textOfForm(formOfDay(day))),
+  fitnessText: WELLNESS_DAYS.map((day) => (day.ctl === null ? null : String(Math.round(day.ctl)))),
+  fatigueText: WELLNESS_DAYS.map((day) => (day.atl === null ? null : String(Math.round(day.atl)))),
   formAsPercent: false,
   formZoneEdges: FORM_ZONE_EDGES,
 } satisfies Result<'fitness.wellness'>;

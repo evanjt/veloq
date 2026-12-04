@@ -1,6 +1,8 @@
 /**
  * The key to what a map's colours mean. `MapKey` is the card that sits over the
- * map; its rows also sit inside a menu that is already a card.
+ * map; its rows also sit inside a menu that is already a card. A key whose rows
+ * switch a layer passes `interactive`, so its rows take touches and the map
+ * beside them does not.
  *
  * - `MapKeySwatch`: one colour, or a run of colours, beside what it stands for,
  *   or alone where the row it sits in already names the layer, optionally
@@ -37,11 +39,14 @@ export function MapKey({
   isDark,
   style,
   testID,
+  interactive = false,
   children,
 }: {
   isDark: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string | undefined;
+  /** Lets touches reach the rows, for a key whose rows switch a layer. */
+  interactive?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -53,7 +58,7 @@ export function MapKey({
         style,
       ]}
       testID={testID}
-      pointerEvents="none"
+      pointerEvents={interactive ? 'box-none' : 'none'}
     >
       {children}
     </View>

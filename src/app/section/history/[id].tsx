@@ -1,24 +1,17 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SectionHistoryCard } from '@/features/routes';
+import { SectionHistoryCard, SCREEN_CARD_CONTENT } from '@/features/routes';
 import { ScreenScrollView } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { layout, spacing } from '@/theme';
 
 /** A section's history on its own screen, opened from outside a map sheet or by a link. */
 function SectionHistoryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  return <SectionHistoryCard id={id} Scroll={ScreenScroll} />;
+  return (
+    <ScreenScrollView contentContainerStyle={SCREEN_CARD_CONTENT}>
+      <SectionHistoryCard id={id} placement="screen" />
+    </ScreenScrollView>
+  );
 }
-
-/** The screen's own scroll under its stack header, on the page's ground. */
-function ScreenScroll({ children }: { children: React.ReactNode }) {
-  return <ScreenScrollView contentContainerStyle={styles.content}>{children}</ScreenScrollView>;
-}
-
-const styles = StyleSheet.create({
-  content: { padding: layout.screenPadding, paddingBottom: spacing.xl },
-});
 
 export default withScreenBoundary(SectionHistoryScreen, 'Section History');

@@ -70,6 +70,16 @@ const EDITS: [Edit, string, object][] = [
     'heatmap.setHiddenMany',
     { activityIds: ['a1', 'a2'], hidden: true },
   ],
+  [
+    { kind: 'correctSets', activityId: 's1', setOrders: [3, 4], category: 28, name: 3 },
+    'strength.correctSets',
+    { activityId: 's1', setOrders: [3, 4], category: 28, name: 3 },
+  ],
+  [
+    { kind: 'revertSets', activityId: 's1', setOrders: [3] },
+    'strength.revertSets',
+    { activityId: 's1', setOrders: [3] },
+  ],
 ];
 
 describe('applyEdit', () => {
@@ -371,4 +381,38 @@ describe('invalidatesOf', () => {
       for (const read of reads) expect(known.has(read)).toBe(true);
     }
   );
+
+  it('names the strength reads a correction changes, and its undo sends the revert of the same sets', async () => {
+    const calls: unknown[][] = [];
+    await applyEdit(
+      async (...args) => {
+        calls.push(args);
+        return { ok: true };
+      },
+      { kind: 'correctSets', activityId: 's1', setOrders: [3, 4], category: 28, name: 3 }
+    );
+    const options = calls[0][2] as { invalidates: string[]; notice: string; undo: () => unknown };
+    expect(options.invalidates).toEqual(
+      expect.arrayContaining(['activity.exerciseSets', 'activity.detail', 'strength.screen'])
+    );
+    expect(options.notice).toBe('connectPage.undo.exercise');
+    expect(options.undo()).toEqual({
+      method: 'strength.revertSets',
+      params: { activityId: 's1', setOrders: [3, 4] },
+    });
+  });
+
+  it('gives a revert no undo, since the exercise it drops is not kept', async () => {
+    const calls: unknown[][] = [];
+    await applyEdit(
+      async (...args) => {
+        calls.push(args);
+        return { ok: true };
+      },
+      { kind: 'revertSets', activityId: 's1', setOrders: [3] }
+    );
+    const options = calls[0][2] as { invalidates: string[]; undo?: unknown };
+    expect(options.undo).toBeUndefined();
+    expect(options.invalidates).toContain('activity.exerciseSets');
+  });
 });

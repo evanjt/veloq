@@ -92,6 +92,8 @@ interface SwipeableTabsProps {
   gestureEnabled?: boolean;
   /** Only mount tab content once visited (default: false for backward compatibility) */
   lazy?: boolean;
+  /** Draw the strip of tabs above the pages (default: true). Off, the pager is swiped or driven by `activeTab` alone. */
+  showTabBar?: boolean;
 }
 
 /** The ink a tab draws its icon and its label in, one per state. */
@@ -153,6 +155,7 @@ export function SwipeableTabs({
   children,
   gestureEnabled = true,
   lazy = false,
+  showTabBar = true,
 }: SwipeableTabsProps) {
   const tabCount = tabs.length;
   const { width: windowWidth } = useWindowDimensions();
@@ -408,48 +411,87 @@ export function SwipeableTabs({
   return (
     <View testID="swipeable-tabs" style={styles.container} onLayout={handleHostLayout}>
       {/* Material-style Tab Bar - equal tabs while every label fits, else a scrolling strip of content-sized tabs */}
-      <View
-        accessibilityRole="tablist"
-        style={[styles.tabBar, scrolls && styles.tabBarScrolling, isDark && styles.tabBarDark]}
-      >
-        {/* Each tab at its natural width, measured where no share can squeeze it */}
-        <ScrollView
-          testID="tab-measure-row"
-          horizontal
-          scrollEnabled={false}
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={styles.measureRow}
+      {showTabBar ? (
+        <View
+          accessibilityRole="tablist"
+          style={[styles.tabBar, scrolls && styles.tabBarScrolling, isDark && styles.tabBarDark]}
         >
-          {tabs.map((tab, index) => (
-            <TabContent
-              key={tab.key}
-              tab={tab}
-              isActive
-              isDark={isDark}
-              testID={`tab-measure-${tab.key}`}
-              onLayout={(event) => handleContentLayout(index, event)}
-            />
-          ))}
-        </ScrollView>
-        {scrolls ? (
-          <>
-            <ScrollView
-              ref={scrollRef}
-              testID="tab-strip-scroll"
-              focusable={false}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.tabScrollContent}
-            >
-              {tabs.map((tab, index) => {
+          {/* Each tab at its natural width, measured where no share can squeeze it */}
+          <ScrollView
+            testID="tab-measure-row"
+            horizontal
+            scrollEnabled={false}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={styles.measureRow}
+          >
+            {tabs.map((tab, index) => (
+              <TabContent
+                key={tab.key}
+                tab={tab}
+                isActive
+                isDark={isDark}
+                testID={`tab-measure-${tab.key}`}
+                onLayout={(event) => handleContentLayout(index, event)}
+              />
+            ))}
+          </ScrollView>
+          {scrolls ? (
+            <>
+              <ScrollView
+                ref={scrollRef}
+                testID="tab-strip-scroll"
+                focusable={false}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.tabScrollContent}
+              >
+                {tabs.map((tab, index) => {
+                  const isActive = activeTab === tab.key;
+                  return (
+                    <PressTarget
+                      key={tab.key}
+                      testID={`tab-${tab.key}`}
+                      style={{ ...styles.tab, flex: 0, width: tabWidths[index] }}
+                      onPress={() => handleTabPress(tab.key)}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isActive }}
+                      accessibilityLabel={tabAccessibilityLabel(tab)}
+                    >
+                      <TabContent
+                        tab={tab}
+                        isActive={isActive}
+                        isDark={isDark}
+                        testID={`tab-content-${tab.key}`}
+                      />
+                    </PressTarget>
+                  );
+                })}
+                {/* Animated underline indicator */}
+                <Animated.View
+                  testID="tab-indicator"
+                  style={[styles.indicator, { backgroundColor: indicatorFill }, indicatorStyle]}
+                />
+              </ScrollView>
+              <LinearGradient
+                testID="tab-strip-fade"
+                colors={[colorWithOpacity(stripGround, 0), stripGround]}
+                start={{ x: isRTL ? 1 : 0, y: 0 }}
+                end={{ x: isRTL ? 0 : 1, y: 0 }}
+                style={styles.trailingFade}
+                pointerEvents="none"
+              />
+            </>
+          ) : (
+            <>
+              {tabs.map((tab) => {
                 const isActive = activeTab === tab.key;
                 return (
                   <PressTarget
                     key={tab.key}
                     testID={`tab-${tab.key}`}
-                    style={{ ...styles.tab, flex: 0, width: tabWidths[index] }}
+                    style={styles.tab}
                     onPress={() => handleTabPress(tab.key)}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: isActive }}
@@ -469,47 +511,10 @@ export function SwipeableTabs({
                 testID="tab-indicator"
                 style={[styles.indicator, { backgroundColor: indicatorFill }, indicatorStyle]}
               />
-            </ScrollView>
-            <LinearGradient
-              testID="tab-strip-fade"
-              colors={[colorWithOpacity(stripGround, 0), stripGround]}
-              start={{ x: isRTL ? 1 : 0, y: 0 }}
-              end={{ x: isRTL ? 0 : 1, y: 0 }}
-              style={styles.trailingFade}
-              pointerEvents="none"
-            />
-          </>
-        ) : (
-          <>
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.key;
-              return (
-                <PressTarget
-                  key={tab.key}
-                  testID={`tab-${tab.key}`}
-                  style={styles.tab}
-                  onPress={() => handleTabPress(tab.key)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={tabAccessibilityLabel(tab)}
-                >
-                  <TabContent
-                    tab={tab}
-                    isActive={isActive}
-                    isDark={isDark}
-                    testID={`tab-content-${tab.key}`}
-                  />
-                </PressTarget>
-              );
-            })}
-            {/* Animated underline indicator */}
-            <Animated.View
-              testID="tab-indicator"
-              style={[styles.indicator, { backgroundColor: indicatorFill }, indicatorStyle]}
-            />
-          </>
-        )}
-      </View>
+            </>
+          )}
+        </View>
+      ) : null}
 
       {/* Swipeable Content - N pages */}
       <GestureDetector gesture={panGesture}>

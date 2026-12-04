@@ -9,17 +9,7 @@ import { useTheme, useMetricSystem } from '@/shared/app';
 import { Text } from 'react-native-paper';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTranslation } from 'react-i18next';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  spacing,
-  typography,
-  themePalette,
-} from '@/theme';
-import { Card } from '@/shared/ui/Card';
+import { iconSize, spacing, typography, themePalette } from '@/theme';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { SportIcons } from '@/shared/activity/SportIcons';
@@ -28,15 +18,8 @@ import { formatPercent } from '@/shared/format/number';
 import { toActivityType } from '@/features/routes/types';
 import type { DiscoveredRouteInfo, RouteGroup } from '@/types';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
-import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
-import {
-  ROW_PREVIEW_HEIGHT,
-  ROW_PREVIEW_WIDTH,
-  rowContainers,
-} from '@/features/routes/lib/rowLayout';
-import { NameText } from '@/shared/ui/NameText';
-import { Icon } from '@/shared/ui/Icon';
-import { Badge } from '@/shared/ui/Badge';
+import { normaliseTrackPoints } from '@/shared/ui/TrackPreview';
+import { TrackMetaText, TrackRow } from '@/shared/ui/TrackRow';
 
 interface RouteRowProps {
   /** Route data - can be either DiscoveredRouteInfo (during processing) or RouteGroup (saved) */
@@ -104,103 +87,47 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
   };
 
   return (
-    <View style={rowContainers.wrapper} testID={`route-row-${route.id}`}>
-      <Card
-        variant="flat"
-        padding="sm"
-        style={rowContainers.card}
-        onPress={handlePress}
-        accessibilityRole="button"
-        accessibilityLabel={composeAccessibilityLabel(
-          displayName,
-          distanceText,
-          proximityText,
-          matchText,
-          countLabel
-        )}
-        testID={`route-row-${route.id}-touch`}
-      >
-        <View style={rowContainers.previewBox}>
-          {previewPoints.length > 1 ? (
-            <TrackPreview points={previewPoints} isDark={isDark} />
-          ) : (
-            <View style={[styles.previewPlaceholder, isDark && styles.previewPlaceholderDark]}>
-              <Icon
-                name={getActivityIcon(toActivityType(route.type))}
-                size={iconSize.md}
-                color={isDark ? darkColors.iconMuted : colors.iconMuted}
-              />
-            </View>
-          )}
-        </View>
-
-        {/* Route info */}
-        <View style={rowContainers.infoContainer}>
-          <View style={rowContainers.nameRow}>
-            <NameText style={[rowContainers.name, styles.routeName, isDark && styles.textLight]}>
-              {displayName}
-            </NameText>
-            {/* Show sport type icons for all activity types in this route */}
-            {isRouteGroup(route) && route.sportTypes && route.sportTypes.length > 0 ? (
-              <View style={styles.sportTypeIcons}>
-                <SportIcons
-                  sportTypes={route.sportTypes}
-                  size={iconSize.xs}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                />
-              </View>
-            ) : null}
+    <TrackRow
+      testID={`route-row-${route.id}`}
+      pressTestID={`route-row-${route.id}-touch`}
+      onPress={handlePress}
+      accessibilityLabel={composeAccessibilityLabel(
+        displayName,
+        distanceText,
+        proximityText,
+        matchText,
+        countLabel
+      )}
+      points={previewPoints}
+      placeholderIcon={getActivityIcon(toActivityType(route.type))}
+      name={displayName}
+      nameMarks={
+        // Every sport type the route's activities were recorded as.
+        isRouteGroup(route) && route.sportTypes && route.sportTypes.length > 0 ? (
+          <View style={styles.sportTypeIcons}>
+            <SportIcons
+              sportTypes={route.sportTypes}
+              size={iconSize.xs}
+              color={palette.textSecondary}
+            />
           </View>
-          <View style={rowContainers.metaRow}>
-            {distanceText ? (
-              <Text
-                style={[rowContainers.metaText, styles.metaText, isDark && styles.textSecondary]}
-              >
-                {distanceText}
-              </Text>
-            ) : null}
-            {proximityText ? (
-              <View style={styles.proximityTag}>
-                <Icon
-                  name="map-marker-distance"
-                  size={iconSize.xs}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                />
-                <Text style={[styles.proximityText, isDark && styles.proximityTextDark]}>
-                  {proximityText}
-                </Text>
-              </View>
-            ) : null}
-            {matchText ? (
-              <Text
-                style={[
-                  styles.matchPercent,
-                  { color: isDark ? darkColors.successText : colors.successText },
-                ]}
-              >
-                {matchText}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
-        <View style={styles.countCell}>
-          <Badge
-            tone="count"
-            icon="map-marker-multiple"
-            text={route.activityCount}
-            label={countLabel}
-            isDark={isDark}
-            testID={`route-row-${route.id}-count`}
-          />
-          <Icon
-            name={navigable ? 'chevron-right' : 'chevron-down'}
-            size={iconSize.sm}
-            color={palette.iconSecondary}
-          />
-        </View>
-      </Card>
-    </View>
+        ) : null
+      }
+      meta={distanceText ? <TrackMetaText>{distanceText}</TrackMetaText> : null}
+      proximity={proximityText}
+      badges={
+        matchText ? (
+          <Text style={[styles.matchPercent, { color: palette.successText }]}>{matchText}</Text>
+        ) : null
+      }
+      count={{
+        value: route.activityCount,
+        label: countLabel,
+        icon: 'map-marker-multiple',
+        testID: `route-row-${route.id}-count`,
+      }}
+      chevron={navigable ? 'right' : 'down'}
+    />
   );
 }
 
@@ -219,52 +146,12 @@ export const RouteRow = memo(RouteRowComponent, (prevProps, nextProps) =>
 );
 
 const styles = StyleSheet.create({
-  previewPlaceholder: {
-    width: ROW_PREVIEW_WIDTH,
-    height: ROW_PREVIEW_HEIGHT,
-    borderRadius: layout.borderRadiusXs,
-    backgroundColor: opacity.overlay.subtle,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  previewPlaceholderDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  routeName: {
-    color: colors.textPrimary,
-  },
   sportTypeIcons: {
     flexDirection: 'row',
     alignItems: 'center',
     marginLeft: spacing.xs,
   },
-  metaText: {
-    color: colors.textSecondary,
-  },
-  proximityTag: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: spacing.xxs,
-  },
-  proximityText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  proximityTextDark: {
-    color: darkColors.textSecondary,
-  },
   matchPercent: {
     ...typography.badge,
-  },
-  countCell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
-  textLight: {
-    color: colors.textOnFill,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
 });

@@ -194,6 +194,32 @@ describe('seedDemoEngine', () => {
     expect(JSON.parse(call[4]).list[0].end_date_local).toBeDefined();
   });
 
+  /**
+   * Scenario: the engine records one critical-speed snapshot per stored 42-day run pace curve,
+   * keyed by the curve's end date, and the pace trend needs a second snapshot more than
+   * 0.02 m/s from the latest.
+   * Expected behaviour: the seed stores an earlier, slower snapshot first and the current one last.
+   */
+  vaultIt('stores an earlier, slower run critical speed before the current one', () => {
+    seedDemoEngine();
+
+    const snapshots = engine.setCurveBody.mock.calls
+      .filter(
+        ([kind, sport, days, gap]: [string, string, number, boolean]) =>
+          kind === 'pace' && sport === 'Run' && days === PACE_SNAPSHOT_WINDOW_DAYS && !gap
+      )
+      .map(([, , , , raw]: [string, string, number, boolean, string]) => {
+        const curve = JSON.parse(raw).list[0];
+        return { end: curve.end_date_local as string, speed: curve.paceModels[0].criticalSpeed };
+      });
+
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+    const latest = snapshots[snapshots.length - 1];
+    const previous = snapshots[snapshots.length - 2];
+    expect(previous.end < latest.end).toBe(true);
+    expect(latest.speed - previous.speed).toBeGreaterThan(0.02);
+  });
+
   vaultIt('wakes engine-derived readers once seeding is done', () => {
     seedDemoEngine();
 

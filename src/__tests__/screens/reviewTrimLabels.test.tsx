@@ -83,24 +83,41 @@ afterEach(() => {
   useRecordingStore.getState().reset();
 });
 
+async function renderRide() {
+  stopPausedRide();
+  await render(<ReviewScreen />);
+  await act(() => {
+    screen.getByTestId('review-trim-track').props.onLayout({
+      nativeEvent: { layout: { width: 300 } },
+    });
+  });
+}
+
+// Each step moves the start bound by one share of the recording, here one point.
+function stepStartHandle(steps: number) {
+  for (let i = 0; i < steps; i++) {
+    fireEvent(screen.getByTestId('review-trim-start-handle'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
+  }
+}
+
 describe('review trim labels', () => {
   it('read moving seconds at each handle while the start handle moves', async () => {
-    stopPausedRide();
-    await render(<ReviewScreen />);
-    await act(() => {
-      screen.getByTestId('review-trim-track').props.onLayout({
-        nativeEvent: { layout: { width: 300 } },
-      });
-    });
+    await renderRide();
     const range = () => screen.getByTestId('review-trim-range').props.children.join('');
     expect(range()).toBe('0:00 - 1:19');
 
-    // Each step moves a bound by one share of the recording, here one point.
-    for (let i = 0; i < 50; i++) {
-      fireEvent(screen.getByTestId('review-trim-start-handle'), 'accessibilityAction', {
-        nativeEvent: { actionName: 'increment' },
-      });
-    }
+    stepStartHandle(50);
     expect(range()).toBe('0:30 - 1:19');
   });
+
+  vaultIt(
+    'drops the trimmed-off caption, since the stats card shows the trimmed totals',
+    async () => {
+      await renderRide();
+      stepStartHandle(50);
+      expect(screen.queryByText('recording.trimmedOff')).toBeNull();
+    }
+  );
 });

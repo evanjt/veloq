@@ -83,6 +83,7 @@ pub(crate) mod export;
 pub(crate) mod file_lock;
 pub mod file_track_checks;
 pub use file_track_checks::FileTrackCheck;
+pub mod archive_import;
 pub mod garmin_link;
 pub mod library_export;
 pub mod originals;
@@ -124,6 +125,7 @@ pub(crate) mod schema_info;
 pub(crate) mod sql;
 pub use record_backup::RecordScope;
 pub use schema::SUPPORTED_SCHEMA_VERSION;
+pub(crate) mod screen_layout;
 pub(crate) mod screens;
 pub mod sections;
 pub use routes::RouteNameError;
@@ -140,6 +142,7 @@ pub use settings::settings_keys;
 pub mod bodies;
 pub mod calendar;
 pub mod curves;
+pub mod exercise_corrections;
 pub mod exercise_usage;
 pub mod intervals;
 pub(crate) mod strength;
@@ -203,6 +206,19 @@ pub(crate) fn haversine_distance_meters(lat1: f64, lng1: f64, lat2: f64, lng2: f
         elevation: None,
     };
     tracematch::geo_utils::haversine_distance(&point(lat1, lng1), &point(lat2, lng2))
+}
+
+/// The distance the Nearby order sorts by, handed to the row so the list prints
+/// the figure it was ordered on. `None` without a position or without bounds.
+fn nearby_distance_meters(
+    bounds: Option<&crate::Bounds>,
+    user_lat: f64,
+    user_lng: f64,
+) -> Option<f64> {
+    if !user_lat.is_finite() || !user_lng.is_finite() {
+        return None;
+    }
+    bounds.map(|b| bounds_center_distance_meters(Some(b), user_lat, user_lng))
 }
 
 fn bounds_center_distance_meters(
@@ -2618,7 +2634,7 @@ fn paged_group_page(
     routes::pooled::name_groups(conn, &mut page);
     routes::pooled::fill_page_details(conn, &mut page);
     Some(PooledGroupPage {
-        groups: pooled_group_rows(conn, page),
+        groups: pooled_group_rows(conn, page, query.user_lat, query.user_lng),
         // The minimum is the list's total, so a list that takes no search and
         // no sport has its total and its shown count equal.
         total_count: filtered_count,
@@ -2685,7 +2701,7 @@ fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> 
         routes::pooled::name_groups(conn, &mut paged_summaries);
     }
     routes::pooled::fill_page_details(conn, &mut paged_summaries);
-    let groups = pooled_group_rows(conn, paged_summaries);
+    let groups = pooled_group_rows(conn, paged_summaries, user_lat, user_lng);
 
     PooledGroupPage {
         groups,
@@ -2698,6 +2714,8 @@ fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> 
 fn pooled_group_rows(
     conn: &Connection,
     paged_summaries: Vec<GroupSummary>,
+    user_lat: f64,
+    user_lng: f64,
 ) -> Vec<crate::FfiGroupWithPolyline> {
     // Batch-load representative polylines from signatures table (1 query instead of N)
     let rep_ids: Vec<&str> = paged_summaries
@@ -2724,6 +2742,11 @@ fn pooled_group_rows(
                 .cloned()
                 .unwrap_or_default();
             crate::FfiGroupWithPolyline {
+                nearby_distance_meters: nearby_distance_meters(
+                    g.bounds.as_ref(),
+                    user_lat,
+                    user_lng,
+                ),
                 representative_id: g.representative_id,
                 activity_count: g.activity_count,
                 custom_name: g.custom_name,
@@ -2827,7 +2850,7 @@ fn paged_section_page(
     let page = sections::queries::pooled::section_summaries_by_ids(conn, &page_ids, &names);
     let counters = SectionCounters::of(counts.iter().copied());
     Some(PooledSectionPage {
-        sections: pooled_section_rows(conn, page, None),
+        sections: pooled_section_rows(conn, page, None, query.user_lat, query.user_lng),
         total_count: counters.total(&query.section_filters),
         filtered_count,
         has_more,
@@ -2918,7 +2941,13 @@ fn walked_section_page(
     let paged_sections =
         sections::queries::pooled::section_summaries_by_ids(conn, &page_ids, names);
 
-    let sections = pooled_section_rows(conn, paged_sections, query.section_sport_type.as_deref());
+    let sections = pooled_section_rows(
+        conn,
+        paged_sections,
+        query.section_sport_type.as_deref(),
+        user_lat,
+        user_lng,
+    );
 
     PooledSectionPage {
         sections,
@@ -2993,6 +3022,8 @@ fn pooled_section_rows(
     conn: &Connection,
     paged_sections: Vec<SectionSummary>,
     selected_sport: Option<&str>,
+    user_lat: f64,
+    user_lng: f64,
 ) -> Vec<crate::FfiSectionWithPolyline> {
     // Batch-load section polylines (1 query instead of N)
     let section_ids: Vec<&str> = paged_sections.iter().map(|s| s.id.as_str()).collect();
@@ -3008,6 +3039,11 @@ fn pooled_section_rows(
             let latest_is_record = latest_is_record.contains(&s.id);
             let trend = trends.get(&s.id).copied();
             crate::FfiSectionWithPolyline {
+                nearby_distance_meters: nearby_distance_meters(
+                    s.bounds.as_ref(),
+                    user_lat,
+                    user_lng,
+                ),
                 id: s.id,
                 name: s.name,
                 section_type: s.section_type,
@@ -4613,6 +4649,10 @@ mod blocking_engine;
 #[cfg(test)]
 #[path = "tests/library_export.rs"]
 mod library_export_tests;
+
+#[cfg(test)]
+#[path = "tests/archive_import.rs"]
+mod archive_import_tests;
 
 #[cfg(test)]
 mod tests {
@@ -6345,6 +6385,38 @@ mod reload_cost {
 #[cfg(test)]
 #[path = "tests/write_txn.rs"]
 mod write_txn_tests;
+
+#[cfg(test)]
+mod nearby_distance_tests {
+    use super::nearby_distance_meters;
+    use crate::Bounds;
+
+    fn square(min: f64, max: f64) -> Bounds {
+        Bounds {
+            min_lat: min,
+            max_lat: max,
+            min_lng: min,
+            max_lng: max,
+        }
+    }
+
+    #[test]
+    fn a_row_with_bounds_reads_its_centre_distance_from_the_position() {
+        let bounds = square(10.0, 12.0);
+        let at_centre = nearby_distance_meters(Some(&bounds), 11.0, 11.0);
+        assert_eq!(at_centre, Some(0.0));
+        let apart = nearby_distance_meters(Some(&bounds), 11.0, 12.0).unwrap();
+        assert!((apart - 109_000.0).abs() < 2_000.0, "{apart}");
+    }
+
+    #[test]
+    fn no_position_or_no_bounds_carries_no_distance() {
+        let bounds = square(10.0, 12.0);
+        assert_eq!(nearby_distance_meters(Some(&bounds), f64::NAN, 11.0), None);
+        assert_eq!(nearby_distance_meters(Some(&bounds), 11.0, f64::NAN), None);
+        assert_eq!(nearby_distance_meters(None, 11.0, 11.0), None);
+    }
+}
 
 #[cfg(test)]
 mod sport_filter_tests {

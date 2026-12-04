@@ -183,6 +183,9 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
 
   const isDemo = source?.id === 'demo';
   const isFiles = source?.id === 'files';
+  const clearLabel = isFiles
+    ? t('settings.deleteAllData', { defaultValue: 'Delete all data' })
+    : t('settings.disconnectAndClearData', { defaultValue: 'Sign out and delete all data' });
   const signOutLabel = isDemo ? t('settings.leaveDemo') : t('settings.signOut');
   // The OAuth label already names intervals.icu, so only an API key session
   // carries the source beside its method.
@@ -286,16 +289,10 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
             testID="settings-logout-clear-button"
             behaviour="act"
             onPress={handleLogoutAndClearData}
-            accessibilityLabel={t('settings.disconnectAndClearData', {
-              defaultValue: 'Sign out and delete all data',
-            })}
+            accessibilityLabel={clearLabel}
           >
             <ChromeIcon name="delete" size={iconSize.lg} color={colors.errorText} />
-            <Text style={[settingsStyles.actionRowText, { color: errorText }]}>
-              {t('settings.disconnectAndClearData', {
-                defaultValue: 'Sign out and delete all data',
-              })}
-            </Text>
+            <Text style={[settingsStyles.actionRowText, { color: errorText }]}>{clearLabel}</Text>
           </Row>
         </>
       )}
@@ -323,8 +320,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   profileName: {
-    ...typography.cardTitle,
-    fontSize: typography.cardTitle.fontSize,
+    ...typography.bodyBold,
     color: colors.textPrimary,
   },
   profileEmail: {

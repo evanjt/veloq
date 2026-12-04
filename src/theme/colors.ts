@@ -244,6 +244,8 @@ export const mapLayerColors = {
   /** The export privacy home and the radius trimmed around it. */
   homeRadius: brand.blue600,
   homeRadiusFill: 'rgba(47,102,153,0.18)',
+  /** Ground of the combined satellite basemap, shown where no tile has drawn yet. */
+  basemapBackground: '#0a1628',
 } as const;
 
 // =============================================================================

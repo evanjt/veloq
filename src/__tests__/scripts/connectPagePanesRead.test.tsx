@@ -11,7 +11,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DetectionPane } from '../../../web/connect/DetectionPane';
 import { ExportPane } from '../../../web/connect/ExportPane';
-import { Checkbox, Switch } from '../../../web/connect/ui';
+import { exportFileName } from '../../../web/connect/exportArchive';
+import { Switch } from '../../../web/connect/ui';
 import { ManageActivity } from '../../../web/connect/pages/ActivityPage';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import type { Route } from '../../../web/connect/router';
@@ -205,11 +206,36 @@ describe('the workouts page', () => {
 });
 
 describe('the export pane', () => {
-  it('takes the originals choice as a checkbox, since it applies only when Start is pressed', async () => {
+  const press = async (root: ReactTestRenderer, id: string) => {
+    await act(async () => {
+      root.root.findByProps({ id }).props.onClick();
+    });
+  };
+
+  it('asks for the encrypted form by default and warns only on decrypted', async () => {
+    const exportLibrary = jest.fn(async () => {});
     const root = await mount(
-      withKit(<ExportPane libraryExport={null} exportLibrary={jest.fn()} />)
+      withKit(<ExportPane libraryExport={null} exportLibrary={exportLibrary} />)
     );
-    expect(root.root.findByProps({ id: 'export-originals' }).type).toBe(Checkbox);
+    expect(root.root.findAll((n) => n.props.id === 'export-decrypted-warning')).toHaveLength(0);
+    await press(root, 'export-start');
+    expect(exportLibrary).toHaveBeenLastCalledWith({ since: null, form: 'encrypted' });
+
+    await act(async () => {
+      root.root.findByProps({ id: 'export-form' }).props.onChange('decrypted');
+    });
+    expect(
+      root.root.findAll((n) => n.props.id === 'export-decrypted-warning').length
+    ).toBeGreaterThan(0);
+    await press(root, 'export-start');
+    expect(exportLibrary).toHaveBeenLastCalledWith({ since: null, form: 'decrypted' });
     root.unmount();
+  });
+});
+
+describe('the saved export file name', () => {
+  it('takes the form: sealed for encrypted, plain for decrypted', () => {
+    expect(exportFileName('encrypted', '2026-12-04')).toBe('veloq-export-2026-12-04.sealed.zip');
+    expect(exportFileName('decrypted', '2026-12-04')).toBe('veloq-export-2026-12-04.zip');
   });
 });

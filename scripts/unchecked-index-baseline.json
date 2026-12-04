@@ -23,7 +23,6 @@
   "src/features/routes/hooks": 2,
   "src/features/routes/lib": 9,
   "src/features/sensors/lib": 13,
-  "src/features/settings/components": 3,
   "src/features/settings/components/whatsNew": 3,
   "src/features/settings/lib": 3,
   "src/features/stats/components": 17,

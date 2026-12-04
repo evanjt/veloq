@@ -22,7 +22,7 @@ import { elevation } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useElevationBackfill, useRouteSettings } from '@/features/routes';
 import { colors, darkColors, spacing, typography } from '@/theme';
-import { Button, Spinner } from '@/shared/ui';
+import { Button, ProgressRow } from '@/shared/ui';
 import { openExplainer } from '@/shared/app/explainer';
 
 export function ElevationBackfillStatus() {
@@ -62,16 +62,15 @@ export function ElevationBackfillStatus() {
         {t('settings.elevationBackfillOutstanding', { count: remaining ?? 0 })}
       </Text>
     ) : phase === 'fetching' ? (
-      <View style={styles.runningRow} testID="elevation-backfill-status">
-        <Spinner label={t('settings.elevationBackfillRunning')} />
-        <View style={styles.runningText}>
-          <Text style={[styles.line, { color: textSecondary }]}>
-            {t('settings.elevationBackfillRunning')}
-          </Text>
-          <Text style={[styles.line, { color: textSecondary }]}>
-            {t('settings.elevationBackfillProgress', { completed, total })}
-          </Text>
-        </View>
+      <View style={styles.running} testID="elevation-backfill-status">
+        <ProgressRow
+          indeterminate
+          label={t('settings.elevationBackfillRunning')}
+          done={completed}
+          total={0}
+          counts={t('settings.elevationBackfillProgress', { completed, total })}
+          announce={false}
+        />
       </View>
     ) : phase === 'failed' ? (
       <Text
@@ -160,15 +159,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginTop: spacing.sm,
   },
-  runningRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
+  running: {
     marginTop: spacing.sm,
-  },
-  runningText: {
-    gap: spacing.xxs,
   },
   line: {
     ...typography.bodySmall,

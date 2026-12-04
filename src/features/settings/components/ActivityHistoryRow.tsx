@@ -7,7 +7,7 @@ import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 
 import { activityHistorySummary } from '../lib/historySummary';
 import { ActivitySyncRow } from './ActivitySyncRow';
-import { SettingsNavRow } from './SettingsNavRow';
+import { NavRow } from '@/shared/ui';
 
 /**
  * The Settings entry for the activity history: the window held and its activity count, opening
@@ -24,7 +24,7 @@ export function ActivityHistoryRow() {
 
   return (
     <>
-      <SettingsNavRow
+      <NavRow
         icon="history"
         title={t('settings.activityHistory')}
         subtitle={subtitle}

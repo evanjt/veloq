@@ -90,21 +90,15 @@ function renderSection(props: {
       intervalsOutcome={props.intervalsOutcome}
       hrZones={props.hrZones}
       activityWellness={null}
-      coordinates={[]}
       isDark={false}
       isMetric
       debugEnabled={false}
-      gpxExporting={false}
       chartInteracting={false}
       engineSectionCount={0}
       customSectionCount={0}
       transitionSettled={false}
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
-      onExportGpx={() => {}}
-      onExportFit={() => {}}
-      heatmapHidden={false}
-      onToggleHeatmapHidden={() => {}}
     />
   );
 }
@@ -168,10 +162,10 @@ describe('the activity chart card', () => {
     expect(inCard('row-divider')).toBe(false);
   });
 
-  it('keeps the zone chart a card of its own', async () => {
+  it('keeps the Zones row a card of its own', async () => {
     await renderSection({ streams, hrZones });
-    expect(screen.getByTestId('activity-zone-chart')).toBeTruthy();
-    expect(inCard('activity-zone-chart')).toBe(false);
-    expect(inCard('hr-zones-chart')).toBe(false);
+    expect(screen.getByTestId('activity-zones-row')).toBeTruthy();
+    expect(inCard('activity-zones-row')).toBe(false);
+    expect(screen.queryByTestId('hr-zones-chart')).toBeNull();
   });
 });

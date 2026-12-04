@@ -12,12 +12,13 @@
  */
 
 import React from 'react';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { engine as mockStreamsEngine, sync as mockStreams, FfiStartOutcome } from 'veloqrs';
 import { routeCardInHost } from '../__shared__/routeCardInHost';
 
 import type { SectionDeltaLine } from '@/features/routes';
 import { topCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import { chooseView, viewOffered } from '../__shared__/performanceViewMenu';
 
 const RouteDetailScreen = routeCardInHost();
 jest.mock('veloqrs', () => {
@@ -199,7 +200,7 @@ describe('route page delta plot', () => {
     const screen = await render(<RouteDetailScreen />);
 
     expect(lastMapDeltaLine()).toBeFalsy();
-    await fireEvent.press(screen.getByTestId('chart-plot-delta'));
+    await chooseView(screen, 'delta');
 
     expect(screen.getByTestId('section-delta-summary-chart')).toBeTruthy();
     expect(lastMapDeltaLine()).toEqual({
@@ -213,8 +214,8 @@ describe('route page delta plot', () => {
   vaultIt('takes the colouring back when the scatter is chosen again', async () => {
     const screen = await render(<RouteDetailScreen />);
 
-    await fireEvent.press(screen.getByTestId('chart-plot-delta'));
-    await fireEvent.press(screen.getByTestId('chart-plot-scatter'));
+    await chooseView(screen, 'delta');
+    await chooseView(screen, 'scatter');
 
     expect(lastMapDeltaLine()).toBeNull();
   });
@@ -223,7 +224,7 @@ describe('route page delta plot', () => {
     mockCurves = undefined;
     const screen = await render(<RouteDetailScreen />);
 
-    expect(screen.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(screen, 'delta')).toBe(false);
     expect(lastMapDeltaLine()).toBeFalsy();
   });
 });
@@ -236,7 +237,7 @@ describe('route page curves owed', () => {
 
   it('reads once and loads the curves when no attempt is missing its stream', async () => {
     const screen = await render(<RouteDetailScreen />);
-    expect(screen.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(screen, 'delta')).toBe(false);
 
     await act(async () => {});
 
@@ -249,7 +250,7 @@ describe('route page curves owed', () => {
       undefined,
       undefined
     );
-    await fireEvent.press(screen.getByTestId('chart-plot-delta'));
+    await chooseView(screen, 'delta');
     expect(lastMapDeltaLine()?.percents).toEqual(
       Float32Array.from(TYPICAL_SPLITS, (behind) => behind * 2)
     );
@@ -275,7 +276,7 @@ describe('route page curves owed', () => {
     });
 
     expect(mockEngine.loadRouteDetailPerformance).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('chart-plot-delta')).toBeTruthy();
+    expect(viewOffered(screen, 'delta')).toBe(true);
   });
 
   it('loads no curves when the wait ends with a stream still missing', async () => {
@@ -286,7 +287,7 @@ describe('route page curves owed', () => {
     await act(async () => {});
 
     expect(mockEngine.loadRouteDetailPerformance).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(screen, 'delta')).toBe(false);
     expect(screen.getByTestId('performance-chart-panel')).toBeTruthy();
   });
 
@@ -296,7 +297,7 @@ describe('route page curves owed', () => {
 
     await act(async () => {});
 
-    expect(screen.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(screen, 'delta')).toBe(false);
     expect(screen.queryByTestId('route-performance-failure')).toBeNull();
     expect(screen.getByTestId('performance-chart-panel')).toBeTruthy();
   });

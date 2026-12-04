@@ -9,10 +9,9 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { decodeCoords } from 'veloqrs';
 import {
   cameraMove,
@@ -20,11 +19,7 @@ import {
   darkColors,
   layout,
   mapPalette,
-  opacity,
-  slopToMinTapTarget,
   spacing,
-  typography,
-  stroke,
   sectionPaletteIndex,
 } from '@/theme';
 import { useTheme } from '@/shared/app';
@@ -35,6 +30,7 @@ import {
   EMPTY_FEATURE_COLLECTION,
   getStyleIcon,
   type LngLat,
+  MapKey,
   type MapStyleType,
   MapControlButton,
   MapSurface,
@@ -56,8 +52,8 @@ import {
   previewLayerSwatch,
   PREVIEW_INTERACTIVE_LAYERS,
 } from './previewMapLayerSpecs';
-import { buildPreviewKey, type PreviewKeyEntry } from './previewKey';
-import { PressTarget } from '@/shared/ui';
+import { buildPreviewKey, previewKeyLabelKey } from './previewKey';
+import { ToggleButton } from '@/shared/ui/Button';
 
 /** The delegate hands the bytes over already decoded. */
 function decodePolyline(polyline: ArrayBuffer): LngLat[] {
@@ -338,10 +334,7 @@ export function PreviewMapView({
     [sections, onSelect, retiredLayer]
   );
 
-  const chipBg = isDark ? darkColors.surface : colors.surface;
-  const chipBorder = isDark ? darkColors.border : colors.border;
-  const chipText = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
+  const areaKeyColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
     <View style={styles.container}>
@@ -368,161 +361,62 @@ export function PreviewMapView({
         <MapControlButton.Glyph name={getStyleIcon(nextStyle)} />
       </MapControlButton>
       {/* One row that scrolls rather than wraps, so the key never stacks over the lines. */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.legend}
-        contentContainerStyle={styles.legendContent}
-        testID="preview-key"
-      >
-        {retiredOnly ? (
-          <LegendChip
-            testID="preview-layer-current"
-            label={t('settings.previewCurrentLayer')}
-            swatch={previewLayerSwatch('current-line', palette, true)}
-            on={showCurrent}
-            onPress={onToggleCurrent}
-            background={chipBg}
-            border={chipBorder}
-            text={chipText}
-            textOn={textPrimary}
-          />
-        ) : (
-          key.map((entry) => (
-            <LegendChip
-              key={entry.id}
-              testID={`preview-layer-${entry.id}`}
-              label={keyLabel(entry, t)}
-              swatch={entry.id === 'area' ? chipText : entry.swatch}
-              dashed={entry.dashed}
-              on={entry.id === 'current' ? showCurrent : entry.id === 'gone' ? showRemoved : true}
-              onPress={
-                entry.id === 'current'
-                  ? onToggleCurrent
-                  : entry.id === 'gone'
-                    ? onToggleRemoved
-                    : undefined
-              }
-              background={chipBg}
-              border={chipBorder}
-              text={chipText}
-              textOn={textPrimary}
+      <MapKey isDark={isDark} interactive style={styles.legend} testID="preview-map-key">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.legendContent}
+          testID="preview-key"
+        >
+          {retiredOnly ? (
+            <ToggleButton
+              testID="preview-layer-current"
+              label={t('settings.previewCurrentLayer')}
+              lineKey={{
+                color: previewLayerSwatch('current-line', palette, true),
+                drawn: showCurrent,
+              }}
+              onPress={onToggleCurrent}
             />
-          ))
-        )}
-        {retiredOnly && retiredLayer ? (
-          <LegendChip
-            testID="preview-layer-retired"
-            label={t('settings.previewRetiredLayer')}
-            swatch={previewLayerSwatch('retired-line', palette, true)}
-            dashed
-            on={retiredLayer.show}
-            onPress={retiredLayer.onToggle}
-            background={chipBg}
-            border={chipBorder}
-            text={chipText}
-            textOn={textPrimary}
-          />
-        ) : null}
-      </ScrollView>
+          ) : (
+            key.map((entry) => (
+              <ToggleButton
+                key={entry.id}
+                testID={`preview-layer-${entry.id}`}
+                label={t(previewKeyLabelKey(entry.id))}
+                lineKey={{
+                  color: entry.id === 'area' ? areaKeyColor : entry.swatch,
+                  drawn:
+                    entry.id === 'current' ? showCurrent : entry.id === 'gone' ? showRemoved : true,
+                  ...(entry.dashed && { dashed: true }),
+                }}
+                onPress={
+                  entry.id === 'current'
+                    ? onToggleCurrent
+                    : entry.id === 'gone'
+                      ? onToggleRemoved
+                      : undefined
+                }
+              />
+            ))
+          )}
+          {retiredOnly && retiredLayer ? (
+            <ToggleButton
+              testID="preview-layer-retired"
+              label={t('settings.previewRetiredLayer')}
+              lineKey={{
+                color: previewLayerSwatch('retired-line', palette, true),
+                drawn: retiredLayer.show,
+                dashed: true,
+              }}
+              onPress={retiredLayer.onToggle}
+            />
+          ) : null}
+        </ScrollView>
+      </MapKey>
     </View>
   );
 }
-
-function keyLabel(entry: PreviewKeyEntry, t: TFunction): string {
-  switch (entry.id) {
-    case 'current':
-      return t('settings.previewCurrentLayer');
-    case 'area':
-      return t('settings.previewAreaLayer');
-    case 'unchanged':
-      return t('settings.previewUnchanged', { count: entry.count });
-    case 'changed':
-      return t('settings.previewChanged', { count: entry.count });
-    case 'new':
-      return t('settings.previewNew', { count: entry.count });
-    case 'gone':
-      return t('settings.previewGone', { count: entry.count });
-    default:
-      return entry.id;
-  }
-}
-
-/**
- * One legend chip. The chip itself stays neutral so the swatch is the only
- * colour on it and reads as the key it is: a filled swatch means the layer is
- * drawn, a hollow one means it is hidden, and the colour is the line's own.
- */
-function LegendChip({
-  testID,
-  label,
-  swatch,
-  dashed = false,
-  on,
-  onPress,
-  background,
-  border,
-  text,
-  textOn,
-}: {
-  testID: string;
-  label: string;
-  swatch: string;
-  dashed?: boolean;
-  on: boolean;
-  /** Absent for a category that is only a key entry. */
-  onPress?: (() => void) | undefined;
-  background: string;
-  border: string;
-  text: string;
-  textOn: string;
-}) {
-  return (
-    <PressTarget
-      style={[
-        styles.legendChip,
-        { backgroundColor: background, borderColor: border },
-        !on && styles.legendChipOff,
-      ]}
-      hitSlop={legendChipSlop}
-      onPress={onPress}
-      testID={testID}
-      accessibilityRole={onPress ? 'switch' : 'text'}
-      accessibilityState={onPress ? { checked: on } : {}}
-      accessibilityLabel={label}
-    >
-      {dashed ? (
-        // Three short bars, the way the map dashes the line this entry keys.
-        <View testID={`${testID}-swatch`} style={styles.legendSwatchDashed}>
-          {DASH_KEYS.map((k) => (
-            <View
-              key={k}
-              style={[
-                styles.legendDash,
-                { borderColor: swatch, backgroundColor: on ? swatch : 'transparent' },
-              ]}
-            />
-          ))}
-        </View>
-      ) : (
-        <View
-          testID={`${testID}-swatch`}
-          style={[
-            styles.legendSwatch,
-            { borderColor: swatch, backgroundColor: on ? swatch : 'transparent' },
-          ]}
-        />
-      )}
-      <Text style={[styles.legendText, { color: on ? textOn : text }]}>{label}</Text>
-    </PressTarget>
-  );
-}
-
-const DASH_KEYS = ['a', 'b', 'c'];
-
-// The legend chips sit side by side, so their slop is vertical only.
-const LEGEND_CHIP_HEIGHT = typography.caption.lineHeight + 2 * spacing.xs;
-const legendChipSlop = slopToMinTapTarget(LEGEND_CHIP_HEIGHT);
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
@@ -532,7 +426,6 @@ const styles = StyleSheet.create({
     left: spacing.sm,
   },
   legend: {
-    position: 'absolute',
     top: spacing.sm,
     left: spacing.sm + layout.minTapTarget + spacing.sm,
     right: spacing.sm,
@@ -542,39 +435,5 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     flexGrow: 1,
     gap: spacing.xs,
-  },
-  legendSwatchDashed: {
-    width: 14,
-    height: 4,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  legendDash: {
-    width: 4,
-    height: 4,
-    borderRadius: layout.borderRadiusFull,
-    borderWidth: stroke.one,
-  },
-  legendChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    minHeight: LEGEND_CHIP_HEIGHT,
-    borderRadius: layout.borderRadiusSm,
-    borderWidth: stroke.hairline,
-  },
-  legendChipOff: {
-    opacity: opacity.dim,
-  },
-  legendSwatch: {
-    width: 14,
-    height: 4,
-    borderRadius: layout.borderRadiusFull,
-    borderWidth: stroke.one,
-  },
-  legendText: {
-    ...typography.captionBold,
   },
 });

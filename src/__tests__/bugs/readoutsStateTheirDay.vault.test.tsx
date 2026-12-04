@@ -62,6 +62,8 @@ describe('the activity cards on a past activity', () => {
     hrv: 62,
     ctl: 55,
     atl: 61,
+    fitnessText: '55',
+    fatigueText: '61',
   } as WellnessData;
 
   async function labels(): Promise<string[]> {
@@ -96,14 +98,14 @@ describe('the activity cards on a past activity', () => {
 describe('the fitness chart header at rest', () => {
   // The suite's clock reads 17 June 2026.
   const endingThreeDaysAgo = [
-    { id: '2026-06-12', ctl: 40, atl: 50 },
-    { id: '2026-06-13', ctl: 41, atl: 49 },
-    { id: '2026-06-14', ctl: 42, atl: 47 },
+    { id: '2026-06-12', ctl: 40, atl: 50, fitnessText: '40', fatigueText: '50' },
+    { id: '2026-06-13', ctl: 41, atl: 49, fitnessText: '41', fatigueText: '49' },
+    { id: '2026-06-14', ctl: 42, atl: 47, fitnessText: '42', fatigueText: '47' },
   ] as WellnessData[];
   // The charts read today on the local clock, which is the 18th at UTC+14.
   const endingToday = [
     ...endingThreeDaysAgo,
-    { id: formatLocalDate(new Date()), ctl: 43, atl: 45 },
+    { id: formatLocalDate(new Date()), ctl: 43, atl: 45, fitnessText: '43', fatigueText: '45' },
   ] as WellnessData[];
 
   it('names the newest row by its date when it is not today', async () => {

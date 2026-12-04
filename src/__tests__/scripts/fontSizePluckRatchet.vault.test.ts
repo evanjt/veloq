@@ -54,6 +54,18 @@ const styles = StyleSheet.create({
 });
 `;
 
+const PLUCKED_LINE_HEIGHT = `
+const styles = StyleSheet.create({
+  note: { lineHeight: typography.caption.lineHeight, color: colors.textSecondary },
+});
+`;
+
+const PLUCKED_WEIGHT = `
+const styles = StyleSheet.create({
+  pill: { fontWeight: typography.label.fontWeight, color: colors.textSecondary },
+});
+`;
+
 describe('the plucked font size ratchet', () => {
   it('passes a file sitting exactly on its baseline', () => {
     const root = treeWith({ 'src/features/a/A.tsx': PLUCKED });
@@ -83,6 +95,22 @@ describe('the plucked font size ratchet', () => {
 
     expect(run.status).toBe(1);
     expect(run.output).toContain('--write');
+  });
+
+  it('refuses a role line height read alone, as it refuses a role size', () => {
+    const root = treeWith({ 'src/features/a/A.tsx': PLUCKED_LINE_HEIGHT });
+    const run = runGuard(root, {});
+
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('src/features/a/A.tsx');
+  });
+
+  it('refuses a role weight read alone, as it refuses a role size', () => {
+    const root = treeWith({ 'src/features/a/A.tsx': PLUCKED_WEIGHT });
+    const run = runGuard(root, {});
+
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('src/features/a/A.tsx');
   });
 
   it('accepts a spread role in a file the baseline never listed', () => {

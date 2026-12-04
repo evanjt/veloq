@@ -41,14 +41,11 @@ function renderList(props: {
       activityId="a1"
       sportType="Ride"
       encounters={encounters() as never}
-      coordinates={[]}
       isDark={false}
       isMetric
-      sectionCreationMode={false}
       cacheDays={30}
       highlightedSectionId={null}
       onHighlightedSectionIdChange={props.onHighlightedSectionIdChange ?? jest.fn()}
-      onSectionCreationModeChange={jest.fn()}
       removeSection={jest.fn()}
       focusSectionId={focusSectionId}
       onFocusHandled={props.onFocusHandled ?? jest.fn()}

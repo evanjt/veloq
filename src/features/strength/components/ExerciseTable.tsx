@@ -1,12 +1,21 @@
-import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { openExternal } from '@/shared/app/openExternal';
 import { Text } from 'react-native-paper';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatDuration } from '@/shared/format/format';
-import { bodyDiagram, colors, darkColors, layout, spacing, stroke, typography } from '@/theme';
+import {
+  bodyDiagram,
+  colors,
+  darkColors,
+  iconSize,
+  layout,
+  spacing,
+  stroke,
+  typography,
+} from '@/theme';
 
 import { useExerciseSets } from '../hooks/useExerciseSets';
 import { formatBestSet, formatReps } from '../lib/formatting';
@@ -14,9 +23,23 @@ import { formatWeight, formatWeightRounded } from '@/shared/format/weight';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { RowDivider } from '@/shared/ui/RowGroup';
-import type { FfiExerciseGroup } from 'veloqrs';
-import { Button, Card, ErrorState, InlineLink, Shimmer, SkeletonGroup } from '@/shared/ui';
+import type { FfiExerciseGroup, FfiExercisePickerRow } from 'veloqrs';
+import {
+  Button,
+  Card,
+  CardHeader,
+  ErrorState,
+  InlineLink,
+  Shimmer,
+  SkeletonGroup,
+} from '@/shared/ui';
+import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { Icon } from '@/shared/ui/Icon';
 import { navigateTo } from '@/shared/app/navigation';
+
+import { useCorrectExercise } from '../hooks/useCorrectExercise';
+import type { JustDone } from '../hooks/useExercisePicker';
+import { ExercisePicker } from './ExercisePicker';
 
 /** Set rows the placeholder draws, about one exercise's worth. */
 const PLACEHOLDER_SET_ROWS = 3;
@@ -42,6 +65,12 @@ export function ExerciseTable({
     activityId,
     activityType
   );
+
+  const { correct, revert } = useCorrectExercise(activityId);
+  // Sets chosen by long-press, by set order. Empty means no selection is under way.
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  // The set orders a pick is for, and the exercise before them, while the picker is open.
+  const [picking, setPicking] = useState<{ orders: number[]; after: JustDone | null } | null>(null);
 
   const groups = session.groups.map((group) => {
     const fromDetail = exerciseGroups?.find(
@@ -131,34 +160,111 @@ export function ExerciseTable({
   const hasSex = athleteSex === 'M' || athleteSex === 'F';
   const bodyType = t(athleteSex === 'F' ? 'strength.female' : 'strength.male');
 
+  // A session recorded on the phone is edited through its own session, and the engine refuses a
+  // correction there, so the actions are drawn for watch sessions only.
+  const editable = !session.phoneRecorded;
+  const selecting = selected.size > 0;
+
+  const exerciseBefore = (groupIdx: number): JustDone | null => {
+    const last = groups[groupIdx - 1]?.sets.at(-1);
+    return last?.exerciseName == null
+      ? null
+      : { category: last.exerciseCategory, name: last.exerciseName };
+  };
+
+  const openPicker = (groupIdx: number) => {
+    const group = groups[groupIdx];
+    if (!group) return;
+    if (selecting) {
+      const first = groups.findIndex((g) => g.sets.some((s) => selected.has(s.setOrder)));
+      setPicking({ orders: [...selected].sort((a, b) => a - b), after: exerciseBefore(first) });
+    } else {
+      setPicking({ orders: group.sets.map((s) => s.setOrder), after: exerciseBefore(groupIdx) });
+    }
+  };
+
+  const pick = (row: FfiExercisePickerRow) => {
+    if (!picking) return;
+    correct.mutate({ setOrders: picking.orders, category: row.category, name: row.name });
+    setPicking(null);
+    setSelected(new Set());
+  };
+
+  const toggle = (setOrder: number) =>
+    setSelected((held) => {
+      const next = new Set(held);
+      if (!next.delete(setOrder)) next.add(setOrder);
+      return next;
+    });
+
   return (
     <>
       {/* Exercise card */}
       <View style={styles.frame}>
         <Card variant="raised">
-          <View style={styles.header}>
-            <Text style={[styles.title, isDark && styles.textDark]}>
-              {t('activityDetail.exercises')}
-            </Text>
-            <Text style={[styles.subtitle, isDark && styles.textSecondaryDark]}>
-              {t('activityDetail.exercisesSummary', {
-                exercises: groups.length,
-                sets: session.activeSetCount,
-              })}
-            </Text>
-          </View>
+          <CardHeader
+            testID="exercise-table-header"
+            title={t('activityDetail.exercises')}
+            subtitle={t('activityDetail.exercisesSummary', {
+              exercises: groups.length,
+              sets: session.activeSetCount,
+            })}
+          />
+
+          {correct.isError || revert.isError ? (
+            <ErrorState
+              variant="inline"
+              testID="exercise-correction-error"
+              error={correct.error ?? revert.error}
+              fallbackKey="engine.failure.database"
+              onRetry={() => {
+                correct.reset();
+                revert.reset();
+              }}
+            />
+          ) : null}
 
           {groups.map((group, groupIdx) => (
             <View key={`${group.name}-${groupIdx}`}>
               {groupIdx > 0 && <RowDivider inset="none" space="sm" />}
               <View style={styles.exerciseHeading}>
                 <Text style={[styles.exerciseName, isDark && styles.textDark]}>{group.name}</Text>
-                <Button
-                  label={t('strength.history')}
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => navigateTo(`/exercise/${group.exerciseCategory}`)}
-                />
+                <View style={styles.headingActions}>
+                  {editable ? (
+                    <Button
+                      testID={`exercise-change-${groupIdx}`}
+                      label={
+                        selecting
+                          ? t('strength.changeExerciseCount', { count: selected.size })
+                          : t('strength.changeExercise')
+                      }
+                      variant="ghost"
+                      size="sm"
+                      onPress={() => openPicker(groupIdx)}
+                    />
+                  ) : null}
+                  {editable && group.sets.some((s) => s.recordedDisplayName != null) ? (
+                    <Button
+                      testID={`exercise-revert-${groupIdx}`}
+                      label={t('strength.revertCorrection')}
+                      variant="ghost"
+                      size="sm"
+                      onPress={() =>
+                        revert.mutate({
+                          setOrders: group.sets
+                            .filter((s) => s.recordedDisplayName != null)
+                            .map((s) => s.setOrder),
+                        })
+                      }
+                    />
+                  ) : null}
+                  <Button
+                    label={t('strength.history')}
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => navigateTo(`/exercise/${group.exerciseCategory}`)}
+                  />
+                </View>
               </View>
               {group.bestSet ? (
                 <Text style={[styles.subtitle, isDark && styles.textSecondaryDark]}>
@@ -203,47 +309,77 @@ export function ExerciseTable({
                 const reps = formatReps(set.repetitions);
                 const weight = set.weightKg != null ? formatWeight(set.weightKg, isMetric) : ABSENT;
                 const time = set.durationSecs != null ? formatDuration(set.durationSecs) : ABSENT;
+                const isSelected = selected.has(set.setOrder);
                 return (
-                  <View
-                    key={set.setOrder}
-                    style={[
-                      styles.setRow,
-                      setIdx > 0 && styles.setRowBorder,
-                      setIdx > 0 && isDark && styles.setRowBorderDark,
-                    ]}
-                  >
-                    <Text
-                      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                      style={[styles.colValue, styles.colSet, isDark && styles.textDark]}
+                  <View key={set.setOrder}>
+                    <Pressable
+                      testID={`exercise-set-${set.setOrder}`}
+                      disabled={!editable}
+                      onLongPress={editable ? () => toggle(set.setOrder) : undefined}
+                      onPress={editable && selecting ? () => toggle(set.setOrder) : undefined}
+                      accessibilityLabel={editable ? t('strength.selectSets') : undefined}
+                      accessibilityState={editable ? { selected: isSelected } : undefined}
+                      style={[
+                        styles.setRow,
+                        setIdx > 0 && styles.setRowBorder,
+                        setIdx > 0 && isDark && styles.setRowBorderDark,
+                      ]}
                     >
-                      {setIdx + 1}
-                    </Text>
-                    <Text
-                      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                      style={[styles.colValue, styles.colReps, isDark && styles.textDark]}
-                      accessibilityLabel={absentLabel(reps, t)}
-                    >
-                      {reps}
-                    </Text>
-                    <Text
-                      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                      style={[styles.colValue, styles.colWeight, isDark && styles.textDark]}
-                      accessibilityLabel={absentLabel(weight, t)}
-                    >
-                      {weight}
-                    </Text>
-                    <Text
-                      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                      style={[styles.colValue, styles.colTime, isDark && styles.textSecondaryDark]}
-                      accessibilityLabel={absentLabel(time, t)}
-                    >
-                      {time}
-                    </Text>
+                      {isSelected ? (
+                        <Icon name="check" size={iconSize.sm} color={colors.actionPrimary} />
+                      ) : null}
+                      <Text
+                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                        style={[styles.colValue, styles.colSet, isDark && styles.textDark]}
+                      >
+                        {setIdx + 1}
+                      </Text>
+                      <Text
+                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                        style={[styles.colValue, styles.colReps, isDark && styles.textDark]}
+                        accessibilityLabel={absentLabel(reps, t)}
+                      >
+                        {reps}
+                      </Text>
+                      <Text
+                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                        style={[styles.colValue, styles.colWeight, isDark && styles.textDark]}
+                        accessibilityLabel={absentLabel(weight, t)}
+                      >
+                        {weight}
+                      </Text>
+                      <Text
+                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                        style={[
+                          styles.colValue,
+                          styles.colTime,
+                          isDark && styles.textSecondaryDark,
+                        ]}
+                        accessibilityLabel={absentLabel(time, t)}
+                      >
+                        {time}
+                      </Text>
+                    </Pressable>
+                    {set.recordedDisplayName != null ? (
+                      <Text style={[styles.subtitle, isDark && styles.textSecondaryDark]}>
+                        {t('strength.recordedAs', { name: set.recordedDisplayName })}
+                      </Text>
+                    ) : null}
                   </View>
                 );
               })}
             </View>
           ))}
+
+          {selecting ? (
+            <Button
+              testID="exercise-selection-cancel"
+              label={t('strength.cancelSelection')}
+              variant="ghost"
+              size="sm"
+              onPress={() => setSelected(new Set())}
+            />
+          ) : null}
 
           {/* Totals row */}
           <View style={[styles.totalsRow, isDark && styles.totalsRowDark]}>
@@ -265,6 +401,26 @@ export function ExerciseTable({
           </View>
         </Card>
       </View>
+
+      <FullWindowModal
+        visible={picking !== null}
+        animationType="slide"
+        onRequestClose={() => setPicking(null)}
+      >
+        <View style={[styles.pickerFill, isDark && styles.pickerFillDark]}>
+          <ExercisePicker
+            gender={athleteSex === 'F' ? 'female' : 'male'}
+            after={picking?.after ?? null}
+            onPick={pick}
+          />
+          <Button
+            testID="exercise-picker-cancel"
+            variant="secondary"
+            label={t('strength.cancelSelection')}
+            onPress={() => setPicking(null)}
+          />
+        </View>
+      </FullWindowModal>
 
       {/* Info card below (like "Understanding the metrics" on Fitness tab) */}
       <View style={styles.infoFrame}>
@@ -330,6 +486,9 @@ const TIME_COLUMN_EMS = 3.3;
 
 const styles = StyleSheet.create({
   exerciseHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headingActions: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, flexWrap: 'wrap' },
+  pickerFill: { flex: 1, backgroundColor: colors.surfacePage },
+  pickerFillDark: { backgroundColor: darkColors.surfacePage },
   frame: {
     marginBottom: spacing.sm,
   },
@@ -344,10 +503,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'baseline',
     marginBottom: spacing.sm,
-  },
-  title: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
   },
   subtitle: {
     ...typography.caption,

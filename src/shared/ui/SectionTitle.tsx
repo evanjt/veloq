@@ -1,10 +1,16 @@
 /**
- * The title of a screen, or of a part of one, that stands outside a card, a
- * list group or a sheet.
+ * The title of a screen, of a part of one, or of a group of rows, that stands
+ * outside a card or a sheet.
  *
- * It carries the header role, so the headings rotor and heading navigation can
- * skim a long screen by it. A card's title, a grouped list's header and a
- * sheet's title each have their own component; this is the title for the rest.
+ * It carries the header role at every level, so the headings rotor and heading
+ * navigation can skim a long screen by it. `screen` is the one title a screen
+ * opens on, `section` a part of it, and `group` the header above a group of rows
+ * in a grouped list, one look for every settings-family screen. A card's title
+ * and a sheet's title each have their own component.
+ *
+ * At the `group` level case is presentation: the token uppercases, so the child
+ * is the translation as written. A string uppercased in JavaScript can be spelt
+ * out letter by letter by a screen reader, and some locales case differently.
  */
 
 import React from 'react';
@@ -12,12 +18,21 @@ import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
 interface SectionTitleProps {
   children: string;
-  /** `screen` for the one title a screen opens on, `section` for a part of it. */
-  level?: 'screen' | 'section';
+  /**
+   * `screen` for the one title a screen opens on, `section` for a part of it,
+   * `group` for the header above a group of rows.
+   */
+  level?: 'screen' | 'section' | 'group';
+  /**
+   * At the `group` level: on, the header sits at the screen padding above a
+   * full-width card, with the gap before a new group; off inside a section
+   * that already pads itself.
+   */
+  inset?: boolean;
   align?: 'start' | 'center';
   /** Spacing around the title. Size, weight and colour come from the level. */
   style?: StyleProp<TextStyle>;
@@ -28,18 +43,21 @@ export function SectionTitle({
   children,
   level = 'section',
   align = 'start',
+  inset = true,
   style,
   testID,
 }: SectionTitleProps) {
   const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
   return (
     <Text
       accessibilityRole="header"
       testID={testID}
       style={[
-        level === 'screen' ? styles.screen : styles.section,
+        styles[level],
+        level === 'group' && inset && styles.groupInset,
         align === 'center' && styles.centred,
-        { color: isDark ? darkColors.textPrimary : colors.textPrimary },
+        { color: level === 'group' ? palette.textSecondary : palette.textPrimary },
         style,
       ]}
     >
@@ -54,6 +72,14 @@ const styles = StyleSheet.create({
   },
   section: {
     ...typography.sectionTitle,
+  },
+  group: {
+    ...typography.sectionHeader,
+    marginBottom: spacing.sm,
+  },
+  groupInset: {
+    marginTop: spacing.lg,
+    marginHorizontal: layout.screenPadding,
   },
   centred: {
     textAlign: 'center',

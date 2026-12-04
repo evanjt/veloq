@@ -170,3 +170,53 @@ describe.each([
     expect(counts.color).toBe(palette.textSecondary);
   });
 });
+
+describe('ProgressRow indeterminate form', () => {
+  it('draws a busy spinner read as a progress bar with no count, the label and the detail', async () => {
+    await render(
+      <ProgressRow
+        indeterminate
+        label="Rebuilding"
+        done={0}
+        total={0}
+        counts="12 of ?"
+        labelTestID="label"
+        countsTestID="counts"
+        barTestID="spinner"
+      />
+    );
+
+    const spinner = screen.getByTestId('spinner');
+    expect(spinner.props.accessibilityRole).toBe('progressbar');
+    expect(spinner.props.accessibilityLabel).toBe('Rebuilding');
+    expect(spinner.props.accessibilityState).toEqual({ busy: true });
+    expect(spinner.props.accessibilityValue).toBeUndefined();
+    expect(screen.getByTestId('label')).toHaveTextContent('Rebuilding');
+    expect(screen.getByTestId('counts')).toHaveTextContent('12 of ?');
+  });
+
+  it('announces nothing and draws no track', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    announce.mockClear();
+    await render(<ProgressRow indeterminate label="Rebuilding" done={0} total={0} />);
+
+    expect(announce).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('fill')).toBeNull();
+    announce.mockRestore();
+  });
+
+  it('keeps the trailing action', async () => {
+    const { Text } = jest.requireActual('react-native');
+    await render(
+      <ProgressRow
+        indeterminate
+        label="Rebuilding"
+        done={0}
+        total={0}
+        action={<Text testID="row-action">Stop</Text>}
+      />
+    );
+
+    expect(screen.getByTestId('row-action')).toBeTruthy();
+  });
+});

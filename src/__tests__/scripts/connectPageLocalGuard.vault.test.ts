@@ -97,6 +97,14 @@ describe('connect page local guard', () => {
     });
   });
 
+  it("passes a policy that falls back to default-src 'none' for fonts", () => {
+    const policy = DEPLOYED.replace("font-src 'self'; ", '');
+    expect(policy).not.toContain('font-src');
+    expect(guard(fixture({ 'web/connect/index.html': withPolicy(policy) }))).toMatchObject({
+      status: 0,
+    });
+  });
+
   it("passes a component importing the app's source by its alias", () => {
     const root = fixture({
       'web/connect/App.tsx': "import { pageStyle } from '@/features/maps/styles/darkMatter';\n",

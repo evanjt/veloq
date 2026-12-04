@@ -20,6 +20,10 @@ import { useDebugStore } from '@/features/settings/stores/DebugStore';
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
+const mockHandleOAuthLogin = jest.fn(async () => undefined);
+jest.mock('@/features/auth/hooks/useOAuthLogin', () => ({
+  useOAuthLogin: () => ({ handleOAuthLogin: mockHandleOAuthLogin, isLoading: false }),
+}));
 jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true }),
   useIsOnline: () => true,
@@ -57,6 +61,9 @@ beforeEach(() => {
 describe('the sign-in screen', () => {
   it('starts the files source and asks for the import screen', async () => {
     await render(<LoginScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('login-other-ways-button'));
+    });
 
     await act(async () => {
       fireEvent.press(screen.getByTestId('login-files-button'));
@@ -72,11 +79,17 @@ describe('the sign-in screen', () => {
 
   it('offers the linked browser only while its switch is on, and asks for its screen', async () => {
     const off = await render(<LoginScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('login-other-ways-button'));
+    });
     expect(off.queryByTestId('login-link-browser-button')).toBeNull();
     off.unmount();
 
     useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
     await render(<LoginScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('login-other-ways-button'));
+    });
     await act(async () => {
       fireEvent.press(screen.getByTestId('login-link-browser-button'));
     });
@@ -96,16 +109,39 @@ describe('Settings > Account in a files library', () => {
 
     expect(screen.queryByTestId('settings-logout-button')).toBeNull();
     expect(screen.getByTestId('settings-logout-clear-button')).toBeTruthy();
+    expect(screen.getByText('settings.deleteAllData')).toBeTruthy();
   });
 
-  it('leaves the files source for the sign-in screen from Connect intervals.icu', async () => {
+  it('starts the intervals.icu sign-in from the row and stays in the files library until it resolves', async () => {
     await render(<AccountScreen />);
 
     await act(async () => {
       fireEvent.press(screen.getByTestId('settings-connect-intervals'));
     });
 
+    expect(mockHandleOAuthLogin).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'files' });
+  });
+
+  it('opens the sign-in screen on the Garmin key field from Connect Garmin', async () => {
+    useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+    const account = await render(<AccountScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('settings-connect-garmin'));
+    });
+    account.unmount();
     expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
+
+    await render(<LoginScreen />);
+    expect(screen.getByTestId('login-garmin-input')).toBeTruthy();
+  });
+
+  it('opens the Garmin section collapsed when the sign-in screen is reached any other way', async () => {
+    useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+    await render(<LoginScreen />);
+
+    expect(screen.queryByTestId('login-garmin-input')).toBeNull();
   });
 
   it('offers Connect Garmin only while Garmin is switched on', async () => {

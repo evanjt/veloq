@@ -22,7 +22,9 @@ import {
   mapSheetStopReducer,
   nextStop,
   useMapSheetStop,
+  useMapSheetStopActions,
   useMapSheetStops,
+  useMapSheetToolActive,
 } from '@/shared/app/mapSheetStop';
 import { mapSheetScreenOptions, sheetStops } from '@/shared/app/screenHeaders';
 import { MapSheetHandle } from '@/shared/ui/MapSheetHandle';
@@ -269,6 +271,60 @@ describe('useMapSheetStop', () => {
     const plum = renderHook(() => useMapSheetStop('orchard:plum'));
     act(() => pear.result.current.onDetentChanged({ index: 2, isStable: true }));
     expect(plum.result.current.stop).toBe(MAP_SHEET_HALF_STOP);
+  });
+});
+
+describe('useMapSheetStopActions', () => {
+  it('does not render again when the sheet settles at another stop', () => {
+    const renders = jest.fn();
+    renderHook(() => {
+      renders();
+      return useMapSheetStopActions(KEY);
+    });
+    const sheet = renderHook(() => useMapSheetStop(KEY));
+    act(() => sheet.result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true }));
+    expect(sheet.result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+    expect(renders).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders again on the same settled detent when it reads the stop', () => {
+    const renders = jest.fn();
+    const reader = renderHook(() => {
+      renders();
+      return useMapSheetStop(KEY);
+    });
+    const actions = renderHook(() => useMapSheetStopActions(KEY));
+    act(() =>
+      actions.result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true })
+    );
+    expect(reader.result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+    expect(renders).toHaveBeenCalledTimes(2);
+  });
+
+  it('acts on the sheet the stop reader reads', () => {
+    const actions = renderHook(() => useMapSheetStopActions(KEY));
+    const sheet = renderHook(() => useMapSheetStop(KEY));
+    act(() => actions.result.current.request(MAP_SHEET_FULL_STOP));
+    expect(sheet.result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+    act(() => actions.result.current.enterTool());
+    expect(sheet.result.current.toolActive).toBe(true);
+    act(() => actions.result.current.leaveTool());
+    expect(sheet.result.current.toolActive).toBe(false);
+  });
+
+  it('renders the tool reader once for a tool and not for a settled detent', () => {
+    const renders = jest.fn();
+    renderHook(() => {
+      renders();
+      return useMapSheetToolActive(KEY);
+    });
+    const actions = renderHook(() => useMapSheetStopActions(KEY));
+    act(() =>
+      actions.result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true })
+    );
+    expect(renders).toHaveBeenCalledTimes(1);
+    act(() => actions.result.current.enterTool());
+    expect(renders).toHaveBeenCalledTimes(2);
   });
 });
 

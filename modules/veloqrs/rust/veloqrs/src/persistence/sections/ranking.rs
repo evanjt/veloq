@@ -93,17 +93,26 @@ fn quickest_of(
 /// in that direction among the range's chart points, by the headline best's
 /// rule, beside that direction's average. `None` when the direction has no
 /// counted attempt. Read after the pace text is stamped, so both figures
-/// carry it.
+/// carry it. The direction's record is read over the whole of `perf`, so a
+/// range that holds no record lap still names it.
 pub(crate) fn direction_line(
     points: &[crate::FfiSectionChartPoint],
     stats: Option<&crate::DirectionStats>,
+    perf: &crate::SectionPerformanceResult,
+    sport: Option<&str>,
     reverse: bool,
 ) -> Option<crate::FfiDirectionLine> {
     let best = quickest_of(points, |p| (p.direction == "reverse") == reverse)?;
+    let record = crate::persistence::records::section_record_lap(perf, reverse);
     Some(crate::FfiDirectionLine {
         best_time_secs: f64::from(best.section_time),
         best_estimated: best.estimated,
         best_is_record: best.is_best,
+        record_time_secs: record.map(|(_, lap)| lap.time),
+        record_activity_id: record.map(|(holder, _)| holder.activity_id.clone()),
+        record_pace_text: record
+            .zip(sport)
+            .and_then(|((_, lap), sport)| super::pace_text::text_of(lap.pace, sport)),
         best_pace_text: best.speed_pace.clone(),
         avg_time_secs: stats.and_then(|s| s.avg_time),
         avg_pace_text: stats.and_then(|s| s.avg_pace_text.clone()),
@@ -900,6 +909,28 @@ mod workout_trend_encoding_tests {
         let ranged = super::chart_from_cutoff(&perf, 1_700_100_000);
         assert_eq!(ranged.best_time_secs, Some(320.0));
         assert!(!ranged.best_time_is_record);
+    }
+
+    /// Scenario: the section's record was set before the range starts.
+    ///
+    /// Expected behaviour: each direction's line names the record's time and
+    /// activity whatever the range, while the range's best is still not the
+    /// record. A direction with no record names none.
+    #[test]
+    fn a_ranged_direction_line_names_the_record_outside_the_range() {
+        let perf = out_and_back(&[
+            (1_700_000_000, 300.0, "same"),
+            (1_700_200_000, 320.0, "same"),
+        ]);
+        let ranged = super::chart_from_cutoff(&perf, 1_700_100_000);
+        let line = super::direction_line(&ranged.points, None, &perf, None, false).unwrap();
+        assert_eq!(line.best_time_secs, 320.0);
+        assert!(!line.best_is_record);
+        assert_eq!(line.record_time_secs, Some(300.0));
+        assert_eq!(line.record_activity_id.as_deref(), Some("act_1700000000"));
+
+        let reverse = super::direction_line(&ranged.points, None, &perf, None, true);
+        assert!(reverse.is_none());
     }
 
     /// Scenario: the quickest lap of a section was projected to a gate.

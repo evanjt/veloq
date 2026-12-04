@@ -32,7 +32,7 @@ tags:
 - tapOn:
     id: "tab-calendar"
 
-# Reveal the weekly summary, then its year button clear of the tab bar.
+# Reveal the weekly summary, then its six months button clear of the tab bar.
 - runFlow:
     file: helpers/reveal.yaml
     env:
@@ -41,11 +41,11 @@ tags:
 - runFlow:
     file: helpers/reveal.yaml
     env:
-      ELEMENT: "weekly-summary-range-year"
+      ELEMENT: "weekly-summary-range-6m"
       LIST: "fitness-page-calendar"
 
 - tapOn:
-    id: "weekly-summary-range-year"
+    id: "weekly-summary-range-6m"
 
 - extendedWaitUntil:
     visible:
@@ -53,7 +53,7 @@ tags:
     timeout: 20000
     optional: true
 
-- takeScreenshot: "screenshots/home-weekly-summary-year"
+- takeScreenshot: "screenshots/home-weekly-summary-6m"
 
 - runFlow:
     when:

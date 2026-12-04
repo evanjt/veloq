@@ -47,6 +47,13 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => ({ id: 'r1' }),
   router: { back: jest.fn() },
+  // The header is the screen's own, so its overflow menu is drawn where the header would draw it.
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) => {
+      const { PaperProvider } = require('react-native-paper');
+      return <PaperProvider>{options?.headerRight?.() ?? null}</PaperProvider>;
+    },
+  },
 }));
 jest.mock('@/shared/app/navigation', () => ({ goBack: jest.fn() }));
 jest.mock('expo-sharing', () => ({
@@ -60,6 +67,7 @@ jest.mock('@/shared/app', () => ({
 }));
 jest.mock('@/shared/ui', () => ({
   Card: jest.requireActual('@/shared/ui/Card').Card,
+  StatTile: jest.requireActual('@/shared/ui/StatTile').StatTile,
   ScreenSafeAreaView: require('react-native').View,
   useHeroMapHeight: () => 300,
   useScrollEndInset: () => 0,
@@ -76,6 +84,18 @@ jest.mock('@/shared/native/useEngineReady', () => ({
 jest.mock('@/features/recording/components/RecordingMap', () => ({
   RecordingMap: () => null,
 }));
+// The stats card renders for real and is only watched, so its props can be read.
+const mockStatsCardProps: unknown[] = [];
+jest.mock('@/features/recording/components/ActivityStatsCard', () => {
+  const actual = jest.requireActual('@/features/recording/components/ActivityStatsCard');
+  return {
+    ...actual,
+    ActivityStatsCard: (props: unknown) => {
+      mockStatsCardProps.push(props);
+      return actual.ActivityStatsCard(props);
+    },
+  };
+});
 jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides()
 );
@@ -104,6 +124,7 @@ const ENTRY: RecordingLibraryEntry = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStatsCardProps.length = 0;
   (useRecordingLibrary as jest.Mock).mockReturnValue({
     uploadNow: jest.fn(),
     remove: jest.fn(),
@@ -117,6 +138,18 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
 });
+
+/** Opens the header's overflow menu. Its popup is drawn once its open delay has passed. */
+async function openOverflow() {
+  await fireEvent.press(await screen.findByTestId('recording-overflow-menu'));
+  await screen.findByRole('menuitem', { name: 'Delete' });
+}
+
+/** Opens the header's overflow menu and presses the row named `label` in it. */
+async function pressFromOverflow(label: string) {
+  await openOverflow();
+  await fireEvent.press(await screen.findByRole('menuitem', { name: label }));
+}
 
 vaultIt('keeps the named upload control busy while the recording uploads', async () => {
   const view = await render(<RecordingDetailScreen />);
@@ -150,6 +183,49 @@ vaultIt('labels saved recording stats without input units in imperial mode', asy
   expect(screen.queryByText('Duration')).toBeNull();
   expect(screen.queryByText('Duration (minutes)')).toBeNull();
   expect(screen.queryByText('Distance (km)')).toBeNull();
+});
+
+vaultIt('draws the saved stats with the review card, and no Recorded row', async () => {
+  await render(<RecordingDetailScreen />);
+  await screen.findByText('Moving time');
+
+  expect(mockStatsCardProps.at(-1)).toEqual(
+    expect.objectContaining({
+      activityType: 'Ride',
+      summary: expect.objectContaining({ duration: 60, distance: 100, avgPower: null }),
+    })
+  );
+  expect(screen.queryByText('Recorded')).toBeNull();
+  expect(screen.getByText(formatDateTime(ENTRY.startTime))).toBeTruthy();
+});
+
+vaultIt.each([
+  ['localOnly', true],
+  ['pending', true],
+  ['failed', true],
+  ['permissionBlocked', true],
+  ['uploaded', false],
+] as const)('shows the status line on a %s recording: %s', async (uploadStatus, shown) => {
+  (getVisibleRecording as jest.Mock).mockResolvedValue({ ...ENTRY, uploadStatus });
+  await render(<RecordingDetailScreen />);
+  await screen.findByText('Moving time');
+
+  if (shown) {
+    expect(screen.getByText('Status')).toBeTruthy();
+  } else {
+    expect(screen.queryByText('Status')).toBeNull();
+  }
+});
+
+vaultIt('keeps Share and Delete out of the body, in the header overflow', async () => {
+  await render(<RecordingDetailScreen />);
+  await screen.findByTestId('recording-upload-button');
+
+  expect(screen.queryByText('Share FIT file')).toBeNull();
+  expect(screen.queryByText('Delete')).toBeNull();
+
+  await openOverflow();
+  expect(screen.getByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
 });
 
 it('shows the average speed of a saved ride and the average pace of a saved run', async () => {
@@ -187,7 +263,7 @@ it.each(['pending', 'uploaded'] as const)('shares a retained %s FIT', async (upl
     uploadStatus,
   });
   await render(<RecordingDetailScreen />);
-  await fireEvent.press(await screen.findByText('Share FIT file'));
+  await pressFromOverflow('Share FIT file');
   await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
   const [uri, options] = jest.mocked(Sharing.shareAsync).mock.calls[0];
   const name = `Morning ride ${formatLocalDate(new Date(ENTRY.startTime))}.fit`;
@@ -203,10 +279,12 @@ vaultIt('says so when the FIT cannot be shared', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(new Error('unavailable'));
   await render(<RecordingDetailScreen />);
-  await fireEvent.press(await screen.findByText('Share FIT file'));
+  await pressFromOverflow('Share FIT file');
   await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
   expect(alert.mock.calls[0][0]).toBe('export.shareFailedTitle');
-  expect(screen.getByText('Share FIT file')).toBeTruthy();
+
+  await openOverflow();
+  expect(screen.getByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
 });
 
 vaultIt.each([
@@ -218,13 +296,15 @@ vaultIt.each([
   (recordingFitExists as jest.Mock).mockResolvedValue(false);
   await render(<RecordingDetailScreen />);
   await screen.findByText('Status');
-  expect(screen.queryByText('Share FIT file')).toBeNull();
+  await openOverflow();
+  expect(screen.queryByRole('menuitem', { name: 'Share FIT file' })).toBeNull();
   expect(Sharing.shareAsync).not.toHaveBeenCalled();
 });
 
 vaultIt('does not hand a removed FIT to the share sheet', async () => {
   await render(<RecordingDetailScreen />);
-  const share = await screen.findByText('Share FIT file');
+  await openOverflow();
+  const share = screen.getByRole('menuitem', { name: 'Share FIT file' });
   (recordingFitExists as jest.Mock).mockResolvedValue(false);
   await fireEvent.press(share);
   await waitFor(() => expect(recordingFitExists).toHaveBeenCalledTimes(2));
@@ -234,7 +314,7 @@ vaultIt('does not hand a removed FIT to the share sheet', async () => {
 vaultIt('names the selected recording before offering deletion', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await render(<RecordingDetailScreen />);
-  await fireEvent.press(await screen.findByText('Delete'));
+  await pressFromOverflow('Delete');
 
   const body = alert.mock.calls[0][1] as string;
   expect(body).toContain('Ride');
@@ -257,7 +337,7 @@ describe('a share that does not open', () => {
   async function share() {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<RecordingDetailScreen />);
-    await fireEvent.press(await screen.findByText('Share FIT file'));
+    await pressFromOverflow('Share FIT file');
     await waitFor(() => expect(recordingFitExists).toHaveBeenCalledTimes(2));
     return alert;
   }
@@ -268,7 +348,8 @@ describe('a share that does not open', () => {
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(alert.mock.calls[0][0]).toBe('export.shareFailedTitle');
     expect(alert.mock.calls[0][1]).toBe('export.shareFailed');
-    expect(screen.getByText('Share FIT file')).toBeTruthy();
+    await openOverflow();
+    expect(screen.getByRole('menuitem', { name: 'Share FIT file' })).toBeTruthy();
   });
 
   vaultIt('says the device cannot share, apart from a failure', async () => {
@@ -297,7 +378,7 @@ describe('a delete that does not land', () => {
     });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<RecordingDetailScreen />);
-    await fireEvent.press(await screen.findByText('Delete'));
+    await pressFromOverflow('Delete');
     const confirm = alert.mock.calls[0][2]?.find((button) => button.style === 'destructive');
     await act(async () => {
       await confirm?.onPress?.();

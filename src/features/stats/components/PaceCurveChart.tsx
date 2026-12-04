@@ -3,21 +3,11 @@ import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import {
-  colors,
-  colorWithOpacity,
-  layout,
-  opacity,
-  type Palette,
-  spacing,
-  stroke,
-  themedStyles,
-  typography,
-} from '@/theme';
+import { type Palette, spacing, themedStyles, typography } from '@/theme';
 import { CurveChart, useChartColors } from '@/shared/charts';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { CurveEmptyState } from './CurveEmptyState';
-import { ErrorState, Row, Switch } from '@/shared/ui';
+import { ChartReadout, ErrorState, Row, Switch } from '@/shared/ui';
 import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
 import {
   CURVE_PLOT_HEIGHT,
@@ -30,7 +20,6 @@ import {
 import type { FfiPaceText } from 'veloqrs';
 import { usePaceCurve } from '../hooks/usePaceCurve';
 import {
-  formatFullDate,
   formatDistance,
   formatMinSec,
   paceSecondsForUnit,
@@ -40,7 +29,6 @@ import {
 import { navigateTo } from '@/shared/app/navigation';
 import { formatDecimal } from '@/shared/format';
 import { NameText } from '@/shared/ui/NameText';
-import { sportMarkColour } from '@/shared/activity/sportCategories';
 
 interface PaceCurveChartProps {
   sport?: string;
@@ -81,20 +69,6 @@ export function PaceCurveChart({
     (secsPerKm: number) => formatMinSec(paceSecondsForUnit(secsPerKm, 'run', isMetric)),
     [isMetric]
   );
-  const reading = useMemo(
-    () => ({
-      title: t('stats.paceCurve'),
-      xHeader: t('charts.column.distance'),
-      unit: paceUnitLabel(isMetric),
-      formatX: (x: number) => formatDistance(10 ** x, isMetric),
-      formatValue: (secsPerKm: number) =>
-        `${formatMinSec(paceSecondsForUnit(secsPerKm, 'run', isMetric))}${paceUnitLabel(isMetric)}`,
-      lowerIsBetter: true,
-      shape: 'curve' as const,
-    }),
-    [t, isMetric]
-  );
-
   // GAP toggle state (only for running)
   const [showGap, setShowGap] = useState(false);
 
@@ -112,6 +86,24 @@ export function PaceCurveChart({
     days,
     gap: isRunning && showGap,
   });
+
+  const reading = useMemo(
+    () => ({
+      title: t('stats.paceCurve'),
+      xHeader: t('charts.column.distance'),
+      unit: paceUnitLabel(isMetric),
+      formatX: (x: number) => formatDistance(10 ** x, isMetric),
+      formatValue: (secsPerKm: number) =>
+        `${formatMinSec(paceSecondsForUnit(secsPerKm, 'run', isMetric))}${paceUnitLabel(isMetric)}`,
+      lowerIsBetter: true,
+      shape: 'curve' as const,
+      notes: [
+        curve?.dPrime ? `D' ${formatDecimal(curve.dPrime, 0)} ${t('units.metres')}` : null,
+        curve?.r2 ? `R² ${formatDecimal(curve.r2, 4)}` : null,
+      ].filter((note): note is string => note !== null),
+    }),
+    [t, isMetric, curve]
+  );
 
   const [tooltipData, setTooltipData] = useState<HeldPoint | null>(null);
   const [persistedTooltip, setPersistedTooltip] = useState<HeldPoint | null>(null);
@@ -245,7 +237,6 @@ export function PaceCurveChart({
           coverage={coverage}
           bodyStatus={bodyStatus}
           onRetry={retryBody}
-          plotHeight={plotHeight}
           testIDPrefix="pace-curve"
           emptyTitle={t('stats.noPaceData')}
         />
@@ -269,43 +260,32 @@ export function PaceCurveChart({
         </View>
       ) : null}
 
-      {/* Values row */}
-      <View style={styles.valuesRow}>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('activity.distance')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {formatDistance(displayData.distance, isMetric)}
-          </Text>
-        </View>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('stats.time')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {formatDuration(displayData.time)}
-          </Text>
-        </View>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('metrics.pace')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {curvePaceText(displayData.paceText, isMetric)}
-            {paceUnitLabel(isMetric)}
-          </Text>
-        </View>
-      </View>
+      {/* The scrubbed point, or the resting effort. */}
+      <ChartReadout
+        testID="pace-curve-readout"
+        align="spread"
+        items={[
+          {
+            key: 'distance',
+            label: t('activity.distance'),
+            value: formatDistance(displayData.distance, isMetric),
+            testID: 'pace-curve-distance',
+          },
+          {
+            key: 'time',
+            label: t('stats.time'),
+            value: formatDuration(displayData.time),
+            testID: 'pace-curve-time',
+          },
+          {
+            key: 'pace',
+            label: t('metrics.pace'),
+            // The pace keeps its suffix joined, as every pace in the app prints.
+            value: `${curvePaceText(displayData.paceText, isMetric)}${paceUnitLabel(isMetric)}`,
+            testID: 'pace-curve-pace',
+          },
+        ]}
+      />
 
       {/* The activity that set the effort the header shows. */}
       {selectedActivity ? (
@@ -315,11 +295,7 @@ export function PaceCurveChart({
           accessibilityLabel={selectedActivity.name}
           onPress={handleActivityTap}
         >
-          <View style={[styles.activityPill, isDark && styles.activityPillDark]}>
-            <NameText style={[styles.activityLabel, isDark && styles.textLight]}>
-              {selectedActivity.name}
-            </NameText>
-          </View>
+          <NameText style={styles.activityLabel}>{selectedActivity.name}</NameText>
         </Row>
       ) : null}
 
@@ -353,28 +329,6 @@ export function PaceCurveChart({
         onInteractionChange={handleInteractionChange}
         held={isPlaceholderData}
       />
-
-      {/* Model info */}
-      <View style={styles.footer}>
-        <View style={styles.modelInfo}>
-          <Text style={styles.dateRange}>
-            {curve?.days ? `${t('time.daysCount', { count: curve.days })}: ` : ''}
-            {curve?.startDate && curve?.endDate
-              ? `${formatFullDate(curve.startDate)} - ${formatFullDate(curve.endDate)}`
-              : ''}
-          </Text>
-          {criticalSpeedPace ? (
-            <Text style={styles.modelStats}>
-              {t('metrics.cs')} {curvePaceText(curve?.criticalPace, isMetric)}
-              {paceUnitLabel(isMetric)} (
-              {curve?.criticalSpeed != null ? formatDecimal(curve.criticalSpeed, 2) : ''}{' '}
-              {t('units.metresPerSecond')})
-              {curve?.dPrime ? `  D' ${formatDecimal(curve.dPrime, 0)} ${t('units.metres')}` : ''}
-              {curve?.r2 ? `  R² ${formatDecimal(curve.r2, 4)}` : ''}
-            </Text>
-          ) : null}
-        </View>
-      </View>
     </View>
   );
 }
@@ -382,7 +336,6 @@ export function PaceCurveChart({
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     container: {},
-    textLight: { color: colors.textOnFill },
     gapToggle: {
       flexDirection: 'row',
       alignSelf: 'flex-end',
@@ -399,53 +352,9 @@ const makeStyles = (palette: Palette) =>
       color: palette.textSecondary,
       marginBottom: spacing.xs,
     },
-    valuesRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-      marginBottom: spacing.xs,
-    },
-    valueItem: {
-      alignItems: 'center',
-    },
-    valueLabel: {
-      fontSize: typography.pillLabel.fontSize,
-      color: palette.textSecondary,
-      marginBottom: spacing.xxs,
-    },
-    valueNumber: {
-      ...typography.pillValue,
-    },
 
-    activityPill: {
-      flexShrink: 1,
-      backgroundColor: colorWithOpacity(sportMarkColour('Run', false), opacity.tint2),
-      paddingHorizontal: layout.borderRadius,
-      paddingVertical: spacing.xs,
-      borderRadius: layout.borderRadius,
-      borderWidth: stroke.one,
-      borderColor: colorWithOpacity(sportMarkColour('Run', false), opacity.tint4),
-    },
-    activityPillDark: {
-      backgroundColor: colorWithOpacity(sportMarkColour('Run', true), opacity.tint3),
-      borderColor: colorWithOpacity(sportMarkColour('Run', true), opacity.dim),
-    },
     activityLabel: {
       ...typography.captionBold,
-      color: colors.textPrimary,
-    },
-    footer: {
-      marginTop: spacing.xs,
-    },
-    modelInfo: {
-      alignItems: 'center',
-    },
-    dateRange: {
-      ...typography.micro,
-      color: palette.textSecondary,
-      marginBottom: spacing.xxs,
-    },
-    modelStats: {
-      ...typography.micro,
-      color: palette.textSecondary,
+      color: palette.textPrimary,
     },
   });

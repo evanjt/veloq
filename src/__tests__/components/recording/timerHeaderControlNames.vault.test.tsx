@@ -9,6 +9,8 @@ import { Animated } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
 import { TimerHeader } from '@/features/recording/components/TimerHeader';
+import { layout } from '@/theme';
+import { reach } from '../../__shared__/tapReach';
 
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysOnly());
 
@@ -30,7 +32,7 @@ jest.mock('react-native-iap', () => ({
   ErrorCode: { UserCancelled: 'user-cancelled' },
 }));
 
-async function drawHeader() {
+async function drawHeader({ isLocked = false }: { isLocked?: boolean } = {}) {
   await render(
     <TimerHeader
       currentActivityType={'Ride' as never}
@@ -39,10 +41,9 @@ async function drawHeader() {
       mode={'gps' as never}
       accuracy={4}
       autoPaused={false}
-      isLocked={false}
+      isLocked={isLocked}
       textPrimary="#000"
       textSecondary="#666"
-      border="#ccc"
       onOpenTypePicker={jest.fn()}
       onLock={jest.fn()}
     />
@@ -53,8 +54,22 @@ describe('the recording sport badge', () => {
   it('tells a screen reader the sport badge changes the sport', async () => {
     await drawHeader();
 
-    expect(screen.getByTestId('recording-type-badge').props.accessibilityHint).toBe(
-      'recording.changeType'
+    expect(screen.getByTestId('recording-type-badge').props.accessibilityLabel).toBe(
+      'recording.changeType: activityTypes.Ride'
     );
+  });
+
+  it('reaches the platform tap-target minimum with its drawn size and hit slop', async () => {
+    await drawHeader();
+
+    expect(reach(screen.getByTestId('recording-type-badge')).height).toBeGreaterThanOrEqual(
+      layout.minTapTarget
+    );
+  });
+
+  it('refuses a press while the controls are locked', async () => {
+    await drawHeader({ isLocked: true });
+
+    expect(screen.getByTestId('recording-type-badge').props.accessibilityState.disabled).toBe(true);
   });
 });

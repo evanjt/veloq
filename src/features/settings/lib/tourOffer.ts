@@ -57,7 +57,8 @@ export interface TourOfferFacts {
 }
 
 /** The whole tour less the setup slides it holds back, or the slides a tour left unanswered. */
-type TourOffer = { kind: 'tour'; held: SetupSlide[] } | { kind: 'leftover'; slides: SetupSlide[] };
+export type TourOffer =
+  { kind: 'tour'; held: SetupSlide[] } | { kind: 'leftover'; slides: SetupSlide[] };
 
 export function offerEnded(record: TourOfferRecord): boolean {
   return record.declines >= TOUR_OFFER_DECLINES;

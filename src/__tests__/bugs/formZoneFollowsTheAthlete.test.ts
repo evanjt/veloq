@@ -26,11 +26,6 @@ describe('the chart series', () => {
     ]);
   });
 
-  it('keeps the rounded loads beside the form for the readings that print them', () => {
-    const [point] = formChartSeries([day('2026-01-01', { ctl: 50.4, atl: 39.6 })]);
-    expect([point.fitness, point.fatigue]).toEqual([50, 40]);
-  });
-
   it('keeps a day with no stated form as a gap in its slot', () => {
     const series = formChartSeries([
       day('2026-01-01', { ctl: 50, atl: 60, form: -20, formZone: 'optimal', formText: '-20%' }),

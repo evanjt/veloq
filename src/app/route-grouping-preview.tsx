@@ -396,7 +396,6 @@ function RouteGroupingPreviewScreenContent() {
           routes={areaRoutes}
           centre={selectedCentre}
           painted={areaPaint}
-          mergedCount={scoped.inArea.mergedCount}
           mapStyle={isDark ? 'dark' : 'light'}
         />
       </View>
@@ -405,6 +404,8 @@ function RouteGroupingPreviewScreenContent() {
         <PreviewSheet
           summary={summary}
           bottomInset={bottomClearance}
+          initiallyExpanded={!changed}
+          collapseWhen={changed}
           handleLabel={t('settings.previewRouteGrouping')}
           testID="grouping-control-panel"
         >

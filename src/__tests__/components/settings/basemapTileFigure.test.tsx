@@ -139,13 +139,15 @@ describe('the cache screen measures the Rust tile store', () => {
     });
   });
 
-  it('counts the store in the map cache total as a complete figure', async () => {
+  it('counts the store in the used figure as a complete figure', async () => {
     storeHolding(40 * MB, 30 * MB);
     const view = await render(<DataCacheSection />);
 
-    await waitFor(() =>
-      expect(view.getByTestId('settings-map-cache-value').props.children).toBe('41.9 MB')
-    );
+    await waitFor(() => {
+      const used = String(view.getByText(/^settings\.storageUsedAndFree:/).props.children);
+      expect(used).toContain('41.9 MB');
+      expect(used).not.toContain('sizeAtLeast');
+    });
   });
 
   it('says a store that holds nothing holds nothing, not at least nothing', async () => {

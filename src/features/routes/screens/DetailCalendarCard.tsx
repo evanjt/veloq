@@ -102,6 +102,7 @@ export function CalendarBody({
           <SectionStatsCards
             calendarSummary={performance.calendarSummary}
             isDark={isDark}
+            subject={subject}
             basis={basis}
             referenceActivityId={referenceActivityId}
             rangeCount={

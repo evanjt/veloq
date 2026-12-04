@@ -160,7 +160,7 @@ describe('wellness rows', () => {
     await renderRows();
     await scrub(scrubPan(built), dayX(3));
 
-    expect(screen.getByTestId('wellness-value-hrv')).toHaveTextContent('62');
+    expect(screen.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(/^62 \S+$/);
     expect(screen.getByTestId('wellness-smoothed-hrv')).toHaveTextContent(/^7-day average \d+$/);
     expect(screen.getByTestId('wellness-smoothed-hrv')).not.toHaveTextContent('62');
   });
@@ -179,6 +179,8 @@ describe('wellness rows', () => {
       LIGHT.surface,
       LIGHT['chart-series'],
     ]);
-    expect(screen.getByTestId('wellness-value-weight')).toHaveTextContent(ABSENT);
+    expect(screen.getByTestId('wellness-reading-weight-value')).toHaveTextContent(
+      new RegExp(`^${ABSENT} \\S+$`)
+    );
   });
 });

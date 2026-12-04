@@ -2,26 +2,21 @@ import React, { useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import { decodeCoords, type FfiMergeCandidate } from 'veloqrs';
 
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { SheetActions, SheetHeader, SheetScrollView, PressTarget } from '@/shared/ui';
+import { SelectionRow, SheetActions, SheetHeader, SheetScrollView } from '@/shared/ui';
+import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { formatDistance, formatFullDate } from '@/shared/format/format';
+import { formatPercent } from '@/shared/format/number';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { SportIcons } from '@/shared/activity/SportIcons';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import {
-  colors,
-  colorWithOpacity,
-  darkColors,
-  iconSize,
-  layout,
-  spacing,
-  typography,
-  stroke,
-  opacity,
-} from '@/theme';
-import {
+  ROW_PREVIEW_HEIGHT,
+  ROW_PREVIEW_WIDTH,
   useMergeSections,
   type MergeConfirmSheetInput,
   type MergeConfirmSheetResult,
@@ -29,14 +24,58 @@ import {
 } from '@/features/routes';
 import { goBack } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
+import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 
 /**
- * The merge confirmation, a sheet route opened with `openSheet` and answered with the section to
- * keep and the one merged into it. The default kept section is the one with more visits, and the
- * rides the merge would leave out are listed for whichever is chosen.
+ * The merge sheet, a sheet route opened with `openSheet` and answered with the section to keep and
+ * the one merged into it.
+ *
+ * Several candidates are listed at the top as one choice, and the kept section is chosen below
+ * them. The default kept section is the one with more visits, and the rides the merge would leave
+ * out are listed for whichever is kept. Merge waits until a candidate is chosen.
  */
 
 const MAX_NAMED_RIDES = 5;
+
+/**
+ * Where the candidate runs, drawn from the line the engine thinned for a row, so two numbered
+ * sections can be told apart before one is merged into the other. The box keeps its size when the
+ * line cannot be read, so the rows stay aligned.
+ */
+function CandidatePreview({
+  candidate,
+  isDark,
+}: {
+  candidate: FfiMergeCandidate;
+  isDark: boolean;
+}) {
+  const points = useMemo(
+    () => normaliseTrackPoints(shortCoordsFromNative(decodeCoords(candidate.encodedPolyline))),
+    [candidate.encodedPolyline]
+  );
+  return (
+    <View style={styles.preview}>
+      {points.length > 1 ? (
+        <TrackPreview
+          testID={`merge-candidate-preview-${candidate.sectionId}`}
+          points={points}
+          isDark={isDark}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** A candidate read as the section it would be merged as. */
+function asSection(candidate: FfiMergeCandidate): MergeSectionInfo {
+  return {
+    id: candidate.sectionId,
+    name: candidate.name ?? candidate.sectionId,
+    sportTypes: candidate.sportTypes,
+    visitCount: candidate.visitCount,
+    distanceMeters: candidate.distanceMeters,
+  };
+}
 
 function MergeConfirmSheetContent() {
   const { t } = useTranslation();
@@ -44,69 +83,91 @@ function MergeConfirmSheetContent() {
   const isMetric = useMetricSystem();
   const { input, resolve } = useSheetRequest<MergeConfirmSheetInput, MergeConfirmSheetResult>();
   const { previewDropped } = useMergeSections();
-  const [chosenPrimaryId, setChosenPrimaryId] = useState<string | undefined>(undefined);
+  const [chosenCandidateId, setChosenCandidateId] = useState<string | undefined>(undefined);
+  const [keepsPrimaryChoice, setKeepsPrimaryChoice] = useState<boolean | undefined>(undefined);
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const border = isDark ? darkColors.border : colors.border;
-  const accent = isDark ? darkColors.actionPrimary : colors.actionPrimary;
 
   const primary = input?.primary;
-  const secondary = input?.secondary;
-  const keptId =
-    chosenPrimaryId ??
-    (primary && secondary && primary.visitCount >= secondary.visitCount
-      ? primary.id
-      : secondary?.id);
-  const kept = keptId === secondary?.id ? secondary : primary;
-  const merged = keptId === secondary?.id ? primary : secondary;
+  const candidates = input?.candidates ?? [];
+  // A single candidate is the one merged, so it is chosen without a list.
+  const chosen =
+    candidates.length === 1
+      ? candidates[0]
+      : candidates.find((candidate) => candidate.sectionId === chosenCandidateId);
+  const secondary = chosen ? asSection(chosen) : undefined;
+  const keepsPrimary =
+    keepsPrimaryChoice ?? (secondary ? (primary?.visitCount ?? 0) >= secondary.visitCount : true);
+  const kept = keepsPrimary ? primary : secondary;
+  const merged = keepsPrimary ? secondary : primary;
   const dropped = useMemo(
     () => (kept && merged ? previewDropped(kept.id, merged.id) : []),
     [previewDropped, kept, merged]
   );
 
-  if (!input || !primary || !secondary || !kept || !merged) return null;
+  if (!primary) return null;
 
-  const renderOption = (section: MergeSectionInfo) => {
-    const isSelected = section.id === kept.id;
-    return (
-      <PressTarget
-        testID={`merge-keep-${section.id}`}
-        style={[
-          styles.option,
-          { borderColor: isSelected ? accent : border },
-          isSelected && { backgroundColor: colorWithOpacity(accent, opacity.tint1) },
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={section.name}
-        accessibilityState={{ selected: isSelected }}
-        onPress={() => setChosenPrimaryId(section.id)}
-      >
-        <View style={[styles.radio, { borderColor: isSelected ? accent : textSecondary }]}>
-          {isSelected ? <View style={[styles.radioInner, { backgroundColor: accent }]} /> : null}
+  const renderCandidate = (candidate: FfiMergeCandidate) => (
+    <SelectionRow
+      key={candidate.sectionId}
+      testID={`merge-candidate-${candidate.sectionId}`}
+      selected={chosen?.sectionId === candidate.sectionId}
+      accessibilityLabel={candidate.name ?? candidate.sectionId}
+      onPress={() => {
+        setChosenCandidateId(candidate.sectionId);
+        setKeepsPrimaryChoice(undefined);
+      }}
+    >
+      <CandidatePreview candidate={candidate} isDark={isDark} />
+      <SportIcons sportTypes={candidate.sportTypes} size={iconSize.lg} color={textSecondary} />
+      <View style={styles.optionContent}>
+        <NameText style={[styles.optionName, { color: textPrimary }]}>
+          {candidate.name ?? candidate.sectionId}
+        </NameText>
+        <Text style={[styles.optionStat, { color: textSecondary }]}>
+          {t('sections.overlapPercent', { percent: formatPercent(candidate.overlapPct * 100) })}
+          {' · '}
+          {t('sections.distanceAway', {
+            distance: formatDistance(candidate.centerDistanceMeters, isMetric),
+          })}
+        </Text>
+      </View>
+    </SelectionRow>
+  );
+
+  const renderKept = (section: MergeSectionInfo, isPrimary: boolean) => (
+    <SelectionRow
+      key={section.id}
+      testID={`merge-keep-${section.id}`}
+      selected={section.id === kept?.id}
+      accessibilityLabel={section.name}
+      onPress={() => setKeepsPrimaryChoice(isPrimary)}
+    >
+      <View style={styles.optionContent}>
+        <NameText style={[styles.optionName, { color: textPrimary }]}>{section.name}</NameText>
+        <View style={styles.optionStats}>
+          <SportIcons sportTypes={section.sportTypes} size={iconSize.sm} color={textSecondary} />
+          <Text style={[styles.optionStat, { color: textSecondary }]}>
+            {t('sections.traversalsCount', { count: section.visitCount })}
+          </Text>
+          <Text style={[styles.optionStat, { color: textSecondary }]}>
+            {formatDistance(section.distanceMeters, isMetric)}
+          </Text>
         </View>
-        <View style={styles.optionContent}>
-          <NameText style={[styles.optionName, { color: textPrimary }]}>{section.name}</NameText>
-          <View style={styles.optionStats}>
-            <SportIcons sportTypes={section.sportTypes} size={iconSize.sm} color={textSecondary} />
-            <Text style={[styles.optionStat, { color: textSecondary }]}>
-              {t('sections.traversalsCount', { count: section.visitCount })}
-            </Text>
-            <Text style={[styles.optionStat, { color: textSecondary }]}>
-              {formatDistance(section.distanceMeters, isMetric)}
-            </Text>
-          </View>
-        </View>
-      </PressTarget>
-    );
-  };
+      </View>
+    </SelectionRow>
+  );
 
   const actions = {
     onCancel: () => goBack(),
     cancelTestID: 'merge-confirm-cancel',
     confirm: {
       label: t('sections.merge'),
-      onPress: () => resolve({ primaryId: kept.id, secondaryId: merged.id }),
+      disabled: !kept || !merged,
+      onPress: () => {
+        if (kept && merged) resolve({ primaryId: kept.id, secondaryId: merged.id });
+      },
       testID: 'merge-confirm-merge',
     },
   };
@@ -115,18 +176,21 @@ function MergeConfirmSheetContent() {
     <SheetScrollView footer={<SheetActions {...actions} />}>
       <SheetHeader title={t('sections.mergeSections')} {...actions} />
       <View style={styles.content}>
-        <Text style={[styles.subtitle, { color: textSecondary }]}>
-          {t('sections.mergeKeepMessage')}
-        </Text>
+        {candidates.length > 1 && (
+          <View style={styles.group} testID="merge-candidates">
+            <Text style={[styles.groupTitle, { color: textPrimary }]}>
+              {t('sections.mergeCandidatesTitle')}
+            </Text>
+            {candidates.map(renderCandidate)}
+          </View>
+        )}
 
-        <View style={styles.options}>
-          {renderOption(primary)}
-          {renderOption(secondary)}
-        </View>
-
-        <Text style={[styles.info, { color: textSecondary }]}>
-          {t('sections.mergeInto', { secondary: merged.name, primary: kept.name })}
-        </Text>
+        {secondary ? (
+          <View style={styles.options}>
+            {renderKept(primary, true)}
+            {renderKept(secondary, false)}
+          </View>
+        ) : null}
 
         {dropped.length > 0 && (
           <View style={styles.dropped} testID="merge-dropped-rides">
@@ -159,35 +223,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.screenPadding,
     paddingBottom: layout.screenPadding,
   },
-  subtitle: {
-    ...typography.bodySmall,
+  group: {
+    gap: spacing.sm,
     marginBottom: spacing.md,
+  },
+  groupTitle: {
+    ...typography.bodyMedium,
+  },
+  preview: {
+    width: ROW_PREVIEW_WIDTH,
+    height: ROW_PREVIEW_HEIGHT,
   },
   options: {
     gap: spacing.sm,
     marginBottom: spacing.md,
-  },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.sm,
-    borderRadius: layout.borderRadiusSm,
-    borderWidth: stroke.one,
-    gap: spacing.sm,
-    minHeight: layout.minTapTarget,
-  },
-  radio: {
-    width: 20,
-    height: 20,
-    borderRadius: layout.borderRadiusFull,
-    borderWidth: stroke.two,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: layout.borderRadiusFull,
   },
   optionContent: {
     flex: 1,
@@ -203,11 +252,6 @@ const styles = StyleSheet.create({
   },
   optionStat: {
     ...typography.bodySmall,
-  },
-  info: {
-    ...typography.bodySmall,
-    marginBottom: spacing.md,
-    textAlign: 'center',
   },
   dropped: {
     gap: spacing.xxs,

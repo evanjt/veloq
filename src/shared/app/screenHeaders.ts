@@ -58,7 +58,6 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/strength-pairs-info': null,
   'sheets/field-picker': null,
   'sheets/route-overlay': null,
-  'sheets/merge-candidates': null,
   'sheets/merge-confirm': null,
   'sheets/section-chooser': null,
   'sheets/under-point': null,
@@ -66,12 +65,16 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/history-range': null,
   'sheets/remote-link': null,
   'sheets/export': null,
+  'sheets/language': null,
+  'sheets/insight-debug': null,
+  'sheets/edit-layout': null,
 
   'activity/[id]': { overMap: true },
   'exercise/[category]': { titleKey: 'strength.history', largeTitle: true },
   'route/[id]': { overMap: true },
   'section/[id]': { overMap: true },
   // No large title: on iOS 26 the lap list scrolled under a title that never collapsed.
+  'activity/zones/[id]': { titleKey: 'activityDetail.zones.title' },
   'section/laps/[id]': { titleKey: 'sections.laps' },
   'section/history/[id]': { titleKey: 'sectionHistory.title', largeTitle: true },
 
@@ -93,7 +96,9 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'import-collection': { titleKey: 'importCollection.title', largeTitle: true },
   licenses: { titleKey: 'licenses.title', largeTitle: true },
   'linked-devices': { titleKey: 'remoteLink.title', largeTitle: true },
+  'linked-devices/[id]': { titleKey: 'remoteLink.title' },
   'map-settings': { titleKey: 'settings.maps', largeTitle: true },
+  'map-overrides': { titleKey: 'settings.customiseByActivity' },
   'named-corridors': { titleKey: 'namedCorridors.title', largeTitle: true },
   'notification-settings': { titleKey: 'notifications.settings.title', largeTitle: true },
   record: { titleKey: 'recording.startActivity' },
@@ -104,7 +109,6 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'recording/review': { titleKey: 'recording.reviewActivity', largeTitle: true },
   'recordings/[id]': { titleKey: 'recording.library.title', dynamic: true },
   'recordings/index': { titleKey: 'recording.library.title', largeTitle: true },
-  'section-retired': { titleKey: 'sectionHistory.retiredTitle', largeTitle: true },
   'sensor-settings': { titleKey: 'sensors.title', largeTitle: true },
   'summary-card-settings': { titleKey: 'settings.summaryCard', largeTitle: true },
 };
@@ -163,33 +167,68 @@ export function screenAnimation(name: string): 'none' | 'default' {
 }
 
 /**
- * Routes presented as a platform sheet, by name to the detents the sheet rests
- * at. Each is also listed in `SCREEN_HEADERS` as `null`, because a sheet draws
- * its title row with `SheetHeader` from `src/shared/ui`.
+ * What a sheet route is for, which decides the stops it rests at. A route names a purpose and
+ * never a list of fractions, so two sheets for the same job open the same way.
+ *
+ * - `read`: shows something short, so the sheet is as tall as its content.
+ * - `choose`: a picker, form or long list, opening at 60% and dragging to the full window.
+ * - `fullscreen`: a long scrolling body that takes the whole window at one stop.
  */
-export const SCREEN_SHEETS: Record<string, number[] | 'fitToContents'> = {
-  'sheets/activity-type': [0.6, 1],
-  'sheets/insight': [0.5, 1],
-  'sheets/tile-cache-budget': 'fitToContents',
-  'sheets/param-editor': [0.6, 1],
-  'sheets/rename': [0.6, 1],
-  'sheets/recovery-key': [0.6, 1],
-  'sheets/day-activities': 'fitToContents',
-  'sheets/smoothing': 'fitToContents',
-  'sheets/stat-detail': 'fitToContents',
-  'sheets/chart-data': [0.6, 1],
-  'sheets/strength-pairs-info': 'fitToContents',
-  'sheets/field-picker': [0.6, 1],
-  'sheets/route-overlay': [0.6, 1],
-  'sheets/merge-candidates': [0.6, 1],
-  'sheets/merge-confirm': [0.6, 1],
-  'sheets/section-chooser': 'fitToContents',
-  'sheets/under-point': [0.4, 1],
-  'sheets/explainer': 'fitToContents',
-  'sheets/history-range': 'fitToContents',
-  'sheets/remote-link': 'fitToContents',
-  'sheets/export': 'fitToContents',
+export const SHEET_PURPOSES = {
+  read: 'fitToContents',
+  choose: [0.6, 1],
+  fullscreen: [1],
+} as const satisfies Record<string, number[] | 'fitToContents'>;
+
+type SheetPurpose = keyof typeof SHEET_PURPOSES;
+
+/** A sheet whose stops are decided by its own content, so no shared purpose fits it. */
+interface ContentSheet {
+  purpose: 'content';
+  detents: number[] | 'fitToContents';
+}
+
+type SheetEntry = SheetPurpose | ContentSheet;
+
+/**
+ * Routes presented as a platform sheet, by name to the purpose that sets their stops. Each is
+ * also listed in `SCREEN_HEADERS` as `null`, because a sheet draws its title row with
+ * `SheetHeader` from `src/shared/ui`. The insight sheet opens at half the window because its
+ * chart and first paragraph fit there, and the under-point list at 40% so the map stays in view.
+ */
+export const SCREEN_SHEETS: Record<string, SheetEntry> = {
+  'sheets/activity-type': 'choose',
+  'sheets/insight': { purpose: 'content', detents: [0.5, 1] },
+  'sheets/tile-cache-budget': 'read',
+  'sheets/param-editor': 'choose',
+  'sheets/rename': 'choose',
+  'sheets/recovery-key': 'choose',
+  'sheets/day-activities': 'read',
+  'sheets/smoothing': 'read',
+  'sheets/stat-detail': 'read',
+  'sheets/chart-data': 'choose',
+  'sheets/strength-pairs-info': 'read',
+  'sheets/field-picker': 'choose',
+  'sheets/route-overlay': 'choose',
+  'sheets/merge-confirm': 'choose',
+  'sheets/section-chooser': 'read',
+  'sheets/under-point': { purpose: 'content', detents: [0.4, 1] },
+  'sheets/explainer': 'read',
+  'sheets/history-range': 'read',
+  'sheets/remote-link': 'read',
+  'sheets/export': 'read',
+  'sheets/language': 'choose',
+  'sheets/insight-debug': 'fullscreen',
+  'sheets/edit-layout': 'choose',
 };
+
+/** The stops a sheet route rests at, or undefined for a route that is not a sheet. */
+export function sheetDetents(name: string): number[] | 'fitToContents' | undefined {
+  const entry = SCREEN_SHEETS[name];
+  if (!entry) return undefined;
+  const detents = typeof entry === 'string' ? SHEET_PURPOSES[entry] : entry.detents;
+  return Array.isArray(detents) ? [...detents] : detents;
+}
 
 /**
  * Sheet routes whose root is their scroll view, drawn with `SheetScrollView`. The iOS form sheet
@@ -202,6 +241,9 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/insight',
   'sheets/chart-data',
   'sheets/merge-confirm',
+  'sheets/language',
+  'sheets/insight-debug',
+  'sheets/edit-layout',
 ]);
 
 /** The height the map sheet's lowest stop shows above the bottom inset: the title and key stats. */
@@ -391,7 +433,7 @@ function sheetHasSystemMaterial(os: string, osVersion: string | number): boolean
  * does not cover it; elsewhere the theme background stays.
  */
 export function sheetScreenOptions(name: string, os: string, osVersion: string | number) {
-  const detents = SCREEN_SHEETS[name];
+  const detents = sheetDetents(name);
   if (!detents) return undefined;
   return sheetOptions(detents, os, osVersion);
 }
@@ -478,7 +520,7 @@ export function sheetSurface(
 
 /** Whether a sheet route rests at more than one detent, so it can be dragged between them. */
 export function sheetHasDetents(name: string): boolean {
-  const detents = SCREEN_SHEETS[name];
+  const detents = sheetDetents(name);
   return Array.isArray(detents) && detents.length > 1;
 }
 

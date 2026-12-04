@@ -40,12 +40,14 @@ const summary: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 4,
+      activityCount: 4,
       forward: best('quickest', 600),
       reverse: best('quickest-back', 610),
       months: [
         {
           month: 6,
           traversalCount: 2,
+          activityCount: 2,
           forward: best('quickest', 600),
           reverse: best('quickest-back', 610),
         },

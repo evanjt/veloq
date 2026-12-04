@@ -248,6 +248,11 @@ jobs:
         if: steps.app-cache.outputs.cache-hit != 'true'
         run: npx expo prebuild --platform ios
 
+      # The deployment targets the generated project carries, against the one app.json configures.
+      - name: Check the generated project
+        if: steps.app-cache.outputs.cache-hit != 'true'
+        run: node scripts/check-ios-project.mjs
+
       # No restore-keys: a prefix-restored Pods/ from other pod versions conflicts
       # with the new Podfile ("could not find compatible versions").
       - name: Restore CocoaPods

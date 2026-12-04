@@ -152,4 +152,16 @@ describe('a failed detail read on an activity with no GPS track', () => {
 
     expect(view.getByTestId('activity-detail-read-failed-retry')).toBeTruthy();
   });
+
+  vaultIt('offers one Retry for a failed read on a ride with a track', async () => {
+    mockTrack = [
+      { latitude: 1, longitude: 2 },
+      { latitude: 3, longitude: 4 },
+    ];
+
+    const view = await render(<PlainActivityScreen />);
+    await act(async () => {});
+
+    expect(view.getAllByText('common.retry')).toHaveLength(1);
+  });
 });

@@ -56,11 +56,6 @@ jest.mock('@/shared/ui/withScreenBoundary', () => ({
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false, colors: {} }),
-  useCollapsibleSections: () => ({
-    expanded: () => false,
-    onToggle: () => jest.fn(),
-    setExpanded: jest.fn(),
-  }),
 }));
 jest.mock('@/shared/app/useRevealChart', () => ({
   useRevealChart: () => ({
@@ -99,7 +94,6 @@ jest.mock('@/features/fitness', () => {
     BestEffortsHeaderButton: () => null,
     CalendarDayReadout: () => null,
     useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
-    useFitnessComputations: () => ({ ftpTrend: [], dominantZone: null }),
     useFitnessScreenData: () => ({
       training: {
         retry: jest.fn(),

@@ -27,7 +27,7 @@ interface RetiredLineOptions {
 }
 
 /** One retired section as the list shows it, drawn or not. */
-interface RetiredLineRow {
+export interface RetiredLineRow {
   id: string;
   hasLine: boolean;
 }

@@ -11,7 +11,7 @@ import { View, StyleSheet, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { formatDuration, formatPower, formatFullDate } from '@/shared/format/format';
-import { Button, Card, composeAccessibilityLabel } from '@/shared/ui';
+import { Button, Card, CardHeader, composeAccessibilityLabel } from '@/shared/ui';
 import { Row } from '@/shared/ui/Row';
 import { Icon } from '@/shared/ui/Icon';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
@@ -112,50 +112,55 @@ export function SectionLapList({
     setEditing(false);
   };
 
+  const actions = (
+    <View style={styles.headerActions}>
+      {editing ? (
+        <>
+          <Button
+            testID="section-lap-cancel"
+            label={t('common.cancel')}
+            variant="ghost"
+            size="sm"
+            onPress={cancel}
+          />
+          <Button
+            testID="section-lap-done"
+            label={t('common.done')}
+            variant="primary"
+            size="sm"
+            onPress={done}
+          />
+        </>
+      ) : (
+        <Button
+          testID="section-lap-edit"
+          label={t('sections.editLaps')}
+          variant="secondary"
+          size="sm"
+          onPress={() => setEditing(true)}
+        />
+      )}
+    </View>
+  );
+
   return (
     <Card variant="flat" testID="section-lap-list">
-      <View style={styles.header}>
-        {showTitle ? (
-          <>
+      {showTitle ? (
+        <CardHeader
+          testID="section-lap-header"
+          title={t('sections.laps')}
+          leading={
             <Icon
               name="repeat"
               size={iconSize.md}
               color={isDark ? darkColors.textPrimary : colors.textPrimary}
             />
-            <Text accessibilityRole="header" style={[styles.title, isDark && styles.textDark]}>
-              {t('sections.laps')}
-            </Text>
-          </>
-        ) : null}
-        <View style={styles.headerActions}>
-          {editing ? (
-            <>
-              <Button
-                testID="section-lap-cancel"
-                label={t('common.cancel')}
-                variant="ghost"
-                size="sm"
-                onPress={cancel}
-              />
-              <Button
-                testID="section-lap-done"
-                label={t('common.done')}
-                variant="primary"
-                size="sm"
-                onPress={done}
-              />
-            </>
-          ) : (
-            <Button
-              testID="section-lap-edit"
-              label={t('sections.editLaps')}
-              variant="secondary"
-              size="sm"
-              onPress={() => setEditing(true)}
-            />
-          )}
-        </View>
-      </View>
+          }
+          accessory={actions}
+        />
+      ) : (
+        <View style={styles.header}>{actions}</View>
+      )}
       {lapped.map((r) => {
         const focused = r.activityId === focusActivityId;
         const date = formatFullDate(r.activityDate);
@@ -298,7 +303,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: spacing.sm,
   },
-  title: { ...typography.cardTitle, color: colors.textPrimary },
   activity: { marginTop: spacing.xs, borderRadius: layout.borderRadiusSm },
   // The activity the list was opened for, marked as a marked interval row is.
   // The tint reaches past the column by its padding, so names and times stay in line.

@@ -177,7 +177,7 @@ function seasonMonthRanges(now: number): [Range, Range][] {
 /** The weekly card's every range with nothing in it, at `now`. */
 export function noComparisons(now: number): Comparisons {
   const empty = summaryComparison(now);
-  return { week: empty, month: empty, threeMonths: empty, sixMonths: empty, year: empty };
+  return { week: empty, month: empty, threeMonths: empty, sixMonths: empty };
 }
 
 /** The calendar parts with nothing in them, the weekly card's ranges at `now`. */
@@ -196,6 +196,7 @@ export function noCalendarParts(now = 0) {
 
 /** The parts the calendar cards do not paint, with nothing in them. */
 export const NO_FITNESS_PARTS = {
+  blocks: [],
   ftpTrend: { lookbackDays: 0, sampleCount: 0, history: [], historyDays: [], changes: [] },
   ftpTrendCoverage: RangeCoverage.NotFetched,
   thresholdPaces: [],

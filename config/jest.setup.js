@@ -147,3 +147,13 @@ afterAll(() => {
 });
 
 require('./jest.vaultGlobals');
+
+// A backup run writes nothing until a key reader is installed, so every suite
+// starts with one installed. Its answer is no seal, which the engine takes as
+// a plain zip: the suites of the carriers and the share sheet run on mocked
+// files and test the transfer, not the seal. A suite that tests the unsaved
+// key, or a sealed run, installs its own source, or none.
+beforeEach(() => {
+  const { setBackupSealSource } = require('@/features/settings/lib/backupSeal');
+  setBackupSealSource(async () => undefined);
+});

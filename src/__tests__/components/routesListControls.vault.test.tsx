@@ -1,6 +1,6 @@
 /**
- * Scenario: the routes and sections lists carry a sort with four or five
- * orders, a row of on/off filters, and the detection preview a row of ranked
+ * Scenario: the routes list carries a sort with four orders, the sections
+ * list's filter panel a row of on/off filters, and the detection preview a row of ranked
  * areas. Each drew its own chip with its own radius, tint and press.
  *
  * Expected behaviour: a sort is the shared menu control reading its current
@@ -45,19 +45,10 @@ const fill = (node: { props: { style?: unknown } }) =>
 /** The press target a `ToggleButton` renders, found by its role and label. */
 const chip = (label: string) => screen.getByRole('button', { name: label });
 
-function renderFilters(onSortChange = jest.fn(), onFilterPress = jest.fn()) {
+function renderFilters(onFilterPress = jest.fn()) {
   return render(
     <PaperProvider>
       <SectionsListFiltersBar
-        regularSectionsCount={2}
-        sortOption="visits"
-        onSortChange={onSortChange}
-        sortChips={[
-          { key: 'nearby', label: 'Nearby' },
-          { key: 'visits', label: 'Most visited' },
-          { key: 'distance', label: 'Distance' },
-          { key: 'name', label: 'Name' },
-        ]}
         customCount={2}
         hiddenFilters={{ custom: false, auto: false, disabled: true, unaccepted: false }}
         onFilterPress={onFilterPress}
@@ -70,16 +61,6 @@ function renderFilters(onSortChange = jest.fn(), onFilterPress = jest.fn()) {
 }
 
 describe('the sections filter bar', () => {
-  it('reads the sort as one menu control naming the current order', async () => {
-    const tree = await renderFilters();
-
-    const sorts = tree.UNSAFE_getAllByType(SelectButton);
-    expect(sorts).toHaveLength(1);
-    expect(sorts[0]!.props.value).toBe('visits');
-    expect(screen.getByLabelText(selectLabel('routes.sortBy', 'Most visited'))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Nearby' })).toBeNull();
-  });
-
   it('draws each on/off filter as the shared selector chip with its state', async () => {
     const tree = await renderFilters();
 
@@ -94,7 +75,7 @@ describe('the sections filter bar', () => {
 
   it('reports which filter was pressed', async () => {
     const onFilterPress = jest.fn();
-    await renderFilters(jest.fn(), onFilterPress);
+    await renderFilters(onFilterPress);
 
     await fireEvent.press(chip('sections.acceptedOnly'));
     expect(onFilterPress).toHaveBeenCalledWith('unaccepted');

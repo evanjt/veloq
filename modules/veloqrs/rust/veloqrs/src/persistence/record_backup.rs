@@ -534,6 +534,8 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("strength_session_groups", "1 = 1"),
     ("strength_session_rests", "1 = 1"),
     ("strength_session_heart_rate", "1 = 1"),
+    // Keyed on the intervals.icu activity id and the set's order in its file.
+    ("exercise_set_corrections", "1 = 1"),
     ("recordings", "1 = 1"),
     ("section_activities", "excluded != 0"),
     ("activity_matches", "excluded != 0"),
@@ -1042,7 +1044,7 @@ fn publish_record(
 #[cfg(test)]
 pub(crate) fn read_record_zip(path: &str) -> Result<RecordPayload, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
-    read_record_archive(file)
+    read_record_archive(zip::ZipArchive::new(file).map_err(|e| e.to_string())?, true)
 }
 
 /// A record read from a file, and whether the file was a sealed container.
@@ -1101,7 +1103,8 @@ pub(crate) fn read_record_file_with_platform_key(
 }
 
 /// The id of the data key a sealed file is sealed under, read from its header,
-/// or `None` for a file that is not a sealed container.
+/// or `None` for a file that is not sealed. A file that is a zip holding a
+/// sealed record, as an encrypted export does, is read at that record.
 pub(crate) fn sealed_key_id(path: &str) -> Result<Option<[u8; 8]>, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -1110,7 +1113,14 @@ pub(crate) fn sealed_key_id(path: &str) -> Result<Option<[u8; 8]>, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if !bytes.starts_with(super::seal::MAGIC) {
-        return Ok(None);
+        if super::archive_import::archive_form(Path::new(path))
+            != super::archive_import::ArchiveForm::Encrypted
+        {
+            return Ok(None);
+        }
+        file.rewind().map_err(|e| e.to_string())?;
+        let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+        bytes = super::archive_import::sealed_record_object(&mut archive, RECORD_SEALED_LIMIT)?;
     }
     super::seal::key_id(&bytes)
         .map(Some)
@@ -1132,31 +1142,50 @@ fn read_record_file_by(
     let mut magic = [0u8; 8];
     let is_sealed = file.read_exact(&mut magic).is_ok() && &magic == super::seal::MAGIC;
     file.rewind().map_err(|e| e.to_string())?;
-    if !is_sealed {
-        return read_record_archive(file).map(|payload| OpenedRecord {
-            payload,
-            sealed: false,
-            sealing: None,
-        });
-    }
     let mut bytes = Vec::new();
-    file.take(RECORD_SEALED_LIMIT)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+    if is_sealed {
+        file.take(RECORD_SEALED_LIMIT)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+    } else {
+        let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+        match super::archive_import::form_of_archive(&mut archive) {
+            super::archive_import::ArchiveForm::Encrypted => {
+                bytes =
+                    super::archive_import::sealed_record_object(&mut archive, RECORD_SEALED_LIMIT)?;
+            }
+            form => {
+                // A library export holds the record beside its rides; any
+                // other zip is the record alone.
+                let alone = form != super::archive_import::ArchiveForm::Decrypted;
+                return read_record_archive(archive, alone).map(|payload| OpenedRecord {
+                    payload,
+                    sealed: false,
+                    sealing: None,
+                });
+            }
+        }
+    }
     let opened = open(&bytes)?;
     if opened.kind != super::seal::Kind::Record {
         return Err("This sealed file is not a record backup".to_string());
     }
-    read_record_archive(std::io::Cursor::new(opened.plaintext)).map(|payload| OpenedRecord {
+    let inner =
+        zip::ZipArchive::new(std::io::Cursor::new(opened.plaintext)).map_err(|e| e.to_string())?;
+    read_record_archive(inner, true).map(|payload| OpenedRecord {
         payload,
         sealed: true,
         sealing: Some(opened.sealing),
     })
 }
 
-fn read_record_archive<R: Read + Seek>(source: R) -> Result<RecordPayload, String> {
-    let mut archive = zip::ZipArchive::new(source).map_err(|e| e.to_string())?;
-    if archive.len() != 1 {
+/// The record in `archive`. `alone` demands it be the archive's only entry,
+/// which a record backup is and a library export is not.
+fn read_record_archive<R: Read + Seek>(
+    mut archive: zip::ZipArchive<R>,
+    alone: bool,
+) -> Result<RecordPayload, String> {
+    if alone && archive.len() != 1 {
         return Err("Record backup must contain one entry".to_string());
     }
     let entry = archive.by_name("record.json").map_err(|e| e.to_string())?;
@@ -1534,6 +1563,62 @@ mod tests {
 
         let old = super::read_record_file(plain.to_str().unwrap(), None).unwrap();
         assert!(!old.sealed);
+    }
+
+    /// Scenario: a library with no platform key seals its record under the
+    /// recovery key only, and a new install holds the key as the athlete wrote
+    /// it down, in groups and lower case.
+    /// Expected behaviour: the typed form opens the record to the same payload
+    /// the printed form does, and no secret is refused as needing one.
+    #[test]
+    fn a_record_sealed_by_recovery_key_alone_opens_with_the_typed_key() {
+        use crate::persistence::seal::{
+            KdfParams, OsRandom, make_backup_key_with, make_recovery_key,
+        };
+        let _guard = crate::test_globals::serial_global_state();
+        let library = crate::test_globals::init_global_engine("record-source.db");
+        let source = library.path().join("record-source.db");
+        let install = crate::persistence::engine_install();
+        let documents = tempfile::tempdir().unwrap();
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let mut rng = OsRandom;
+        let recovery = make_recovery_key(&mut rng).unwrap();
+        let sealing = make_backup_key_with(
+            KdfParams::standard(&mut rng).unwrap(),
+            &recovery,
+            None,
+            &mut rng,
+        )
+        .unwrap();
+        let requested = documents.path().join("recovery-only.zip");
+        super::write_record_from_database(
+            install,
+            source.to_str().unwrap(),
+            requested.to_str().unwrap(),
+            super::RecordScope::Whole,
+            &never,
+            Some(&sealing),
+        )
+        .unwrap();
+        let written = super::record_output_path(requested.to_str().unwrap(), true);
+
+        let printed = super::read_record_file(&written, Some(recovery.as_bytes())).unwrap();
+        let typed: Vec<&str> = recovery
+            .as_bytes()
+            .chunks(4)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect();
+        let typed = typed.join("-").to_lowercase();
+        let by_typed = super::read_record_file(&written, Some(typed.as_bytes())).unwrap();
+        assert!(by_typed.sealing.is_some());
+        assert_eq!(
+            serde_json::to_value(&by_typed.payload.entries).unwrap(),
+            serde_json::to_value(&printed.payload.entries).unwrap()
+        );
+        assert_eq!(
+            super::read_record_file(&written, None).unwrap_err(),
+            super::SEALED_NEEDS_SECRET
+        );
     }
 
     /// Scenario: a sealed record carries a platform wrap, and the restore

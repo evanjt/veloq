@@ -14,6 +14,16 @@ use super::PersistentEngine;
 /// prefix distinguishes them from user-facing preferences set via
 /// `SettingsManager.set_setting`. TS code should treat these as opaque.
 pub mod settings_keys {
+    /// How a section's card is laid out: a JSON list of block ids, each shown or
+    /// hidden, in the order they are drawn. Read through `screen_layout`.
+    pub const LAYOUT_SECTION: &str = "veloq-layout-section";
+    /// How the fitness tab's cards are laid out, in the same shape as
+    /// [`LAYOUT_SECTION`].
+    pub const LAYOUT_FITNESS: &str = "veloq-layout-fitness";
+    /// The purpose preset the athlete chose, by name. Absent until they choose
+    /// one, and then the engine infers it from the library. Read through
+    /// `screen_layout`.
+    pub const PURPOSE: &str = "veloq-purpose";
     /// Whether a Garmin original no intervals.icu activity holds is uploaded
     /// to intervals.icu (`"true"`). Off unless the athlete switched it on.
     pub const GARMIN_UPLOAD: &str = "veloq-garmin-upload";

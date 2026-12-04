@@ -11,6 +11,7 @@ import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { Card, type CardProps } from '@/shared/ui/Card';
+import { initialiseI18n } from '@/i18n';
 import { CardHeader } from '@/shared/ui/CardHeader';
 import { colors, darkColors, layout, shadows, spacing, typography } from '@/theme';
 
@@ -201,6 +202,10 @@ describe('Card title', () => {
 });
 
 describe('CardHeader', () => {
+  beforeAll(async () => {
+    await initialiseI18n();
+  });
+
   vaultIt('heads a card a feature draws itself, with the same role and a caption under it', () => {
     const { getByRole, getByTestId } = render(
       <CardHeader title="Activity calendar" subtitle="Jan to Dec" testID="h" />
@@ -211,5 +216,31 @@ describe('CardHeader', () => {
     expect(title.color).toBe(colors.textPrimary);
     expect(getByTestId('h-subtitle')).toHaveTextContent('Jan to Dec');
     expect(flat(getByTestId('h-subtitle')).color).toBe(colors.textSecondary);
+  });
+
+  vaultIt('reads title, value and direction as one label', () => {
+    const { getByRole, getByTestId } = render(
+      <CardHeader title="eFTP" value="262 W" trend={{ direction: 'up' }} testID="h" />
+    );
+    expect(getByRole('header', { name: 'eFTP, 262 W, rising' })).toBeTruthy();
+    expect(getByTestId('h-value', { includeHiddenElements: true })).toHaveTextContent('262 W');
+  });
+
+  vaultIt('keeps a pressable value at the tap-target minimum, read once on the button', () => {
+    const onValuePress = jest.fn();
+    const { getByRole } = render(
+      <CardHeader
+        title="Threshold pace"
+        value="4:12 /km"
+        trend={{ direction: 'down' }}
+        onValuePress={onValuePress}
+      />
+    );
+    expect(getByRole('header', { name: 'Threshold pace' })).toBeTruthy();
+    const button = getByRole('button', { name: '4:12 /km, falling' });
+    expect(flat(button).minHeight).toBeGreaterThanOrEqual(layout.minTapTarget);
+    expect(flat(button).minWidth).toBeGreaterThanOrEqual(layout.minTapTarget);
+    fireEvent.press(button);
+    expect(onValuePress).toHaveBeenCalledTimes(1);
   });
 });

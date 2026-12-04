@@ -7,6 +7,8 @@ export const NO_STATED_FORM = {
   formZone: [],
   formText: [],
   tsbText: [],
+  fitnessText: [],
+  fatigueText: [],
   formAsPercent: false,
   formZoneEdges: [],
 };

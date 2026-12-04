@@ -19,7 +19,7 @@ import { layout } from '@/theme';
 import { CacheManagementPanel } from '@/features/settings/components/CacheManagementPanel';
 import { FooterSection } from '@/features/settings/components/FooterSection';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
-import { SettingsNavRow } from '@/features/settings/components/SettingsNavRow';
+import { NavRow } from '@/shared/ui/NavRow';
 import { SupportSection } from '@/features/settings/components/SupportSection';
 import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -120,7 +120,7 @@ describe('settings list rows', () => {
 
   vaultIt('renders the nav row on the shared Row with one chevron', async () => {
     const { getByTestId, getAllByTestId } = await render(
-      <SettingsNavRow icon="cog" title="Title" onPress={jest.fn()} testID="nav" />
+      <NavRow icon="cog" title="Title" onPress={jest.fn()} testID="nav" />
     );
     const style = rootStyle(getByTestId('nav'));
     expect(style.minHeight).toBe(layout.minTapTarget);
@@ -130,20 +130,14 @@ describe('settings list rows', () => {
 
   vaultIt('speaks the nav row subtitle, which holds the current value, after its title', () => {
     const { getByTestId } = render(
-      <SettingsNavRow
-        icon="cog"
-        title="Units"
-        subtitle="Furlongs"
-        onPress={jest.fn()}
-        testID="nav"
-      />
+      <NavRow icon="cog" title="Units" subtitle="Furlongs" onPress={jest.fn()} testID="nav" />
     );
     expect(getByTestId('nav').props.accessibilityLabel).toBe('Units, Furlongs');
   });
 
   vaultIt('speaks only the title of a nav row with no subtitle', () => {
     const { getByTestId } = render(
-      <SettingsNavRow icon="cog" title="Units" onPress={jest.fn()} testID="nav" />
+      <NavRow icon="cog" title="Units" onPress={jest.fn()} testID="nav" />
     );
     expect(getByTestId('nav').props.accessibilityLabel).toBe('Units');
   });

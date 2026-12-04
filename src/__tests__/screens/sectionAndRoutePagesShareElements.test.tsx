@@ -377,6 +377,14 @@ const SECTION_ID = 'sec-valais';
 const GROUP_ID = 'grp-valais';
 const activityIds = attempts.map((a) => a.id);
 
+const DEFAULT_BLOCKS = [
+  { id: 'performance', shown: true, anchor: true },
+  { id: 'calendar', shown: true, anchor: false },
+  { id: 'laps', shown: true, anchor: false },
+  { id: 'history', shown: true, anchor: false },
+  { id: 'export', shown: true, anchor: false },
+];
+
 const mockEngine = {
   subscribe: () => () => {},
   getSectionDetailData: jest.fn(() => ({
@@ -426,6 +434,7 @@ const mockEngine = {
     missingTimeStreamIds: [],
     history: [{ id: 1, at: '2026-01-01T00:00:00Z', kind: 'created' }],
     geometryVersions: [],
+    blocks: DEFAULT_BLOCKS,
   })),
   getSectionDetailPerformance: jest.fn(() => sectionRead),
   getExcludedActivityIds: jest.fn(() => []),
@@ -472,13 +481,7 @@ const SHARED: SharedElement[] = [
   },
   { element: 'sport menu', section: 'section-sport', route: 'section-sport' },
   { element: 'range menu', section: 'section-time-range', route: 'section-time-range' },
-  { element: 'scatter plot choice', section: 'chart-plot-scatter', route: 'chart-plot-scatter' },
-  {
-    element: 'histogram plot choice',
-    section: 'chart-plot-histogram',
-    route: 'chart-plot-histogram',
-  },
-  { element: 'delta plot choice', section: 'chart-plot-delta', route: 'chart-plot-delta' },
+  { element: 'view menu', section: 'chart-view', route: 'chart-view' },
   {
     element: 'direction lines',
     section: 'section-direction-lines',
@@ -780,6 +783,47 @@ async function menuRows() {
  * Accept sits in the Peek, the sport chips and the range share one row above the chart with no
  * heading, and the direction's figures sit under the plot.
  */
+describe("a section card's blocks", () => {
+  const drawn = () =>
+    screen
+      .getAllByTestId(/^(performance-controls|section-open-[a-z]+)$/)
+      .map((node) => String(node.props.testID).replace('section-open-', ''));
+
+  const read = mockEngine.getSectionDetailData.getMockImplementation()!;
+  afterEach(() => mockEngine.getSectionDetailData.mockImplementation(read));
+
+  function readBlocks(blocks: typeof DEFAULT_BLOCKS) {
+    mockEngine.getSectionDetailData.mockImplementation(() => ({ ...read(), blocks }));
+  }
+
+  it('draws the rows after the chart in the layout order the read returns', async () => {
+    readBlocks(DEFAULT_BLOCKS);
+    await openPage('section');
+
+    expect(drawn()).toEqual(['performance-controls', 'calendar', 'laps', 'history', 'export']);
+  });
+
+  it('draws a row ranked before the chart above it, and none the layout hides', async () => {
+    readBlocks([
+      { id: 'history', shown: true, anchor: false },
+      { id: 'performance', shown: true, anchor: true },
+      { id: 'export', shown: false, anchor: false },
+      { id: 'calendar', shown: true, anchor: false },
+      { id: 'laps', shown: true, anchor: false },
+    ]);
+    await openPage('section');
+
+    expect(drawn()).toEqual(['history', 'performance-controls', 'calendar', 'laps']);
+  });
+
+  it('names the hidden blocks under the rows and opens the editor from there', async () => {
+    readBlocks([...DEFAULT_BLOCKS.slice(0, 4), { id: 'export', shown: false, anchor: false }]);
+    await openPage('section');
+
+    expect(screen.getByTestId('section-layout-hidden')).toBeTruthy();
+  });
+});
+
 describe("a section sheet's rows above the chart", () => {
   beforeEach(() => {
     mockLineless = false;
@@ -853,13 +897,14 @@ describe("a section sheet's rows above the chart", () => {
   });
 
   vaultIt(
-    'puts the sport menu and the range in one row above the chart, with no heading',
+    'puts the sport, view and range menus in one row above the chart, with no heading',
     async () => {
       const page = await openPage('section');
       const controls = page.getByTestId('performance-controls');
 
       expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
       expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
+      expect(within(controls).queryByTestId('chart-view')).not.toBeNull();
       expect(page.queryByText('sections.performanceOverTime')).toBeNull();
     }
   );
@@ -878,7 +923,7 @@ describe("a section sheet's rows above the chart", () => {
 });
 
 describe("a route sheet's rows above the chart", () => {
-  vaultIt('puts the sport menu and the range in one row above the chart', async () => {
+  vaultIt('puts the sport, view and range menus in one row above the chart', async () => {
     const page = await openPage('route');
     const controls = page.getByTestId('performance-controls');
 

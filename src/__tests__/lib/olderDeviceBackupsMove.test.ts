@@ -4,14 +4,14 @@
  * Android deletes with the app. On Android the device copy now lives in the
  * shared `Documents/Veloq`, which outlives an uninstall.
  *
- * Expected behaviour: on the first launch after the upgrade every backup in the
- * private directory and every sidecar is copied to `Documents/Veloq` and checked
- * by size against the shared folder's listing. A private file is deleted only
- * once its own copy has checked, and the directory goes once nothing in it is
- * left. A backup the listing does not show, one whose sidecar is missing or
- * unreadable, is copied all the same. A copy that fails leaves what has not
- * moved for the next launch. A device copy the athlete stopped, Android below 10
- * and iOS leave the directory alone.
+ * Expected behaviour: on the first launch after the upgrade every sealed backup
+ * in the private directory and its sidecar is copied to `Documents/Veloq` and
+ * checked by size against the shared folder's listing. A private file is
+ * deleted only once its own copy has checked. A plain zip or whole database
+ * copy is never written to the shared folder: it stays private, so the
+ * directory stays. A copy that fails leaves what has not moved for the next
+ * launch. A device copy the athlete stopped, Android below 10 and iOS leave
+ * the directory alone.
  */
 
 import { Platform } from 'react-native';
@@ -22,6 +22,8 @@ const BACKUPS = 'file:///docs/backups/';
 const ZIP_OLD = 'veloq-2026-01-02T08-00-00-000Z.zip';
 const ZIP_NEW = 'veloq-2026-02-03T09-15-00-250Z.zip';
 const DB_OLD = 'veloq-2025-11-20.veloqdb';
+const SEALED_OLD = 'veloq-backup-2026-03-01-073005.sealed';
+const SEALED_NEW = 'veloq-backup-2026-03-02-073005.sealed';
 const mockSettings = new Map<string, string>();
 const mockFiles = new Map<string, string>();
 const mockShared = new Map<string, { from: string; mimeType: string; size: number }>();
@@ -119,65 +121,50 @@ beforeEach(() => {
   seedBackup(ZIP_OLD, '2026-01-02T08:00:00.000Z');
   seedBackup(ZIP_NEW, '2026-02-03T09:15:00.250Z');
   seedBackup(DB_OLD, '2025-11-20T07:00:00.000Z');
+  seedBackup(SEALED_OLD, '2026-03-01T07:30:05.000Z');
+  seedBackup(SEALED_NEW, '2026-03-02T07:30:05.000Z');
 });
 
 afterEach(() => {
   Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
 });
 
-it('copies every private backup and sidecar to Documents/Veloq, then deletes the private ones', async () => {
+it('writes nothing plain to Documents/Veloq and keeps plain zips and database copies private', async () => {
   await moveOlderBackupsToSharedFolder();
 
-  expect(sharedNames()).toHaveLength(6);
-  expect(mockShared.get(ZIP_NEW)).toEqual({
-    from: `/docs/backups/${ZIP_NEW}`,
-    mimeType: 'application/zip',
-    size: 5,
-  });
-  expect(mockShared.get(`${ZIP_NEW}.meta.json`)?.mimeType).toBe('application/json');
-  expect(privateBackups()).toEqual([]);
-});
-
-it('copies a whole database copy that has no sidecar under its own name', async () => {
-  mockFiles.set(`${BACKUPS}veloq-2026-03-01.veloqdb`, 'bytes');
-
-  await moveOlderBackupsToSharedFolder();
-
-  expect(mockShared.get('veloq-2026-03-01.veloqdb')).toEqual({
-    from: '/docs/backups/veloq-2026-03-01.veloqdb',
-    mimeType: 'application/octet-stream',
-    size: 5,
-  });
-  expect(privateBackups()).toEqual([]);
-});
-
-it('copies a sealed record under its own name as opaque bytes, and the directory goes', async () => {
-  const SEALED = 'veloq-backup-2026-03-01-073005.sealed';
-  mockFiles.set(`${BACKUPS}${SEALED}`, 'bytes');
-  mockFiles.set(
-    `${BACKUPS}${SEALED}.meta.json`,
-    JSON.stringify({ id: SEALED, timestamp: '2026-03-01T07:30:05.000Z', sizeBytes: 5 })
+  expect(sharedNames().every((name) => name.includes('.sealed'))).toBe(true);
+  expect(mockNative.writeSharedDocument).toHaveBeenCalledTimes(4);
+  expect(privateBackups().sort()).toEqual(
+    [ZIP_OLD, ZIP_NEW, DB_OLD].flatMap((n) => [`${BACKUPS}${n}`, `${BACKUPS}${n}.meta.json`]).sort()
   );
+});
 
+it('copies a sealed record and its sidecar as opaque bytes, then deletes the private ones', async () => {
   await moveOlderBackupsToSharedFolder();
 
-  expect(mockShared.get(SEALED)).toEqual({
-    from: `/docs/backups/${SEALED}`,
+  expect(mockShared.get(SEALED_NEW)).toEqual({
+    from: `/docs/backups/${SEALED_NEW}`,
     mimeType: 'application/octet-stream',
     size: 5,
   });
-  expect(privateBackups()).toEqual([]);
+  expect(mockShared.get(`${SEALED_NEW}.meta.json`)?.mimeType).toBe('application/json');
+  expect(privateBackups().some((uri) => uri.includes('.sealed'))).toBe(false);
 });
 
-it('copies a record zip whose sidecar is missing or unreadable, and the directory goes', async () => {
-  mockFiles.clear();
-  mockFiles.set(`${BACKUPS}${ZIP_OLD}`, 'bytes');
-  mockFiles.set(`${BACKUPS}${ZIP_NEW}`, 'bytes');
-  mockFiles.set(`${BACKUPS}${ZIP_NEW}.meta.json`, '{not json');
+it('moves a sealed record whose sidecar is missing', async () => {
+  mockFiles.delete(`${BACKUPS}${SEALED_OLD}.meta.json`);
 
   await moveOlderBackupsToSharedFolder();
 
-  expect(sharedNames().sort()).toEqual([ZIP_OLD, ZIP_NEW, `${ZIP_NEW}.meta.json`].sort());
+  expect(sharedNames()).toContain(SEALED_OLD);
+});
+
+it('leaves a directory of only sealed backups empty and removes it', async () => {
+  for (const key of [...mockFiles.keys()]) if (!key.includes('.sealed')) mockFiles.delete(key);
+
+  await moveOlderBackupsToSharedFolder();
+
+  expect(sharedNames()).toHaveLength(4);
   expect(privateBackups()).toEqual([]);
 });
 
@@ -185,69 +172,41 @@ it('keeps every private file when the copy fails, and moves it on the next launc
   mockNative.writeSharedDocument.mockRejectedValueOnce(new Error('The media store refused it'));
 
   await expect(moveOlderBackupsToSharedFolder()).rejects.toThrow('refused');
-  expect(privateBackups()).toHaveLength(6);
+  expect(privateBackups()).toHaveLength(10);
 
   await moveOlderBackupsToSharedFolder();
-  expect(sharedNames()).toHaveLength(6);
-  expect(privateBackups()).toEqual([]);
-});
-
-it('deletes each private file once its copy checks, and keeps the rest when a later copy fails', async () => {
-  const copy = mockNative.writeSharedDocument.getMockImplementation()!;
-  let calls = 0;
-  mockNative.writeSharedDocument.mockImplementation(async (...args: [string, string, string]) => {
-    calls += 1;
-    if (calls === 3) throw new Error('The media store refused it');
-    return copy(...args);
-  });
-
-  await expect(moveOlderBackupsToSharedFolder()).rejects.toThrow('refused');
-
-  expect(sharedNames()).toEqual([ZIP_OLD, `${ZIP_OLD}.meta.json`]);
-  expect(privateBackups()).toHaveLength(4);
-  expect(mockFiles.has(`${BACKUPS}${ZIP_OLD}`)).toBe(false);
+  expect(sharedNames()).toHaveLength(4);
+  expect(privateBackups()).toHaveLength(6);
 });
 
 it('does not copy again a file the shared folder already holds when its private delete failed', async () => {
-  mockFailDelete.add(`${BACKUPS}${ZIP_OLD}`);
+  mockFailDelete.add(`${BACKUPS}${SEALED_OLD}`);
 
   await expect(moveOlderBackupsToSharedFolder()).rejects.toThrow('delete');
-  expect(sharedNames()).toEqual([ZIP_OLD]);
+  expect(sharedNames()).toEqual([SEALED_OLD]);
 
   await moveOlderBackupsToSharedFolder();
 
-  expect(sharedNames()).toHaveLength(6);
-  expect(sharedNames().filter((name) => name.startsWith('veloq-2026-01-02'))).toEqual([
-    ZIP_OLD,
-    `${ZIP_OLD}.meta.json`,
-  ]);
-  expect(privateBackups()).toEqual([]);
+  expect(sharedNames().sort()).toEqual(
+    [SEALED_OLD, `${SEALED_OLD}.meta.json`, SEALED_NEW, `${SEALED_NEW}.meta.json`].sort()
+  );
 });
 
 it('keeps a private file whose shared copy does not match its size', async () => {
   mockNative.writeSharedDocument.mockImplementationOnce(async (from: string, name: string) => {
-    mockShared.set(name, { from, mimeType: 'application/zip', size: 1 });
+    mockShared.set(name, { from, mimeType: 'application/octet-stream', size: 1 });
     return name;
   });
 
   await expect(moveOlderBackupsToSharedFolder()).rejects.toThrow('does not match');
-  expect(privateBackups()).toHaveLength(6);
+  expect(privateBackups()).toHaveLength(10);
 });
 
 it('does nothing on the launch after the move', async () => {
   await moveOlderBackupsToSharedFolder();
   await moveOlderBackupsToSharedFolder();
 
-  expect(mockNative.writeSharedDocument).toHaveBeenCalledTimes(6);
-});
-
-it('keeps the directory when it holds a file that is neither a backup nor a sidecar', async () => {
-  mockFiles.set(`${BACKUPS}notes.txt`, 'bytes');
-
-  await moveOlderBackupsToSharedFolder();
-
-  expect(sharedNames()).toHaveLength(6);
-  expect(privateBackups()).toEqual([`${BACKUPS}notes.txt`]);
+  expect(mockNative.writeSharedDocument).toHaveBeenCalledTimes(4);
 });
 
 it('leaves the private backups alone while the athlete has stopped the device copy', async () => {
@@ -256,7 +215,7 @@ it('leaves the private backups alone while the athlete has stopped the device co
   await moveOlderBackupsToSharedFolder();
 
   expect(mockShared.size).toBe(0);
-  expect(privateBackups()).toHaveLength(6);
+  expect(privateBackups()).toHaveLength(10);
 });
 
 it('moves them even while a picked folder takes the runs', async () => {
@@ -264,8 +223,7 @@ it('moves them even while a picked folder takes the runs', async () => {
 
   await moveOlderBackupsToSharedFolder();
 
-  expect(sharedNames()).toHaveLength(6);
-  expect(privateBackups()).toEqual([]);
+  expect(sharedNames()).toHaveLength(4);
 });
 
 it('leaves them alone below Android 10', async () => {
@@ -274,7 +232,7 @@ it('leaves them alone below Android 10', async () => {
   await moveOlderBackupsToSharedFolder();
 
   expect(mockNative.writeSharedDocument).not.toHaveBeenCalled();
-  expect(privateBackups()).toHaveLength(6);
+  expect(privateBackups()).toHaveLength(10);
 });
 
 it('leaves them alone on iOS, which keeps its own private copy', async () => {
@@ -283,5 +241,5 @@ it('leaves them alone on iOS, which keeps its own private copy', async () => {
   await moveOlderBackupsToSharedFolder();
 
   expect(mockNative.writeSharedDocument).not.toHaveBeenCalled();
-  expect(privateBackups()).toHaveLength(6);
+  expect(privateBackups()).toHaveLength(10);
 });

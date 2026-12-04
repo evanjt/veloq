@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 import { PreviewMapView } from '@/features/routes/components/preview/PreviewMapView';
 import { buildPreviewLayers } from '@/features/routes/components/preview/previewMapLayerSpecs';
 import { mapPalette } from '@/theme';
@@ -100,21 +100,21 @@ describe('preview map legend chips', () => {
   it('gives each category the colour of the line it keys', async () => {
     const tree = await renderMap({ result: RESULT });
 
-    expect(flatStyle(tree.getByTestId('preview-layer-changed-swatch')).backgroundColor).toBe(
+    expect(flatStyle(tree.getByTestId('preview-layer-changed-key')).backgroundColor).toBe(
       lineColour('proposed-line')
     );
-    expect(flatStyle(tree.getByTestId('preview-layer-new-swatch')).borderColor).toBe(
+    expect(flatStyle(tree.getByTestId('preview-layer-new-key')).borderColor).toBe(
       mapPalette('light').layer.added
     );
-    expect(flatStyle(tree.getByTestId('preview-layer-unchanged-swatch')).borderColor).not.toBe(
-      flatStyle(tree.getByTestId('preview-layer-changed-swatch')).borderColor
+    expect(flatStyle(tree.getByTestId('preview-layer-unchanged-key')).borderColor).not.toBe(
+      flatStyle(tree.getByTestId('preview-layer-changed-key')).borderColor
     );
   });
 
   it('shows an off current chip as off rather than as a slightly different grey', async () => {
-    const on = flatStyle((await renderMap()).getByTestId('preview-layer-current-swatch'));
+    const on = flatStyle((await renderMap()).getByTestId('preview-layer-current-key'));
     const off = flatStyle(
-      (await renderMap({ showCurrent: false })).getByTestId('preview-layer-current-swatch')
+      (await renderMap({ showCurrent: false })).getByTestId('preview-layer-current-key')
     );
 
     expect(off.backgroundColor).not.toBe(on.backgroundColor);
@@ -143,5 +143,13 @@ describe('preview map legend chips on the retired layer alone', () => {
     expect(tree.queryByTestId('preview-layer-removed')).toBeNull();
     expect(tree.queryByTestId('preview-layer-proposed')).toBeNull();
     expect(tree.getByTestId('preview-layer-current')).toBeTruthy();
+  });
+
+  it('keys its chips on the map key card', async () => {
+    const tree = await renderMap();
+
+    const key = tree.getByTestId('preview-map-key');
+    expect(within(key).getByTestId('preview-key')).toBeTruthy();
+    expect(within(key).getByTestId('preview-layer-current')).toBeTruthy();
   });
 });

@@ -54,6 +54,11 @@ async function scrubTo(gesture: PanGesture, x: number) {
   });
 }
 
+/** A row's printed reading: the figure, then its unit after a space. */
+function reading(figure: string) {
+  return new RegExp(`^${figure} \\S+$`);
+}
+
 describe('wellness row dates', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -65,9 +70,8 @@ describe('wellness row dates', () => {
     await scrubTo(built[built.length - 1], 1000);
 
     expect(tree.getByText(formatShortDateWithWeekday('2026-06-30'))).toBeTruthy();
-    expect(tree.queryByText('87')).toBeNull();
-    expect(tree.getByText(ABSENT)).toBeTruthy();
-    expect(tree.getByText('50')).toBeTruthy();
+    expect(tree.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(reading(ABSENT));
+    expect(tree.getByTestId('wellness-reading-rhr-value')).toHaveTextContent(reading('50'));
   });
 
   it('shows a logged reading on the day it was logged', async () => {
@@ -78,7 +82,7 @@ describe('wellness row dates', () => {
     await scrubTo(built[built.length - 1], 0);
 
     expect(tree.getByText(formatShortDateWithWeekday('2026-06-01'))).toBeTruthy();
-    expect(tree.getByText('61')).toBeTruthy();
+    expect(tree.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(reading('61'));
   });
 
   it('at rest, names the newest day and dates a row whose reading is older', async () => {
@@ -87,7 +91,7 @@ describe('wellness row dates', () => {
 
     expect(tree.queryByText('time.today')).toBeNull();
     expect(tree.getByText(formatShortDateWithWeekday('2026-06-30'))).toBeTruthy();
-    expect(tree.getByText('87')).toBeTruthy();
+    expect(tree.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(reading('87'));
     expect(tree.getByText(formatShortDate('2026-06-20'))).toBeTruthy();
     expect(tree.queryByText(formatShortDate('2026-06-30'))).toBeNull();
   });

@@ -1,26 +1,33 @@
-import React, { useCallback, useRef } from 'react';
-import { View, ScrollView, StyleSheet, type ViewInstance } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, ScrollView, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from 'react-native-paper';
-import { useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import {
   Card,
   EmptyState,
   ErrorState,
+  PressTarget,
   ScreenSafeAreaView,
   useHeroMapHeight,
   useScrollEndInset,
 } from '@/shared/ui';
 import { Button } from '@/shared/ui/Button';
+import { Icon } from '@/shared/ui/Icon';
+import { IconButton } from '@/shared/ui/IconButton';
+import { chromeMenuIcon } from '@/shared/ui/ChromeIcon';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { Shimmer, SkeletonGroup } from '@/shared/ui/Shimmer';
-import { useTheme, useMetricSystem } from '@/shared/app';
-import { colors, darkColors, layout, spacing, stroke, typography } from '@/theme';
+import { useTheme } from '@/shared/app';
+import { colors, darkColors, iconSize, layout, spacing, stroke, typography } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
 import {
+  ActivityStatsCard,
+  type ActivitySummary,
   recordingActions,
   RecordingMap,
-  recordingStats,
   shareRecordingFit,
   useRecordingLibrary,
   useVisibleRecording,
@@ -31,14 +38,64 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { informShareFailed } from '@/shared/ui/shareFailure';
+import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { MapControlButton } from '@/features/maps';
 
-/** The stats card's usual rows: when it was recorded, distance, time, climb and status. */
+/** The stats card's usual rows: moving time, distance, climb, and the averages when recorded. */
 const PLACEHOLDER_STAT_ROWS = 5;
+
+/** The recording's own actions, in the header's overflow menu: Share FIT file, then Delete. */
+function RecordingOverflowMenu({
+  canShare,
+  onShare,
+  onDelete,
+  tint,
+}: {
+  canShare: boolean;
+  onShare: () => void;
+  onDelete: () => void;
+  tint: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const entries: MenuPopupAction[] = [];
+  if (canShare) {
+    entries.push({
+      key: 'share',
+      label: t('recording.library.share', 'Share FIT file'),
+      ...chromeMenuIcon('share'),
+      onPress: onShare,
+    });
+  }
+  entries.push({
+    key: 'delete',
+    label: t('recording.library.delete', 'Delete'),
+    ...chromeMenuIcon('delete'),
+    onPress: onDelete,
+    destructive: true,
+  });
+
+  return (
+    <MenuPopup
+      title={t('activity.moreActions')}
+      entries={entries}
+      visible={open}
+      onDismiss={() => setOpen(false)}
+    >
+      <IconButton
+        testID="recording-overflow-menu"
+        accessibilityLabel={t('activity.moreActions')}
+        onPress={() => setOpen(true)}
+      >
+        <Icon name="dots-vertical" size={iconSize.md} color={tint} />
+      </IconButton>
+    </MenuPopup>
+  );
+}
 
 function RecordingDetailScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const isMetric = useMetricSystem();
   const scrollEndInset = useScrollEndInset({ insetTaken: true });
   const { id } = useLocalSearchParams<{ id: string }>();
   const { uploadNow, remove, uploadingId } = useRecordingLibrary();
@@ -49,6 +106,9 @@ function RecordingDetailScreenContent() {
         .uploads !== false
   );
   const mapHeight = useHeroMapHeight();
+  const insets = useSafeAreaInsets();
+  const [mapOpen, setMapOpen] = useState(false);
+  const closeMap = useCallback(() => setMapOpen(false), []);
   const {
     entry,
     coordinates,
@@ -70,11 +130,10 @@ function RecordingDetailScreenContent() {
     await load();
   }, [entry, uploadNow, load]);
 
-  const shareAnchor = useRef<ViewInstance>(null);
   const handleShare = useCallback(async () => {
     if (!entry || !recordingActions(entry, uploadingId).canShare) return;
     try {
-      setFitAvailable(await shareRecordingFit(entry, shareAnchor));
+      setFitAvailable(await shareRecordingFit(entry));
     } catch (error) {
       informShareFailed(error, t);
     }
@@ -168,69 +227,99 @@ function RecordingDetailScreenContent() {
     sourceUploads
   );
 
-  // The saved row keeps neither the elapsed time nor the average power.
-  const stats: { label: string; value: string }[] = [
-    {
-      label: t('recording.library.recorded', 'Recorded'),
-      value: formatDateTime(entry.startTime),
-    },
-    ...recordingStats(
-      {
-        activityType: entry.activityType,
-        movingSeconds: entry.durationSeconds,
-        elapsedSeconds: null,
-        distanceMeters: entry.distanceMeters,
-        elevationGain: entry.elevationGain,
-        avgHeartrate: entry.avgHeartrate,
-        avgPower: null,
-      },
-      isMetric,
-      t
-    ),
-  ];
+  // The saved row keeps neither the elapsed time nor the average power. Elapsed is set to the
+  // moving time, so no pause is shown, and power is null, so no power row is drawn.
+  const summary: ActivitySummary = {
+    duration: entry.durationSeconds,
+    elapsed: entry.durationSeconds,
+    distance: entry.distanceMeters,
+    avgSpeed: entry.durationSeconds > 0 ? entry.distanceMeters / entry.durationSeconds : 0,
+    elevationGain: entry.elevationGain ?? 0,
+    avgHeartrate: entry.avgHeartrate ?? null,
+    avgPower: null,
+    hasGps: coordinates.length >= 2,
+  };
 
   return (
     <ScreenSafeAreaView>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <RecordingOverflowMenu
+              canShare={canShare}
+              onShare={() => void handleShare()}
+              onDelete={handleDelete}
+              tint={textPrimary}
+            />
+          ),
+        }}
+      />
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl + scrollEndInset }}>
         {coordinates.length >= 2 && (
           <View style={[styles.mapContainer, { height: mapHeight, borderColor: border }]}>
-            <RecordingMap
-              coordinates={coordinates}
-              currentLocation={null}
-              fitBounds
-              interactive={false}
-            />
+            <PressTarget
+              testID="recording-map-preview"
+              style={[styles.mapPress, { height: mapHeight }]}
+              onPress={() => setMapOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={t('maps.openFullscreen', 'Open full screen')}
+            >
+              <View style={styles.mapPress} pointerEvents="none">
+                <RecordingMap
+                  coordinates={coordinates}
+                  currentLocation={null}
+                  fitBounds
+                  interactive={false}
+                />
+              </View>
+            </PressTarget>
           </View>
+        )}
+        {coordinates.length >= 2 && (
+          <FullWindowModal
+            visible={mapOpen}
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={closeMap}
+          >
+            <View testID="recording-full-map" style={styles.fullMap}>
+              <RecordingMap coordinates={coordinates} currentLocation={null} fitBounds />
+              <MapControlButton
+                testID="recording-full-map-close"
+                style={[styles.fullMapClose, { top: insets.top + spacing.sm }]}
+                onPress={closeMap}
+                accessibilityLabel={t('maps.closeMap', 'Close map')}
+              >
+                <MapControlButton.Glyph name="close" />
+              </MapControlButton>
+            </View>
+          </FullWindowModal>
         )}
 
         <View style={styles.statsFrame}>
-          <Card variant="flat" padding="none">
-            <View style={styles.statsBody}>
-              {stats.map((stat) => (
-                <View key={stat.label} style={styles.statRow}>
-                  <Text style={[styles.statLabel, { color: textSecondary }]}>{stat.label}</Text>
-                  <Text style={[styles.statValue, { color: textPrimary }]}>{stat.value}</Text>
-                </View>
-              ))}
-              <View style={styles.statRow}>
-                <Text style={[styles.statLabel, { color: textSecondary }]}>
-                  {t('recording.library.statusLabel', 'Status')}
-                </Text>
-                <Text style={[styles.statValue, { color: textPrimary }]}>
-                  {t(`recording.library.status.${entry.uploadStatus}`)}
-                </Text>
-              </View>
-              {entry.lastError ? (
-                <Text style={[styles.errorText, { color: errorText }]} numberOfLines={3}>
-                  {entry.lastError}
-                </Text>
-              ) : null}
+          <ActivityStatsCard summary={summary} activityType={entry.activityType} />
+          <Text testID="recording-detail-date" style={[styles.dateLine, { color: textSecondary }]}>
+            {formatDateTime(entry.startTime)}
+          </Text>
+          {entry.uploadStatus !== 'uploaded' ? (
+            <View style={styles.statRow}>
+              <Text style={[styles.statLabel, { color: textSecondary }]}>
+                {t('recording.library.statusLabel', 'Status')}
+              </Text>
+              <Text style={[styles.statValue, { color: textPrimary }]}>
+                {t(`recording.library.status.${entry.uploadStatus}`)}
+              </Text>
             </View>
-          </Card>
+          ) : null}
+          {entry.lastError ? (
+            <Text style={[styles.errorText, { color: errorText }]} numberOfLines={3}>
+              {entry.lastError}
+            </Text>
+          ) : null}
         </View>
 
-        <View style={styles.actions}>
-          {canUpload || isUploading ? (
+        {canUpload || isUploading ? (
+          <View style={styles.actions}>
             <Button
               testID="recording-upload-button"
               label={t('recording.library.uploadNow', 'Upload now')}
@@ -238,32 +327,24 @@ function RecordingDetailScreenContent() {
               loading={isUploading}
               icon="cloud-upload-outline"
             />
-          ) : null}
-          {canShare ? (
-            <Button
-              ref={shareAnchor}
-              testID="recording-share-button"
-              label={t('recording.library.share', 'Share FIT file')}
-              variant="secondary"
-              onPress={handleShare}
-              icon={{ chrome: 'share' }}
-            />
-          ) : null}
-          <Button
-            testID="recording-delete-button"
-            label={t('recording.library.delete', 'Delete')}
-            variant="destructive"
-            opensConfirm
-            onPress={handleDelete}
-            icon={{ chrome: 'delete' }}
-          />
-        </View>
+          </View>
+        ) : null}
       </ScrollView>
     </ScreenSafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  mapPress: {
+    flex: 1,
+  },
+  fullMap: {
+    flex: 1,
+  },
+  fullMapClose: {
+    position: 'absolute',
+    left: spacing.md,
+  },
   center: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -292,6 +373,11 @@ const styles = StyleSheet.create({
   },
   statValue: {
     ...typography.bodyBold,
+  },
+  dateLine: {
+    ...typography.bodySmall,
+    textAlign: 'center',
+    paddingVertical: spacing.xsPlus,
   },
   errorText: {
     ...typography.caption,

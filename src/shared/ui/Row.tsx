@@ -1,8 +1,8 @@
 import React from 'react';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
+import { StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, layout, opacity, spacing } from '@/theme';
+import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
 import { Icon } from './Icon';
 import { PressTarget } from './PressTarget';
 
@@ -17,6 +17,12 @@ interface RowBaseProps {
    * the row and the accessory as two controls.
    */
   accessory?: React.ReactNode;
+  /**
+   * The row's value, printed at the trailing edge after its name and before any
+   * accessory, so a settings value reads after what it is the value of.
+   */
+  value?: string | undefined;
+  valueTestID?: string | undefined;
   /**
    * `row` pads the row's own edges, for a row that is the full width of its
    * screen or card. `none` leaves them to a container that already pads, such as
@@ -69,6 +75,8 @@ export function Row({
   accessibilityValue,
   disabled,
   accessory,
+  value,
+  valueTestID,
   behaviour,
   busy,
   selected,
@@ -77,11 +85,21 @@ export function Row({
 }: RowProps) {
   const { isDark } = useTheme();
   const glyphColour = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const valueText =
+    value === undefined ? null : (
+      <Text
+        testID={valueTestID}
+        style={[styles.value, { color: isDark ? darkColors.textPrimary : colors.textPrimary }]}
+      >
+        {value}
+      </Text>
+    );
 
   if (!onPress) {
     return (
       <View ref={ref} testID={testID} style={[styles.row, inset === 'none' && styles.flush]}>
         {children}
+        {valueText}
         {accessory}
       </View>
     );
@@ -113,6 +131,7 @@ export function Row({
       ]}
     >
       {children}
+      {valueText}
       {behaviour === 'navigate' ? (
         <Icon testID="row-chevron" name="chevron-right" size={iconSize.md} color={glyphColour} />
       ) : behaviour === 'external' ? (
@@ -155,5 +174,11 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: opacity.disabled,
+  },
+  value: {
+    ...typography.bodySmallBold,
+    marginLeft: 'auto',
+    flexShrink: 1,
+    textAlign: 'right',
   },
 });

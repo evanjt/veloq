@@ -71,19 +71,17 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
             <Text style={[styles.subtitle, isDark && styles.textDark]}>{displayPeriodLabel}</Text>
           }
         />
-        <View style={styles.emptyState}>
-          <EmptyState
-            variant="inline"
-            title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noZoneData')}
-            description={
-              notDownloaded
-                ? undefined
-                : type === 'power'
-                  ? t('stats.completeActivitiesPower')
-                  : t('stats.completeActivitiesHr')
-            }
-          />
-        </View>
+        <EmptyState
+          variant="chart"
+          title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noZoneData')}
+          description={
+            notDownloaded
+              ? undefined
+              : type === 'power'
+                ? t('stats.completeActivitiesPower')
+                : t('stats.completeActivitiesHr')
+          }
+        />
       </View>
     );
   }
@@ -155,10 +153,5 @@ const styles = StyleSheet.create({
   },
   partial: {
     marginTop: spacing.sm,
-  },
-  emptyState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

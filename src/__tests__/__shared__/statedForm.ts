@@ -2,7 +2,7 @@ import type { WellnessData } from '@/types';
 
 /**
  * Stands in for the engine in a render test: states each day's form, zone and
- * text the way the engine's wellness read does, so a chart under test draws
+ * text, and its fitness and fatigue text, the way the engine's wellness read does, so a chart under test draws
  * what it is handed. The rules themselves are pinned in the engine's own tests.
  */
 const EDGES = [-30, -10, 5, 25];
@@ -11,7 +11,12 @@ const ZONES = ['highRisk', 'optimal', 'greyZone', 'fresh', 'transition'] as cons
 type Day = Pick<WellnessData, 'id' | 'ctl' | 'atl'> & Partial<WellnessData>;
 
 export function statedForm<T extends Day>(days: T[], asPercent = false): WellnessData[] {
-  return days.map((day) => {
+  return days.map((given) => {
+    const day = {
+      ...given,
+      ...(given.ctl == null ? {} : { fitnessText: String(Math.round(given.ctl)) }),
+      ...(given.atl == null ? {} : { fatigueText: String(Math.round(given.atl)) }),
+    };
     if (day.ctl == null || day.atl == null) return day as WellnessData;
     const fitness = Math.round(day.ctl);
     const tsb = fitness - Math.round(day.atl);

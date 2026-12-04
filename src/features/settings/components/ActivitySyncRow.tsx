@@ -21,7 +21,7 @@ import { useLibraryCoverage } from '@/shared/native/useLibraryCoverage';
 import { formatLibraryCoverage } from '@/shared/format/libraryCoverage';
 import { formatSyncProgress } from '@/shared/format/syncProgress';
 import { colors, darkColors, typography } from '@/theme';
-import { Button, Row, Spinner } from '@/shared/ui';
+import { Button, ProgressRow, Row } from '@/shared/ui';
 import { freshLoginTimeline } from '@/shared/debug/freshLoginTimeline';
 
 export function ActivitySyncRow() {
@@ -57,11 +57,26 @@ export function ActivitySyncRow() {
 
   return (
     <Row testID="activity-sync-row">
-      <Spinner label={formatSyncProgress(status, t)} />
-      <View style={styles.labels}>
-        <Text style={[styles.label, { color: textSecondary }]} testID="sync-progress-label">
-          {formatSyncProgress(status, t)}
-        </Text>
+      <ProgressRow
+        indeterminate
+        label={formatSyncProgress(status, t)}
+        labelTestID="sync-progress-label"
+        done={0}
+        total={0}
+        announce={false}
+        labelStyle={[styles.label, { color: textSecondary }]}
+        action={
+          <Button
+            testID="sync-stop-button"
+            labelTestID="sync-stop-label"
+            label={stopping ? t('settings.syncStopping') : t('settings.syncStop')}
+            onPress={stop}
+            disabled={stopping}
+            variant="ghost"
+            size="sm"
+          />
+        }
+      >
         {libraryLines.length > 0 && (
           <View testID="sync-library-coverage">
             {libraryLines.map((line) => (
@@ -71,24 +86,12 @@ export function ActivitySyncRow() {
             ))}
           </View>
         )}
-      </View>
-      <Button
-        testID="sync-stop-button"
-        labelTestID="sync-stop-label"
-        label={stopping ? t('settings.syncStopping') : t('settings.syncStop')}
-        onPress={stop}
-        disabled={stopping}
-        variant="ghost"
-        size="sm"
-      />
+      </ProgressRow>
     </Row>
   );
 }
 
 const styles = StyleSheet.create({
-  labels: {
-    flex: 1,
-  },
   label: {
     ...typography.bodySmall,
   },

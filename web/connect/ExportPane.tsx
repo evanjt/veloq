@@ -1,16 +1,17 @@
 // The export pane: save the whole library from the phone as one ZIP file. The athlete may name a
-// period, of which the archive keeps rides from its first day on, and whether each ride's original
-// file goes in; the pane shows the phone writing the archive as rides done, then the bytes saved against its length. A link that dropped mid-pull
+// period, of which the archive keeps rides from its first day on, and picks the form: encrypted
+// (the default) or decrypted, which the phone unseals itself so the page never holds a key. The
+// pane shows the phone writing the archive as rides done, then the bytes saved against its length. A link that dropped mid-pull
 // reads as resumed, because the session carries on from the bytes already saved.
 
 import type { ParseKeys } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { ExportOptions } from './exportArchive';
+import type { ExportForm, ExportOptions } from './exportArchive';
 import { boundsOf, type Period } from './period';
 import type { LibraryExport } from './session';
-import { Alert, Button, Checkbox, PeriodPicker } from './ui';
+import { Alert, Button, PeriodPicker, SegmentedControl } from './ui';
 
 const PHASE_KEY = {
   building: 'connectPage.export.building',
@@ -42,24 +43,33 @@ export function ExportPane({
 }) {
   const { t } = useTranslation();
   const [period, setPeriod] = useState<Period | null>(null);
-  const [originals, setOriginals] = useState(true);
+  const [form, setForm] = useState<ExportForm>('encrypted');
   const running = libraryExport !== null && RUNNING.includes(libraryExport.phase);
   return (
     <section id="export">
       <h2>{t('connectPage.export.title')}</h2>
       <p className="note">{t('connectPage.export.note')}</p>
       <PeriodPicker value={period} onChange={setPeriod} />
-      <Checkbox
-        id="export-originals"
-        label={t('connectPage.export.originals')}
-        checked={originals}
-        onChange={setOriginals}
+      <SegmentedControl<ExportForm>
+        id="export-form"
+        label={t('connectPage.export.form')}
+        value={form}
+        options={[
+          { value: 'encrypted', label: t('connectPage.export.encrypted') },
+          { value: 'decrypted', label: t('connectPage.export.decrypted') },
+        ]}
+        onChange={setForm}
       />
+      {form === 'decrypted' ? (
+        <Alert tone="warning" id="export-decrypted-warning">
+          {t('connectPage.export.decryptedWarning')}
+        </Alert>
+      ) : null}
       <Button
         id="export-start"
         variant="primary"
         disabled={running}
-        onClick={() => void exportLibrary({ since: sinceOf(period, new Date()), originals })}
+        onClick={() => void exportLibrary({ since: sinceOf(period, new Date()), form })}
       >
         {t('connectPage.export.start')}
       </Button>

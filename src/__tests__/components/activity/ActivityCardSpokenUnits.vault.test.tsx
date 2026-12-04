@@ -3,8 +3,9 @@
  * the card's own label, from the formatter that prints it, and the formatter
  * already writes the unit.
  *
- * Expected behaviour: each stat is spoken with its unit once, and calories
- * carry the kcal every other energy figure in the app uses.
+ * Expected behaviour: each stat a card draws is spoken with its unit once, and
+ * calories carry the kcal every other energy figure in the app uses. The feed
+ * card draws no calories, so it speaks none; the strength card still draws them.
  */
 
 import React from 'react';
@@ -104,11 +105,23 @@ describe.each([
     expect(cardLabel()).toContain('Power: 250 W');
     expect(cardLabel().match(/\bW\b/g)).toHaveLength(1);
   });
+});
 
+describe('the strength card energy', () => {
   it('speaks the calories with one unit, in kcal', async () => {
-    await renderCard();
-    expect(cardLabel()).toContain('Calories: 820 kcal');
-    expect(occurrences(cardLabel(), 'kcal')).toBe(1);
+    render(<StrengthActivityCard activity={lift} strengthData={strengthData} />);
+    const label = String(screen.getByTestId('activity-card-s1').props.accessibilityLabel);
+    expect(label).toContain('Calories: 820 kcal');
+    expect(occurrences(label, 'kcal')).toBe(1);
     expect(screen.getByText('820 kcal', { includeHiddenElements: true })).toBeTruthy();
+  });
+});
+
+describe('the feed card energy', () => {
+  it('neither speaks nor draws the calories', async () => {
+    render(<ActivityCard activity={ride} />);
+    const label = String(screen.getByTestId('activity-card-r1').props.accessibilityLabel);
+    expect(label).not.toContain('kcal');
+    expect(screen.queryByText('820 kcal', { includeHiddenElements: true })).toBeNull();
   });
 });

@@ -7,13 +7,11 @@
  * - StatDetailSheet: the detail of one stat, shown in the stat sheet route
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
-import { useSource } from '@/shared/app/source/useSource';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useTranslation } from 'react-i18next';
-import { openExternal } from '@/shared/app/openExternal';
 import { spacing } from '@/theme';
 import type { WellnessData } from '@/types';
 import type {
@@ -26,7 +24,7 @@ import type {
 import { useActivityStats } from './useActivityStats';
 import { StatCard } from './StatCard';
 import { Card } from '@/shared/ui/Card';
-import { Button } from '@/shared/ui';
+import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
 import type { StatDetail } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
 
@@ -44,8 +42,6 @@ interface InsightfulStatsProps {
   summary?: ActivitySummary | undefined;
   /** The hold on the ride, from the detail screen read. */
   heldBack?: FfiActivityHeldBack | null | undefined;
-  /** The intervals.icu id the detail read names. Without one there is no page to link to. */
-  intervalsId?: string | null | undefined;
 }
 
 export function InsightfulStats({
@@ -57,12 +53,11 @@ export function InsightfulStats({
   newGround,
   summary,
   heldBack,
-  intervalsId,
 }: InsightfulStatsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const openSheet = useSheetOpener();
-  const links = useSource()?.links ?? null;
+  const [allFiguresOpen, setAllFiguresOpen] = useState(false);
 
   // Use extracted hook for stats computation
   const isMetric = useMetricSystem();
@@ -85,36 +80,23 @@ export function InsightfulStats({
     [openSheet]
   );
 
-  // Open activity in intervals.icu website
-  const openInIntervalsICU = useCallback(() => {
-    if (!intervalsId || !links) return;
-    void openExternal(links.activityPage(intervalsId));
-  }, [intervalsId, links]);
-
   if (stats.length === 0) return null;
 
   return (
-    <View style={styles.frame} testID="activity-stats-grid">
-      <Card
-        variant="raised"
-        title={t('activity.activityStats')}
-        titleAccessory={
-          intervalsId && links ? (
-            <Button
-              label={t('activity.viewInIntervalsICU')}
-              variant="ghost"
-              size="sm"
-              onPress={openInIntervalsICU}
-              icon="open-in-new"
-            />
-          ) : undefined
-        }
-      >
-        <View style={styles.statsGrid}>
-          {stats.map((stat, index) => (
-            <StatCard key={index} stat={stat} isDark={isDark} onPress={handleStatPress} />
-          ))}
-        </View>
+    <View style={styles.frame}>
+      <Card variant="raised" padding="none">
+        <CollapsibleSection
+          testID="activity-all-figures"
+          title={t('activity.allFigures')}
+          expanded={allFiguresOpen}
+          onToggle={setAllFiguresOpen}
+        >
+          <View style={styles.statsGrid} testID="activity-stats-grid">
+            {stats.map((stat, index) => (
+              <StatCard key={index} stat={stat} isDark={isDark} onPress={handleStatPress} />
+            ))}
+          </View>
+        </CollapsibleSection>
       </Card>
     </View>
   );
@@ -129,5 +111,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
   },
 });

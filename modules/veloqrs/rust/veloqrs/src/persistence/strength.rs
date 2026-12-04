@@ -133,6 +133,7 @@ impl PersistentEngine {
             ])?;
         }
 
+        super::exercise_corrections::apply(&self.db, activity_id, sets)?;
         super::exercise_usage::attach(&self.db, activity_id, &before)
     }
 
@@ -427,6 +428,7 @@ mod tests {
             weight_kg: Some(60.0),
             duration_secs: Some(45.0),
             start_time: Some(1_700_000_000 + order as i64),
+            corrected_from: None,
         }
     }
 
@@ -1060,6 +1062,7 @@ pub(crate) mod pooled {
                     weight_kg: row.get(8)?,
                     duration_secs: row.get(9)?,
                     start_time: row.get(10)?,
+                    corrected_from: None,
                 },
             ))
         })?
@@ -1096,6 +1099,7 @@ pub(crate) mod pooled {
                         weight_kg: row.get(6)?,
                         duration_secs: row.get(7)?,
                         start_time: row.get(8)?,
+                        corrected_from: None,
                     },
                 ))
             })?
@@ -1124,11 +1128,14 @@ pub(crate) mod pooled {
         activity_id: &str,
     ) -> SqlResult<Vec<FitExerciseSet>> {
         let mut stmt = conn.prepare(
-            "SELECT set_order, exercise_category, exercise_name,
-                    set_type, repetitions, weight_kg, duration_secs, start_time
-             FROM exercise_sets
-             WHERE activity_id = ?
-             ORDER BY set_order",
+            "SELECT s.set_order, s.exercise_category, s.exercise_name,
+                    s.set_type, s.repetitions, s.weight_kg, s.duration_secs, s.start_time,
+                    c.from_category, c.from_name
+             FROM exercise_sets s
+             LEFT JOIN exercise_set_corrections c
+                    ON c.activity_id = s.activity_id AND c.set_order = s.set_order
+             WHERE s.activity_id = ?
+             ORDER BY s.set_order",
         )?;
 
         let sets = stmt
@@ -1142,6 +1149,13 @@ pub(crate) mod pooled {
                     weight_kg: row.get(5)?,
                     duration_secs: row.get(6)?,
                     start_time: row.get(7)?,
+                    corrected_from: row
+                        .get::<_, Option<i32>>(8)?
+                        .map(|category| -> SqlResult<_> {
+                            let name = row.get::<_, Option<i32>>(9)?.map(|v| v as u16);
+                            Ok((category as u16, name))
+                        })
+                        .transpose()?,
                 })
             })?
             .collect::<SqlResult<Vec<_>>>()?;

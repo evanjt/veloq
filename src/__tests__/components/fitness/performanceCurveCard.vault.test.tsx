@@ -38,20 +38,24 @@ describe('the performance curve card', () => {
     ['Running', 'pace-curve-chart', 'Pace curve'],
     ['Swimming', 'swim-curve-chart', 'Swim pace curve'],
   ] as const)('draws the %s chart with nothing to expand', async (sportMode, chart, title) => {
-    await render(
-      <PerformanceCurveSection
-        sportMode={sportMode}
-        days={30}
-        currentFTP={250}
-        thresholdPace={undefined}
-        swimThresholdPace={undefined}
-      />
-    );
+    await render(<PerformanceCurveSection sportMode={sportMode} days={30} currentFTP={250} />);
 
     expect(screen.getByTestId(chart)).toBeTruthy();
     expect(screen.getByText(title)).toBeTruthy();
     expect(screen.queryByTestId('fitness-section-performance')).toBeNull();
     expect(screen.queryByTestId('fitness-section-bests')).toBeNull();
     expect(screen.queryByText('Best efforts')).toBeNull();
+  });
+
+  it('titles the card through the shared card header and prints no pace figure beside it', async () => {
+    await render(<PerformanceCurveSection sportMode="Running" days={30} currentFTP={undefined} />);
+
+    const title = screen.getByTestId('fitness-performance-curve-header-title');
+    expect(title.props.accessibilityRole).toBe('header');
+    expect(
+      screen.queryByTestId('fitness-performance-curve-header-value', {
+        includeHiddenElements: true,
+      })
+    ).toBeNull();
   });
 });

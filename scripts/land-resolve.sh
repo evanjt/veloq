@@ -42,11 +42,11 @@ $DOCKET_LAND_FILES
 
 Resolve every conflicted file so that both sides' changes survive: read each side's commits (git log -p $DOCKET_LAND_BASE..$DOCKET_LAND_BRANCH -- <file>, and the commits main gained since the branch's merge base) to learn what each change meant. Where both sides add to a list, keep both entries. Where both sides renumber the same thing (a schema version, a migration number), take the next free number and renumber the branch's side. Then git add each resolved file.
 
-Check the result: npx tsc -b for TypeScript, and cargo check --tests -p veloqrs --features synthetic from modules/veloqrs/rust for Rust. Run the Jest suites or Rust tests of the conflicted files if they are tests.
+Running checks here is not needed: the land gate type-checks the merged batch once every build in it is resolved.
 
 Rules: do not commit, do not run git merge --abort, git reset, git checkout or git stash, and change no file the merge did not conflict in unless a check you ran needs it. If you cannot tell what one side meant, stop and leave that file unstaged. Read AGENTS.md files only for the directories you touch."
 
-run_step 20m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions || exit $?
+run_step 5m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions || exit $?
 
 if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
   echo "resolve: paths are still unmerged"

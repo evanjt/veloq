@@ -5,8 +5,10 @@
  * the card that the graphic replaced.
  *
  * Expected behaviour: each caption states its numbers, the latest against the
- * mean, the week against the one compared, the estimate against the earlier
- * one, and never a reading of the athlete's state.
+ * mean and the week against the one compared, and never a reading of the
+ * athlete's state. A fitness milestone's sheet leads with the estimate and its
+ * change, so its caption names the estimate's source in words and its row
+ * sentence states the estimate against the earlier one.
  */
 
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
@@ -138,9 +140,9 @@ describe('insight card captions', () => {
       t
     );
 
-    expect(cards[0]?.subtitle).toBe(
-      'insights.caption.fromTo:{"previous":"240 W","current":"252 W"}'
-    );
+    expect(cards[0]?.subtitle).toBe('insights.milestone.powerSource');
+    expect(cards[0]?.line).toMatch(/"current":"252 ?W"/);
+    expect(cards[0]?.line).toMatch(/"previous":"240 ?W"/);
   });
 
   vaultIt('states the pace against the earlier one in the athlete unit', () => {
@@ -162,9 +164,9 @@ describe('insight card captions', () => {
       t
     );
 
-    expect(cards[0]?.subtitle).toMatch(
-      /^insights\.caption\.fromTo:\{"previous":"4:10\/km","current":"3:58\/km"\}$/
-    );
+    expect(cards[0]?.subtitle).toBe('insights.milestone.paceSource');
+    expect(cards[0]?.line).toMatch(/"current":"3:58 ?\/km"/);
+    expect(cards[0]?.line).toMatch(/"previous":"4:10 ?\/km"/);
   });
 
   it('reads a section PR time the way the rest of the app does', () => {

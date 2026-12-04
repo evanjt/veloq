@@ -9,6 +9,7 @@
 
 import type { FfiSeal } from 'veloqrs';
 
+import { backupKey } from './backupKey';
 import { platformKey as deviceKey } from './platformKey';
 import { deviceOwedLedger, type OwedPackLedger } from './owedPackLedger';
 import {
@@ -38,6 +39,11 @@ interface PlatformKeyOpener {
   ): Promise<T>;
 }
 
+/** Opens a record's key with the recovery key, asking the athlete when none is held. */
+interface RecoveryKeyOpener {
+  openWithRecoveryKey<T>(keyId: string, open: (secret: ArrayBuffer) => Promise<T>): Promise<T>;
+}
+
 const deviceOpener: PlatformKeyOpener = {
   open: (keyId, openers) => deviceKey.openSealedBackup(keyId, openers),
 };
@@ -60,14 +66,17 @@ function hex(bytes: ArrayBuffer): string {
 async function sealOfRecord(
   engine: PackOfferEngine,
   path: string,
-  opener: PlatformKeyOpener
+  opener: PlatformKeyOpener,
+  recovery: RecoveryKeyOpener
 ): Promise<FfiSeal | undefined> {
   const keyId = await engine.sealedKeyId(path);
   if (!keyId) return undefined;
+  const id = hex(keyId);
   try {
-    return await opener.open(hex(keyId), {
+    return await opener.open(id, {
       withPlatformKey: (key) => engine.readRecordSeal(path, undefined, Uint8Array.from(key).buffer),
-      withRecoveryKey: () => engine.readRecordSeal(path),
+      withRecoveryKey: () =>
+        recovery.openWithRecoveryKey(id, (secret) => engine.readRecordSeal(path, secret)),
     });
   } catch {
     // empty-on-error: a key nothing here opens leaves the packs unreadable, so none are offered.
@@ -87,10 +96,16 @@ export async function offerRestoredPacks(args: {
   recordPath: string;
   files?: StagedFiles;
   platformKey?: PlatformKeyOpener;
+  recoveryKey?: RecoveryKeyOpener;
   owed?: OwedPackLedger;
 }): Promise<PendingPackOffer | null> {
   const { engine, carrier, entryId, recordPath, files, owed = deviceOwedLedger } = args;
-  const seal = await sealOfRecord(engine, recordPath, args.platformKey ?? deviceOpener);
+  const seal = await sealOfRecord(
+    engine,
+    recordPath,
+    args.platformKey ?? deviceOpener,
+    args.recoveryKey ?? backupKey
+  );
   if (!seal) return null;
   try {
     const offer = await findPackOffer(engine, carrier, seal, files);
@@ -137,6 +152,7 @@ export async function resumeOwedPackOffer(args: {
   carriers: RecordCarrier[];
   files?: StagedFiles;
   platformKey?: PlatformKeyOpener;
+  recoveryKey?: RecoveryKeyOpener;
   owed?: OwedPackLedger;
   /** A local uri the record is downloaded to. */
   restoreCopy: (name: string) => Promise<string>;
@@ -149,7 +165,12 @@ export async function resumeOwedPackOffer(args: {
   const uri = await args.restoreCopy(`pack-owed-${Date.now()}`);
   try {
     await carrier.download(waiting.entryId, uri);
-    const seal = await sealOfRecord(engine, pathOf(uri), args.platformKey ?? deviceOpener);
+    const seal = await sealOfRecord(
+      engine,
+      pathOf(uri),
+      args.platformKey ?? deviceOpener,
+      args.recoveryKey ?? backupKey
+    );
     const offer = seal ? await findPackOffer(engine, carrier, seal, files) : null;
     if (!seal || !offer) {
       owed.write(null);

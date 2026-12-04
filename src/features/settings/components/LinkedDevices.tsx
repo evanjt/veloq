@@ -4,17 +4,16 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { remote, type FfiLinkedDevice, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { useTheme } from '@/shared/app';
-import { formatDateTime } from '@/shared/format';
+import { navigateTo } from '@/shared/app/navigation';
 import { getEngine } from '@/shared/native/engine';
 import { useEngineReady } from '@/shared/native/useEngineReady';
-import { Button, Icon, ROW_DIVIDER_INSET, Row, RowGroup, Spinner, TextField } from '@/shared/ui';
+import { Button, EmptyState, Icon, Row, RowGroup, Spinner } from '@/shared/ui';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
-import { confirmAction } from '@/shared/ui/dialog';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useDevicePairing } from '../hooks/useDevicePairing';
+import { linkedDeviceState } from '../lib/linkedDeviceState';
 import { remoteLink } from '../lib/remoteLinkSession';
-import { LinkedDeviceDetail } from './LinkedDeviceDetail';
 import { QrScanner } from './QrScanner';
 import { settingsStyles } from './settingsStyles';
 
@@ -44,7 +43,6 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const ready = useEngineReady();
   const [screen, setScreen] = useState<FfiLinkedDevicesScreen>(readScreen);
   const { browsers, refusedToday } = screen;
-  const [openId, setOpenId] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
 
   const reload = useCallback(() => {
@@ -59,55 +57,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     return engine.subscribe('remoteWrote', () => setScreen(readScreen()));
   }, [ready]);
 
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-
-  const disconnect = (device: FfiLinkedDevice) => {
-    remote.disconnectLinkedDevice(device.id);
-    reload();
-  };
-
-  const saveRename = (device: FfiLinkedDevice, name: string) => {
-    remote.renameLinkedDevice(device.id, name.trim());
-    setRenaming(null);
-    reload();
-  };
-
-  const askRemove = (device: FfiLinkedDevice) =>
-    confirmAction({
-      title: t('remoteLink.removeTitle', { name: device.name }),
-      message: t('remoteLink.removeMessage'),
-      confirmLabel: t('remoteLink.remove'),
-      cancelLabel: t('common.cancel'),
-      destructive: true,
-      onConfirm: () => {
-        remote.removeLinkedDevice(device.id);
-        setOpenId(null);
-        reload();
-      },
-    });
-
-  const state = (device: FfiLinkedDevice) =>
-    device.connectedSince != null ? t('remoteLink.connectedNow') : seen(device);
-
-  const seen = (device: FfiLinkedDevice) =>
-    device.lastSeenAt == null
-      ? t('remoteLink.neverSeen')
-      : t('remoteLink.lastSeen', { date: formatDateTime(device.lastSeenAt * 1000) });
-
-  const open = browsers.find(({ device }) => device.id === openId);
-  if (open) {
-    return (
-      <View style={styles.page}>
-        <LinkedDeviceDetail
-          device={open.device}
-          writes={open.writes}
-          connections={open.connections}
-          onBack={() => setOpenId(null)}
-          onRemove={() => askRemove(open.device)}
-        />
-      </View>
-    );
-  }
+  const state = (device: FfiLinkedDevice) => linkedDeviceState(device, t);
 
   return (
     <View style={styles.page}>
@@ -144,7 +94,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                 <Row
                   testID={`linked-device-${device.id}`}
                   behaviour="navigate"
-                  onPress={() => setOpenId(device.id)}
+                  onPress={() => navigateTo(`/linked-devices/${device.id}`)}
                   accessibilityLabel={composeAccessibilityLabel(device.name, state(device))}
                 >
                   <Icon name="laptop" size={iconSize.lg} color={palette.textSecondary} />
@@ -155,55 +105,12 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                     </Text>
                   </View>
                 </Row>
-                {renaming?.id === device.id ? (
-                  <View style={styles.rename}>
-                    <TextField
-                      label={t('remoteLink.renameLabel')}
-                      value={renaming.name}
-                      onChangeText={(name) => setRenaming({ id: device.id, name })}
-                      testID={`linked-device-rename-field-${device.id}`}
-                    />
-                    <View style={styles.buttons}>
-                      <Button
-                        label={t('common.cancel')}
-                        variant="ghost"
-                        onPress={() => setRenaming(null)}
-                        testID={`linked-device-rename-cancel-${device.id}`}
-                      />
-                      <Button
-                        label={t('common.save')}
-                        disabled={renaming.name.trim() === ''}
-                        onPress={() => saveRename(device, renaming.name)}
-                        testID={`linked-device-rename-save-${device.id}`}
-                      />
-                    </View>
-                  </View>
-                ) : (
-                  <View style={styles.buttons}>
-                    <Button
-                      label={t('remoteLink.rename')}
-                      variant="ghost"
-                      onPress={() => setRenaming({ id: device.id, name: device.name })}
-                      testID={`linked-device-rename-${device.id}`}
-                    />
-                    {device.connectedSince != null ? (
-                      <Button
-                        label={t('remoteLink.disconnect')}
-                        variant="ghost"
-                        onPress={() => disconnect(device)}
-                        testID={`linked-device-disconnect-${device.id}`}
-                      />
-                    ) : null}
-                  </View>
-                )}
               </View>
             ))}
           </RowGroup>
         </View>
       ) : (
-        <Text style={[styles.empty, { color: palette.textSecondary }]}>
-          {t('remoteLink.empty')}
-        </Text>
+        <EmptyState variant="inline" testID="linked-devices-empty" title={t('remoteLink.empty')} />
       )}
 
       {pairing.phase === 'waiting' ? (
@@ -252,10 +159,6 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     paddingHorizontal: layout.screenPadding,
   },
-  empty: {
-    ...typography.body,
-    paddingHorizontal: layout.screenPadding,
-  },
   fill: {
     flex: 1,
   },
@@ -264,17 +167,6 @@ const styles = StyleSheet.create({
   },
   detail: {
     ...typography.caption,
-  },
-  rename: {
-    gap: spacing.sm,
-    paddingLeft: ROW_DIVIDER_INSET,
-    paddingRight: spacing.md,
-  },
-  buttons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-    paddingRight: spacing.md,
   },
   waiting: {
     alignItems: 'center',

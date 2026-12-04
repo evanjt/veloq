@@ -10,6 +10,7 @@ import { ExportPane } from '../ExportPane';
 import { GarminPane } from '../GarminPane';
 import { ImportPane } from '../ImportPane';
 import { openSink } from '../archiveSink';
+import { exportFileName } from '../exportArchive';
 import { ThresholdsPane } from '../ThresholdsPane';
 import { deviceLines } from '../link';
 import {
@@ -246,7 +247,8 @@ function Preferences({
     const key = metricNameKey(metric);
     return key ? t(key) : metric;
   };
-  const onOff = (value: boolean) => t(value ? 'connectPage.settings.preferences.on' : 'connectPage.settings.preferences.off');
+  const onOff = (value: boolean) =>
+    t(value ? 'connectPage.settings.preferences.on' : 'connectPage.settings.preferences.off');
   if (!answer) return <Facts id={id} facts={[]} />;
   if (screen === 'map-settings') {
     const { maps } = answer;
@@ -257,7 +259,9 @@ function Preferences({
           [t('connectPage.settings.preferences.maps.defaultStyle'), choiceName(maps.defaultStyle)],
           [
             t('connectPage.settings.preferences.maps.exploreStyle'),
-            maps.exploreStyle ? choiceName(maps.exploreStyle) : t('connectPage.settings.preferences.followsDefault'),
+            maps.exploreStyle
+              ? choiceName(maps.exploreStyle)
+              : t('connectPage.settings.preferences.followsDefault'),
           ],
           [t('connectPage.settings.preferences.maps.terrain'), choiceName(maps.terrainMode)],
           ...maps.sports.map((sport): [string, string] => [
@@ -265,7 +269,9 @@ function Preferences({
             [
               sport.style ? choiceName(sport.style) : null,
               sport.terrainMode
-                ? t('connectPage.settings.preferences.maps.terrainFor', { mode: choiceName(sport.terrainMode) })
+                ? t('connectPage.settings.preferences.maps.terrainFor', {
+                    mode: choiceName(sport.terrainMode),
+                  })
                 : null,
             ]
               .filter(Boolean)
@@ -300,8 +306,14 @@ function Preferences({
       id={id}
       facts={[
         [t('connectPage.settings.preferences.notifications.enabled'), onOff(notifications.enabled)],
-        [t('connectPage.settings.preferences.notifications.sectionPr'), onOff(notifications.sectionPr)],
-        [t('connectPage.settings.preferences.notifications.fitnessMilestone'), onOff(notifications.fitnessMilestone)],
+        [
+          t('connectPage.settings.preferences.notifications.sectionPr'),
+          onOff(notifications.sectionPr),
+        ],
+        [
+          t('connectPage.settings.preferences.notifications.fitnessMilestone'),
+          onOff(notifications.fitnessMilestone),
+        ],
       ]}
     />
   );
@@ -439,7 +451,7 @@ function SettingsBody({
           exportLibrary={async (options) => {
             const day = new Date().toISOString().slice(0, 10);
             // The save picker needs the click, so the file is chosen before the phone is asked.
-            const sink = await openSink(`veloq-library-${day}.zip`).catch(() => null);
+            const sink = await openSink(exportFileName(options.form, day)).catch(() => null);
             if (sink) await transfer.session.exportLibrary(options, sink);
           }}
         />

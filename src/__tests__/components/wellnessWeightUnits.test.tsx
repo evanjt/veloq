@@ -25,14 +25,14 @@ describe('wellness weight row units', () => {
   vaultIt('shows kilograms for a metric athlete', async () => {
     mockIsMetric = true;
     const tree = await render(<WellnessTrendsChart data={DAYS} timeRange="1m" />);
-    expect(tree.getByText('72.5')).toBeTruthy();
+    expect(tree.getByTestId('wellness-reading-weight-value')).toHaveTextContent('72.5 kg');
     expect(tree.getByText('kg')).toBeTruthy();
   });
 
   it('shows converted pounds for an imperial athlete', async () => {
     mockIsMetric = false;
     const tree = await render(<WellnessTrendsChart data={DAYS} timeRange="1m" />);
-    expect(tree.getByText('159.8')).toBeTruthy();
+    expect(tree.getByTestId('wellness-reading-weight-value')).toHaveTextContent('159.8 lbs');
     expect(tree.getByText('lbs')).toBeTruthy();
   });
 });

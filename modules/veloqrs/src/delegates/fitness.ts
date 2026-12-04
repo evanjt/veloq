@@ -127,6 +127,7 @@ export function getFitnessScreenData(
       previousCoverage: RangeCoverage.NotFetched,
     };
     return {
+      blocks: [],
       ftpTrend: EMPTY_FTP_TREND,
       ftpTrendCoverage: RangeCoverage.NotFetched,
       thresholdPaces: [],
@@ -149,7 +150,6 @@ export function getFitnessScreenData(
         month: empty,
         threeMonths: empty,
         sixMonths: empty,
-        year: empty,
       },
     };
   }
@@ -233,6 +233,9 @@ export interface WellnessDays {
   formZone: (string | undefined)[];
   formText: (string | undefined)[];
   tsbText: (string | undefined)[];
+  /** Beside `days`, each day's fitness and fatigue as printed, absent with the load. */
+  fitnessText: (string | undefined)[];
+  fatigueText: (string | undefined)[];
   /** Whether `form` is a share of fitness rather than absolute TSB. */
   formAsPercent: boolean;
   /** Where the form zones change in either unit, lowest first. */
@@ -247,6 +250,8 @@ const noWellnessDays = (): WellnessDays => ({
   formZone: [],
   formText: [],
   tsbText: [],
+  fitnessText: [],
+  fatigueText: [],
   formAsPercent: false,
   formZoneEdges: [],
 });

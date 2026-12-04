@@ -26,11 +26,15 @@ export type StatDelta = {
   change: number;
   /** What the change is against, such as "vs last week". */
   label: string;
+  /** Writes the size of the change in the figure's unit, given without its sign. */
+  size?: (magnitude: number) => string;
 };
 
-function deltaText(change: number) {
-  const shown = Math.abs(change).toFixed(1);
-  if (Number(shown) === 0) return { trend: 'flat', text: shown };
+function deltaText(change: number, size?: (magnitude: number) => string) {
+  const magnitude = Math.abs(change);
+  const shown = size ? size(magnitude) : magnitude.toFixed(1);
+  const flat = size ? change === 0 : Number(shown) === 0;
+  if (flat) return { trend: 'flat', text: shown };
   return change > 0
     ? { trend: 'up', text: `+${shown}` }
     : { trend: 'down', text: `${MINUS}${shown}` };
@@ -40,6 +44,8 @@ export function StatTile(props: {
   label: string;
   value: string | null;
   delta?: StatDelta | undefined;
+  /** A status label beside the figure, such as a zone badge. */
+  badge?: ReactNode;
   /** A note under the figure when there is no sparkline. */
   note?: string | undefined;
   spark?: readonly number[] | undefined;
@@ -47,7 +53,7 @@ export function StatTile(props: {
   /** A drawn trend that replaces the built-in sparkline. */
   trend?: ReactNode;
 }) {
-  const delta = props.delta ? deltaText(props.delta.change) : null;
+  const delta = props.delta ? deltaText(props.delta.change, props.delta.size) : null;
   const points = props.spark ? sparkPoints(props.spark) : '';
   return (
     <div data-kit="stat-tile">
@@ -57,6 +63,7 @@ export function StatTile(props: {
       <p data-kit="stat-value" data-part="value">
         {props.value ?? '–'}
       </p>
+      {props.badge ? <div data-part="badge">{props.badge}</div> : null}
       {props.delta && delta ? (
         <p data-kit="stat-delta" data-trend={delta.trend}>
           {delta.text} {props.delta.label}

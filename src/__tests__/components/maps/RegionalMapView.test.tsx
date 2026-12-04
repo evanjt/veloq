@@ -298,6 +298,36 @@ describe('RegionalMapView', () => {
     );
   });
 
+  /**
+   * Scenario: the sheet is raised over the foot of the map and the athlete presses fit-all.
+   *
+   * Expected behaviour: the fit clears the sheet and the top controls, and reserves no room for a
+   * popup, since fit-all opens none.
+   */
+  vaultIt('fits all activities clear of the raised sheet, with no popup room', async () => {
+    await renderRegional({ bottomClearance: 140 });
+    await fireEvent(screen.getByTestId('maplibre-map', MAP_PAGE), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
+    });
+    await fireEvent.press(screen.getByTestId('map-layers'));
+    mockFitBounds.mockClear();
+
+    await fireEvent.press(screen.getByTestId('map-fit-all'));
+
+    expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    const [, padding] = mockFitBounds.mock.calls[0] as [unknown, unknown];
+    expect(padding).toEqual(
+      mapTabFitInset({
+        width: 390,
+        height: 844,
+        sheetHeight: 140,
+        popupHeight: 0,
+        insetTop: METRICS.insets.top,
+        insetBottom: METRICS.insets.bottom,
+      })
+    );
+  });
+
   vaultIt('opens no section popup without a section in the link', async () => {
     await renderRegional();
 

@@ -22,6 +22,7 @@ import { Picture, Skia } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { RangeCoverage } from 'veloqrs';
 import {
+  ChartKey,
   ChartShowDataButton,
   ChartSurface,
   daysTable,
@@ -58,7 +59,7 @@ import {
   HEATMAP_PITCH,
 } from '../lib/heatmapGrid';
 import { CardHeader } from '@/shared/ui/CardHeader';
-import { EmptyState } from '@/shared/ui/EmptyState';
+import { CHART_EMPTY_HEIGHT, EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { ABSENT } from '@/shared/format/absent';
@@ -468,25 +469,24 @@ export function ActivityHeatmap({
     return (
       <View style={styles.container}>
         <CardHeader title={t('stats.activityCalendar')} />
-        {/* Until the first answer there is nothing to say about the range. */}
-        <View style={styles.emptyState}>
-          {readError != null ? (
-            <ErrorState
-              variant="inline"
-              error={readError}
-              onRetry={retry}
-              testID="activity-heatmap-failed"
-            />
-          ) : (
-            !isPending && (
-              <EmptyState
-                variant="inline"
-                title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noActivityData')}
-                description={notDownloaded ? undefined : t('stats.completeActivitiesHeatmap')}
-              />
-            )
-          )}
-        </View>
+        {readError != null ? (
+          <ErrorState
+            variant="inline"
+            error={readError}
+            onRetry={retry}
+            testID="activity-heatmap-failed"
+          />
+        ) : isPending ? (
+          // Until the first answer there is nothing to say about the range, so
+          // the empty's room is held blank and nothing moves when it lands.
+          <View style={styles.pending} />
+        ) : (
+          <EmptyState
+            variant="chart"
+            title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noActivityData')}
+            description={notDownloaded ? undefined : t('stats.completeActivitiesHeatmap')}
+          />
+        )}
       </View>
     );
   }
@@ -680,26 +680,17 @@ export function ActivityHeatmap({
         >
           {t('stats.longestSession')}
         </Text>
-        {LEGEND_BINS.map((key, idx) => (
-          <View key={key} style={styles.legendBin}>
-            <View
-              style={[
-                styles.legendCell,
-                {
-                  backgroundColor: intensityColors[idx + 1],
-                  width: CELL_SIZE,
-                  height: CELL_SIZE,
-                },
-              ]}
-            />
-            <Text
-              maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-              style={[styles.legendLabel, isDark && styles.textDark]}
-            >
-              {t(key)}
-            </Text>
-          </View>
-        ))}
+        <ChartKey
+          isDark={isDark}
+          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          testID="activity-heatmap-bins"
+          entries={LEGEND_BINS.map((key, idx) => ({
+            kind: 'cell' as const,
+            color: intensityColors[idx + 1],
+            size: CELL_SIZE,
+            label: t(key),
+          }))}
+        />
       </View>
     </View>
   );
@@ -777,30 +768,17 @@ const styles = StyleSheet.create({
     ...typography.captionBold,
     color: colors.textSecondary,
   },
-  legendBin: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  legendLabel: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   dayControl: {
     position: 'absolute',
     width: HEATMAP_PITCH,
     height: HEATMAP_PITCH,
-  },
-  legendCell: {
-    borderRadius: layout.borderRadiusXs,
   },
   highlightCell: {
     position: 'absolute',
     borderRadius: layout.borderRadiusXs,
     borderWidth: stroke.two,
   },
-  emptyState: {
-    alignItems: 'center',
-    paddingVertical: spacing.xl,
+  pending: {
+    minHeight: CHART_EMPTY_HEIGHT,
   },
 });

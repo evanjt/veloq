@@ -50,7 +50,7 @@ function efficiency(
 it('reports a fall at twice the rising eFTP floor and rejects one just below it', () => {
   const [decline] = generateFitnessMilestoneInsights(ftp(-10), null, null, NOW, t);
 
-  expect(decline.title).toBe('insights.ftpChange');
+  expect(decline.title).toBe('insights.milestone.eftpDown');
   expect(
     decline.supportingData?.dataPoints?.find((point) => point.label === 'insights.data.change')
       ?.value
@@ -62,7 +62,7 @@ it('reports a fall at twice the rising eFTP floor and rejects one just below it'
 it('reports a critical speed fall at twice the rising pace floor', () => {
   const [decline] = generateFitnessMilestoneInsights(null, pace(-2), null, NOW, t);
 
-  expect(decline.title).toBe('insights.paceChange');
+  expect(decline.title).toBe('insights.milestone.runDown');
   expect(generateFitnessMilestoneInsights(null, pace(-1.9), null, NOW, t)).toHaveLength(0);
 });
 

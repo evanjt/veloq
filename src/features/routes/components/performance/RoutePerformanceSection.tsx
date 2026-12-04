@@ -8,6 +8,7 @@
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
+import { ChartKey } from '@/shared/charts';
 import { Card, IconButton, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Text } from 'react-native-paper';
@@ -29,7 +30,6 @@ import {
   mapPalette,
   spacing,
   typography,
-  stroke,
   themePalette,
   colorWithOpacity,
   opacity,
@@ -162,9 +162,12 @@ export function RoutePerformanceSection({
           style={[styles.header, routeMarked && styles.headerMarked]}
           testID="route-row"
         >
-          <View style={[styles.iconBadge, { borderColor: activityColor }]}>
-            <Icon name="map-marker-path" size={iconSize.xs} color={activityColor} />
-          </View>
+          <Icon
+            name="map-marker-path"
+            size={iconSize.sm}
+            color={activityColor}
+            style={styles.leadingIcon}
+          />
           <View style={styles.headerInfo}>
             <NameText style={[styles.routeName, isDark && styles.textLight]}>
               {routeGroup.name}
@@ -208,26 +211,24 @@ export function RoutePerformanceSection({
           </View>
         </PressTarget>
 
-        <View style={styles.lineKey}>
-          <View style={styles.lineKeyItem}>
-            <View
-              testID="route-key-activity"
-              style={[styles.swatch, { backgroundColor: mapColours.route }]}
-            />
-            <Text style={[styles.meta, isDark && styles.textSecondary]}>
-              {t('activityDetail.lineKeyActivity')}
-            </Text>
-          </View>
-          <View style={styles.lineKeyItem}>
-            <View
-              testID="route-key-route"
-              style={[styles.swatch, { backgroundColor: mapColours.muted }]}
-            />
-            <Text style={[styles.meta, isDark && styles.textSecondary]}>
-              {t('activityDetail.lineKeyRoute')}
-            </Text>
-          </View>
-        </View>
+        <ChartKey
+          isDark={isDark}
+          style={styles.lineKey}
+          entries={[
+            {
+              kind: 'swatch',
+              color: mapColours.route,
+              label: t('activityDetail.lineKeyActivity'),
+              markTestID: 'route-key-activity',
+            },
+            {
+              kind: 'swatch',
+              color: mapColours.muted,
+              label: t('activityDetail.lineKeyRoute'),
+              markTestID: 'route-key-route',
+            },
+          ]}
+        />
 
         {chartData.length >= 1 && (
           <View style={styles.chartWrap}>
@@ -265,14 +266,7 @@ const styles = StyleSheet.create({
   headerMarked: {
     backgroundColor: colorWithOpacity(colors.markCyan, opacity.tint2),
   },
-  iconBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: layout.borderRadiusFull,
-    borderWidth: stroke.one,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
+  leadingIcon: {
     marginRight: spacing.sm,
   },
   headerInfo: {
@@ -297,21 +291,8 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   lineKey: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
     paddingHorizontal: spacing.sm,
     paddingBottom: spacing.sm,
-  },
-  lineKeyItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  swatch: {
-    width: spacing.md,
-    height: spacing.xs,
-    borderRadius: layout.borderRadiusFull,
   },
   standing: {
     ...typography.body,

@@ -28,9 +28,9 @@ tags:
 
 - takeScreenshot: "screenshots/auth-login-screen"
 
-# Test: API key section is expandable
+# Test: the other ways open, and the API key form is in them
 - tapOn:
-    id: "login-apikey-section"
+    id: "login-other-ways-button"
 - assertVisible:
     id: "login-apikey-input"
 # The connect button sits below the input inside the scrollable login card;

@@ -20,8 +20,6 @@ import { StrengthBalanceScale } from './StrengthBalanceScale';
 
 interface StrengthBalanceViewProps {
   visibleBalancePairs: StrengthBalancePair[];
-  featuredBalancePair: StrengthBalancePair | null;
-  periodLabel: string;
 }
 
 /**
@@ -30,8 +28,6 @@ interface StrengthBalanceViewProps {
  */
 export const StrengthBalanceView = React.memo(function StrengthBalanceView({
   visibleBalancePairs,
-  featuredBalancePair,
-  periodLabel,
 }: StrengthBalanceViewProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -42,49 +38,20 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
 
   return (
     <View style={styles.frame}>
-      <Card variant="flat">
-        <View style={styles.balanceHeader}>
-          <View style={styles.balanceTitleColumn}>
-            <View style={styles.balanceTitleRow}>
-              <Text style={[styles.balanceTitle, isDark && styles.balanceTitleDark]}>
-                {t('insights.strengthBalance.volumeSplit')}
-              </Text>
-              <IconButton accessibilityLabel={t('strength.pairsInfoTitle')} onPress={openInfo}>
-                <Icon
-                  name="information-outline"
-                  size={iconSize.sm}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                />
-              </IconButton>
-            </View>
-            <Text style={[styles.balanceSubtitle, isDark && styles.balanceSubtitleDark]}>
-              {t('strength.balanceObservedPairs', {
-                period: periodLabel,
-              })}
-            </Text>
-          </View>
-          {featuredBalancePair ? (
-            <Text style={[styles.balanceHeroRatio, isDark && styles.balanceBandTextDark]}>
-              {formatBalanceRatio(featuredBalancePair, balanceCopy)}
-            </Text>
-          ) : null}
-        </View>
-
-        {featuredBalancePair ? (
-          <Text style={[styles.balanceHeroText, isDark && styles.balanceHeroTextDark]}>
-            {featuredBalancePair.status === 'balanced'
-              ? t('strength.balancedPairsClose')
-              : t('strength.balanceDominant', {
-                  dominant: featuredBalancePair.dominantLabel ?? t('strength.oneSide'),
-                  other:
-                    featuredBalancePair.dominantSlug === featuredBalancePair.leftSlug
-                      ? featuredBalancePair.rightLabel
-                      : featuredBalancePair.leftLabel,
-                  pair: featuredBalancePair.label,
-                })}
-          </Text>
-        ) : null}
-
+      <Card
+        variant="flat"
+        testID="strength-volume-split"
+        title={t('insights.strengthBalance.volumeSplit')}
+        titleAccessory={
+          <IconButton accessibilityLabel={t('strength.pairsInfoTitle')} onPress={openInfo}>
+            <Icon
+              name="information-outline"
+              size={iconSize.sm}
+              color={isDark ? darkColors.textSecondary : colors.textSecondary}
+            />
+          </IconButton>
+        }
+      >
         {visibleBalancePairs.map((pair, index) => (
           <View
             key={pair.id}
@@ -124,10 +91,6 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
             </Text>
           </View>
         ))}
-
-        <Text style={[styles.balanceFootnote, isDark && styles.balanceFootnoteDark]}>
-          {t('strength.balanceFootnote')}
-        </Text>
       </Card>
     </View>
   );
@@ -136,43 +99,6 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
 const styles = StyleSheet.create({
   frame: {
     marginBottom: spacing.sm,
-  },
-  balanceHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  balanceTitle: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  balanceTitleDark: {
-    color: darkColors.textPrimary,
-  },
-  balanceSubtitle: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: spacing.xxs,
-  },
-  balanceSubtitleDark: {
-    color: darkColors.textSecondary,
-  },
-  // The ratio and the band are results longer than a badge holds, so they
-  // are drawn as text beside what they describe.
-  balanceHeroRatio: {
-    ...typography.captionBold,
-    color: colors.textSecondary,
-  },
-  balanceHeroText: {
-    ...typography.bodyCompact,
-    lineHeight: 19,
-    color: colors.textSecondary,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  balanceHeroTextDark: {
-    color: darkColors.textSecondary,
   },
   balanceRow: {
     paddingVertical: spacing.sm,
@@ -229,22 +155,5 @@ const styles = StyleSheet.create({
   },
   balanceRatioTextDark: {
     color: darkColors.textPrimary,
-  },
-  balanceFootnote: {
-    fontSize: typography.label.fontSize,
-    lineHeight: 16,
-    color: colors.textSecondary,
-    marginTop: spacing.xs,
-  },
-  balanceFootnoteDark: {
-    color: darkColors.textSecondary,
-  },
-  balanceTitleColumn: {
-    flex: 1,
-  },
-  balanceTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
 });

@@ -11,6 +11,7 @@ import {
 } from './SectionPerformanceSection';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
 import type { SectionTimeRange } from '@/features/routes/constants';
+import type { ShowAttemptRequest } from './PerformanceChartPanel';
 import type {
   FfiAttemptHistograms,
   FfiSectionLapCurves,
@@ -64,6 +65,9 @@ interface SectionContentAreaProps {
    *  Units follow it: a section has no sport of its own. */
   effectiveSportType?: string | undefined;
   navActivityId?: string | undefined;
+  /** An attempt the chart is asked to select, and the call that spends the request. */
+  showAttempt?: ShowAttemptRequest | null | undefined;
+  onShowAttemptDone?: (() => void) | undefined;
   effectiveReferenceId?: string | undefined;
   showExcluded: boolean;
   /** The excluded attempts the engine holds back for the range and sport, which a link can show. */
@@ -85,7 +89,9 @@ interface SectionContentAreaProps {
   sportOptions?: readonly SportTypeOption[] | undefined;
   /** Called with the chip tapped. */
   onSelectSport?: ((sport: string) => void) | undefined;
-  /** The rows that open the pages and sheets the card keeps off its own scroll. */
+  /** The rows the athlete's layout ranks before the chart. */
+  above?: React.ReactNode;
+  /** The rows that open the pages and sheets the card keeps off its own scroll, below the chart. */
   children?: React.ReactNode;
 }
 
@@ -112,6 +118,8 @@ export function SectionContentArea({
   recordsSettled,
   effectiveSportType,
   navActivityId,
+  showAttempt,
+  onShowAttemptDone,
   effectiveReferenceId,
   showExcluded,
   excludedCount,
@@ -128,6 +136,7 @@ export function SectionContentArea({
   streams,
   sportOptions,
   onSelectSport,
+  above,
   children,
 }: SectionContentAreaProps) {
   const { t } = useTranslation();
@@ -162,6 +171,8 @@ export function SectionContentArea({
         />
       ) : null}
 
+      {above}
+
       {/* Performance panel */}
       <SectionPerformanceSection
         subject={subject}
@@ -193,6 +204,8 @@ export function SectionContentArea({
         excludedCount={excludedCount}
         onToggleShowExcluded={onToggleShowExcluded}
         highlightedActivityId={navActivityId}
+        showAttempt={showAttempt}
+        onShowAttemptDone={onShowAttemptDone}
         sectionTimeRange={sectionTimeRange}
         onTimeRangeChange={onTimeRangeChange}
         streams={streams}

@@ -66,6 +66,8 @@ function surface(overrides: Partial<MapSurfaceRef>): MapSurfaceRef {
   } as unknown as MapSurfaceRef;
 }
 
+const OVERVIEW = { top: 120, right: 40, bottom: 200, left: 40 };
+
 async function mountHandlers(surfaceRef: MapSurfaceRef) {
   const setSpider = jest.fn();
   const rendered = await renderHook(() =>
@@ -91,6 +93,7 @@ async function mountHandlers(surfaceRef: MapSurfaceRef) {
       currentZoomLevel: { current: 8 },
       markUserInteracted: jest.fn(),
       setSpider,
+      overviewPadding: OVERVIEW,
     } as never)
   );
   return { rendered, setSpider };
@@ -164,6 +167,28 @@ describe('handleSurfacePress on a cluster whose leaves never arrive', () => {
 
     expect(ref.fitBounds).toHaveBeenCalled();
     expect(ref.getClusterExpansionZoom).not.toHaveBeenCalled();
+  });
+
+  vaultIt('fits the leaves with the overview padding, clear of the sheet', async () => {
+    const leaf = (lng: number, lat: number): GeoJSON.Feature => ({
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'Point', coordinates: [lng, lat] },
+    });
+    const ref = surface({
+      getClusterLeaves: jest.fn(async () => [leaf(7.0, 46.0), leaf(7.4, 46.4)]),
+    });
+    const { rendered } = await mountHandlers(ref);
+
+    const wholeCluster = {
+      ...clusterTap,
+      feature: { ...clusterTap.feature, properties: { cluster_id: 42, point_count: 2 } },
+    };
+    await act(async () => {
+      rendered.result.current.handleSurfacePress(wholeCluster as never);
+    });
+
+    expect(ref.fitBounds).toHaveBeenCalledWith(expect.any(Object), OVERVIEW, expect.any(Number));
   });
 
   // Scenario: 500 points, the first 100 returned all on one spot.

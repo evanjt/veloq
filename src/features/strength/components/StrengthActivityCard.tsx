@@ -15,19 +15,13 @@ import { toActivityType } from '@/types';
 import {
   ActivityCardContextMenu,
   SkylineBar,
+  activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
 } from '@/features/activity';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
-import {
-  formatDuration,
-  formatRelativeDateTime,
-  formatLoad,
-  formatHeartRate,
-  formatPower,
-  formatCalories,
-  formatTemperature,
-} from '@/shared/format/format';
+import { formatDuration, formatRelativeDateTime, formatTemperature } from '@/shared/format/format';
+import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import {
   colors,
   colorWithOpacity,
@@ -49,9 +43,11 @@ import {
   composeAccessibilityLabel,
   useLargeText,
   PressTarget,
+  Divider,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
+import { StatTile } from '@/shared/ui/StatTile';
 import { contextMenuHoldIsNative } from '@/shared/ui/ContextMenu';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
 import { navigateTo } from '@/shared/app/navigation';
@@ -152,41 +148,49 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
       >
         {!!activity.trainingLoad && (
           <View style={styles.secondaryStat}>
-            <Icon name="fire" size={iconSize.sm} color={palette.actionPrimary} />
+            <Icon
+              name={METRIC_PRESENTATION.load.icon}
+              size={iconSize.sm}
+              color={palette.actionPrimary}
+            />
             <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
-              {formatLoad(activity.trainingLoad)}
+              {METRIC_PRESENTATION.load.format(activity.trainingLoad)}
             </RNText>
           </View>
         )}
         {averageHeartRate ? (
           <View style={styles.secondaryStat}>
-            <Icon name="heart-pulse" size={iconSize.sm} color={colors.errorText} />
+            <Icon
+              name={METRIC_PRESENTATION.heartRate.icon}
+              size={iconSize.sm}
+              color={colors.errorText}
+            />
             <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
-              {formatHeartRate(averageHeartRate)}
+              {METRIC_PRESENTATION.heartRate.format(averageHeartRate)}
             </RNText>
           </View>
         ) : null}
         {averagePower ? (
           <View style={styles.secondaryStat}>
             <Icon
-              name="lightning-bolt"
+              name={METRIC_PRESENTATION.power.icon}
               size={iconSize.sm}
               color={isDark ? darkColors.warningText : colors.warningText}
             />
             <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
-              {formatPower(averagePower)}
+              {METRIC_PRESENTATION.power.format(averagePower)}
             </RNText>
           </View>
         ) : null}
         {!!activity.calories && (
           <View style={styles.secondaryStat}>
             <Icon
-              name="food-apple"
+              name={METRIC_PRESENTATION.energy.icon}
               size={iconSize.sm}
               color={isDark ? darkColors.successText : colors.successText}
             />
             <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
-              {formatCalories(activity.calories)}
+              {METRIC_PRESENTATION.energy.format(activity.calories)}
             </RNText>
           </View>
         )}
@@ -233,7 +237,8 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
                 `${t('strength.setsLabel')}: ${strengthData.setCount}`,
                 strengthData.totalWeight > 0 &&
                   `${t('strength.totalLabel')}: ${formatWeightRounded(strengthData.totalWeight, isMetric)}`,
-                ...activitySecondaryStatLabels(activity, isMetric, t)
+                ...activitySecondaryStatLabels(activity, t),
+                ...activityEnergyAndWeatherLabels(activity, isMetric, t)
               )}
               {...cardActions}
             />
@@ -287,31 +292,28 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
                 />
               </View>
               <View style={styles.strengthStats}>
-                <View style={styles.strengthStatRow}>
-                  <RNText style={[styles.strengthStatValue, { color: compactTextColor }]}>
-                    {formatDuration(activity.movingTime ?? NaN)}
-                  </RNText>
-                  <RNText style={[styles.strengthStatLabel, { color: compactMutedColor }]}>
-                    {t('strength.durationLabel')}
-                  </RNText>
-                </View>
-                <View style={styles.strengthStatRow}>
-                  <RNText style={[styles.strengthStatValue, { color: compactTextColor }]}>
-                    {strengthData.exerciseCount} / {strengthData.setCount}
-                  </RNText>
-                  <RNText style={[styles.strengthStatLabel, { color: compactMutedColor }]}>
-                    {t('activityDetail.exercises')} / {t('strength.setsLabel')}
-                  </RNText>
-                </View>
+                <StatTile
+                  testID={`activity-card-${activity.id}-stat-duration`}
+                  size="sm"
+                  accessible={false}
+                  label={t('strength.durationLabel')}
+                  value={formatDuration(activity.movingTime ?? NaN)}
+                />
+                <StatTile
+                  testID={`activity-card-${activity.id}-stat-volume`}
+                  size="sm"
+                  accessible={false}
+                  label={`${t('activityDetail.exercises')} / ${t('strength.setsLabel')}`}
+                  value={`${strengthData.exerciseCount} / ${strengthData.setCount}`}
+                />
                 {strengthData.totalWeight > 0 && (
-                  <View style={styles.strengthStatRow}>
-                    <RNText style={[styles.strengthStatValue, { color: compactTextColor }]}>
-                      {formatWeightRounded(strengthData.totalWeight, isMetric)}
-                    </RNText>
-                    <RNText style={[styles.strengthStatLabel, { color: compactMutedColor }]}>
-                      {t('strength.totalLabel')}
-                    </RNText>
-                  </View>
+                  <StatTile
+                    testID={`activity-card-${activity.id}-stat-weight`}
+                    size="sm"
+                    accessible={false}
+                    label={t('strength.totalLabel')}
+                    value={formatWeightRounded(strengthData.totalWeight, isMetric)}
+                  />
                 )}
               </View>
             </View>
@@ -328,7 +330,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
               {activity.skylineChartBytes ? (
                 <SkylineBar skylineBytes={activity.skylineChartBytes} isDark={isDark} />
               ) : (
-                <View style={[styles.dividerLine, { backgroundColor: compactDividerColor }]} />
+                <Divider style={[styles.dividerLine, { backgroundColor: compactDividerColor }]} />
               )}
               {secondaryStatsRow}
             </View>
@@ -389,15 +391,6 @@ const styles = StyleSheet.create({
   strengthStats: {
     gap: spacing.sm,
   },
-  strengthStatRow: {},
-  strengthStatValue: {
-    ...typography.bodyBold,
-  },
-  strengthStatLabel: {
-    fontSize: typography.micro.fontSize,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
   strengthBottom: {
     position: 'absolute',
     bottom: 0,
@@ -443,7 +436,6 @@ const styles = StyleSheet.create({
     ...mapTextShadow,
   },
   dividerLine: {
-    height: 1,
     marginHorizontal: spacing.smPlus,
   },
   secondaryScroll: {
@@ -455,6 +447,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.smPlus,
     gap: spacing.smPlus,
+    minHeight: layout.minTapTarget,
   },
   secondaryStat: {
     flexDirection: 'row',

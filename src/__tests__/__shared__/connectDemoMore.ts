@@ -145,6 +145,7 @@ function exerciseSets(a: DemoActivity): Result<'activity.exerciseSets'> {
         weightKg: timed || weight === 0 ? null : weight + n * 2.5,
         durationSecs: timed ? 45 + n * 10 : null,
         startTime: seconds(a.start) + order * 150,
+        recordedDisplayName: null,
       };
     });
     sets.push(...mine);
@@ -165,6 +166,7 @@ function exerciseSets(a: DemoActivity): Result<'activity.exerciseSets'> {
       sets.reduce((sum, s) => sum + (s.weightKg ?? 0) * (s.repetitions ?? 0), 0)
     ),
     totalDurationSecs: a.seconds,
+    phoneRecorded: false,
   };
 }
 
@@ -276,6 +278,7 @@ function sectionObject(index: number): NonNullable<Result<'section.detail'>['sec
       direction: 'forward',
     })),
     visitCount: passes.length,
+    lastDate: null,
     confidence: 0.9,
     observationCount: passes.length,
     averageSpread: 6.5,
@@ -813,6 +816,9 @@ function performanceData(
           bestEstimated: false,
           bestIsRecord: attempts.length > 1,
           bestPaceText: null,
+          recordTimeSecs: attempts.length > 1 ? best.bestTime : null,
+          recordActivityId: attempts.length > 1 ? best.activityId : null,
+          recordPaceText: null,
           avgTimeSecs: average,
           avgPaceText: null,
         }
@@ -1158,6 +1164,13 @@ function sectionDetail(index: number): Result<'section.detail'> {
     history: history.history,
     geometryVersions: history.geometryVersions,
     pinnedVersion: null,
+    blocks: [
+      { id: 'performance', shown: true, anchor: true },
+      { id: 'calendar', shown: true, anchor: false },
+      { id: 'laps', shown: true, anchor: false },
+      { id: 'history', shown: true, anchor: false },
+      { id: 'export', shown: true, anchor: false },
+    ],
   };
 }
 
@@ -2002,6 +2015,12 @@ export function moreResults(
     'strength.deleteWorkout': done,
     'strength.restoreWorkout': done,
     'strength.liveEdit': { session: liveSession(), prefilledDaysAgo: 6 },
+    'strength.correctSets': exerciseSets(
+      strengthActivities[strengthActivities.length - 1] as DemoActivity
+    ),
+    'strength.revertSets': exerciseSets(
+      strengthActivities[strengthActivities.length - 1] as DemoActivity
+    ),
     'import.begin': { importId: 1, offset: 0 },
     'import.commit': { jobId: 1 },
     'import.cancel': done,

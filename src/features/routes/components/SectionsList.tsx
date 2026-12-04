@@ -10,7 +10,6 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { View, StyleSheet, FlatList, Platform } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { useSectionRescan } from '@/features/routes/hooks/useSectionRescan';
 import { useCutoverSummary } from '@/features/routes/hooks/useCutoverSummary';
 import { useDetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import { CUTOVER_FAILURE_KEYS } from '@/features/routes/lib/cutoverPhaseKeys';
@@ -21,7 +20,6 @@ import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, opacity, spacing } from '@/theme';
 import { useSections } from '@/features/routes/hooks/useSections';
-import { SportFilterChips } from './SportFilterChips';
 import {
   hidesBeyondDefault,
   type SectionHideFlags,
@@ -36,7 +34,6 @@ import { DataRangeFooter } from './DataRangeFooter';
 import { sectionsExplanation } from '@/features/routes/lib/explanationCopy';
 import { SectionsListHeader } from './SectionsListHeader';
 import { CatalogueEmptyState } from './CatalogueEmptyState';
-import { SectionsListFiltersBar } from './SectionsListFiltersBar';
 import { useSectionCommands } from '@/features/routes/hooks/useCustomSections';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -50,7 +47,6 @@ import { engineErrorKey } from '@/shared/native/engineError';
 import type { FrequentSection } from '@/types';
 import { sections, type FfiCatalogueEmptyReason, type SectionWithPolyline } from 'veloqrs';
 import { convertSectionWithPolylineToApp } from '@/shared/ffi/sectionConversions';
-import { computeCenter, haversineDistance, type LatLngShort } from '@/shared/geo/distance';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { removeSectionWithUndo, restoreSection } from '@/features/routes/lib/sectionVisibility';
@@ -71,7 +67,6 @@ interface SectionsListProps {
   /** Sections the search and filters leave, for the header beside the list. */
   shownSectionCount?: number | undefined;
   /** User's current location for "Nearby" sort */
-  userLocation?: LatLngShort | null | undefined;
   /** Active sort option */
   sortOption: SectionsSortOption;
   /** Called when sort changes */
@@ -217,7 +212,6 @@ export const SectionsList = memo(function SectionsList({
   hasMore = false,
   totalSectionCount,
   shownSectionCount,
-  userLocation,
   sortOption,
   onSortChange,
   searchQuery,
@@ -246,30 +240,17 @@ export const SectionsList = memo(function SectionsList({
   useScrollToTopOnReselect('/insights', listRef);
 
   // The list record already carries its polyline, so a row needs no call of
-  // its own. The centre is the list's proximity sort, the screen's and not
-  // the record's.
-  const preloadedEngineSections = useMemo(() => {
-    if (!batchSections) return undefined;
-    return batchSections.map((record) => {
-      const section = convertSectionWithPolylineToApp(record);
-      section.center = record.bounds
-        ? computeCenter({
-            minLat: record.bounds.minLat,
-            maxLat: record.bounds.maxLat,
-            minLng: record.bounds.minLng,
-            maxLng: record.bounds.maxLng,
-          })
-        : undefined;
-      return section;
-    });
-  }, [batchSections]);
+  // its own.
+  const preloadedEngineSections = useMemo(
+    () => batchSections?.map(convertSectionWithPolylineToApp),
+    [batchSections]
+  );
 
   const { sections: unifiedSections, count: totalCount } = useSections({
     preloadedEngineSections,
   });
 
   const { removeSection } = useSectionCommands();
-  const { rescan, isScanning, refusal: rescanRefusal } = useSectionRescan();
   const detectionHold = useDetectionHold();
   // A rebuild that failed leaves the old sections or the new ones in place and
   // owes itself again, so the list says so rather than reading as settled.
@@ -290,18 +271,6 @@ export const SectionsList = memo(function SectionsList({
   // with them. Doing any of it again here would read one page and call it the
   // library.
   const regularSections = unifiedSections;
-
-  // Pre-compute distance from user for each section (used for display on every row)
-  const distanceMap = useMemo(() => {
-    if (!userLocation) return null;
-    const map = new Map<string, number>();
-    for (const s of regularSections) {
-      if (s.center) {
-        map.set(s.id, haversineDistance(userLocation, s.center));
-      }
-    }
-    return map;
-  }, [regularSections, userLocation]);
 
   // Toggle filter - pressing hides/shows that type
   const handleFilterPress = useCallback(
@@ -407,22 +376,16 @@ export const SectionsList = memo(function SectionsList({
     return <EmptyState icon="filter-remove-outline" title={t('routes.noSectionsMatchFilter')} />;
   };
 
-  const sortChips: { key: SectionsSortOption; label: string }[] = useMemo(
+  const sortOptions: { value: SectionsSortOption; label: string }[] = useMemo(
     () => [
-      { key: 'nearby', label: t('routes.sortNearby' as never) as string },
-      { key: 'signature', label: t('routes.sortRelevance' as never) as string },
-      { key: 'visits', label: t('routes.sortMostVisited' as never) as string },
-      { key: 'distance', label: t('routes.sortDistance' as never) as string },
-      { key: 'name', label: t('routes.sortNameAZ' as never) as string },
+      { value: 'nearby', label: t('routes.sortNearby' as never) as string },
+      { value: 'signature', label: t('routes.sortRelevance' as never) as string },
+      { value: 'visits', label: t('routes.sortMostVisited' as never) as string },
+      { value: 'distance', label: t('routes.sortDistance' as never) as string },
+      { value: 'name', label: t('routes.sortNameAZ' as never) as string },
     ],
     [t]
   );
-
-  const handleRescan = useCallback(() => {
-    if (!isScanning) {
-      rescan();
-    }
-  }, [isScanning, rescan]);
 
   const displaySectionCount = catalogueCount;
 
@@ -482,7 +445,7 @@ export const SectionsList = memo(function SectionsList({
         index={index}
         isDark={isDark}
         isDisabled={!!(item.disabled || item.supersededBy)}
-        distanceFromUser={distanceMap?.get(item.id)}
+        distanceFromUser={item.nearbyDistanceMeters}
         onPress={handleSectionPress}
         onSwipeableOpen={handleSwipeableOpen}
         onDelete={handleDelete}
@@ -491,15 +454,7 @@ export const SectionsList = memo(function SectionsList({
         t={t as unknown as (key: string) => string}
       />
     ),
-    [
-      isDark,
-      distanceMap,
-      handleSectionPress,
-      handleSwipeableOpen,
-      handleDelete,
-      handleToggleHide,
-      t,
-    ]
+    [isDark, handleSectionPress, handleSwipeableOpen, handleDelete, handleToggleHide, t]
   );
 
   // Offered only once the ledger holds a retired section, and kept on an empty list since a
@@ -549,33 +504,24 @@ export const SectionsList = memo(function SectionsList({
           displaySectionCount={displaySectionCount}
           shownSectionCount={shownSectionCount ?? displaySectionCount}
           unacceptedAutoCount={unacceptedAutoCount}
+          acceptedAutoCount={acceptedAutoCount}
           acceptAllResult={acceptAllResult}
-          isScanning={isScanning}
           detectionHold={detectionHold}
           cutoverFailure={cutoverFailure}
-          rescanRefusal={rescanRefusal}
           elevationBackfill={elevationBackfill}
           onAcceptAll={handleAcceptAll}
-          onRescan={handleRescan}
-        />
-        {onSportChange && (sportOptions.length > 1 || sportType !== undefined) ? (
-          <SportFilterChips
-            options={sportOptions}
-            selectedType={sportType}
-            onSelect={onSportChange}
-          />
-        ) : null}
-        <SectionsListFiltersBar
-          regularSectionsCount={regularSections.length}
-          sortOption={sortOption}
-          onSortChange={onSortChange}
-          sortChips={sortChips}
+          sportOptions={sportOptions}
+          sportType={sportType}
+          onSportChange={onSportChange}
+          sort={
+            regularSections.length > 1
+              ? { value: sortOption, options: sortOptions, onChange: onSortChange }
+              : null
+          }
           customCount={customSectionCount}
+          removedCount={removedSectionCount}
           hiddenFilters={hiddenFilters}
           onFilterPress={handleFilterPress}
-          trueDisabledCount={removedSectionCount}
-          unacceptedAutoCount={unacceptedAutoCount}
-          acceptedAutoCount={acceptedAutoCount}
         />
       </View>
 

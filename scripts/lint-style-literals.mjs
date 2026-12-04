@@ -20,6 +20,9 @@
 // `src/`, the theme included, held at its own count under
 // `font-weight-off-scale`, which stands at zero.
 //
+// A class may name its own ratchet file with `baseline`, under `scripts/`, in place of the
+// shared `style-literal-baseline.json`.
+//
 // Usage: node scripts/lint-style-literals.mjs --class <name> [--root <dir>]
 //        [--baseline <file>] [--write | --lower] [--list]
 
@@ -43,7 +46,6 @@ const flag = (name) => {
 };
 
 const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
-const BASELINE_FILE = resolve(flag('--baseline') ?? join(HERE, 'style-literal-baseline.json'));
 const CLASS = flag('--class');
 const WRITE = process.argv.includes('--write');
 const LIST = process.argv.includes('--list');
@@ -57,6 +59,9 @@ if (!cls) {
   );
   process.exit(2);
 }
+const BASELINE_FILE = resolve(
+  flag('--baseline') ?? join(HERE, cls.baseline ?? 'style-literal-baseline.json')
+);
 
 const sources = treeSources(ROOT, ['src']);
 refuseEmptyListing(sources, `style ${CLASS} guard`);

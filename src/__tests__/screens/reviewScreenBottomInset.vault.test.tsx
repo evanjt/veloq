@@ -5,8 +5,9 @@
  *
  * Expected behaviour: rendered on iOS under a bottom safe area, the scroll view lets the system
  * inset its content and adds no bottom padding of its own. Android insets no scroll view and the
- * app draws edge to edge, so there the scroll view pads its end by the navigation bar, and the
- * hold-to-discard at the end of the form scrolls clear of it.
+ * app draws edge to edge, so there the scroll view pads its end by the navigation bar. The actions
+ * sit in a footer under the scroll view, which clears the home indicator or the navigation bar
+ * itself.
  */
 
 import React from 'react';
@@ -85,6 +86,22 @@ describe('review screen scroll view', () => {
     const scroll = UNSAFE_getAllByType(ScrollView)[0];
     expect(scroll.props.contentInsetAdjustmentBehavior).toBe('automatic');
     expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingBottom ?? 0).toBe(0);
+  });
+
+  it('keeps the action footer clear of the home indicator on iOS', async () => {
+    Platform.OS = 'ios';
+    mockBottomInset = 34;
+    const { getByTestId } = await render(inStack(<ReviewScreen />));
+
+    expect(StyleSheet.flatten(getByTestId('review-actions').props.style).paddingBottom).toBe(34);
+  });
+
+  it('keeps the action footer clear of the navigation bar on Android', async () => {
+    Platform.OS = 'android';
+    mockBottomInset = 48;
+    const { getByTestId } = await render(inStack(<ReviewScreen />));
+
+    expect(StyleSheet.flatten(getByTestId('review-actions').props.style).paddingBottom).toBe(48);
   });
 
   it('pads the end of the form by the navigation bar on Android', async () => {

@@ -44,7 +44,7 @@ onFlowComplete:
     commands:
       - tapOn: "(?i)discard"
 
-# Ride is a GPS sport, so the entry screen shows its readiness over the map
+# Ride is a GPS sport, so the entry screen shows its readiness in the panel under the map
 - runFlow:
     file: helpers/choose-sport.yaml
     env:

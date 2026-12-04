@@ -84,3 +84,16 @@ vaultIt('reads the subtitle and the body, not the title alone', () => {
   expect(specificityScore(inSubtitle)).toBe(any2);
   expect(specificityScore(inBody)).toBe(any2);
 });
+
+it('reads the row sentence the list draws, where a figure can live alone', () => {
+  const now = 1_700_000_000_000;
+  const rowOnly = insight({
+    title: 'Cycling eFTP up',
+    subtitle: 'Daily estimate from your power curve',
+    line: 'Cycling eFTP +12 W to 252 W, from 240 W',
+    timestamp: now,
+    meta: { sourceTimestamp: now - 86_400_000 },
+  });
+
+  expect(specificityScore(rowOnly)).toBe(any2);
+});

@@ -1,13 +1,14 @@
 /**
- * Scenario: the athlete scrolls down to the API key button, taps it and the
- * server refuses the key.
+ * Scenario: the athlete opens the other ways to sign in, taps connect with an API key and the
+ * server refuses the key. A failed OAuth or demo start is a card-level error.
  *
- * Expected behaviour: the error sits at the top of the card, so the screen
- * scrolls back to it. An error above the fold is an error nobody sees.
+ * Expected behaviour: an API key refusal sits beside its own field, where the athlete is
+ * looking, and the card does not scroll. A card-level error sits at the top of the card, so
+ * the screen scrolls back to it. An error above the fold is an error nobody sees.
  */
 
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { ScrollView } from 'react-native';
 
 import LoginScreen from '@/app/login';
@@ -65,11 +66,19 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => false,
 }));
 
-let reportLoginError: ((message: string) => void) | null = null;
+let reportApiKeyError: ((message: string | null) => void) | null = null;
 jest.mock('@/features/auth/hooks/useApiKeyLogin', () => ({
-  useApiKeyLogin: ({ setError }: { setError: (message: string) => void }) => {
-    reportLoginError = setError;
+  useApiKeyLogin: ({ setError }: { setError: (message: string | null) => void }) => {
+    reportApiKeyError = setError;
     return { handleApiKeyLogin: jest.fn(), isApiKeyLoading: false };
+  },
+}));
+
+let reportCardError: ((message: string | null) => void) | null = null;
+jest.mock('@/features/auth/hooks/useOAuthLogin', () => ({
+  useOAuthLogin: ({ setError }: { setError: (message: string | null) => void }) => {
+    reportCardError = setError;
+    return { handleOAuthLogin: jest.fn(), isLoading: false };
   },
 }));
 
@@ -80,11 +89,11 @@ beforeEach(() => {
   jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(scrollTo);
 });
 
-describe('a login error', () => {
+describe('a card-level login error', () => {
   it('scrolls the screen back to the top so the error is in view', async () => {
     await render(<LoginScreen />);
 
-    await act(() => reportLoginError?.('Invalid API key'));
+    await act(() => reportCardError?.('Sign in failed. Please try again.'));
 
     expect(screen.getByTestId('login-error-text')).toBeTruthy();
     expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
@@ -93,10 +102,25 @@ describe('a login error', () => {
   it('does not scroll when there is no error', async () => {
     await render(<LoginScreen />);
 
-    await act(() => reportLoginError?.('Invalid API key'));
+    await act(() => reportCardError?.('Sign in failed. Please try again.'));
     scrollTo.mockClear();
-    await act(() => reportLoginError?.(null as never));
+    await act(() => reportCardError?.(null));
 
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('an API key refusal', () => {
+  it('shows beside the API key field and leaves the card top alone', async () => {
+    await render(<LoginScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('login-other-ways-button'));
+    });
+
+    await act(() => reportApiKeyError?.('Invalid API key'));
+
+    expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+    expect(screen.queryByTestId('login-error-text')).toBeNull();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });

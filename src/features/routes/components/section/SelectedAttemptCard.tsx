@@ -6,8 +6,8 @@
  * On the left the name, with the reticle when it is this activity, then the
  * date and direction. On the right the attempt's figure in the basis the chart
  * plots on, with its standing against the record from the engine. Under them
- * one row of labelled actions: Open, its laps when it lapped the section, Use
- * as reference, Exclude or Include.
+ * one row of labelled actions: Open, its laps when it lapped the section,
+ * Compare, Use as reference, Exclude or Include.
  */
 
 import { useMetricSystem } from '@/shared/app';
@@ -48,6 +48,10 @@ interface SelectedAttemptCardProps {
   onIncludeActivity?: ((activityId: string) => void) | undefined;
   /** Opens the section's laps at this attempt's activity, offered when it lapped the section. */
   onOpenLaps?: ((activityId: string) => void) | undefined;
+  /** Draws Ahead or behind against this attempt, a view only. Offered when it has a delta curve. */
+  onCompare?: ((activityId: string) => void) | undefined;
+  /** The attempt Ahead or behind is measured against now. */
+  comparedActivityId?: string | undefined;
 }
 
 export function SelectedAttemptCard({
@@ -63,6 +67,8 @@ export function SelectedAttemptCard({
   onExcludeActivity,
   onIncludeActivity,
   onOpenLaps,
+  onCompare,
+  comparedActivityId,
 }: SelectedAttemptCardProps) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
@@ -130,6 +136,17 @@ export function SelectedAttemptCard({
       label: t('sections.lapsCount', { count: lapCount }),
       onPress: () => onOpenLaps(activityId),
       testID: 'selected-attempt-laps',
+    });
+  }
+  if (onCompare && attempt.isExcluded !== true) {
+    const isCompared = activityId === comparedActivityId;
+    actions.push({
+      variant: 'secondary',
+      size: 'sm',
+      label: t('sections.attemptCompare'),
+      disabled: isCompared,
+      onPress: () => onCompare(activityId),
+      testID: 'selected-attempt-compare',
     });
   }
   if (onSetAsReference && attempt.isExcluded !== true) {

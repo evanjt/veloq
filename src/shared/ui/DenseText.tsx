@@ -1,5 +1,5 @@
 /**
- * Text on a surface that cannot reflow.
+ * The cap on text on a surface that cannot reflow, drawn through `Txt dense`.
  *
  * The app honours the system text size everywhere and that is the right
  * default, so this is not a way to switch font scaling off. It is a stated
@@ -11,13 +11,7 @@
  * surfaces reflow through `useLargeText` rather than clip: a grid drops
  * columns, down to one. Everything that can take 200 per cent keeps it,
  * uncapped.
- *
- * A caller may pass its own `maxFontSizeMultiplier` and it wins, so a single
- * line inside a dense block can opt back out.
  */
-
-import React from 'react';
-import { Text, type TextProps } from 'react-native';
 
 /** How far a dense surface stretches before its layout stops holding. */
 export const DENSE_TEXT_SCALE = 1.3;
@@ -29,8 +23,4 @@ export const DENSE_TEXT_SCALE = 1.3;
  */
 export function denseExtent(fontSize: number, ems: number): number {
   return Math.ceil(fontSize * ems * DENSE_TEXT_SCALE);
-}
-
-export function DenseText(props: TextProps) {
-  return <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} {...props} />;
 }

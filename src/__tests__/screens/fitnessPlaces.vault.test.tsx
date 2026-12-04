@@ -17,7 +17,7 @@ import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
 const mockParams: { current: Record<string, string | undefined> } = {
   current: {},
 };
-const mockTrendsProps: { trendsExpanded: boolean; sportMode: string }[] = [];
+const mockTrendsProps: { sportMode: string }[] = [];
 
 jest.mock('@/shared/debug/tabSwitchTiming', () => ({
   useTabFirstFrame: jest.fn(),
@@ -63,8 +63,6 @@ jest.mock('@/shared/ui/withScreenBoundary', () => ({
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false, colors: {} }),
-  useCollapsibleSections: jest.requireActual('@/shared/app/useCollapsibleSections')
-    .useCollapsibleSections,
 }));
 jest.mock('@/features/wellness', () => ({ timeRangeToDays: () => 90 }));
 jest.mock('@/features/stats', () => {
@@ -81,7 +79,7 @@ jest.mock('@/features/fitness', () => {
   return {
     FitnessChartCard: () => <View testID="fitness-chart-canvas" />,
     PerformanceCurveSection: () => <View testID="performance-curves" />,
-    FitnessTrendSections: (props: { trendsExpanded: boolean; sportMode: string }) => {
+    FitnessTrendSections: (props: { sportMode: string }) => {
       mockTrendsProps.push(props);
       return <View testID="fitness-trends" />;
     },
@@ -95,7 +93,6 @@ jest.mock('@/features/fitness', () => {
     BestEffortsHeaderButton: () => null,
     CalendarDayReadout: () => <View testID="calendar-day-readout" />,
     useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
-    useFitnessComputations: () => ({ ftpTrend: [], dominantZone: null }),
     useFitnessScreenData: () => ({
       training: {
         retry: jest.fn(),
@@ -253,15 +250,13 @@ describe('the fitness tab places', () => {
     });
   });
 
-  it('opens a link to the eFTP trend on Trends, on cycling, with the trends section open', async () => {
+  it('opens a link to the eFTP trend on Trends, on cycling', async () => {
     await mountScreen({ chart: 'ftp' });
 
     expect(selectedTab()).toBe('trends');
     const trends = within(screen.getByTestId('tab-page-trends'));
     expect(within(trends.getByTestId('fitness-sport-toggle')).getByText('Cycling')).toBeTruthy();
-    expect(mockTrendsProps.at(-1)).toEqual(
-      expect.objectContaining({ trendsExpanded: true, sportMode: 'Cycling' })
-    );
+    expect(mockTrendsProps.at(-1)).toEqual(expect.objectContaining({ sportMode: 'Cycling' }));
   });
 
   it('opens a link naming the calendar page on Calendar', async () => {

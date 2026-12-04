@@ -20,6 +20,7 @@ import { insightGraphicColour } from '@/features/insights/lib/insightCategory';
 import type { Insight } from '@/types';
 import { NameText } from '@/shared/ui/NameText';
 import { Icon } from '@/shared/ui/Icon';
+import { Badge } from '@/shared/ui/Badge';
 
 interface SectionPRContentProps {
   insight: Insight;
@@ -110,20 +111,22 @@ export const SectionPRContent = React.memo(function SectionPRContent({
           {/* Stats row: effort count + percentile */}
           <View style={styles.contextRow}>
             {effortCount != null && effortCount > 1 ? (
-              <View style={[styles.contextChip, isDark && styles.contextChipDark]}>
-                <Text style={[styles.contextText, isDark && styles.contextTextDark]}>
-                  {t('insights.sectionPrSheet.efforts', { count: effortCount })}
-                </Text>
-              </View>
+              <Badge
+                tone="neutral"
+                isDark={isDark}
+                testID="section-pr-efforts-badge"
+                text={t('insights.sectionPrSheet.efforts', { count: effortCount })}
+              />
             ) : null}
             {percentileFaster != null && percentileFaster > 0 ? (
-              <View style={[styles.contextChip, isDark && styles.contextChipDark]}>
-                <Text style={[styles.contextText, isDark && styles.contextTextDark]}>
-                  {t('insights.sectionPrSheet.fasterThan', {
-                    percent: formatPercent(percentileFaster, 0),
-                  })}
-                </Text>
-              </View>
+              <Badge
+                tone="neutral"
+                isDark={isDark}
+                testID="section-pr-percentile-badge"
+                text={t('insights.sectionPrSheet.fasterThan', {
+                  percent: formatPercent(percentileFaster, 0),
+                })}
+              />
             ) : null}
           </View>
         </View>
@@ -208,22 +211,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     marginTop: spacing.xs,
-  },
-  contextChip: {
-    backgroundColor: opacity.overlay.light,
-    borderRadius: layout.borderRadiusMd,
-    paddingHorizontal: spacing.smPlus,
-    paddingVertical: spacing.xs,
-  },
-  contextChipDark: {
-    backgroundColor: opacity.overlayDark.medium,
-  },
-  contextText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  contextTextDark: {
-    color: darkColors.textSecondary,
   },
   shimmerCard: {
     backgroundColor: opacity.overlay.subtle,

@@ -82,7 +82,7 @@ pub fn read_pack_offer(bytes: &[u8], dek: &Dek) -> Result<PackOffer, String> {
     })
 }
 
-fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
+pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
     let rows = ride
         .entries
         .iter()

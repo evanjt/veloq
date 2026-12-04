@@ -32,6 +32,7 @@ export {
   useActivityNameGeneration,
 } from './hooks/useActivityNameGeneration';
 export { useActivitySummary } from './hooks/useActivitySummary';
+export type { ActivitySummary } from './hooks/useActivitySummary';
 export { useAlwaysLocationPrompt } from './hooks/useAlwaysLocationPrompt';
 export { useCanRecord } from './hooks/useCanRecord';
 export { useEntryLocation } from './hooks/useEntryLocation';

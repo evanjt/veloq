@@ -9,6 +9,7 @@
  */
 
 import type {
+  FfiArchiveImport,
   FfiRecordRestoreResult,
   FfiUnplacedRecord,
   VeloqEngineLike,
@@ -22,9 +23,9 @@ type Equals<A, B> =
 const engineIsNotAny: IsAny<EngineClient['engine']> extends false ? true : never = true;
 const engineIsTheGeneratedHandle: Equals<EngineClient['engine'], VeloqEngineLike> = true;
 
-const restoreZipReturnsTheGeneratedResult: Equals<
-  ReturnType<EngineClient['restoreRecordZip']>,
-  Promise<FfiRecordRestoreResult>
+const importArchiveReturnsTheGeneratedResult: Equals<
+  ReturnType<EngineClient['importArchive']>,
+  Promise<FfiArchiveImport>
 > = true;
 const restoreJsonReturnsTheGeneratedResult: Equals<
   ReturnType<EngineClient['restoreRecordJson']>,
@@ -44,7 +45,7 @@ it('types the engine handle against the generated bindings', () => {
   expect([
     engineIsNotAny,
     engineIsTheGeneratedHandle,
-    restoreZipReturnsTheGeneratedResult,
+    importArchiveReturnsTheGeneratedResult,
     restoreJsonReturnsTheGeneratedResult,
     unplacedRecordsAreTheGeneratedRecords,
     callsAMissingMethod,

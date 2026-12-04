@@ -35,7 +35,14 @@ async function formStat(wellness?: WellnessData) {
 
 describe('the activity card form band', () => {
   const stated = (over: Partial<WellnessData>) =>
-    ({ id: '2026-09-05', ctl: 50, atl: 45, ...over }) as WellnessData;
+    ({
+      id: '2026-09-05',
+      ctl: 50,
+      atl: 45,
+      fitnessText: '50',
+      fatigueText: '45',
+      ...over,
+    }) as WellnessData;
 
   const rows = (stat?: StatDetail) =>
     Object.fromEntries((stat?.details ?? []).map((d) => [d.label, d.value]));

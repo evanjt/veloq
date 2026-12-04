@@ -71,11 +71,15 @@ jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => false,
 }));
 
-let reportLoginError: ((message: string) => void) | null = null;
 jest.mock('@/features/auth/hooks/useApiKeyLogin', () => ({
-  useApiKeyLogin: ({ setError }: { setError: (message: string) => void }) => {
+  useApiKeyLogin: () => ({ handleApiKeyLogin: jest.fn(), isApiKeyLoading: false }),
+}));
+
+let reportLoginError: ((message: string | null) => void) | null = null;
+jest.mock('@/features/auth/hooks/useOAuthLogin', () => ({
+  useOAuthLogin: ({ setError }: { setError: (message: string | null) => void }) => {
     reportLoginError = setError;
-    return { handleApiKeyLogin: jest.fn(), isApiKeyLoading: false };
+    return { handleOAuthLogin: jest.fn(), isLoading: false };
   },
 }));
 
@@ -196,9 +200,11 @@ describe('a login failure', () => {
     await rememberCachedAthleteId(ATHLETE);
     await render(<LoginScreen />);
 
-    await act(() => reportLoginError?.('Invalid API key'));
+    await act(() => reportLoginError?.('Sign in failed. Please try again.'));
 
-    expect(screen.getByTestId('login-error-text')).toHaveTextContent('Invalid API key');
+    expect(screen.getByTestId('login-error-text')).toHaveTextContent(
+      'Sign in failed. Please try again.'
+    );
     expect(screen.queryByTestId('login-session-notice')).toBeNull();
   });
 
@@ -206,16 +212,18 @@ describe('a login failure', () => {
     await rememberCachedAthleteId(ATHLETE);
     await showExpiry();
 
-    await act(() => reportLoginError?.('Invalid API key'));
+    await act(() => reportLoginError?.('Sign in failed. Please try again.'));
 
     expect(screen.queryByTestId('login-session-notice')).toBeNull();
-    expect(screen.getByTestId('login-error-text')).toHaveTextContent('Invalid API key');
+    expect(screen.getByTestId('login-error-text')).toHaveTextContent(
+      'Sign in failed. Please try again.'
+    );
   });
 
   it('does not survive an expiry that arrives after it', async () => {
     await rememberCachedAthleteId(ATHLETE);
     await render(<LoginScreen />);
-    await act(() => reportLoginError?.('Invalid API key'));
+    await act(() => reportLoginError?.('Sign in failed. Please try again.'));
 
     await act(() => useAuthStore.setState({ sessionExpired: 'signed_out' }));
     await settle();

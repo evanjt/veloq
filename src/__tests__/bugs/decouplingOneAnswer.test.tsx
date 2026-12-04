@@ -104,19 +104,11 @@ function FitnessDecouplingCard() {
       powerZones={undefined}
       hrZones={undefined}
       periodCoverage={data.periodCoverage}
-      dominantZone={null}
-      zonesExpanded={false}
-      onZonesToggle={jest.fn()}
       eftpTrend={undefined}
       eftpCoverage={data.eftpCoverage}
-      ftpTrend={null}
-      trendsExpanded={false}
-      onTrendsToggle={jest.fn()}
       thresholdPace={undefined}
       runLthr={undefined}
       decouplingSource={data.decouplingSource}
-      efficiencyExpanded
-      onEfficiencyToggle={jest.fn()}
     />
   );
 }

@@ -22,8 +22,18 @@ const COLOURS: Record<BadgeTone, string> = {
   record: 'achievement',
 };
 
-export function Badge(props: { tone?: BadgeTone; children: string }) {
+export function Badge(props: {
+  tone?: BadgeTone;
+  /** A CSS colour drawn as a dot before the text, for a category the tones do not name. */
+  swatch?: string;
+  children: string;
+}) {
   const tone = props.tone ?? 'neutral';
+  const mark = props.swatch ? (
+    <span aria-hidden="true" data-part="swatch" style={{ backgroundColor: props.swatch }} />
+  ) : MARKS[tone] === '' ? undefined : (
+    <span aria-hidden="true">{MARKS[tone]}</span>
+  );
   return (
     <KitBadge
       data-kit="badge"
@@ -31,7 +41,7 @@ export function Badge(props: { tone?: BadgeTone; children: string }) {
       variant="light"
       color={COLOURS[tone]}
       radius="sm"
-      leftSection={MARKS[tone] === '' ? undefined : <span aria-hidden="true">{MARKS[tone]}</span>}
+      leftSection={mark}
     >
       {props.children}
     </KitBadge>

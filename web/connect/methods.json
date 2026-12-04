@@ -820,6 +820,20 @@
       "write": true
     },
     {
+      "doc": "Takes the given sets of a watch-recorded session to one exercise, and answers the session as the activity's exercise sets read it.",
+      "name": "strength.correctSets",
+      "params": "FfiLinkCorrectSetsAsk",
+      "result": "FfiExerciseSession",
+      "write": true
+    },
+    {
+      "doc": "Puts the given sets of a watch-recorded session back to the exercise the watch wrote, and answers the session as the activity's exercise sets read it.",
+      "name": "strength.revertSets",
+      "params": "FfiLinkRevertSetsAsk",
+      "result": "FfiExerciseSession",
+      "write": true
+    },
+    {
       "doc": "Starts an import of an archive the page will send, named by name, size and the SHA-256 of its bytes. It answers the id the binary frames carry and how many bytes the phone already holds, so a dropped link sends only the rest.",
       "name": "import.begin",
       "params": "FfiLinkImportBeginAsk",

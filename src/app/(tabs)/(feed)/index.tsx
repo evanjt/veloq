@@ -2,7 +2,7 @@ import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Stack, useIsFocused } from 'expo-router';
 import type { SearchBarCommands } from 'react-native-screens';
-import { View, FlatList, Keyboard, Platform, StyleSheet } from 'react-native';
+import { View, FlatList, Platform, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import {
   ActivityCardSkeleton,
@@ -15,16 +15,7 @@ import {
   Spinner,
 } from '@/shared/ui';
 import { logScreenRender, PERF_DEBUG } from '@/shared/debug/renderTimer';
-import {
-  RestoreOfferCard,
-  SectionsChangedCard,
-  GarminOfferCard,
-  NotificationsCard,
-  StreamConsentCard,
-  TourOfferCard,
-  WhatsNewCard,
-  useDashboardPreferences,
-} from '@/features/settings';
+import { useDashboardPreferences } from '@/features/settings';
 import { navigateTo } from '@/shared/app/navigation';
 import { releaseSplash } from '@/shared/app/splash';
 import { queryKeys } from '@/shared/query/queryKeys';
@@ -53,7 +44,7 @@ import type { FeedCard } from '@/types';
 import {
   SummaryCard,
   SummaryCardSkeleton,
-  SupportCard,
+  FeedOffers,
   FeedFirstSyncStandby,
   FeedEmptyLibrary,
   useSummaryCardData,
@@ -62,7 +53,7 @@ import {
   summaryCardTarget,
   summaryCardPhase,
 } from '@/features/home';
-import { RecordFAB, PendingUploadsCard } from '@/features/recording';
+import { RecordFAB } from '@/features/recording';
 import {
   initCameraOverrides,
   initTerrainPreviewCache,
@@ -304,11 +295,6 @@ function FeedScreenContent() {
   const filterChips = useFeedFilterChips(filter);
   const filterBounds = useFeedFilterBounds();
   const openPanel = useCallback(() => setPanelOpen(true), []);
-  const closePanel = useCallback(() => setPanelOpen(false), []);
-  useEffect(() => {
-    const hide = Keyboard.addListener('keyboardDidHide', closePanel);
-    return () => hide.remove();
-  }, [closePanel]);
 
   // What the feed draws when it has no cards. A first launch is its own case:
   // the query resolves empty long before the first sync has stored anything,
@@ -487,7 +473,6 @@ function FeedScreenContent() {
 
   const handleScrollBeginDrag = useCallback(() => {
     scrollHold.onScrollBeginDrag();
-    setPanelOpen(false);
   }, [scrollHold]);
 
   const selectTypeGroup = useCallback((group: FeedGroup) => {
@@ -679,15 +664,7 @@ function FeedScreenContent() {
   const headCards = (
     <>
       <View testID="home-head-cards" style={styles.homeCards}>
-        <StreamConsentCard />
-        <RestoreOfferCard />
-        <SectionsChangedCard />
-        <WhatsNewCard />
-        <TourOfferCard />
-        <NotificationsCard />
-        <GarminOfferCard />
-        <SupportCard />
-        <PendingUploadsCard />
+        <FeedOffers />
         {summaryPhase === 'skeleton' ? (
           <SummaryCardSkeleton
             heroMetric={heroMetric}
@@ -733,7 +710,6 @@ function FeedScreenContent() {
         expanded={panelOpen}
         matchedCount={search.matchedCount}
         onExpand={openPanel}
-        onCollapse={closePanel}
         onRange={setFeedRange}
         onDistance={setDistanceRange}
         onDuration={setDurationRange}

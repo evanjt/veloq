@@ -12,6 +12,7 @@ fn set(order: u32, weight: f64, reps: u16, start: Option<f64>) -> FfiExerciseSet
         weight_kg: Some(weight),
         duration_secs: Some(30.0),
         start_time: start,
+        recorded_display_name: None,
     }
 }
 
@@ -54,6 +55,7 @@ fn test_exercise_detail_reads_best_per_session_and_caps_estimate() {
         weight_kg: Some(weight),
         duration_secs: Some(30.0),
         start_time: None,
+        corrected_from: None,
     };
     engine
         .store_exercise_sets("session-a", &[make_set(0, 70.0, 8), make_set(1, 80.0, 5)])
@@ -93,6 +95,7 @@ fn test_exercise_detail_records_name_the_session_of_each_best() {
         weight_kg: Some(weight),
         duration_secs: Some(30.0),
         start_time: None,
+        corrected_from: None,
     };
     engine
         .store_exercise_sets("session-a", &[make_set(0, 70.0, 8), make_set(1, 80.0, 5)])

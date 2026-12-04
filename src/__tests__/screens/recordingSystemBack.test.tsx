@@ -92,6 +92,9 @@ afterEach(() => {
 });
 
 describe('the locked live screen', () => {
+  // The first render in a file pays the one-time transform of the navigator and screen graph:
+  // about 28 s on an empty Jest cache under load, about 2 s once warm, so this test carries its
+  // own budget rather than the suite default.
   it('stays mounted on back mid-ride', async () => {
     await renderRecordingStack('/recording/Ride');
     expect(screen.getByTestId('recording-unlock-slot')).toBeTruthy();
@@ -101,7 +104,7 @@ describe('the locked live screen', () => {
     expect(app.getPathname()).toBe('/recording/Ride');
     expect(screen.getByTestId('recording-unlock-slot')).toBeTruthy();
     expect(useRecordingStore.getState().status).toBe('recording');
-  });
+  }, 120_000);
 
   it('stays mounted on back while paused', async () => {
     await act(() => useRecordingStore.getState().pauseRecording());

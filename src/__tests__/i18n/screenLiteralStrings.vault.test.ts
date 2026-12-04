@@ -21,6 +21,10 @@ const KEYS = [
   'recording.fieldModeGps',
   'recording.fieldModeIndoor',
   'mapScreen.distanceAny',
+  'mapScreen.distanceFilter',
+  'mapScreen.distanceUnder',
+  'mapScreen.distanceBetween',
+  'mapScreen.distanceOver',
 ];
 
 function load(locale: string): Record<string, unknown> {

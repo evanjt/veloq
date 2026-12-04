@@ -11,6 +11,7 @@ import { act, fireEvent, render, renderHook } from '@testing-library/react-nativ
 import { router } from 'expo-router';
 
 import { GestureDetector } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
 
 import { SummaryCard, type SummaryCardProps } from '@/features/home/components/SummaryCard';
 import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
@@ -21,7 +22,7 @@ import {
   type MetricId,
 } from '@/features/settings/stores/summaryCardPreferences';
 import { ABSENT } from '@/shared/format/absent';
-import { colors } from '@/theme';
+import { colors, typography } from '@/theme';
 import { summaryCardBundle } from '../__shared__/summaryCardBundle';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
@@ -250,6 +251,33 @@ describe('the hero metric in the supporting row', () => {
 
     expect(result.current.supportingMetrics.map((metric) => metric.id)).toEqual(['ftp']);
     expect(tree.queryByTestId('summary-card-metric-1')).toBeNull();
+  });
+});
+
+describe('a supporting metric tile', () => {
+  vaultIt('sets the name first in the stats label role and the value after it', async () => {
+    const tree = await renderCard({
+      supportingMetrics: [
+        {
+          id: 'ftp',
+          label: 'Lantern',
+          value: 250,
+          unit: 'W',
+          trend: '↑',
+          accessibilityLabel: 'Lantern 250 W, improved',
+          navigationTarget: '/fitness',
+        },
+      ],
+    });
+
+    expect(tree.getByTestId('summary-card-metric-0-value')).toHaveTextContent('250 W');
+    expect(tree.getByTestId('summary-card-metric-0-delta')).toHaveTextContent('↑');
+    const label = StyleSheet.flatten(tree.getByText('Lantern').props.style);
+    expect(label.textTransform).toBe(typography.statsLabel.textTransform);
+    expect(tree.getByTestId('summary-card-metric-0')).toHaveTextContent('Lantern250 W↑');
+    expect(tree.getByTestId('summary-card-metric-0').props.accessibilityLabel).toBe(
+      'Lantern 250 W, improved'
+    );
   });
 });
 

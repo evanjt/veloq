@@ -85,7 +85,7 @@ it('marks the sensor paired first as the source of a shared metric', () => {
 
   expect(selected('chest', 'heartRate')).toBe(true);
   expect(selected('arm', 'heartRate')).toBe(false);
-  expect(selected('meter', 'power')).toBe(true);
+  expect(screen.queryByTestId('sensor-source-meter-power')).toBeNull();
   expect(screen.getByText('sensors.chooseSourceHint')).toBeTruthy();
   expect(chip('arm', 'heartRate').props.accessibilityLabel).toBe(
     'sensors.recordFrom sensors.kinds.heartRate Arm band'
@@ -123,10 +123,20 @@ it('shows the live source while it is sending, and the cadence a power meter del
   expect(selected('pod', 'cadence')).toBe(true);
 });
 
+vaultIt('draws a toggle only for a metric that two paired sensors supply', () => {
+  render(<SensorSettingsScreen />);
+
+  expect(chip('chest', 'heartRate')).toBeTruthy();
+  expect(chip('arm', 'heartRate')).toBeTruthy();
+  expect(screen.queryByTestId('sensor-source-meter-power')).toBeNull();
+  expect(screen.getByText('sensors.kinds.power')).toBeTruthy();
+});
+
 vaultIt('gives no hint when no metric is shared', () => {
   useSensorStore.setState({ knownSensors: [CHEST, METER] });
   render(<SensorSettingsScreen />);
 
-  expect(selected('chest', 'heartRate')).toBe(true);
+  expect(screen.queryByTestId('sensor-source-chest-heartRate')).toBeNull();
+  expect(screen.getByText('sensors.kinds.heartRate')).toBeTruthy();
   expect(screen.queryByText('sensors.chooseSourceHint')).toBeNull();
 });

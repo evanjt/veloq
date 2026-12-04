@@ -3,7 +3,8 @@ import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { useTheme } from '@/shared/app';
 
 import { EmptyState } from '@/shared/ui/EmptyState';
-import { DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
+import { denseExtent } from '@/shared/ui/DenseText';
 import { useTranslation } from 'react-i18next';
 import { Line as SkiaLine, Rect, vec } from '@shopify/react-native-skia';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -220,7 +221,6 @@ export const FormZoneChart = React.memo(function FormZoneChart({
 
   // Each zone named inside its band where the form line leaves room, in the
   // plot's own pixels so the names sit on the bands the canvas draws.
-  const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
   const zoneSpots = (() => {
     if (!size) return [];
     const bounds = chartBoundsFor(size.width, size.height, {
@@ -320,13 +320,13 @@ export const FormZoneChart = React.memo(function FormZoneChart({
 
               <View style={StyleSheet.absoluteFill} pointerEvents="none">
                 {zoneSpots.map((spot) => (
-                  <DenseText
+                  <ChartLabel
                     key={spot.zone}
                     testID={`form-zone-label-${spot.zone}`}
-                    style={[...labelStyle, styles.zoneLabel, { left: spot.x, top: spot.y }]}
+                    style={[styles.zoneLabel, { left: spot.x, top: spot.y }]}
                   >
                     {formZoneLabel(spot.zone)}
-                  </DenseText>
+                  </ChartLabel>
                 ))}
               </View>
 
@@ -334,10 +334,8 @@ export const FormZoneChart = React.memo(function FormZoneChart({
               <ChartCrosshair style={crosshairStyle} bottomOffset={DATE_AXIS_HEIGHT} />
 
               <View style={styles.dateAxis} pointerEvents="none" testID="form-chart-date-axis">
-                <DenseText style={labelStyle}>{formatShortDate(chartData[0].date)}</DenseText>
-                <DenseText style={labelStyle}>
-                  {formatShortDate(chartData[chartData.length - 1].date)}
-                </DenseText>
+                <ChartLabel>{formatShortDate(chartData[0].date)}</ChartLabel>
+                <ChartLabel>{formatShortDate(chartData[chartData.length - 1].date)}</ChartLabel>
               </View>
             </View>
           </GestureDetector>

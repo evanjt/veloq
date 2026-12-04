@@ -39,6 +39,8 @@ jest.mock('@/shared/native/useEngineSubscription', () => ({ useEngineSubscriptio
 // The screens draw the section's history and laps cards, so the modules those cards read are
 // stood in for and the cards themselves are real.
 jest.mock('@/features/routes', () => ({
+  ScreenCardScroll: jest.requireActual('@/features/routes/screens/ScreenCardScroll')
+    .ScreenCardScroll,
   SectionHistoryCard: jest.requireActual('@/features/routes/screens/SectionHistoryCard')
     .SectionHistoryCard,
   SectionLapsCard: jest.requireActual('@/features/routes/screens/SectionLapsCard').SectionLapsCard,

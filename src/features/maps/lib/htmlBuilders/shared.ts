@@ -458,7 +458,7 @@ export function visibleInsetScript(): string {
     // the zoom out for a flat view. Starting from that camera, this moves the centre to the middle of
     // the route's projected box and scales the zoom by the tighter side of the room the inset leaves,
     // on the live transform so loaded terrain counts, until the scale is within 0.2% of 1 and the
-    // box is centred, at most 12 rounds.
+    // box is centred, at most 12 rounds. The camera is then kept above the terrain under it.
     window._veloqRefineFit = function(points, inset, target, maxZoom) {
       var map = window.map;
       var box = map.getContainer();
@@ -490,7 +490,24 @@ export function visibleInsetScript(): string {
         map.jumpTo({ zoom: zoom });
         if (capped || Math.abs(scale - 1) < 0.002) break;
       }
+      window._veloqClearTerrain();
       return { center: map.getCenter(), zoom: map.getZoom(), bearing: target.bearing, padding: inset };
+    };
+    // Zooming in lowers the camera, and over relief it can end under the ground behind the view. This
+    // raises it by zooming out in quarter steps, at most 24, until the eye clears the terrain beneath
+    // it by a quarter of its height over the centre. A map with no terrain query is left alone.
+    window._veloqClearTerrain = function() {
+      var map = window.map;
+      if (!map.queryTerrainElevation || !map.getFreeCameraOptions) return;
+      for (var step = 0; step < 24; step++) {
+        var eye = map.getFreeCameraOptions().position;
+        var below = map.queryTerrainElevation(map.getCenter());
+        var ground = map.queryTerrainElevation(eye.toLngLat());
+        var altitude = eye.toAltitude();
+        if (typeof below !== 'number' || typeof ground !== 'number') return;
+        if (altitude - ground >= 0.25 * (altitude - below)) return;
+        map.jumpTo({ zoom: map.getZoom() - 0.25 });
+      }
     };
     // Fits 'points' (a bounds pair, or the route) to the part of the map 'inset' leaves, at the map's
     // bearing unless one is given and at the map's own pitch.

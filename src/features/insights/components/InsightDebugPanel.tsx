@@ -1,19 +1,13 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
-import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
 import { getLastInsightOutcome } from '../lib/generateInsights';
-import { Button, SectionTitle } from '@/shared/ui';
-
-interface Props {
-  visible: boolean;
-  onClose: () => void;
-}
+import { SheetHeader, SheetScrollView } from '@/shared/ui';
+import { goBack } from '@/shared/app/navigation';
 
 type Breakdown = NonNullable<
   ReturnType<typeof getLastInsightOutcome>
@@ -33,11 +27,7 @@ function formatBreakdown(b: Breakdown): string {
  * stage short: consolidation drops on the section story cap and the
  * duplicate-section rule after it, and reorders what is left.
  */
-export const InsightDebugPanel = React.memo(function InsightDebugPanel({
-  visible,
-  onClose,
-}: Props) {
-  const { t } = useTranslation();
+export const InsightDebugPanel = React.memo(function InsightDebugPanel() {
   const { isDark } = useTheme();
   const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -52,103 +42,89 @@ export const InsightDebugPanel = React.memo(function InsightDebugPanel({
   const onScreen = outcome?.consolidated ?? outcome?.kept ?? [];
 
   return (
-    <FullWindowModal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, isDark && styles.containerDark]}>
-        <View style={styles.header}>
-          <SectionTitle>Insight pipeline debug</SectionTitle>
-          <Button label={t('common.close')} variant="ghost" size="sm" onPress={onClose} />
-        </View>
-        <ScrollView contentContainerStyle={styles.scroll}>
-          {!outcome ? (
-            <Text style={{ color: mutedColor }}>No pipeline outcome captured yet.</Text>
-          ) : (
-            <>
-              <Text style={[styles.section, { color: textColor }]}>
-                {outcome.consolidated
-                  ? `On screen (${onScreen.length})`
-                  : `Kept, before consolidation (${onScreen.length})`}
-              </Text>
-              {onScreen.map((insight, index) => {
-                const scored = scoredById.get(insight.id);
-                const breakdown = scored ? ` ${formatBreakdown(scored.breakdown)}` : '';
-                return (
-                  <Text
-                    key={insight.id}
-                    testID="insight-debug-onscreen"
-                    style={[styles.row, { color: textColor }]}
-                  >
-                    {`${index + 1}. ${insight.category}/${insight.id} - score=${scored?.score.toFixed(0) ?? '-'}${breakdown}`}
-                  </Text>
-                );
-              })}
-
-              <Text style={[styles.section, { color: textColor }]}>
-                Consolidated out ({outcome.consolidationDropped.length})
-              </Text>
-              {outcome.consolidationDropped.map((d) => (
+    <SheetScrollView contentContainerStyle={styles.scroll}>
+      <SheetHeader
+        title="Insight pipeline debug"
+        onClose={() => goBack()}
+        closeTestID="insight-debug-close"
+      />
+      <View style={styles.body}>
+        {!outcome ? (
+          <Text style={{ color: mutedColor }}>No pipeline outcome captured yet.</Text>
+        ) : (
+          <>
+            <Text style={[styles.section, { color: textColor }]}>
+              {outcome.consolidated
+                ? `On screen (${onScreen.length})`
+                : `Kept, before consolidation (${onScreen.length})`}
+            </Text>
+            {onScreen.map((insight, index) => {
+              const scored = scoredById.get(insight.id);
+              const breakdown = scored ? ` ${formatBreakdown(scored.breakdown)}` : '';
+              return (
                 <Text
-                  key={d.insight.id}
-                  testID="insight-debug-consolidated-out"
-                  style={[styles.row, { color: mutedColor }]}
+                  key={insight.id}
+                  testID="insight-debug-onscreen"
+                  style={[styles.row, { color: textColor }]}
                 >
-                  {`CONSOLIDATED OUT  ${d.insight.category}/${d.insight.id} - ${d.reason}`}
+                  {`${index + 1}. ${insight.category}/${insight.id} - score=${scored?.score.toFixed(0) ?? '-'}${breakdown}`}
                 </Text>
-              ))}
+              );
+            })}
 
-              <Text style={[styles.section, { color: textColor }]}>
-                Cap-dropped ({outcome.capDropped.length})
+            <Text style={[styles.section, { color: textColor }]}>
+              Consolidated out ({outcome.consolidationDropped.length})
+            </Text>
+            {outcome.consolidationDropped.map((d) => (
+              <Text
+                key={d.insight.id}
+                testID="insight-debug-consolidated-out"
+                style={[styles.row, { color: mutedColor }]}
+              >
+                {`CONSOLIDATED OUT  ${d.insight.category}/${d.insight.id} - ${d.reason}`}
               </Text>
-              {outcome.capDropped.map((d) => {
-                const scored = scoredById.get(d.insight.id);
-                const breakdown = scored ? ` ${formatBreakdown(scored.breakdown)}` : '';
-                return (
-                  <Text key={d.insight.id} style={[styles.row, { color: mutedColor }]}>
-                    {`DROPPED  ${d.insight.category}/${d.insight.id} - score=${d.score.toFixed(0)} (${d.reason})${breakdown}`}
-                  </Text>
-                );
-              })}
+            ))}
 
-              <Text style={[styles.section, { color: textColor }]}>
-                Gated ({outcome.rejected.length})
-              </Text>
-              {outcome.rejected.map((r) => (
-                <Text key={r.insight.id} style={[styles.row, { color: mutedColor }]}>
-                  {`GATED  ${r.insight.category}/${r.insight.id} - ${r.reason}`}
+            <Text style={[styles.section, { color: textColor }]}>
+              Cap-dropped ({outcome.capDropped.length})
+            </Text>
+            {outcome.capDropped.map((d) => {
+              const scored = scoredById.get(d.insight.id);
+              const breakdown = scored ? ` ${formatBreakdown(scored.breakdown)}` : '';
+              return (
+                <Text key={d.insight.id} style={[styles.row, { color: mutedColor }]}>
+                  {`DROPPED  ${d.insight.category}/${d.insight.id} - score=${d.score.toFixed(0)} (${d.reason})${breakdown}`}
                 </Text>
-              ))}
-            </>
-          )}
-        </ScrollView>
+              );
+            })}
+
+            <Text style={[styles.section, { color: textColor }]}>
+              Gated ({outcome.rejected.length})
+            </Text>
+            {outcome.rejected.map((r) => (
+              <Text key={r.insight.id} style={[styles.row, { color: mutedColor }]}>
+                {`GATED  ${r.insight.category}/${r.insight.id} - ${r.reason}`}
+              </Text>
+            ))}
+          </>
+        )}
       </View>
-    </FullWindowModal>
+    </SheetScrollView>
   );
 });
 
 const DEBUG_SCROLL_BOTTOM_PADDING = spacing.xl * 2;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surfacePage,
-    paddingTop: spacing.xl,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm,
-  },
   section: {
     ...typography.bodyBold,
     marginTop: spacing.md,
     marginBottom: spacing.xs,
   },
-  scroll: {
+  body: {
     paddingHorizontal: spacing.md,
+  },
+  scroll: {
     paddingBottom: DEBUG_SCROLL_BOTTOM_PADDING,
   },
   row: {

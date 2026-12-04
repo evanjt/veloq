@@ -1,11 +1,15 @@
 /**
- * Scenario: the feed card's secondary row draws load, heart rate, power,
- * calories and temperature beside their icons, at the largest system text size.
- * Expected behaviour: each value is a fit-to-box single line, so a narrow box
- * shrinks it and never cuts it to a different number, at every text size.
+ * Scenario: the feed card's secondary row draws load, heart rate and power beside
+ * their icons, at the largest system text size.
+ * Expected behaviour: the row does not scroll sideways, so a diagonal swipe in
+ * the vertical feed stays vertical. Each value is a fit-to-box single line, so a
+ * narrow box shrinks it and never cuts it to a different number, at every text
+ * size. Calories and temperature are not drawn on the card; the activity screen
+ * carries them.
  */
 
 import React from 'react';
+import { ScrollView } from 'react-native';
 import { configure, render, screen } from '@testing-library/react-native';
 
 import { ActivityCard } from '@/features/activity/components/ActivityCard';
@@ -68,18 +72,31 @@ const activity = {
   averageWeatherTemp: 21,
 } as FeedCard;
 
-const VALUES = ['load', 'heart-rate', 'power', 'calories', 'temperature'];
+const DRAWN = ['load', 'heart-rate', 'power'];
+const NOT_DRAWN = ['calories', 'temperature'];
 
 beforeAll(async () => {
   await initialiseI18n('en-GB');
 });
 
 describe.each([1, 1.3, 2])('secondary stat values at font scale %s', (scale) => {
-  it.each(VALUES)('draws the %s value whole on one fitted line', (name) => {
+  it.each(DRAWN)('draws the %s value whole on one fitted line', (name) => {
     mockFontScale.current = scale;
     render(<ActivityCard activity={activity} />);
     const value = screen.getByTestId(`activity-card-a1-${name}`);
     expect(value.props.numberOfLines).toBe(1);
     expect(value.props.adjustsFontSizeToFit).toBe(true);
+  });
+});
+
+describe('the feed card secondary row', () => {
+  it('does not scroll sideways', () => {
+    render(<ActivityCard activity={activity} />);
+    expect(screen.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
+  });
+
+  it.each(NOT_DRAWN)('does not draw the %s value', (name) => {
+    render(<ActivityCard activity={activity} />);
+    expect(screen.queryByTestId(`activity-card-a1-${name}`)).toBeNull();
   });
 });

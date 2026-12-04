@@ -25,7 +25,7 @@ import { colors, darkColors, spacing, typography } from '@/theme';
 
 import { streamBackfillRefusalKey } from '../lib/streamBackfillRefusal';
 import { useStreamBackfill } from '../hooks/useStreamBackfill';
-import { Button, Row } from '@/shared/ui';
+import { Button, ProgressRow, Row } from '@/shared/ui';
 import { formatFileSize } from '@/shared/format/format';
 
 interface StreamBackfillRowProps {
@@ -70,34 +70,39 @@ export function StreamBackfillRow({ isDark }: StreamBackfillRowProps) {
   const refusalKey = streamBackfillRefusalKey(refusal);
 
   return (
-    <Row testID="settings-stream-backfill">
+    <Row
+      testID="settings-stream-backfill"
+      {...(isRunning ? {} : { value, valueTestID: 'settings-stream-backfill-count' })}
+      accessory={
+        isRunning || offersDownload ? (
+          <Button
+            testID="settings-stream-backfill-action"
+            label={
+              isRunning ? t('settings.streamBackfillStop') : t('settings.streamBackfillDownload')
+            }
+            onPress={isRunning ? stop : start}
+            variant="ghost"
+            size="sm"
+          />
+        ) : null
+      }
+    >
       <View style={styles.block}>
-        <View style={styles.infoRow}>
-          <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
+        {isRunning ? (
+          <ProgressRow
+            indeterminate={!(total > 0)}
+            label={t('settings.streamBackfill')}
+            done={completed}
+            total={total}
+            counts={value}
+            countsTestID="settings-stream-backfill-count"
+            labelStyle={[styles.name, isDark && styles.textSecondary]}
+          />
+        ) : (
+          <Text style={[styles.name, isDark && styles.textSecondary]}>
             {t('settings.streamBackfill')}
           </Text>
-          <View style={styles.infoValueRow}>
-            <Text
-              testID="settings-stream-backfill-count"
-              style={[styles.infoValue, isDark && styles.textLight]}
-            >
-              {value}
-            </Text>
-            {isRunning || offersDownload ? (
-              <Button
-                testID="settings-stream-backfill-action"
-                label={
-                  isRunning
-                    ? t('settings.streamBackfillStop')
-                    : t('settings.streamBackfillDownload')
-                }
-                onPress={isRunning ? stop : start}
-                variant="ghost"
-                size="sm"
-              />
-            ) : null}
-          </View>
-        </View>
+        )}
         {refusalKey !== null && (
           <Text
             testID="settings-stream-backfill-refusal"
@@ -115,31 +120,14 @@ const styles = StyleSheet.create({
   block: {
     flex: 1,
   },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
   refusal: {
     ...typography.bodySmall,
     color: colors.textSecondary,
     marginTop: spacing.xs,
   },
-  infoLabel: {
+  name: {
     ...typography.bodySmall,
     color: colors.textSecondary,
-  },
-  infoValue: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
-  },
-  infoValueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  textLight: {
-    color: colors.textOnFill,
   },
   textSecondary: {
     color: darkColors.textSecondary,

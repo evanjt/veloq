@@ -28,10 +28,11 @@ const summary: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 2,
+      activityCount: 2,
       forward: best('ref', 600),
       months: [
-        { month: 6, traversalCount: 1, forward: best('ref', 600) },
-        { month: 5, traversalCount: 1, forward: best('other', 640) },
+        { month: 6, traversalCount: 1, activityCount: 1, forward: best('ref', 600) },
+        { month: 5, traversalCount: 1, activityCount: 1, forward: best('other', 640) },
       ],
     },
   ],

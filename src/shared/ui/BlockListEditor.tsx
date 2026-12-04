@@ -1,0 +1,110 @@
+/**
+ * The list a screen's blocks are arranged in: one row per block, each with a switch that shows or
+ * hides it and a pair of buttons that move it up or down. The buttons are the accessible path to
+ * an order a drag would give, and they are the only one.
+ *
+ * An anchor block is always drawn, so its switch is off the table: it reads on and is disabled,
+ * and the row says why. The list is controlled. It reports the whole arrangement after each
+ * change, ids and shown flags in the order drawn, and keeps nothing of its own.
+ */
+
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+
+import { iconSize, spacing } from '@/theme';
+import { IconButton } from './IconButton';
+import { RowDivider } from './RowGroup';
+import { SwitchRow } from './SwitchRow';
+
+export interface BlockListItem {
+  id: string;
+  /** What the row is called, already in the athlete's language. */
+  label: string;
+  shown: boolean;
+  /** An anchor is always shown. */
+  anchor: boolean;
+}
+
+export interface BlockListChoice {
+  id: string;
+  shown: boolean;
+}
+
+interface BlockListEditorProps {
+  items: readonly BlockListItem[];
+  onChange: (next: BlockListChoice[]) => void;
+  /** Prefixes each row's testID: `<testID>-<id>`, with `-up` and `-down` on its buttons. */
+  testID?: string | undefined;
+}
+
+function choices(items: readonly BlockListItem[]): BlockListChoice[] {
+  return items.map(({ id, shown }) => ({ id, shown }));
+}
+
+/** The arrangement with the item at `from` moved to `to`. */
+export function moveBlock(
+  items: readonly BlockListItem[],
+  from: number,
+  to: number
+): BlockListChoice[] {
+  const next = choices(items);
+  if (from === to || from < 0 || to < 0 || from >= next.length || to >= next.length) return next;
+  const [moved] = next.splice(from, 1);
+  if (moved) next.splice(to, 0, moved);
+  return next;
+}
+
+export function BlockListEditor({ items, onChange, testID = 'block-list' }: BlockListEditorProps) {
+  const { t } = useTranslation();
+  const last = items.length - 1;
+
+  return (
+    <View testID={testID}>
+      {items.map((item, index) => (
+        <React.Fragment key={item.id}>
+          {index > 0 ? <RowDivider inset="edge" /> : null}
+          <View style={styles.item}>
+            <View style={styles.toggle}>
+              <SwitchRow
+                testID={`${testID}-${item.id}`}
+                title={item.label}
+                description={item.anchor ? t('layout.alwaysShown') : undefined}
+                value={item.shown}
+                disabled={item.anchor}
+                onValueChange={(shown) =>
+                  onChange(choices(items).map((c) => (c.id === item.id ? { ...c, shown } : c)))
+                }
+              />
+            </View>
+            <IconButton
+              testID={`${testID}-${item.id}-up`}
+              variant="ghost"
+              compact
+              accessibilityLabel={t('layout.moveUp', { name: item.label })}
+              disabled={index === 0}
+              onPress={() => onChange(moveBlock(items, index, index - 1))}
+            >
+              <IconButton.Glyph name="arrow-up" size={iconSize.md} />
+            </IconButton>
+            <IconButton
+              testID={`${testID}-${item.id}-down`}
+              variant="ghost"
+              compact
+              accessibilityLabel={t('layout.moveDown', { name: item.label })}
+              disabled={index === last}
+              onPress={() => onChange(moveBlock(items, index, index + 1))}
+            >
+              <IconButton.Glyph name="arrow-down" size={iconSize.md} />
+            </IconButton>
+          </View>
+        </React.Fragment>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  toggle: { flex: 1 },
+});

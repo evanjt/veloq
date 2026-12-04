@@ -37,6 +37,18 @@ import { queryClient } from '@/shared/query/QueryProvider';
 // The maps barrel reaches the engine binding, which registers a TurboModule at
 // import time, so the graph this renders cannot load without the stub.
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
+/** What the engine's archive import answers for a record it restored and rides it stored. */
+function imported(record: object, rides = { stored: 0, skipped: 0, refused: 0 }) {
+  return {
+    form: 2,
+    record,
+    ridesStored: rides.stored,
+    ridesSkipped: rides.skipped,
+    ridesRefused: rides.refused,
+    jobStarted: false,
+  };
+}
+
 // Mock the route engine
 const mockEngine = {
   getSectionsByType: jest.fn().mockReturnValue([]),
@@ -58,14 +70,16 @@ const mockEngine = {
   checkRecordZip: jest.fn().mockResolvedValue({}),
   checkRecordZipWithPlatformKey: jest.fn().mockResolvedValue({}),
   sealedKeyId: jest.fn().mockResolvedValue(undefined),
-  restoreRecordZipWithPlatformKey: jest.fn(),
-  restoreRecordZip: jest.fn().mockResolvedValue({
-    placed: 2,
-    unplaced: 1,
-    missingActivityIds: [],
-    notRestored: 0,
-    namesNotRestored: 0,
-  }),
+  importArchiveWithPlatformKey: jest.fn(),
+  importArchive: jest.fn().mockResolvedValue(
+    imported({
+      placed: 2,
+      unplaced: 1,
+      missingActivityIds: [],
+      notRestored: 0,
+      namesNotRestored: 0,
+    })
+  ),
   restoreRecordJson: jest.fn().mockResolvedValue({
     placed: 2,
     unplaced: 1,
@@ -358,13 +372,13 @@ describe('record backup import', () => {
     it('restores with the held platform key and no typed secret', async () => {
       mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
       mockEngine.sealedKeyId.mockResolvedValue(keyId);
-      mockEngine.restoreRecordZipWithPlatformKey.mockResolvedValue(result);
+      mockEngine.importArchiveWithPlatformKey.mockResolvedValue(imported(result));
 
       await expect(restoreRecordBackup('content://picked/backup.sealed')).resolves.toEqual(result);
 
-      const [, key] = mockEngine.restoreRecordZipWithPlatformKey.mock.calls[0];
+      const [, key] = mockEngine.importArchiveWithPlatformKey.mock.calls[0];
       expect(Array.from(new Uint8Array(key as ArrayBuffer))).toEqual(Array(32).fill(7));
-      expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+      expect(mockEngine.importArchive).not.toHaveBeenCalled();
     });
 
     it('checks with the held platform key too', async () => {
@@ -381,15 +395,15 @@ describe('record backup import', () => {
       mockTypedKey.mockReturnValue('abcd efgh');
       mockEngine.sealedKeyId.mockResolvedValue(keyId);
       await restoreRecordBackup('content://picked/backup.sealed');
-      expect(mockEngine.restoreRecordZipWithPlatformKey).not.toHaveBeenCalled();
-      expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
-      const [, secret] = mockEngine.restoreRecordZip.mock.calls[0];
+      expect(mockEngine.importArchiveWithPlatformKey).not.toHaveBeenCalled();
+      expect(mockEngine.importArchive).toHaveBeenCalledTimes(1);
+      const [, secret] = mockEngine.importArchive.mock.calls[0];
       expect(new TextDecoder().decode(secret as ArrayBuffer)).toBe('abcd efgh');
 
       mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
-      mockEngine.restoreRecordZipWithPlatformKey.mockRejectedValueOnce(new Error('wrong secret'));
+      mockEngine.importArchiveWithPlatformKey.mockRejectedValueOnce(new Error('wrong secret'));
       await restoreRecordBackup('content://picked/backup.sealed');
-      expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(2);
+      expect(mockEngine.importArchive).toHaveBeenCalledTimes(2);
     });
 
     it('refuses the restore when the athlete cancels the recovery key', async () => {
@@ -398,29 +412,56 @@ describe('record backup import', () => {
       await expect(restoreRecordBackup('content://picked/backup.sealed')).rejects.toMatchObject({
         refusal: 'recoveryKeyNeeded',
       });
-      expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+      expect(mockEngine.importArchive).not.toHaveBeenCalled();
     });
 
     it('does not look for a key for a plain zip', async () => {
       mockPlatformKeys.set('0102030405060708', '07'.repeat(32));
       await restoreRecordBackup('content://picked/backup.zip');
-      expect(mockEngine.restoreRecordZipWithPlatformKey).not.toHaveBeenCalled();
-      expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
+      expect(mockEngine.importArchiveWithPlatformKey).not.toHaveBeenCalled();
+      expect(mockEngine.importArchive).toHaveBeenCalledTimes(1);
     });
   });
 
   it('hands owed source activities to a sync rather than holding the import on them', async () => {
-    mockEngine.restoreRecordZip.mockResolvedValueOnce({
-      placed: 2,
-      unplaced: 1,
-      missingActivityIds: ['old-ride'],
-    });
+    mockEngine.importArchive.mockResolvedValueOnce(
+      imported({ placed: 2, unplaced: 1, missingActivityIds: ['old-ride'] })
+    );
 
     const result = await restoreRecordBackup('content://picked/backup.zip');
 
     expect(mockEngine.syncNow).toHaveBeenCalledTimes(1);
     expect(mockEngine.syncNow).toHaveBeenCalledWith(false);
     expect(result).toEqual({ placed: 2, unplaced: 1, missingActivityIds: ['old-ride'] });
+  });
+
+  it('refuses a zip the engine took for recordings, which the file import reads', async () => {
+    mockEngine.importArchive.mockResolvedValueOnce({
+      form: 1,
+      record: undefined,
+      ridesStored: 0,
+      ridesSkipped: 0,
+      ridesRefused: 0,
+      jobStarted: true,
+    });
+
+    await expect(restoreRecordBackup('content://picked/rides.zip')).rejects.toMatchObject({
+      refusal: 'failed',
+    });
+  });
+
+  it('asks the engine for the rides of an export as well as its record', async () => {
+    mockEngine.importArchive.mockResolvedValueOnce(
+      imported(
+        { placed: 1, unplaced: 0, missingActivityIds: [] },
+        { stored: 2, skipped: 0, refused: 0 }
+      )
+    );
+
+    await restoreRecordBackup('content://picked/export.zip');
+
+    expect(mockEngine.importArchive).toHaveBeenCalledTimes(1);
+    expect(mockEngine.importArchive).toHaveBeenCalledWith(expect.any(String), undefined);
   });
 
   it('starts no sync when the record owes no activity', async () => {
@@ -430,11 +471,9 @@ describe('record backup import', () => {
   });
 
   it('keeps the import when a sync cannot start, since the next sync resumes the fetch', async () => {
-    mockEngine.restoreRecordZip.mockResolvedValueOnce({
-      placed: 0,
-      unplaced: 1,
-      missingActivityIds: ['old-ride'],
-    });
+    mockEngine.importArchive.mockResolvedValueOnce(
+      imported({ placed: 0, unplaced: 1, missingActivityIds: ['old-ride'] })
+    );
     mockEngine.syncNow.mockImplementationOnce(() => {
       throw new Error('Credentials unavailable');
     });
@@ -451,7 +490,7 @@ describe('record backup import', () => {
 
     const destination = (FileSystem.copyAsync as jest.Mock).mock.calls[0][0].to as string;
     expect(destination).toMatch(/^file:\/\/\/cache\/.*\.zip$/);
-    expect(mockEngine.restoreRecordZip).toHaveBeenCalledWith(destination.slice(7), undefined);
+    expect(mockEngine.importArchive).toHaveBeenCalledWith(destination.slice(7), undefined);
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(destination, { idempotent: true });
     expect(result).toMatchObject({ placed: 2, unplaced: 1 });
   });
@@ -460,18 +499,18 @@ describe('record backup import', () => {
     (FileSystem.getInfoAsync as jest.Mock).mockResolvedValueOnce({ exists: true, size: 0 });
 
     await expect(restoreRecordBackup('content://picked/empty.zip')).rejects.toThrow('empty');
-    expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+    expect(mockEngine.importArchive).not.toHaveBeenCalled();
   });
 
   it('cleans up after a failed validation and permits a second import', async () => {
-    mockEngine.restoreRecordZip.mockRejectedValueOnce(new Error('newer version'));
+    mockEngine.importArchive.mockRejectedValueOnce(new Error('newer version'));
     await expect(restoreRecordBackup('content://picked/new.zip')).rejects.toThrow('newer version');
     expect(FileSystem.deleteAsync).toHaveBeenCalledTimes(1);
 
     await expect(restoreRecordBackup('content://picked/good.zip')).resolves.toMatchObject({
       placed: 2,
     });
-    expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(2);
+    expect(mockEngine.importArchive).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -500,14 +539,14 @@ describe('legacy database conversion', () => {
 
     expect(mockNativeModule.convertLegacyDatabaseToRecordBackup).toHaveBeenCalledTimes(1);
     expect(mockEngine.checkRecordZip).toHaveBeenCalledTimes(1);
-    expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+    expect(mockEngine.importArchive).not.toHaveBeenCalled();
 
     const restored = await checked.restore();
     await checked.release();
 
     const [, recordPath] = mockNativeModule.convertLegacyDatabaseToRecordBackup.mock.calls[0];
     expect(mockEngine.checkRecordZip).toHaveBeenCalledWith(recordPath, undefined);
-    expect(mockEngine.restoreRecordZip).toHaveBeenCalledTimes(1);
+    expect(mockEngine.importArchive).toHaveBeenCalledTimes(1);
     expect(mockEngine.destroyEngine).not.toHaveBeenCalled();
     expect(restored).toMatchObject({ unplaced: 1 });
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`file://${recordPath}`, {
@@ -526,12 +565,12 @@ describe('legacy database conversion', () => {
     mockEngine.checkRecordZip.mockRejectedValueOnce(new Error('Record belongs to another athlete'));
 
     expect(await refusalOf('content://picked/other.veloqdb')).toBe('differentAccount');
-    expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+    expect(mockEngine.importArchive).not.toHaveBeenCalled();
     expect(mockEngine.destroyEngine).not.toHaveBeenCalled();
   });
 
   it('names a converter or engine failure by refusal, not by its English', async () => {
-    mockEngine.restoreRecordZip.mockRejectedValueOnce(
+    mockEngine.importArchive.mockRejectedValueOnce(
       Object.assign(new Error('Database error: disk I/O error'), { tag: 'Database' })
     );
 
@@ -553,7 +592,7 @@ describe('record zip refusals', () => {
 
     await expect(refused).rejects.toBeInstanceOf(RestoreRefusedError);
     await expect(refused).rejects.toMatchObject({ refusal: 'missing' });
-    expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+    expect(mockEngine.importArchive).not.toHaveBeenCalled();
   });
 });
 
@@ -679,7 +718,7 @@ describe('record zip and .veloqdb signed-out import', () => {
   });
 
   function expectNothingTouched() {
-    expect(mockEngine.restoreRecordZip).not.toHaveBeenCalled();
+    expect(mockEngine.importArchive).not.toHaveBeenCalled();
     expect(mockEngine.restoreRecordJson).not.toHaveBeenCalled();
     expect(mockNativeModule.convertLegacyDatabaseToRecordBackup).not.toHaveBeenCalled();
     expect(FileSystem.copyAsync).not.toHaveBeenCalled();
@@ -843,4 +882,14 @@ it('converts a legacy backup without the orphaned dashboard pills key', () => {
   );
   const keys = record.entries.filter((e) => e.table === 'settings').map((e) => e.values.key);
   expect(keys).toEqual(['dashboard_summary_card']);
+});
+
+describe('a backup before the key reader is installed', () => {
+  it('writes and shares nothing, and reports the recovery key as not saved', async () => {
+    setBackupSealSource(null);
+
+    await expect(exportRecordBackup()).rejects.toBeInstanceOf(RecoveryKeyNotSavedError);
+    expect(mockEngine.runRecordBackup).not.toHaveBeenCalled();
+    expect(shareExistingFile).not.toHaveBeenCalled();
+  });
 });

@@ -565,6 +565,12 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "heatmap_hidden_activities",
             "INSERT INTO heatmap_hidden_activities (activity_id, hidden_at) VALUES (?1, 0)",
         ),
+        (
+            "exercise_set_corrections",
+            "INSERT INTO exercise_set_corrections
+                 (activity_id, set_order, from_category, exercise_category, corrected_at)
+             VALUES (?1, 0, 0, 1, 0)",
+        ),
     ]
 }
 
@@ -586,12 +592,14 @@ const REACHED_OTHERWISE: &[&str] = &[
 
 /// The seeded tables whose row for a removed activity is the athlete's own
 /// decision: a ride attached to a section by hand, an attempt taken out of a
-/// route, and a ride hidden from the heatmap. The activity returns when the
-/// range widens, and the decision must still be there.
+/// route, a ride hidden from the heatmap and an exercise chosen over the
+/// watch's. The activity returns when the range widens, and the decision must
+/// still be there.
 const ATHLETE_DECISIONS: &[&str] = &[
     "activity_matches",
     "section_forced_matches",
     "heatmap_hidden_activities",
+    "exercise_set_corrections",
 ];
 
 fn keyed_rows(db: &Connection, table: &str, id: &str) -> i64 {
@@ -1231,4 +1239,56 @@ fn a_clear_leaves_the_heatmap_matching_the_metrics_it_kept() {
     engine.clear_derived().expect("clear");
 
     assert_eq!(heatmap(&db), vec![("2024-01-01".into(), 1, 3_500, 1)]);
+}
+
+/// Scenario: a watch session whose set the athlete relabelled, in a library
+/// whose derived data is cleared. The clear removes the activity and its sets,
+/// and the next sync downloads and parses the file again.
+///
+/// Expected behaviour: the set reads as the athlete chose it, with what the
+/// watch wrote beside it, and no usage is counted for the watch's label.
+#[test]
+fn a_relabelled_watch_set_is_still_relabelled_after_a_clear_and_the_next_parse() {
+    let dir = TempDir::new().unwrap();
+    let path = seed(&dir);
+    let mut engine = open(&path);
+    let set = |order: u32, category: u16| veloqrs::fit::FitExerciseSet {
+        set_order: order,
+        exercise_category: category,
+        exercise_name: Some(1),
+        set_type: 0,
+        repetitions: Some(8),
+        weight_kg: Some(40.0),
+        duration_secs: None,
+        start_time: None,
+        corrected_from: None,
+    };
+    let file = [set(0, 5), set(1, 5)];
+    engine.store_exercise_sets("plain", &file).expect("store");
+    let db = Connection::open(&path).expect("raw open");
+    db.execute(
+        "INSERT INTO exercise_set_corrections
+             (activity_id, set_order, from_category, from_name,
+              exercise_category, exercise_name, corrected_at)
+         VALUES ('plain', 1, 5, 1, 9, 2, 0)",
+        [],
+    )
+    .expect("correction");
+
+    engine.clear_derived().expect("clear");
+    assert!(engine.get_exercise_sets("plain").unwrap().is_empty());
+
+    engine
+        .store_exercise_sets("plain", &file)
+        .expect("parse again");
+
+    let read = engine.get_exercise_sets("plain").unwrap();
+    let shown: Vec<_> = read
+        .iter()
+        .map(|s| (s.exercise_category, s.exercise_name, s.corrected_from))
+        .collect();
+    assert_eq!(
+        shown,
+        vec![(5, Some(1), None), (9, Some(2), Some((5, Some(1))))]
+    );
 }

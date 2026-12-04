@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import { activities } from 'veloqrs';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { ledgerChipIds } from '../lib/sectionLedger';
-import { MAX_CHIPS } from '../components/section/SectionHistoryPanel';
 import type { SectionHistoryEvent } from './useSectionLedger';
 
 /**
@@ -22,7 +21,7 @@ export function useLedgerActivityNames(history: SectionHistoryEvent[]): Record<s
   const readNames = useEngineRead(['activities']);
 
   return useMemo(() => {
-    const ids = ledgerChipIds(history, MAX_CHIPS);
+    const ids = ledgerChipIds(history);
     if (ids.length === 0) return {};
 
     return (

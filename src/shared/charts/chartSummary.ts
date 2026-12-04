@@ -40,6 +40,8 @@ export interface ChartTable {
   title: string;
   columns: string[];
   rows: { key: string; cells: string[] }[];
+  /** Facts about the series as a whole, such as a fit's parameters, listed under the rows. */
+  notes?: string[];
 }
 
 function isPlotted(value: number | null | undefined): value is number {

@@ -63,7 +63,7 @@ describe('generateFitnessMilestoneInsights', () => {
     expect(generateFitnessMilestoneInsights(under, null, null, NOW, t)).toHaveLength(0);
   });
 
-  it('states the pace gain and the seconds off the kilometre the trend carries', () => {
+  it('states the pace gain the trend carries', () => {
     const insight = generateFitnessMilestoneInsights(
       {},
       pace({ gainPercent: 9.375, deltaSeconds: 26.785714285 }),
@@ -73,7 +73,7 @@ describe('generateFitnessMilestoneInsights', () => {
     )[0];
 
     expect(dataPoint(insight, 'insights.data.improvement')).toBe('+9%');
-    expect(insight.title).toBe('insights.paceImproved');
+    expect(insight.title).toBe('insights.milestone.runUp');
   });
 
   it('holds the pace step back when the trend carries no move', () => {

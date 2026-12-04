@@ -139,21 +139,15 @@ function section() {
       streamsDownloaded
       intervalsData={undefined}
       activityWellness={null}
-      coordinates={[]}
       isDark={false}
       isMetric
       debugEnabled={false}
-      gpxExporting={false}
       chartInteracting={false}
       engineSectionCount={0}
       customSectionCount={0}
       transitionSettled={false}
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
-      onExportGpx={() => {}}
-      onExportFit={() => {}}
-      heatmapHidden={false}
-      onToggleHeatmapHidden={() => {}}
     />
   );
 }

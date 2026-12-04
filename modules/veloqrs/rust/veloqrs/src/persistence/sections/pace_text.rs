@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// A speed as text for a sport read as a pace, `None` for any other sport.
-fn text_of(speed: f64, sport: &str) -> Option<FfiPaceText> {
+pub(crate) fn text_of(speed: f64, sport: &str) -> Option<FfiPaceText> {
     sport_pace_text(speed, sport).map(|(metric_text, imperial_text)| FfiPaceText {
         metric_text,
         imperial_text,

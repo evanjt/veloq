@@ -7,10 +7,10 @@ import { remote, type FfiLinkedDevice } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { goBack, navigateTo } from '@/shared/app/navigation';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
-import { formatClockOrDate } from '@/shared/format/format';
-import { Button, Icon, SheetHeader } from '@/shared/ui';
+import { Button, EmptyState, Icon, Row, SheetHeader } from '@/shared/ui';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { linkedDeviceState } from '../lib/linkedDeviceState';
 import { disconnectRemoteLink } from '../lib/remoteLinkSession';
 
 /**
@@ -38,14 +38,16 @@ function LinkedBrowserList({ connected }: { connected: number }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
-  const [devices] = useState<FfiLinkedDevice[]>(() => remote.listLinkedDevices());
+  const [devices] = useState<FfiLinkedDevice[]>(() =>
+    remote.linkedDevicesScreen(0, 0).browsers.map(({ device }) => device)
+  );
 
-  const stateOf = (device: FfiLinkedDevice) =>
-    device.connectedSince == null
-      ? t('remoteLink.notConnected')
-      : t('remoteLink.connectedSince', {
-          time: formatClockOrDate(device.connectedSince * 1000),
-        });
+  const stateOf = (device: FfiLinkedDevice) => linkedDeviceState(device, t);
+
+  const open = (device: FfiLinkedDevice) => {
+    goBack();
+    navigateTo(`/linked-devices/${device.id}`);
+  };
 
   const manage = () => {
     goBack();
@@ -55,17 +57,15 @@ function LinkedBrowserList({ connected }: { connected: number }) {
   return (
     <View style={styles.body}>
       {devices.length === 0 ? (
-        <Text style={[styles.detail, { color: palette.textSecondary }]}>
-          {t('remoteLink.empty')}
-        </Text>
+        <EmptyState variant="inline" testID="linked-browsers-empty" title={t('remoteLink.empty')} />
       ) : (
         devices.map((device) => (
-          <View
+          <Row
             key={device.id}
             testID={`linked-browser-${device.id}`}
-            accessible
+            behaviour="navigate"
+            onPress={() => open(device)}
             accessibilityLabel={composeAccessibilityLabel(device.name, stateOf(device))}
-            style={styles.row}
           >
             <Icon name="laptop" size={iconSize.lg} color={palette.textSecondary} />
             <View style={styles.fill}>
@@ -74,12 +74,12 @@ function LinkedBrowserList({ connected }: { connected: number }) {
                 {stateOf(device)}
               </Text>
             </View>
-          </View>
+          </Row>
         ))
       )}
       {connected > 0 ? (
         <Button
-          label={t('remoteLink.disconnect')}
+          label={t('remoteLink.disconnectAll')}
           onPress={disconnectRemoteLink}
           variant="ghost"
           testID="remote-link-sheet-disconnect"
@@ -96,11 +96,6 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingHorizontal: layout.screenPadding,
-    gap: spacing.md,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.md,
   },
   fill: {

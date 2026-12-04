@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { colors, typography } from '@/theme';
-import { DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { denseExtent } from '@/shared/ui/DenseText';
+import { Txt } from '@/shared/ui/Txt';
 import type { MapSurfaceRef } from '../MapSurface';
 import { CLUSTER_CIRCLE_LAYER_ID } from './regionalMapLayerSpecs';
 
@@ -152,7 +153,11 @@ export const ClusterCountOverlay = React.forwardRef<
             { left: cluster.x - COUNT_WIDTH / 2, top: cluster.y - COUNT_HEIGHT / 2 },
           ]}
         >
-          {visible ? <DenseText style={styles.countLabelVisible}>{cluster.count}</DenseText> : null}
+          {visible ? (
+            <Txt role="captionBold" dense style={styles.countLabelVisible}>
+              {cluster.count}
+            </Txt>
+          ) : null}
         </View>
       ))}
     </View>
@@ -170,7 +175,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   countLabelVisible: {
-    ...typography.captionBold,
     color: colors.textOnFill,
     textAlign: 'center',
   },

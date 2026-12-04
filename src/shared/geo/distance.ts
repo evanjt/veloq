@@ -1,6 +1,6 @@
 /**
  * Geographic distance utilities.
- * Pure functions for center computation and haversine distance.
+ * Pure functions for haversine distance.
  */
 
 import type { LatLngShort } from 'veloqrs';
@@ -12,21 +12,6 @@ const DEG_TO_RAD = Math.PI / 180;
 
 /** The one declaration lives beside the engine module's point types. */
 export type { LatLngShort };
-
-interface Bounds {
-  minLat: number;
-  maxLat: number;
-  minLng: number;
-  maxLng: number;
-}
-
-/** Compute the center point of a bounding box. */
-export function computeCenter(bounds: Bounds): LatLngShort {
-  return {
-    lat: (bounds.minLat + bounds.maxLat) / 2,
-    lng: (bounds.minLng + bounds.maxLng) / 2,
-  };
-}
 
 /**
  * Great-circle distance between two points in meters (haversine formula).

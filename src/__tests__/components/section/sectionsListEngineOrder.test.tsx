@@ -127,6 +127,7 @@ describe('SectionsList over an engine-ordered page', () => {
     const tree = await renderList();
 
     expect(tree.getByText('Accept all')).toBeTruthy();
+    await fireEvent.press(tree.getByTestId('sections-filters'));
     expect(tree.getByText('Accepted only')).toBeTruthy();
   });
 
@@ -164,7 +165,7 @@ describe('SectionsList over an engine-ordered page', () => {
 });
 
 /**
- * Expected behaviour: the two figures on the filter bar are the catalogue's,
+ * Expected behaviour: the two figures on the filter panel are the catalogue's,
  * passed down from the engine, and the page cannot move them. The page here
  * holds three auto sections, no custom and no retired, which is what a tally
  * over it would report.
@@ -175,17 +176,19 @@ describe('the filter chips count the catalogue, not the page', () => {
   });
 
   vaultIt('shows the custom and retired figures it was given', async () => {
-    const { getByText } = await renderList();
+    const { getByText, getByTestId } = await renderList();
+    await fireEvent.press(getByTestId('sections-filters'));
 
     expect(getByText('18 custom sections')).toBeTruthy();
     expect(getByText('7 removed sections')).toBeTruthy();
   });
 
   it('keeps them when the page holds none of either', async () => {
-    const { getByText, queryByText } = await renderList({
+    const { getByText, getByTestId, queryByText } = await renderList({
       customSectionCount: 4,
       removedSectionCount: 2,
     });
+    await fireEvent.press(getByTestId('sections-filters'));
 
     expect(getByText('4 custom sections')).toBeTruthy();
     expect(getByText('2 removed sections')).toBeTruthy();

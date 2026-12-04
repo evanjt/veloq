@@ -355,6 +355,10 @@ impl SectionManager {
                 .into_iter()
                 .map(crate::FfiSection::from)
                 .collect::<Vec<crate::FfiSection>>();
+                let mut last_dates = pooled::section_last_dates(conn);
+                for section in &mut sections {
+                    section.last_date = last_dates.remove(&section.id);
+                }
                 if filter.sport_type.is_some() || filter.min_visits.unwrap_or(0) > 0 {
                     let supported = queries::pooled::supported_section_ids(
                         conn,
@@ -380,6 +384,10 @@ impl SectionManager {
             .into_iter()
             .map(|(section, portions)| crate::FfiSection::from(section).with_portions(portions))
             .collect();
+            let mut last_dates = pooled::section_last_dates(conn);
+            for section in &mut sections {
+                section.last_date = last_dates.remove(&section.id);
+            }
             for section in &mut sections {
                 if section.is_user_defined && section.name.is_some() {
                     continue;
@@ -402,7 +410,11 @@ impl SectionManager {
                 section.name = Some(name.clone());
             }
             let portions = pooled::section_portions(conn, &section_id);
-            Some(crate::FfiSection::from(section).with_portions(portions))
+            Some(
+                crate::FfiSection::from(section)
+                    .with_portions(portions)
+                    .with_last_date(pooled::section_last_date(conn, &section_id)),
+            )
         })
     }
 

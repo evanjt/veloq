@@ -1,15 +1,7 @@
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Platform, View, StyleSheet, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
-import {
-  Button,
-  Card,
-  ListSectionHeader,
-  ProgressRow,
-  Row,
-  StatusLine,
-  SwitchRow,
-} from '@/shared/ui';
+import { Button, Card, ProgressRow, Row, SectionTitle, StatusLine, SwitchRow } from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -581,7 +573,7 @@ export function BackupSection() {
 
   return (
     <>
-      <ListSectionHeader>{t('backup.sectionStatus')}</ListSectionHeader>
+      <SectionTitle level="group">{t('backup.sectionStatus')}</SectionTitle>
       <Card variant="flat" padding="none">
         <SwitchRow
           icon="cloud-sync-outline"
@@ -650,7 +642,7 @@ export function BackupSection() {
 
       {/* Neither platform's own backup gets a row: Android's is off for the app, and on
           iPhone the cloud backup named is iCloud Drive, which Veloq writes and can list. */}
-      <ListSectionHeader>{t('backup.sectionDestinations')}</ListSectionHeader>
+      <SectionTitle level="group">{t('backup.sectionDestinations')}</SectionTitle>
       <Card variant="flat" padding="none">
         {icloudSupported ? (
           <>
@@ -811,12 +803,12 @@ export function BackupSection() {
         </View>
       </Card>
 
-      <ListSectionHeader>{t('backup.sectionRecoveryKey')}</ListSectionHeader>
+      <SectionTitle level="group">{t('backup.sectionRecoveryKey')}</SectionTitle>
       <Card variant="flat" padding="none">
         <RecoveryKeyRow />
       </Card>
 
-      <ListSectionHeader>{t('backup.sectionMore')}</ListSectionHeader>
+      <SectionTitle level="group">{t('backup.sectionMore')}</SectionTitle>
       <Card variant="flat" padding="none">
         <Row
           ref={exportAnchor}

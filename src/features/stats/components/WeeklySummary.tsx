@@ -16,6 +16,7 @@ import {
   formatWeekRange,
   getMonday,
   formatDurationHuman,
+  formatLoad,
 } from '@/shared/format/format';
 import type {
   PeriodTotals,
@@ -44,7 +45,6 @@ const RANGE_LABEL_KEYS: Record<TimeRange, { current: ParseKeys; previous: ParseK
   month: { current: 'stats.thisMonth', previous: 'stats.vsLastMonth' },
   '3m': { current: 'stats.monthAndTwoBefore', previous: 'stats.vsPrevious3Months' },
   '6m': { current: 'stats.monthAndFiveBefore', previous: 'stats.vsPrevious6Months' },
-  year: { current: 'stats.thisYear', previous: 'stats.vsLastYear' },
 };
 
 // The 3M and 6M of the other pickers are trailing spans of 90 and 180 days. These
@@ -54,12 +54,11 @@ const RANGE_BUTTON_KEYS: Record<TimeRange, ParseKeys> = {
   month: 'stats.month',
   '3m': 'stats.threeCalendarMonths',
   '6m': 'stats.sixCalendarMonths',
-  year: 'stats.year',
 };
 
-const RANGE_OPTIONS: PeriodPickerOption<TimeRange>[] = (
-  ['week', 'month', '3m', '6m', 'year'] as const
-).map((id) => ({ id, labelKey: RANGE_BUTTON_KEYS[id] }));
+const RANGE_OPTIONS: PeriodPickerOption<TimeRange>[] = (['week', 'month', '3m', '6m'] as const).map(
+  (id) => ({ id, labelKey: RANGE_BUTTON_KEYS[id] })
+);
 
 /** The trend metric the engine judged each total as, whose polarity reads its glyph back. */
 const STAT_METRIC: Record<SummaryStat, TrendMetric> = {
@@ -231,7 +230,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
                   formatDistance(currentStats.distance, isMetric),
                   t('activity.distance'),
                 ],
-                ['tss', String(Math.round(currentStats.tss)), t('metrics.load')],
+                ['tss', formatLoad(currentStats.tss), t('metrics.load')],
               ] as const
             ).map(([stat, value, label]) => (
               <View key={stat} style={styles.statItem}>

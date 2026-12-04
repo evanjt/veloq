@@ -17,6 +17,7 @@ import {
 import { NATURAL_EARTH_ORIGIN } from '@/features/maps/styles/liberty/sources';
 import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 import { GERMAN_LAND_BOXES, type GermanLandId } from '@/features/maps/lib/germanLandBoxes';
+import { mapLayerColors } from '@/theme';
 
 export type MapStyleType = 'light' | 'dark' | 'satellite';
 
@@ -1146,7 +1147,7 @@ export function getCombinedSatelliteStyle(): CombinedSatelliteMapStyle {
       {
         id: 'background',
         type: 'background',
-        paint: { 'background-color': '#0a1628' },
+        paint: { 'background-color': mapLayerColors.basemapBackground },
       },
       {
         id: 'satellite-layer-global',

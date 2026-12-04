@@ -58,6 +58,7 @@ const EMPTY_SESSION: FfiExerciseSession = {
   exerciseCount: 0,
   totalVolumeKg: 0,
   totalDurationSecs: 0,
+  phoneRecorded: false,
 };
 const unsettled: ExerciseSetsRead = { session: EMPTY_SESSION, settled: false };
 

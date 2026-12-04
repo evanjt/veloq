@@ -1,12 +1,13 @@
 /**
  * An activity's card: in its map sheet the name, the date line and the distance, moving time and
- * climbing at Peek, the description under them, then the tab strip and its pages. The map the
- * sheet sits over draws the track, and reads what the card shares (the tab on show, the chart's
- * scrub point, the section a row highlights) from the host's entry.
+ * climbing at Peek, then the tab strip and its pages. The description opens the charts page, so
+ * it scrolls with the charts. The map the sheet sits over draws the track, and reads what the card
+ * shares (the tab on show, the chart's scrub point, the section a row highlights) from the host's
+ * entry.
  *
  * An activity with no track has no map to sit over, so the same card is drawn as a plain screen
- * instead (`variant="screen"`): the strength diagrams or the summary strip under the header, the
- * description, then the tabs.
+ * instead (`variant="screen"`): the strength diagrams or the summary strip under the header, then
+ * the tabs, with the description at the top of the charts page.
  *
  * The strip stays above the pages at every stop and only a page scrolls, so a drag on a page
  * scrolls it and the sheet takes the drag once the page is at its top edge.
@@ -15,7 +16,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import type { ViewInstance } from 'react-native';
 import { heatmap } from 'veloqrs';
 import type { RouteGroup as NativeRouteGroup, Section as NativeSection } from 'veloqrs';
 
@@ -28,13 +28,15 @@ import {
   SwipeableTabs,
   type SwipeableTab,
 } from '@/shared/ui';
-import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
+import { PageScrollView } from '@/shared/ui/PageScrollView';
+import { sheetScrollProps } from '@/shared/ui/SheetScrollView';
 import { LARGE_TEXT_PINNED_FRACTION, useLargeText } from '@/shared/ui/useLargeText';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { useCacheDays } from '@/shared/app/useCacheDays';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
 import { useMapSheetStop } from '@/shared/app/mapSheetStop';
+import { openExportSheet } from '@/shared/app/exportSheet';
 import { noHeroHeaderOptions, overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { waitEnded } from '@/shared/native/engineBodies';
 import { toActivityType } from '@/types';
@@ -45,7 +47,7 @@ import {
   useSectionMatches,
 } from '@/features/routes';
 import { useWellnessForDate } from '@/features/wellness';
-import { useDebugStore, useGpxExport } from '@/features/settings';
+import { useDebugStore } from '@/features/settings';
 import { ExerciseTable, MuscleGroupView, useExerciseSets } from '@/features/strength';
 import { colors, darkColors, spacing, stroke } from '@/theme';
 import {
@@ -56,6 +58,7 @@ import {
 } from '../hooks';
 import { useActivityDetailData } from '../hooks/useActivityDetailData';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
+import { useOpenOnIntervals } from '../hooks/useOpenOnIntervals';
 import { ActivitySyncFailureNotice } from './ActivitySyncFailure';
 import { ActivityHeldBackNotice } from './ActivityHeldBack';
 import { groupSectionEncounters } from '../lib/groupSectionEncounters';
@@ -67,7 +70,9 @@ import {
   useCardFocusSection,
   type ActivityTab,
 } from '../lib/activityCardState';
+import { activityExportAvailability } from '../lib/activityExportAvailability';
 import { ActivityChartsSection } from './ActivityChartsSection';
+import { ActivityOverflowMenu } from './ActivityOverflowMenu';
 import { ActivityDetailReadFailed } from './ActivityDetailReadFailed';
 import { ActivityRoutesSection } from './ActivityRoutesSection';
 import { ActivitySectionsSection } from './ActivitySectionsSection';
@@ -115,7 +120,6 @@ export function ActivityDetailCard({
     retryBody: retryStreams,
     coordinates,
   } = useActivityDetailStreams(id);
-  const { exportGpx, exportFit, exporting: gpxExporting } = useGpxExport();
 
   // One engine call covering route match, section matches, encounters,
   // highlights, overlays and engine counts.
@@ -152,11 +156,7 @@ export function ActivityDetailCard({
   const [chartInteracting, setChartInteracting] = useState(false);
 
   // Drawing a section is a tool on the map, which the stop store runs.
-  const { toolActive: sectionCreationMode, enterTool, leaveTool } = useMapSheetStop(hostKey);
-  const handleSectionCreationModeChange = useCallback(
-    (mode: boolean) => (mode ? enterTool() : leaveTool()),
-    [enterTool, leaveTool]
-  );
+  const { toolActive: sectionCreationMode, enterTool } = useMapSheetStop(hostKey);
 
   // The batch owns the custom sections here, empty until it lands, so the hook
   // never opens a read of its own on this screen.
@@ -242,6 +242,25 @@ export function ActivityDetailCard({
     return allTabs;
   }, [t, isStrength, hasLengths, hasGpsData, isRouteMatchingOn, sectionCardCount]);
 
+  // The description opens the charts page, where a long one scrolls with the charts. The node is
+  // memoised because the charts section is, and a new node each render would redraw it.
+  const description = activity?.description;
+  const descriptionBlock = useMemo(
+    () =>
+      description ? (
+        <View
+          style={[
+            styles.descriptionContainer,
+            !inSheet && styles.descriptionOnScreen,
+            !inSheet && isDark && styles.descriptionOnScreenDark,
+          ]}
+        >
+          <ExpandableText text={description} testID="activity-description" />
+        </View>
+      ) : null,
+    [description, inSheet, isDark]
+  );
+
   // A marker tap on the map opens the Sections tab on that section's row.
   const focusSectionId = useCardFocusSection(hostKey, cardIndex);
   const [focusTaken, setFocusTaken] = useState<string | null>(null);
@@ -256,19 +275,24 @@ export function ActivityDetailCard({
     if (heatmap.setActivityHeatmapHidden(id, !heatmapHidden)) refreshDetail();
   }, [id, heatmapHidden, refreshDetail]);
 
-  const handleExportGpx = useCallback(
-    (anchor: React.RefObject<ViewInstance | null>) => {
-      if (activity) exportGpx({ id, anchor });
-    },
-    [activity, id, exportGpx]
+  const hasSamples = (streams?.time?.length ?? 0) > 0;
+  const exportAvailability = activityExportAvailability({
+    hasTrack: coordinates.length > 0,
+    hasSamples,
+  });
+  const canExport = exportAvailability.gpx.available || exportAvailability.fit.available;
+  const handleExport = useCallback(
+    () =>
+      openExportSheet({
+        subject: 'activity',
+        id,
+        hasTrack: coordinates.length > 0,
+        hasSamples,
+      }),
+    [id, coordinates.length, hasSamples]
   );
 
-  const handleExportFit = useCallback(
-    (anchor: React.RefObject<ViewInstance | null>) => {
-      if (activity) exportFit({ id, anchor });
-    },
-    [activity, id, exportFit]
-  );
+  const openOnIntervals = useOpenOnIntervals(detail?.intervalsId);
 
   // In the sheet the header floats over the map and draws no title. On the plain screen it is
   // the opaque header over the strength diagrams, or the opaque one. Either way the navigation
@@ -280,16 +304,49 @@ export function ActivityDetailCard({
     : !error
       ? activity?.name
       : undefined;
-  const headerOptions = useMemo(
-    () =>
+  const headerOptions = useMemo(() => {
+    const options =
       inSheet || overDiagrams || isLoading || streamsLoading
         ? overMapHeaderOptions({ title: headerTitle, isDark })
-        : noHeroHeaderOptions({ title: headerTitle, isDark, os: Platform.OS }),
-    [inSheet, overDiagrams, isLoading, streamsLoading, headerTitle, isDark]
-  );
+        : noHeroHeaderOptions({ title: headerTitle, isDark, os: Platform.OS });
+    // While the section tool runs its own bar is the one way out, so the menu is not drawn.
+    if (sectionCreationMode || isLoading || streamsLoading || !activityKnown) {
+      return { ...options, headerRight: () => null };
+    }
+    return {
+      ...options,
+      headerRight: () => (
+        <ActivityOverflowMenu
+          hasTrack={hasGpsData}
+          canExport={canExport}
+          heatmapHidden={heatmapHidden}
+          onExport={handleExport}
+          onCreateSection={enterTool}
+          onToggleHeatmapHidden={handleToggleHeatmapHidden}
+          onOpenOnIntervals={openOnIntervals}
+          tint={options.headerTintColor}
+        />
+      ),
+    };
+  }, [
+    inSheet,
+    overDiagrams,
+    isLoading,
+    streamsLoading,
+    headerTitle,
+    isDark,
+    sectionCreationMode,
+    activityKnown,
+    hasGpsData,
+    canExport,
+    heatmapHidden,
+    handleExport,
+    enterTool,
+    handleToggleHeatmapHidden,
+    openOnIntervals,
+  ]);
   useMapSheetHostHeader(headerOptions);
 
-  const pageScroll = usePagerPageScrollProps();
   // The sheet draws its own ground; the plain screen paints the page's.
   const ground = inSheet ? null : isDark ? styles.pageDark : styles.page;
   const secondaryText = { color: isDark ? darkColors.textSecondary : colors.textSecondary };
@@ -402,17 +459,6 @@ export function ActivityDetailCard({
           onRetry={retrySync}
         />
       ) : null}
-      {activity.description ? (
-        <View
-          style={[
-            styles.descriptionContainer,
-            !inSheet && styles.descriptionOnScreen,
-            !inSheet && isDark && styles.descriptionOnScreenDark,
-          ]}
-        >
-          <ExpandableText text={activity.description} testID="activity-description" />
-        </View>
-      ) : null}
     </>
   );
 
@@ -426,6 +472,7 @@ export function ActivityDetailCard({
         <ScrollView
           testID="activity-detail-pinned-scroll"
           style={[styles.pinnedScroll, { maxHeight: windowHeight * LARGE_TEXT_PINNED_FRACTION }]}
+          {...sheetScrollProps}
         >
           {strengthHero}
           {pinnedText}
@@ -453,11 +500,9 @@ export function ActivityDetailCard({
           intervalsStatus={intervalsStatus}
           onRetryIntervals={retryIntervals}
           activityWellness={activityWellness}
-          coordinates={coordinates}
           isDark={isDark}
           isMetric={isMetric}
           debugEnabled={debugEnabled}
-          gpxExporting={gpxExporting}
           chartInteracting={chartInteracting}
           engineSectionCount={engineSectionCount}
           customSectionCount={customMatchedSections.length}
@@ -468,23 +513,18 @@ export function ActivityDetailCard({
           newGround={newGround}
           hrZones={detail?.hrZones}
           powerZones={detail?.powerZones}
-          intervalsId={detail?.intervalsId}
           provenance={detail?.provenance}
           heldBack={detail?.heldBack}
           transitionSettled={transitionSettled}
           onPointSelect={handlePointSelect}
           onInteractionChange={setChartInteracting}
-          onExportGpx={handleExportGpx}
-          onExportFit={handleExportFit}
-          heatmapHidden={heatmapHidden}
-          onToggleHeatmapHidden={handleToggleHeatmapHidden}
+          leading={descriptionBlock}
         />
 
         {isStrength ? (
-          <ScrollView
+          <PageScrollView
             style={styles.exercisesTab}
             contentContainerStyle={styles.exercisesTabContent}
-            {...pageScroll}
           >
             <ExerciseTable
               activityId={id}
@@ -493,25 +533,24 @@ export function ActivityDetailCard({
               athleteSex={athlete?.sex}
               exerciseGroups={detail?.exerciseGroups}
             />
-          </ScrollView>
+          </PageScrollView>
         ) : null}
 
         {hasLengths && poolSwim ? (
-          <ScrollView
+          <PageScrollView
             style={styles.exercisesTab}
             contentContainerStyle={styles.exercisesTabContent}
-            {...pageScroll}
           >
             <PoolLengthsTable poolSwim={poolSwim} />
-          </ScrollView>
+          </PageScrollView>
         ) : null}
 
         {/* The tabs take their pages by position, so the Routes and Sections pages each need one. */}
         {hasGpsData && detailReadFailed ? (
-          <ActivityDetailReadFailed error={detailError} onRetry={refreshDetail} />
+          <ActivityDetailReadFailed variant="line" error={detailError} onRetry={refreshDetail} />
         ) : null}
         {hasGpsData && detailReadFailed ? (
-          <ActivityDetailReadFailed error={detailError} onRetry={refreshDetail} />
+          <ActivityDetailReadFailed variant="line" error={detailError} onRetry={refreshDetail} />
         ) : null}
         {hasGpsData && !detailReadFailed ? (
           <ActivityRoutesSection
@@ -534,14 +573,11 @@ export function ActivityDetailCard({
             sportType={activityType}
             encounters={encounters}
             ledgerChanges={detail?.ledgerChanges}
-            coordinates={coordinates}
             isDark={isDark}
             isMetric={isMetric}
-            sectionCreationMode={sectionCreationMode}
             cacheDays={cacheDays}
             highlightedSectionId={highlightedSectionId}
             onHighlightedSectionIdChange={setHighlightedSectionId}
-            onSectionCreationModeChange={handleSectionCreationModeChange}
             removeSection={removeSection}
             focusSectionId={focusSectionId}
             onFocusHandled={handleSectionFocusHandled}

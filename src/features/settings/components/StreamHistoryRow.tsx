@@ -107,8 +107,8 @@ export function StreamHistoryRow({ isDark }: StreamHistoryRowProps) {
   if ('failureKey' in store) {
     return (
       <Row testID="settings-stream-history">
-        <View style={styles.infoRow}>
-          <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
+        <View style={styles.failureRow}>
+          <Text style={[styles.name, isDark && styles.textSecondary]}>
             {t('settings.streamHistory')}
           </Text>
           <Text
@@ -149,18 +149,12 @@ export function StreamHistoryRow({ isDark }: StreamHistoryRowProps) {
       : t('settings.streamHistoryDays', { count: days });
 
   return (
-    <Row testID="settings-stream-history">
-      <View style={styles.infoRow}>
-        <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
-          {t('settings.streamHistory')}
-        </Text>
-        <View style={styles.infoValueRow}>
-          <Text
-            testID="settings-stream-bytes"
-            style={[styles.infoValue, isDark && styles.textLight]}
-          >
-            {formatFileSize(bytes)}
-          </Text>
+    <Row
+      testID="settings-stream-history"
+      value={formatFileSize(bytes)}
+      valueTestID="settings-stream-bytes"
+      accessory={
+        <View style={styles.actions}>
           {days !== DEFAULT_STREAM_RETENTION_DAYS && (
             <Button
               testID="settings-stream-reset"
@@ -178,25 +172,25 @@ export function StreamHistoryRow({ isDark }: StreamHistoryRowProps) {
             size="sm"
           />
         </View>
-      </View>
+      }
+    >
+      <Text style={[styles.name, isDark && styles.textSecondary]}>
+        {t('settings.streamHistory')}
+      </Text>
     </Row>
   );
 }
 
 const styles = StyleSheet.create({
-  infoRow: {
+  failureRow: {
     flex: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  infoLabel: {
+  name: {
     ...typography.bodySmall,
     color: colors.textSecondary,
-  },
-  infoValue: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
   },
   failure: {
     ...typography.bodySmall,
@@ -205,13 +199,10 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     color: colors.textSecondary,
   },
-  infoValueRow: {
+  actions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-  },
-  textLight: {
-    color: colors.textOnFill,
   },
   textSecondary: {
     color: darkColors.textSecondary,

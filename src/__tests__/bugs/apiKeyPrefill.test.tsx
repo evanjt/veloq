@@ -257,10 +257,10 @@ describe('the form itself', () => {
     );
   }
 
-  vaultIt('starts empty and shut without a prefill', async () => {
+  vaultIt('starts with an empty field without a prefill', async () => {
     await renderForm(null);
 
-    expect(screen.queryByTestId('login-apikey-input')).toBeNull();
+    expect(screen.getByTestId('login-apikey-input').props.value).toBe('');
   });
 
   // The prefill resolves from the keychain a tick or two after the first

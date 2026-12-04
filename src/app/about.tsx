@@ -2,11 +2,11 @@ import React from 'react';
 import { Image, View, Text } from 'react-native';
 import {
   ExternalLinkRow,
-  ListSectionHeader,
   Row,
   RowGroup,
   ScreenSafeAreaView,
   ScreenScrollView,
+  SectionTitle,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
@@ -46,29 +46,20 @@ function AboutScreenContent() {
               accessibilityIgnoresInvertColors
               accessible={false}
             />
-            <Text style={[styles.appName, shared.text]}>Veloq</Text>
+            <SectionTitle align="center" style={styles.appName}>
+              Veloq
+            </SectionTitle>
             <Text style={[styles.appDescription, shared.textSecondary]}>
               {t('about.description')}
+            </Text>
+            <Text testID="about-disclaimer" style={[styles.disclaimer, shared.textSecondary]}>
+              {t('about.disclaimer')}
             </Text>
           </View>
         </View>
 
-        {/* Disclaimer */}
-        <ListSectionHeader>{t('about.disclaimerTitle')}</ListSectionHeader>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
-          <Text style={[styles.disclaimerText, shared.textSecondary]}>{t('about.disclaimer')}</Text>
-        </View>
-
-        {/* Terms */}
-        <ListSectionHeader>{t('about.termsTitle')}</ListSectionHeader>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
-          <Text testID="about-terms" style={[styles.disclaimerText, shared.textSecondary]}>
-            {t('about.terms')}
-          </Text>
-        </View>
-
         {/* intervals.icu Links */}
-        <ListSectionHeader>intervals.icu</ListSectionHeader>
+        <SectionTitle level="group">intervals.icu</SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <RowGroup>
             <ExternalLinkRow
@@ -93,7 +84,7 @@ function AboutScreenContent() {
         </View>
 
         {/* Veloq Links */}
-        <ListSectionHeader>Veloq</ListSectionHeader>
+        <SectionTitle level="group">Veloq</SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <RowGroup>
             <ExternalLinkRow
@@ -139,22 +130,14 @@ function AboutScreenContent() {
         </View>
 
         {/* Data Attribution */}
-        <ListSectionHeader>{t('about.dataAttribution')}</ListSectionHeader>
+        <SectionTitle level="group">{t('about.dataAttribution')}</SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <DataAttribution />
         </View>
 
-        <ListSectionHeader>{t('about.developer')}</ListSectionHeader>
+        <SectionTitle level="group">{t('about.developer')}</SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <DeveloperRows />
-        </View>
-
-        {/* Map Data */}
-        <ListSectionHeader>{t('about.mapData')}</ListSectionHeader>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
-          <Text style={[styles.attributionText, shared.textSecondary]}>
-            {t('about.mapAttribution')}
-          </Text>
         </View>
       </ScreenScrollView>
     </ScreenSafeAreaView>
@@ -171,7 +154,6 @@ const styles = {
     padding: spacing.lg,
   },
   appName: {
-    ...typography.sectionTitle,
     marginBottom: spacing.xs,
   },
   appDescription: {
@@ -179,20 +161,15 @@ const styles = {
     textAlign: 'center' as const,
     lineHeight: 20,
   },
-  disclaimerText: {
+  disclaimer: {
     ...typography.bodySmall,
-    lineHeight: 22,
-    padding: spacing.md,
+    lineHeight: 20,
+    marginTop: spacing.md,
+    textAlign: 'center' as const,
   },
   linkText: {
     flex: 1,
     ...typography.body,
-  },
-  attributionText: {
-    ...typography.bodySmall,
-    lineHeight: 20,
-    padding: spacing.md,
-    paddingBottom: spacing.sm,
   },
   appIcon: {
     width: layout.appIconSize,

@@ -68,7 +68,11 @@ jest.mock('@/features/routes/components/section/PerformanceChartPanel', () => ({
     excludedCount,
     onToggleShowExcluded,
     onExcludeActivity,
+    sportMenu,
+    rangeMenu,
   }: {
+    sportMenu?: unknown;
+    rangeMenu?: unknown;
     chartData: { activityId: string }[];
     excludedCount?: number;
     onToggleShowExcluded?: () => void;
@@ -77,6 +81,8 @@ jest.mock('@/features/routes/components/section/PerformanceChartPanel', () => ({
     const { Pressable, View } = require('react-native');
     return (
       <View testID="attempt-chart" accessibilityValue={{ text: String(chartData.length) }}>
+        {sportMenu as never}
+        {rangeMenu as never}
         <Pressable
           testID="exclude-first-attempt"
           onPress={() => onExcludeActivity?.(chartData[0].activityId)}
@@ -294,8 +300,8 @@ describe('route page on a route ridden and run', () => {
       expect(
         menuOf(screen, 'section-sport').props.options.map((o: { label: string }) => o.label)
       ).toEqual([
-        'activityTypes.Ride · sections.traversalsCount',
-        'activityTypes.Run · sections.traversalsCount',
+        'activityTypes.Ride · maps.activitiesCount',
+        'activityTypes.Run · maps.activitiesCount',
       ]);
       expect(screen.getByTestId('attempt-chart').props.accessibilityValue.text).toBe('2');
     }

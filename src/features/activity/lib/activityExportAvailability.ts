@@ -1,0 +1,29 @@
+/** Whether one file format can be written for an activity, and why not when it cannot. */
+type ExportFormatAvailability =
+  { available: true } | { available: false; reason: 'export.noTrack' | 'export.noSamples' };
+
+interface ActivityExportAvailability {
+  gpx: ExportFormatAvailability;
+  fit: ExportFormatAvailability;
+}
+
+/**
+ * The formats an activity's export sheet offers. GPX is a track, so it needs one. FIT is written
+ * from the timed samples, which an indoor session holds without a track, and a track is timed
+ * rows too.
+ */
+export function activityExportAvailability({
+  hasTrack,
+  hasSamples,
+}: {
+  hasTrack: boolean;
+  hasSamples: boolean;
+}): ActivityExportAvailability {
+  return {
+    gpx: hasTrack ? { available: true } : { available: false, reason: 'export.noTrack' },
+    fit:
+      hasTrack || hasSamples
+        ? { available: true }
+        : { available: false, reason: 'export.noSamples' },
+  };
+}

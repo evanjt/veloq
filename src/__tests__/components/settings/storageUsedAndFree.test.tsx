@@ -74,8 +74,9 @@ describe('the storage bar line', () => {
   it('counts the backups and set-aside copies in the figure and the legend', async () => {
     const { getByText, getAllByTestId } = await panel(20_000_000_000, 700_000_000);
     const line = String(getByText(/^settings\.storageUsedAndFree\|/).props.children);
-    // 300 MB library plus 700 MB of copies, the figure the settings hub reads.
-    expect(line).toContain('used=1.0 GB');
+    // 300 MB library plus 700 MB of copies, the figure the settings hub reads,
+    // as a floor because no tile store has answered.
+    expect(line).toContain('used=settings.sizeAtLeast|size=1.0 GB');
     const labels = getAllByTestId('storage-legend-label').map((n) => String(n.props.children));
     expect(labels.some((l) => l.includes('settings.storageBackups'))).toBe(true);
   });

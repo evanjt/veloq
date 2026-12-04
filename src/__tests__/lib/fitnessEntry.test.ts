@@ -87,9 +87,8 @@ describe('fitnessPlaceOf', () => {
     }
   });
 
-  vaultIt('reveals the pace and swim curves with no section to open', () => {
+  vaultIt('reveals the pace and swim curves at the top of their page', () => {
     for (const chart of ['pace', 'css'] as const) {
-      expect(FITNESS_CHART_PLACEMENT[chart].section).toBeNull();
       expect(fitnessChartAnchor(chart)).toBe('chart');
     }
   });

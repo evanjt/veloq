@@ -11,11 +11,12 @@ import { useTranslation } from 'react-i18next';
 import type { FfiPaceText } from 'veloqrs';
 import { getIntlLocale } from '@/shared/format/format';
 import { formatAttemptFigure, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
-import { colors, darkColors, iconSize, spacing, themePalette, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, themePalette, typography } from '@/theme';
 import { Card, CardHeader, DisclosureChevron, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { directionColour } from '@/features/routes/lib/directionColour';
+import { attemptCountKeys } from '@/features/routes/lib/detailPeek';
 import { DirectionArrow, directionWord } from './DirectionCue';
 
 interface CalendarDirectionBest {
@@ -32,6 +33,8 @@ interface CalendarMonthSummary {
   month: number;
   /** Laps, both directions. */
   traversalCount: number;
+  /** Distinct activities those laps came from. */
+  activityCount: number;
   forward?: CalendarDirectionBest;
   reverse?: CalendarDirectionBest;
 }
@@ -40,6 +43,8 @@ interface CalendarYearSummary {
   year: number;
   /** Laps, both directions. */
   traversalCount: number;
+  /** Distinct activities those laps came from. */
+  activityCount: number;
   forward?: CalendarDirectionBest;
   reverse?: CalendarDirectionBest;
   months: CalendarMonthSummary[];
@@ -55,6 +60,8 @@ export interface CalendarSummary {
 export interface SectionStatsCardsProps {
   calendarSummary: CalendarSummary;
   isDark: boolean;
+  /** Whose calendar it is: a route's rows count its activities, a section's its traversals. */
+  subject?: 'route' | 'section' | undefined;
   /** What the year and month bests read as, the basis the chart plots on. */
   basis: AttemptBasis;
   referenceActivityId?: string | undefined;
@@ -70,6 +77,7 @@ export interface SectionStatsCardsProps {
 export function SectionStatsCards({
   calendarSummary,
   isDark,
+  subject = 'section',
   basis,
   referenceActivityId,
   rangeCount,
@@ -99,6 +107,9 @@ export function SectionStatsCards({
 
   const formatBest = (entry: CalendarDirectionBest) =>
     formatAttemptFigure(basis, entry.bestTime, entry.bestPaceText, isMetric);
+  const countWords = attemptCountKeys(subject);
+  const countOf = (entry: { traversalCount: number; activityCount: number }) =>
+    subject === 'route' ? entry.activityCount : entry.traversalCount;
 
   if (calendarSummary.years.length < 1) {
     return null;
@@ -115,7 +126,10 @@ export function SectionStatsCards({
   // The calendar can count laps the Peek does not, and then the year's figures are its own.
   const [onlyYear, ...otherYears] = calendarSummary.years;
   const isWholeRange =
-    otherYears.length === 0 && rangeCount !== undefined && onlyYear?.traversalCount === rangeCount;
+    otherYears.length === 0 &&
+    rangeCount !== undefined &&
+    onlyYear !== undefined &&
+    countOf(onlyYear) === rangeCount;
 
   return (
     <Card variant="flat" padding="none" testID="section-calendar">
@@ -162,7 +176,7 @@ export function SectionStatsCards({
                   <Text style={[styles.calendarYearSubtitle, isDark && styles.textSecondary]}>
                     {yearFwd && yearRev ? (
                       <>
-                        {`${t('sections.traversalsCount', { count: yearData.traversalCount })} · `}
+                        {`${t(countWords.count, { count: countOf(yearData) })} · `}
                         <DirectionArrow
                           direction="forward"
                           color={forwardColour}
@@ -184,8 +198,8 @@ export function SectionStatsCards({
                         </Text>
                       </>
                     ) : (
-                      t('sections.traversalsSummary', {
-                        count: yearData.traversalCount,
+                      t(countWords.summary, {
+                        count: countOf(yearData),
                         time: formatYearBest(yearFwd ?? yearRev),
                       })
                     )}
@@ -241,7 +255,7 @@ export function SectionStatsCards({
                           style={[styles.calendarMonthCount, isDark && styles.textSecondary]}
                           numberOfLines={2}
                         >
-                          {t('sections.traversalsCount', { count: monthData.traversalCount })}
+                          {t(countWords.count, { count: countOf(monthData) })}
                         </Text>
                         <View style={styles.calendarMonthEntries}>
                           {fwd ? (
@@ -417,6 +431,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    minHeight: layout.minTapTarget,
   },
   // The time fills the entry but never shrinks below its own width; the tags
   // after it give way first.

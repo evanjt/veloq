@@ -6,10 +6,14 @@
  */
 
 import React from 'react';
+import { ScrollView, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { FfiLiveStrengthSession, FfiStrengthStartData } from 'veloqrs';
 
 import { StrengthRecorder } from '@/features/recording/components/StrengthRecorder';
+import { KeyboardClearance } from '@/shared/ui/KeyboardClearance';
+import { formKeyboardProps } from '@/shared/ui/ScreenScrollView';
+import { colors, typography } from '@/theme';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides());
 
@@ -232,6 +236,23 @@ describe('the start screen', () => {
     expect(strength.recoverStrengthWorkout).toHaveBeenCalledWith('gone-1');
     expect(screen.queryByText('strength.recorder.removedWorkouts')).toBeNull();
     expect(screen.getByTestId('strength-start-workout-0')).toBeTruthy();
+  });
+
+  vaultIt('heads each list of rows in the group heading role', () => {
+    const removedRow = { id: 'gone-1', name: 'Legs', exerciseCount: 3, setCount: 9 };
+    strength.getStrengthStartData.mockReturnValueOnce({ ...START, removed: [removedRow] });
+    renderRecorder();
+
+    for (const key of [
+      'strength.recorder.previousSessions',
+      'strength.recorder.savedWorkouts',
+      'strength.recorder.removedWorkouts',
+    ]) {
+      const style = StyleSheet.flatten(screen.getByRole('header', { name: key }).props.style);
+      expect(style.fontSize).toBe(typography.sectionHeader.fontSize);
+      expect(style.textTransform).toBe(typography.sectionHeader.textTransform);
+      expect(style.color).toBe(colors.textSecondary);
+    }
   });
 
   it('offers no removed section when nothing was removed', () => {
@@ -583,6 +604,16 @@ describe('the session screen', () => {
     view.unmount();
     expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
   });
+
+  vaultIt(
+    'keeps the sets on a scroll view that meets the keyboard, so a lower weight field is not covered',
+    () => {
+      renderRecorder();
+
+      const clearance = screen.UNSAFE_getByType(KeyboardClearance);
+      expect(clearance.findByType(ScrollView).props).toMatchObject(formKeyboardProps);
+    }
+  );
 });
 
 describe('saving the review', () => {

@@ -429,14 +429,6 @@ fn every_longer_range_ends_its_previous_window_the_same_span_after_its_start() {
         span(&c.six_months.previous),
         (day("2025-04-01"), noon("2025-09-01"))
     );
-    assert_eq!(
-        span(&c.year.current),
-        (day("2026-01-01"), noon("2026-03-03"))
-    );
-    assert_eq!(
-        span(&c.year.previous),
-        (day("2025-01-01"), noon("2025-03-03"))
-    );
 }
 
 #[test]
@@ -467,10 +459,10 @@ fn a_period_with_nothing_before_it_is_not_judged_and_a_level_one_has_no_percenta
         assert_eq!(trend.glyph, "→");
         assert_eq!(trend.percent, None);
     }
-    let year = &data.comparisons.year;
-    assert!(year.previous_stats.count == 0);
-    assert!(year.count.is_none() && year.duration.is_none());
-    assert!(year.distance.is_none() && year.load.is_none());
+    let six_months = &data.comparisons.six_months;
+    assert!(six_months.previous_stats.count == 0);
+    assert!(six_months.count.is_none() && six_months.duration.is_none());
+    assert!(six_months.distance.is_none() && six_months.load.is_none());
 }
 
 #[test]

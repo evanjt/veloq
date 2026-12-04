@@ -6,7 +6,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolvedLocale } from '../i18n/resolvedLocale';
+import { mapDataLicenceEntries } from '@/features/maps/lib/mapSourceCredits';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -26,10 +26,6 @@ function tileHosts(): string[] {
 }
 
 const page = read('docs/privacy/index.html');
-const locales = fs
-  .readdirSync(path.join(root, 'src/i18n/locales'))
-  .filter((f) => f.endsWith('.json'));
-
 describe('map tile hosts are disclosed', () => {
   it('finds the hosts the styles call', () => {
     expect(tileHosts().length).toBeGreaterThanOrEqual(12);
@@ -56,10 +52,12 @@ describe('map tile hosts are disclosed', () => {
     }
   });
 
-  it.each(locales)('%s credit names no provider the app never calls', (file) => {
-    const credit = resolvedLocale(file.replace('.json', '')).about.mapAttribution;
-    expect(credit).not.toMatch(/\b(carto|stadia)\b/i);
-    expect(credit).toMatch(/OpenStreetMap/);
-    expect(credit).toMatch(/swisstopo/);
+  it('the map-data licence entries name no provider the app never calls', () => {
+    const credits = mapDataLicenceEntries()
+      .map((entry) => `${entry.name} ${entry.description}`)
+      .join('\n');
+    expect(credits).not.toMatch(/\b(carto|stadia)\b/i);
+    expect(credits).toMatch(/OpenStreetMap/);
+    expect(credits).toMatch(/swisstopo/);
   });
 });

@@ -12,12 +12,10 @@ import { View, StyleSheet, FlatList } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { useCacheDays } from '@/shared/app/useCacheDays';
 import type { FfiCatalogueEmptyReason, GroupWithPolyline } from 'veloqrs';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { colors, darkColors, spacing, typography } from '@/theme';
-import { haversineDistance, type LatLngShort } from '@/shared/geo/distance';
+import { spacing } from '@/theme';
 import { filterSummary } from '@/shared/format/filterSummary';
-import { EmptyState, ErrorState, ExplanationCard, SearchBar, SelectButton } from '@/shared/ui';
+import { EmptyState, ErrorState, ExplanationCard } from '@/shared/ui';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 import { ListSkeleton, RowSkeleton } from '@/features/routes/components/RowSkeleton';
@@ -25,7 +23,7 @@ import { RouteRow } from './RouteRow';
 import { CatalogueEmptyState } from './CatalogueEmptyState';
 import { DataRangeFooter } from './DataRangeFooter';
 import { routesExplanation } from '@/features/routes/lib/explanationCopy';
-import { SportFilterChips } from './SportFilterChips';
+import { CatalogueListHeader } from './CatalogueListHeader';
 import type { RouteGroup } from '@/types';
 import { batchGroupToRouteGroup } from '@/features/routes/lib/batchGroupToRouteGroup';
 import type { RoutesSortOption } from '@/features/routes/lib/routesScreenQuery';
@@ -44,7 +42,6 @@ interface RoutesListProps {
   /** Whether more groups are available to load */
   hasMore?: boolean;
   /** User's current location for "Nearby" sort */
-  userLocation?: LatLngShort | null;
   /** Total routes count for the header summary */
   totalGroupCount?: number;
   /** Routes the search leaves, for the header beside the list. */
@@ -57,7 +54,7 @@ interface RoutesListProps {
   searchQuery: string;
   /** Called when the search term changes */
   onSearchChange: (next: string) => void;
-  /** The sports the athlete has activities in, offered as the sport chips */
+  /** The sports the athlete has activities in, offered in the sport menu */
   sportOptions?: string[] | undefined;
   /** The sport the list is narrowed to, if any */
   sportType?: string | undefined;
@@ -81,7 +78,6 @@ export const RoutesList = memo(function RoutesList({
   batchGroups,
   onLoadMore,
   hasMore = false,
-  userLocation,
   totalGroupCount,
   shownGroupCount,
   sortOption,
@@ -110,30 +106,18 @@ export const RoutesList = memo(function RoutesList({
   }, [batchGroups]);
   const groups = allGroups;
 
-  // Pre-compute distance from user for each route (used for display on every row)
-  const distanceMap = useMemo(() => {
-    if (!userLocation) return null;
-    const map = new Map<string, number>();
-    for (const g of groups) {
-      if (g.center) {
-        map.set(g.id, haversineDistance(userLocation, g.center));
-      }
-    }
-    return map;
-  }, [groups, userLocation]);
-
   // Get cached date range from sync store (consolidated calculation)
   const cacheDays = useCacheDays();
 
   // Note: useFocusEffect refresh removed - useGroupSummaries subscribes to engine events
   // and automatically refreshes when data changes (e.g., after renaming on detail page)
 
-  const sortChips: { key: RoutesSortOption; label: string }[] = useMemo(
+  const sortOptions: { value: RoutesSortOption; label: string }[] = useMemo(
     () => [
-      { key: 'nearby', label: t('routes.sortNearby' as never) as string },
-      { key: 'activities', label: t('routes.sortActivities' as never) as string },
-      { key: 'distance', label: t('routes.sortDistance' as never) as string },
-      { key: 'name', label: t('routes.sortNameAZ' as never) as string },
+      { value: 'nearby', label: t('routes.sortNearby' as never) as string },
+      { value: 'activities', label: t('routes.sortActivities' as never) as string },
+      { value: 'distance', label: t('routes.sortDistance' as never) as string },
+      { value: 'name', label: t('routes.sortNameAZ' as never) as string },
     ],
     [t]
   );
@@ -209,36 +193,21 @@ export const RoutesList = memo(function RoutesList({
       {/* Search and sport filters - outside FlatList to prevent keyboard dismissal */}
       {((routeTotal > 0 && !emptyReason) || searchQuery.length > 0 || sportType !== undefined) && (
         <View style={styles.filterHeader}>
-          <SearchBar
-            value={searchQuery}
-            onChangeText={onSearchChange}
-            placeholder={t('routes.searchRoutes' as never) as string}
-            style={styles.searchBar}
+          <CatalogueListHeader
+            kind="routes"
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            searchPlaceholder={t('routes.searchRoutes' as never) as string}
+            countLabel={routeCountLabel}
+            sportOptions={sportOptions}
+            sportType={sportType}
+            onSportChange={onSportChange}
+            sort={
+              groups.length > 1
+                ? { value: sortOption, options: sortOptions, onChange: onSortChange }
+                : null
+            }
           />
-          {onSportChange && (sportOptions.length > 1 || sportType !== undefined) ? (
-            <SportFilterChips
-              options={sportOptions}
-              selectedType={sportType}
-              onSelect={onSportChange}
-            />
-          ) : null}
-          {/* Count line */}
-          <View style={styles.countRow}>
-            <Text style={[styles.summaryText, isDark && styles.summaryTextDark]}>
-              {routeCountLabel}
-            </Text>
-          </View>
-          {groups.length > 1 && (
-            <View style={styles.sortRow}>
-              <SelectButton
-                testID="routes-sort"
-                accessibilityLabel={t('routes.sortBy')}
-                value={sortOption}
-                options={sortChips.map((chip) => ({ value: chip.key, label: chip.label }))}
-                onChange={onSortChange}
-              />
-            </View>
-          )}
         </View>
       )}
       <FlatList
@@ -251,7 +220,7 @@ export const RoutesList = memo(function RoutesList({
             <RouteRow
               route={item as unknown as RouteGroup}
               navigable
-              distanceFromUser={distanceMap?.get(item.id)}
+              distanceFromUser={item.nearbyDistance}
             />
           </View>
         )}
@@ -283,19 +252,6 @@ const styles = StyleSheet.create({
   filterHeader: {
     marginBottom: 0,
   },
-  countRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.xxs,
-  },
-  summaryText: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  summaryTextDark: {
-    color: darkColors.textPrimary,
-  },
   explanation: {
     paddingTop: spacing.md,
     paddingHorizontal: spacing.md,
@@ -303,16 +259,6 @@ const styles = StyleSheet.create({
   list: {
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
-  },
-  searchBar: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.sm,
-  },
-  sortRow: {
-    flexDirection: 'row',
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.xxs,
-    marginBottom: spacing.md,
   },
   emptyList: {
     flexGrow: 1,

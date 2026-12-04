@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PaperProvider } from 'react-native-paper';
 import type { FfiSectionPerformanceData } from 'veloqrs';
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
+import { viewOffered } from '../__shared__/performanceViewMenu';
 
 const SectionDetailScreen = sectionCardInHost();
 
@@ -223,7 +224,7 @@ describe('section page curves owed', () => {
       sport,
       undefined
     );
-    expect(screen.getByTestId('chart-plot-delta')).toBeTruthy();
+    expect(viewOffered(screen, 'delta')).toBe(true);
   });
 
   it('loads the curves of the sport the menu picks', async () => {
@@ -256,7 +257,7 @@ describe('section page curves owed', () => {
     mockEngine.loadSectionDetailPerformance.mockRejectedValueOnce(new Error('engine down'));
     const screen = await openSection();
 
-    expect(screen.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(screen, 'delta')).toBe(false);
     expect(screen.getByTestId('performance-chart-panel')).toBeTruthy();
   });
 
@@ -266,6 +267,6 @@ describe('section page curves owed', () => {
     const screen = await openSection();
 
     expect(mockEngine.loadSectionDetailPerformance).not.toHaveBeenCalled();
-    expect(screen.getByTestId('chart-plot-delta')).toBeTruthy();
+    expect(viewOffered(screen, 'delta')).toBe(true);
   });
 });

@@ -124,6 +124,7 @@ fn downloaded_copy() -> Vec<FitExerciseSet> {
             weight_kg: Some(60.0),
             duration_secs: None,
             start_time: Some(1_000),
+            corrected_from: None,
         })
         .collect()
 }

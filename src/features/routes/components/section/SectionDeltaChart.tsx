@@ -16,14 +16,17 @@ import { GestureDetector } from 'react-native-gesture-handler';
 
 import { useMetricSystem } from '@/shared/app';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { DenseText } from '@/shared/ui/DenseText';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import {
   formatDistance,
   formatDurationDelta,
   formatShortDateWithYear,
 } from '@/shared/format/format';
 import {
+  attemptComparable,
   deltasAgainst,
+  deltasAgainstAttempt,
+  lapAt,
   layoutDelta,
   pickEmphasisedLap,
   resolveReference,
@@ -32,7 +35,12 @@ import {
   type DeltaFrame,
 } from '@/features/routes/lib/deltaLayout';
 import { deltaColour } from '@/features/routes/lib/deltaColour';
-import { referenceNameKey, referencePhraseKey } from '@/features/routes/lib/deltaReference';
+import {
+  ATTEMPT_NAME_KEY,
+  ATTEMPT_PHRASE_KEY,
+  referenceNameKey,
+  referencePhraseKey,
+} from '@/features/routes/lib/deltaReference';
 import {
   ChartSurface,
   LINE_CAP,
@@ -49,10 +57,13 @@ import {
   useMeasuredWidth,
   type SummarySeries,
 } from '@/shared/charts';
-import { chartStyles, PERFORMANCE_PLOT_HEIGHT, spacing, stroke } from '@/theme';
+import { chartStyles, minTapTarget, PERFORMANCE_PLOT_HEIGHT, spacing, stroke } from '@/theme';
 import type { FfiDirectionDeltas, FfiReferenceSource } from 'veloqrs';
 
 const CHART_PADDING = { left: 4, right: 8, top: 12, bottom: 12 } as const;
+
+/** How far from a muted line a tap still chooses it, the shortest side of a touch target. */
+const LAP_TAP_RADIUS = minTapTarget / 2;
 
 interface SectionDeltaChartProps {
   deltas: FfiDirectionDeltas;
@@ -63,8 +74,12 @@ interface SectionDeltaChartProps {
   highlightedActivityId?: string | undefined;
   /** The reference chosen in "Compare with". Absent, the chart opens on the engine's default. */
   reference?: FfiReferenceSource | undefined;
+  /** An attempt chosen with "Compare" as the flat line, over the reference. */
+  comparedActivityId?: string | undefined;
   /** Called with the metres along the section under the scrub, and null when it ends. */
   onScrubDistanceChange?: ((distanceM: number | null) => void) | undefined;
+  /** Called with the attempt whose muted line a tap lands on. */
+  onSelectLap?: ((activityId: string) => void) | undefined;
 }
 
 export function SectionDeltaChart({
@@ -74,7 +89,9 @@ export function SectionDeltaChart({
   isDark,
   highlightedActivityId,
   reference: requestedReference,
+  comparedActivityId,
   onScrubDistanceChange,
+  onSelectLap,
 }: SectionDeltaChartProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
@@ -82,7 +99,17 @@ export function SectionDeltaChart({
   const { width: chartWidth, onLayout } = useMeasuredWidth();
 
   const reference = resolveReference(deltas, requestedReference);
-  const shown = useMemo(() => deltasAgainst(deltas, reference), [deltas, reference]);
+  const compared =
+    comparedActivityId !== undefined && attemptComparable(deltas, comparedActivityId)
+      ? comparedActivityId
+      : undefined;
+  const shown = useMemo(
+    () =>
+      compared !== undefined
+        ? deltasAgainstAttempt(deltas, compared)
+        : deltasAgainst(deltas, reference),
+    [deltas, reference, compared]
+  );
   const frame: DeltaFrame = useMemo(
     () => ({ width: chartWidth, height: PERFORMANCE_PLOT_HEIGHT, padding: CHART_PADDING }),
     [chartWidth]
@@ -134,6 +161,10 @@ export function SectionDeltaChart({
     onInteractionChange: (active) => {
       if (!active) onScrubDistanceChange?.(null);
     },
+    onTap: (x, y) => {
+      const lapId = lapAt(shown, gridStepM, plot, x, y, LAP_TAP_RADIUS, highlightedActivityId);
+      if (lapId !== null) onSelectLap?.(lapId);
+    },
     accessibilityLabel: t('sections.viewAheadOrBehind'),
   });
   useEffect(() => () => onScrubDistanceChange?.(null), [onScrubDistanceChange]);
@@ -159,8 +190,10 @@ export function SectionDeltaChart({
     };
   }, [stops, emphasisedLap, isMetric, signed, t]);
 
-  const referenceName = t(referenceNameKey(reference));
-  const referencePhrase = t(referencePhraseKey(reference));
+  const referenceName = t(compared !== undefined ? ATTEMPT_NAME_KEY : referenceNameKey(reference));
+  const referencePhrase = t(
+    compared !== undefined ? ATTEMPT_PHRASE_KEY : referencePhraseKey(reference)
+  );
   const legend =
     referenceDate !== undefined
       ? t('sections.deltaFlatLineDated', {
@@ -180,7 +213,6 @@ export function SectionDeltaChart({
   const endSecs = emphasisedLap?.endDeltaSecs;
   const plotLeft = CHART_PADDING.left;
   const plotRight = chartWidth - CHART_PADDING.right;
-  const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
   const washOpacity = areaWashOpacity(isDark);
 
   return (
@@ -273,40 +305,40 @@ export function SectionDeltaChart({
               )}
               {/* The flat line's name sits on it, which needs only the plot's height. */}
               <View style={StyleSheet.absoluteFill} pointerEvents="none">
-                <DenseText
+                <ChartLabel
                   testID="section-delta-reference-name"
-                  style={[...labelStyle, styles.referenceName, { top: plot.zeroY - Y_LABEL_BOX }]}
+                  style={[styles.referenceName, { top: plot.zeroY - Y_LABEL_BOX }]}
                 >
                   {referenceName}
-                </DenseText>
+                </ChartLabel>
               </View>
             </View>
           </GestureDetector>
         </View>
         <View style={[styles.edgeAxis, chartStyles.plotDirection]} testID="section-delta-x-axis">
-          <DenseText style={labelStyle}>{formatDistance(0, isMetric)}</DenseText>
-          <DenseText style={labelStyle}>{formatDistance(sectionLengthM, isMetric)}</DenseText>
+          <ChartLabel>{formatDistance(0, isMetric)}</ChartLabel>
+          <ChartLabel>{formatDistance(sectionLengthM, isMetric)}</ChartLabel>
         </View>
       </ChartSurface>
       {scrubReading !== null && (
-        <DenseText testID="section-delta-scrub" style={[...labelStyle, styles.caption]}>
+        <ChartLabel testID="section-delta-scrub" style={styles.caption}>
           {scrubReading}
-        </DenseText>
+        </ChartLabel>
       )}
-      <DenseText testID="section-delta-caption" style={[...labelStyle, styles.caption]}>
+      <ChartLabel testID="section-delta-caption" style={styles.caption}>
         {legend}
-      </DenseText>
+      </ChartLabel>
       {endSecs !== undefined && Number.isFinite(endSecs) && (
-        <DenseText testID="section-delta-end" style={[...labelStyle, styles.caption]}>
+        <ChartLabel testID="section-delta-end" style={styles.caption}>
           {t(endSecs < 0 ? 'sections.deltaEndAhead' : 'sections.deltaEndBehind', {
             time: formatDurationDelta(Math.abs(endSecs)),
           })}
-        </DenseText>
+        </ChartLabel>
       )}
       {shown.missing.length > 0 && (
-        <DenseText testID="section-delta-missing" style={[...labelStyle, styles.caption]}>
+        <ChartLabel testID="section-delta-missing" style={styles.caption}>
           {t('sections.deltaMissing', { attempts: shown.missing.length })}
-        </DenseText>
+        </ChartLabel>
       )}
     </View>
   );

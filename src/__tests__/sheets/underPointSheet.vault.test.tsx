@@ -222,6 +222,37 @@ describe('under-point sheet', () => {
     expect(screen.getByTestId('under-point-group-route-loop')).not.toBeSelected();
   });
 
+  it('lists the chosen group activities directly under its row, before the next group', async () => {
+    await open();
+    expect(
+      screen.getAllByTestId(/^under-point-(group|activity)-/).map((row) => row.props.testID)
+    ).toEqual([
+      'under-point-group-route-loop',
+      'under-point-activity-a',
+      'under-point-activity-b',
+      'under-point-group-route-hill',
+      'under-point-group-section-loop',
+      'under-point-group-section-quiet',
+      'under-point-group-none',
+    ]);
+  });
+
+  it('lists the activities of a group chosen further down under that group only', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('under-point-group-section-loop'));
+    expect(
+      screen.getAllByTestId(/^under-point-(group|activity)-/).map((row) => row.props.testID)
+    ).toEqual([
+      'under-point-group-route-loop',
+      'under-point-group-route-hill',
+      'under-point-group-section-loop',
+      'under-point-activity-a',
+      'under-point-activity-e',
+      'under-point-group-section-quiet',
+      'under-point-group-none',
+    ]);
+  });
+
   it('says how many of a group are drawn when the group is over the cap', async () => {
     await open({ total: 30, traceCap: 1 });
     await fireEvent.press(screen.getByTestId('under-point-group-route-loop'));
@@ -315,12 +346,20 @@ const groupIds = () =>
   screen.queryAllByTestId(/^under-point-group-/).map((row) => row.props.testID);
 
 describe('under-point sheet kind filter', () => {
-  it('offers All, Routes, Sections and Activities, each kind with its count', async () => {
+  it('offers All, Routes, Sections and Activities by name, the total in the title once', async () => {
     await open(FILTER_ANSWER);
-    expect(screen.getByTestId('under-point-filter-routes')).toHaveTextContent(/Routes.*2/);
-    expect(screen.getByTestId('under-point-filter-sections')).toHaveTextContent(/Sections.*1/);
-    expect(screen.getByTestId('under-point-filter-activities')).toHaveTextContent(/Activities.*5/);
-    expect(screen.getByTestId('under-point-filter-all')).toHaveTextContent(/All.*5/);
+    expect(screen.getByRole('header')).toHaveTextContent('5 activities');
+    expect(screen.getByTestId('under-point-filter-all')).toHaveTextContent('All', { exact: true });
+    expect(screen.getByTestId('under-point-filter-routes')).toHaveTextContent('Routes', {
+      exact: true,
+    });
+    expect(screen.getByTestId('under-point-filter-sections')).toHaveTextContent('Sections', {
+      exact: true,
+    });
+    expect(screen.getByTestId('under-point-filter-activities')).toHaveTextContent('Activities', {
+      exact: true,
+    });
+    expect(screen.queryAllByText('5')).toHaveLength(0);
     expect(screen.getByTestId('under-point-filter-all')).toBeSelected();
   });
 
@@ -348,8 +387,10 @@ describe('under-point sheet kind filter', () => {
         activity('d', 'Detour', BASE_DATE),
       ],
     });
-    expect(screen.getByTestId('under-point-filter-routes')).toHaveTextContent(/Routes.*1/);
-    expect(screen.getByTestId('under-point-filter-activities')).toHaveTextContent(/Activities.*3/);
+    expect(screen.getByTestId('under-point-filter-routes')).toHaveTextContent('Routes', {
+      exact: true,
+    });
+    expect(screen.getByTestId('under-point-filter-activities')).toBeTruthy();
     expect(screen.queryByTestId('under-point-filter-sections')).toBeNull();
   });
 

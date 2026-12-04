@@ -55,8 +55,9 @@ const CALENDAR: CalendarSummary = {
     {
       year: 2026,
       traversalCount: 3,
+      activityCount: 2,
       forward: yearBest,
-      months: [{ month: 4, traversalCount: 3, forward: yearBest }],
+      months: [{ month: 4, traversalCount: 3, activityCount: 2, forward: yearBest }],
     },
   ],
   forwardPr: yearBest,
@@ -145,6 +146,25 @@ describe('the figures beside a route chart', () => {
     const { getByTestId, getByLabelText } = calendar('section');
     fireEvent.press(getByLabelText('Year 2026'));
     expect(within(getByTestId('section-calendar')).getByText('8:04 /mi')).toBeTruthy();
+  });
+
+  it('counts a route calendar in activities, not traversals, in the year and month rows', () => {
+    const { getByTestId, getByLabelText } = calendar('route');
+    fireEvent.press(getByLabelText('Year 2026'));
+
+    const rows = within(getByTestId('section-calendar'));
+    expect(rows.getByText('2 activities · best 25:00')).toBeTruthy();
+    expect(rows.getByText('2 activities')).toBeTruthy();
+    expect(rows.queryByText(/traversal/)).toBeNull();
+  });
+
+  it('counts a section calendar in traversals', () => {
+    const { getByTestId, getByLabelText } = calendar('section');
+    fireEvent.press(getByLabelText('Year 2026'));
+
+    const rows = within(getByTestId('section-calendar'));
+    expect(rows.getByText(/^3 traversals · best 8:04/)).toBeTruthy();
+    expect(rows.queryByText(/activit/)).toBeNull();
   });
 });
 

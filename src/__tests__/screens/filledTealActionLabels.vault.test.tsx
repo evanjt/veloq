@@ -24,6 +24,7 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => ({ id: 'r1' }),
   router: { back: jest.fn() },
+  Stack: { Screen: () => null },
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -31,6 +32,7 @@ jest.mock('@/shared/app', () => ({
 }));
 jest.mock('@/shared/ui', () => ({
   Card: jest.requireActual('@/shared/ui/Card').Card,
+  StatTile: jest.requireActual('@/shared/ui/StatTile').StatTile,
   ScreenSafeAreaView: require('react-native').View,
   ScreenScrollView: require('react-native').ScrollView,
   EmptyState: () => null,

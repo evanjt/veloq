@@ -1061,6 +1061,10 @@ pub struct FfiSection {
     pub activity_portions: Vec<FfiSectionPortion>,
     /// Unit: count.
     pub visit_count: u32,
+    /// Start of the newest included, complete traversal; None when it has none
+    /// or the read did not date it.
+    /// Unit: epoch_second.
+    pub last_date: Option<f64>,
     // Auto-specific metadata (None for custom sections)
     /// Unit: ratio.
     pub confidence: Option<f64>,
@@ -1118,6 +1122,7 @@ impl From<crate::sections::Section> for FfiSection {
             activity_ids: s.activity_ids,
             activity_portions: Vec::new(),
             visit_count: s.visit_count,
+            last_date: None,
             confidence: s.confidence,
             observation_count: s.observation_count,
             average_spread: s.average_spread,
@@ -1147,6 +1152,11 @@ impl From<crate::sections::Section> for FfiSection {
 }
 
 impl FfiSection {
+    pub(crate) fn with_last_date(mut self, last_date: Option<f64>) -> Self {
+        self.last_date = last_date;
+        self
+    }
+
     pub(crate) fn with_portions(mut self, portions: Vec<tracematch::SectionPortion>) -> Self {
         self.activity_portions = portions.into_iter().map(FfiSectionPortion::from).collect();
         self
@@ -1174,6 +1184,7 @@ impl From<&tracematch::FrequentSection> for FfiSection {
                 .map(FfiSectionPortion::from)
                 .collect(),
             visit_count: s.visit_count,
+            last_date: None,
             confidence: Some(s.confidence),
             observation_count: Some(s.observation_count),
             average_spread: Some(s.average_spread),
@@ -2018,6 +2029,11 @@ pub struct FfiGroupWithPolyline {
     /// route, `None` when no attempt has a time.
     /// Unit: second.
     pub best_time: Option<f64>,
+    /// Great-circle distance from the athlete's position to the centre of the
+    /// route's bounds, the figure the Nearby order sorts by. `None` without a
+    /// position or without bounds.
+    /// Unit: metre.
+    pub nearby_distance_meters: Option<f64>,
 }
 
 /// A section as the regional map draws it: a line, a colour key and a label.
@@ -2172,6 +2188,11 @@ pub struct FfiSectionWithPolyline {
     /// Faster or slower in the selected sport, or the sport with most visits.
     /// Unit: code.
     pub trend: Option<i8>,
+    /// Great-circle distance from the athlete's position to the centre of the
+    /// section's bounds, the figure the Nearby order sorts by. `None` without
+    /// a position or without bounds.
+    /// Unit: metre.
+    pub nearby_distance_meters: Option<f64>,
 }
 
 /// The order the routes list is in. `Nearby` is the engine's own distance
@@ -2771,6 +2792,14 @@ pub struct FfiDirectionLine {
     /// every included traversal. A range's best that is not is only the best
     /// of the range.
     pub best_is_record: bool,
+    /// The direction's record time over every included traversal, whatever the
+    /// range. `None` when the direction holds no record.
+    /// Unit: second.
+    pub record_time_secs: Option<f64>,
+    /// The activity holding that record.
+    pub record_activity_id: Option<String>,
+    /// The record as pace text, for a sport read as a pace.
+    pub record_pace_text: Option<FfiPaceText>,
     /// The best as pace text, for a sport read as a pace.
     pub best_pace_text: Option<FfiPaceText>,
     /// The average over the counted attempts in this direction.
@@ -3326,6 +3355,12 @@ pub struct FfiWellnessDays {
     /// setting: rounded fitness less rounded fatigue, signed. Absent on a day
     /// missing a load.
     pub tsb_text: Vec<Option<String>>,
+    /// Beside `days`, each day's fitness as printed: the whole figure `form`
+    /// is taken from. Absent on a day with no fitness.
+    pub fitness_text: Vec<Option<String>>,
+    /// Beside `days`, each day's fatigue as printed, rounded as fitness is.
+    /// Absent on a day with no fatigue.
+    pub fatigue_text: Vec<Option<String>>,
     /// Whether `form` is a percentage of fitness rather than absolute TSB,
     /// from the athlete's `icu_form_as_percent`.
     pub form_as_percent: bool,
@@ -4180,6 +4215,41 @@ pub struct FfiSectionDetailData {
     /// The pinned version, or `None` when the section follows the newest cut
     /// Unit: identifier.
     pub pinned_version: Option<f64>,
+    /// The section card's blocks in the order the athlete's layout draws them,
+    /// hidden ones included.
+    pub blocks: Vec<FfiLayoutBlock>,
+}
+
+/// The purpose preset in force and how the athlete's layouts stand against it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPurposeState {
+    /// One of `lean`, `racer`, `endurance`, `commuter`, `strength`, `pool_and_track`, `data`.
+    pub purpose: String,
+    /// True when the athlete chose none and the engine inferred it from the library.
+    pub inferred: bool,
+    /// True when a screen's stored layout differs from the preset.
+    pub custom: bool,
+}
+
+/// One block of a screen, in the order the athlete's layout draws it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLayoutBlock {
+    /// The block's id, one of the screen's registry.
+    pub id: String,
+    /// Whether the screen draws it. A hidden block still lists, so an editor can show it again.
+    pub shown: bool,
+    /// An anchor is always shown and its toggle is not offered.
+    pub anchor: bool,
+}
+
+/// One block as the athlete arranged it, to be stored for a screen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLayoutChoice {
+    pub id: String,
+    pub shown: bool,
 }
 
 /// How many traversals of a section one sport made over the chosen range.
@@ -4839,8 +4909,6 @@ pub struct FfiSummaryComparisons {
     pub three_months: FfiSummaryComparison,
     /// This calendar month and the five before it, to now.
     pub six_months: FfiSummaryComparison,
-    /// The calendar year to now.
-    pub year: FfiSummaryComparison,
 }
 
 // ============================================================================
@@ -4919,6 +4987,9 @@ pub struct FfiFitnessScreenData {
     /// in no curve, best effort or fitness day. Zero for a Garmin-only library.
     /// Unit: count.
     pub uncounted_imports: u32,
+    /// The tab's cards in the order the athlete's layout draws them, hidden
+    /// ones included. Each page draws the cards that belong to it, in this order.
+    pub blocks: Vec<FfiLayoutBlock>,
 }
 
 /// The threshold pace the fitness cards print for one span of the range picker.
@@ -4934,12 +5005,25 @@ pub struct FfiSpanThresholdPaces {
     pub swim: Option<FfiThresholdPace>,
 }
 
+/// Where a threshold pace came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiThresholdPaceSource {
+    /// The pace the athlete set in their sport settings.
+    Set,
+    /// The critical speed of the span's stored curve.
+    Curve,
+    /// The last critical speed a download stored.
+    Stored,
+}
+
 /// A threshold pace as a speed, with its text in both unit systems.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiThresholdPace {
     /// Unit: metre_per_second.
     pub speed: f64,
+    pub source: FfiThresholdPaceSource,
     /// Per kilometre for running, per 100 m for swimming, with no unit.
     pub metric_text: String,
     /// Per mile for running, per 100 yd for swimming, with no unit.
@@ -5923,6 +6007,8 @@ pub struct FfiExerciseSet {
     pub duration_secs: Option<f64>,
     /// Unit: epoch_second.
     pub start_time: Option<f64>,
+    /// The label the watch wrote, when the athlete changed this set's exercise.
+    pub recorded_display_name: Option<String>,
 }
 
 /// Consecutive active sets of one exercise within a session.
@@ -6261,6 +6347,10 @@ pub struct FfiExerciseSession {
     pub total_volume_kg: f64,
     /// Unit: second.
     pub total_duration_secs: f64,
+    /// Whether a finished session recorded on the phone holds this activity.
+    /// Its sets are edited through that session, and an exercise correction
+    /// on the watch file is refused.
+    pub phone_recorded: bool,
 }
 
 /// A muscle group activation, matching react-native-body-highlighter slug format.

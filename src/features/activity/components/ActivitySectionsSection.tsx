@@ -7,7 +7,6 @@ import {
   type ViewInstance,
 } from 'react-native';
 import type { ActivityLedgerChange, SectionEncounter } from 'veloqrs';
-import type { LatLng } from '@/shared/geo/polyline';
 import type { SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import * as haptics from '@/shared/ui/haptics';
@@ -23,7 +22,7 @@ import {
   sectionSwipeAction,
   sectionSwipeKind,
 } from '@/features/routes';
-import { Button, EmptyState, useBottomClearance, type AccessibleAction } from '@/shared/ui';
+import { EmptyState, useBottomClearance, type AccessibleAction } from '@/shared/ui';
 import {
   groupSectionEncounters,
   sectionGroupIndex,
@@ -46,14 +45,11 @@ interface ActivitySectionsSectionProps {
   encounters: SectionEncounter[];
   /** Section changes whose ledger rows name this activity */
   ledgerChanges?: readonly ActivityLedgerChange[] | undefined;
-  coordinates: LatLng[];
   isDark: boolean;
   isMetric: boolean;
-  sectionCreationMode: boolean;
   cacheDays: number;
   highlightedSectionId: string | null;
   onHighlightedSectionIdChange: (id: string | null) => void;
-  onSectionCreationModeChange: (mode: boolean) => void;
   removeSection: (sectionId: string) => Promise<void>;
   /** A section to bring into view and mark, such as one whose map marker was tapped */
   focusSectionId?: string | null;
@@ -68,14 +64,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   sportType,
   encounters,
   ledgerChanges = NO_LEDGER_CHANGES,
-  coordinates,
   isDark,
   isMetric,
-  sectionCreationMode,
   cacheDays,
   highlightedSectionId,
   onHighlightedSectionIdChange,
-  onSectionCreationModeChange,
   removeSection,
   focusSectionId = null,
   onFocusHandled,
@@ -516,27 +509,10 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
       <>
         <ActivityLedgerChanges changes={ledgerChanges} isDark={isDark} />
 
-        {coordinates.length > 0 && !sectionCreationMode && (
-          <Button
-            label={t('routes.createSection')}
-            icon="plus"
-            onPress={() => onSectionCreationModeChange(true)}
-            style={styles.createSectionButton}
-          />
-        )}
-
         <DataRangeFooter days={cacheDays} isDark={isDark} />
       </>
     );
-  }, [
-    coordinates.length,
-    sectionCreationMode,
-    isDark,
-    cacheDays,
-    t,
-    onSectionCreationModeChange,
-    ledgerChanges,
-  ]);
+  }, [isDark, cacheDays, ledgerChanges]);
 
   return (
     <View
@@ -584,10 +560,5 @@ const styles = StyleSheet.create({
   },
   tabScrollContentEmpty: {
     flexGrow: 1,
-  },
-  createSectionButton: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.lg,
-    marginBottom: spacing.md,
   },
 });

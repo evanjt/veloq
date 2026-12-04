@@ -1,11 +1,11 @@
 /**
  * Scenario: intervals.icu holds a ride but does not serve it, so its training
- * load and intensity factor arrive empty. The stats must not print a zero for
- * them.
+ * load and intensity factor arrive empty. The stats must not print a zero, and
+ * must not say "not shared" a second time on a tile of its own.
  *
- * Expected behaviour: a held-back ride reads "Not shared by intervals.icu" for
- * its training load and its intensity factor. A ride intervals.icu serves keeps
- * its figures, and a served ride with no load draws no load card at all.
+ * Expected behaviour: a held-back ride draws no training load tile. Its day's
+ * form and wellness figures still head a tile of their own. A ride intervals.icu
+ * serves keeps its figures, and a served ride with no load draws no load card.
  */
 
 import { renderHook } from '@testing-library/react-native';
@@ -13,6 +13,7 @@ import { renderHook } from '@testing-library/react-native';
 import { useActivityStats } from '@/features/activity/components/stats/useActivityStats';
 import { initialiseI18n, i18n } from '@/i18n';
 import { activityRecord } from '../__shared__/activityRecord';
+import type { WellnessData } from '@/types';
 
 const stub = activityRecord({
   id: 'stub',
@@ -47,18 +48,28 @@ describe('the stats of a ride intervals.icu holds', () => {
     await initialiseI18n('en-GB');
   });
 
-  it('reads the training load as not shared rather than zero', () => {
-    const card = loadCard(stats(stub, hold));
+  it('draws no training load tile, so the not-shared line is not repeated', () => {
+    const found = stats(stub, hold);
 
-    expect(card?.value).toBe(i18n.t('activity.heldBack.title'));
+    expect(loadCard(found)).toBeUndefined();
+    expect(JSON.stringify(found)).not.toContain(i18n.t('activity.heldBack.title'));
   });
 
-  it('reads the intensity factor as not shared, in place of a figure', () => {
-    const card = loadCard(stats(stub, hold));
+  it('heads its own tile with the day form when the ride holds no load', () => {
+    const { result } = renderHook(() =>
+      useActivityStats({
+        activity: stub,
+        isMetric: true,
+        heldBack: hold,
+        wellness: { ctl: 50, atl: 60, tsbText: '-10', formText: 'Tired' } as WellnessData,
+      })
+    );
+    const form = result.current.stats.find((s) => s.title === i18n.t('metrics.trainingLoad'));
 
-    expect(card?.details).toContainEqual({
-      label: i18n.t('activity.stats.intensityFactor'),
-      value: i18n.t('activity.heldBack.title'),
+    expect(form?.value).toBe('Tired');
+    expect(form?.details).toContainEqual({
+      label: i18n.t('activity.stats.fitnessThatDay'),
+      value: '50',
     });
   });
 

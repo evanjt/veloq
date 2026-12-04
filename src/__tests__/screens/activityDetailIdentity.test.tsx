@@ -7,12 +7,13 @@
  * `preComputed` objects to `useSectionMatches` and `useSectionOverlays`, so
  * the hooks' memoisation holds across a scrub.
  *
- * Scenario: the system text size is past the dense cap on a short window, and
- * the activity carries a long description.
- * Expected behaviour: the text above the tabs scrolls in a block bounded so it
- * leaves the tabs part of the window.
- * Below the cap the description stays pinned as it was. A long description
- * is clamped to three lines and opens in full on a press.
+ * Scenario: an activity carries a long description, and the expanded text
+ * pushed the charts and its own Show less off the sheet, because it sat
+ * pinned above the tabs with nothing to scroll.
+ * Expected behaviour: the description is the first thing on the charts page,
+ * where that page scrolls, and the peek and the notices stay pinned above the
+ * tabs. A long description is clamped to three lines and opens in full on a
+ * press. Past the dense cap the pinned block is bounded so the tabs keep room.
  */
 
 import React from 'react';
@@ -281,16 +282,20 @@ jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
 let capturedOnPointSelect: ((index: number | null) => void) | null = null;
 let capturedTransitionSettled: boolean | null = null;
 let capturedSectionEncounters: { sectionId: string; direction: string }[] = [];
-jest.mock('@/features/activity/components/ActivityChartsSection', () => ({
-  ActivityChartsSection: (props: {
-    onPointSelect: (index: number | null) => void;
-    transitionSettled: boolean;
-  }) => {
-    capturedOnPointSelect = props.onPointSelect;
-    capturedTransitionSettled = props.transitionSettled;
-    return null;
-  },
-}));
+jest.mock('@/features/activity/components/ActivityChartsSection', () => {
+  const { View } = require('react-native');
+  return {
+    ActivityChartsSection: (props: {
+      leading?: React.ReactNode;
+      onPointSelect: (index: number | null) => void;
+      transitionSettled: boolean;
+    }) => {
+      capturedOnPointSelect = props.onPointSelect;
+      capturedTransitionSettled = props.transitionSettled;
+      return <View testID="activity-charts-page">{props.leading}</View>;
+    },
+  };
+});
 let capturedMapProps: {
   routeOverlay?: { latitude: number; longitude: number }[] | null;
   sectionOverlays?: SectionOverlay[] | null;
@@ -403,8 +408,32 @@ describe('activity detail screen', () => {
     }
   );
 
+  it('puts a long description first on the charts page at the default text size, clamped and opened there', async () => {
+    const description = Array.from(
+      { length: 40 },
+      (_, line) => `Line ${line + 1} of the harbour loop notes.`
+    ).join('\n');
+    mockActivity.description = description;
+
+    const view = await render(<ActivityDetailScreen />);
+    await act(async () => {});
+    await fireEvent(
+      view.getByTestId('activity-description-measure', { includeHiddenElements: true }),
+      'textLayout',
+      { nativeEvent: { lines: description.split('\n').map((text) => ({ text })) } }
+    );
+
+    const page = view.getByTestId('activity-charts-page');
+    expect(within(page).getByText(description).props.numberOfLines).toBe(EXPANDABLE_TEXT_LINES);
+
+    await fireEvent.press(within(page).getByTestId('activity-description-toggle'));
+
+    expect(within(page).getByText(description).props.numberOfLines).toBeUndefined();
+    expect(view.queryByTestId('activity-detail-pinned-scroll')).toBeNull();
+  });
+
   vaultIt(
-    'past the dense cap scrolls the text above the tabs in a block that leaves them room',
+    'past the dense cap bounds the pinned block so the tabs keep room, with the description on the charts page',
     async () => {
       const description = Array.from(
         { length: 40 },
@@ -417,20 +446,22 @@ describe('activity detail screen', () => {
       await act(async () => {});
 
       const block = view.getByTestId('activity-detail-pinned-scroll');
-      expect(within(block).getByText(description)).toBeTruthy();
       const { maxHeight } = StyleSheet.flatten(block.props.style);
       expect(typeof maxHeight).toBe('number');
       expect(maxHeight as number).toBeLessThan(mockWindow.height * 0.75);
+      expect(within(view.getByTestId('activity-charts-page')).getByText(description)).toBeTruthy();
     }
   );
 
-  vaultIt('below the dense cap keeps the description pinned above the tabs', async () => {
+  vaultIt('below the dense cap keeps the description off the pinned block', async () => {
     mockActivity.description = 'Harbour loop, light wind.';
 
     const view = await render(<ActivityDetailScreen />);
     await act(async () => {});
 
-    expect(view.getByText('Harbour loop, light wind.')).toBeTruthy();
+    expect(
+      within(view.getByTestId('activity-charts-page')).getByText('Harbour loop, light wind.')
+    ).toBeTruthy();
     expect(view.queryByTestId('activity-detail-pinned-scroll')).toBeNull();
   });
 

@@ -208,7 +208,21 @@ export function deltasAgainst(
           }
         : undefined;
   if (reference === undefined) return deltas;
+  return rebaseOnto(deltas, reference, source);
+}
 
+interface RebaseReference {
+  activityId: string;
+  curve: ArrayLike<number>;
+  splits: ArrayLike<number> | undefined;
+}
+
+/** Every lap measured against `reference`, with the peak taken again over them. */
+function rebaseOnto(
+  deltas: FfiDirectionDeltas,
+  reference: RebaseReference,
+  source: FfiReferenceSource
+): FfiDirectionDeltas {
   const referenceEnd = reference.curve[reference.curve.length - 1];
   let peakDeltaSecs = 0;
   const laps = deltas.laps.map((lap) => {
@@ -243,6 +257,32 @@ export function deltasAgainst(
     laps,
     peakDeltaSecs,
   };
+}
+
+/** Whether the engine gave a delta curve for the attempt, so it can be the flat line. */
+export function attemptComparable(deltas: FfiDirectionDeltas, activityId: string): boolean {
+  return deltas.laps.some((lap) => lap.activityId === activityId);
+}
+
+/**
+ * The direction's curves measured against one attempt's lap, a view only:
+ * nothing stored changes. The engine's own deltas when the attempt has no curve.
+ */
+export function deltasAgainstAttempt(
+  deltas: FfiDirectionDeltas,
+  activityId: string
+): FfiDirectionDeltas {
+  const attempt = deltas.laps.find((lap) => lap.activityId === activityId);
+  if (attempt === undefined) return deltas;
+  return rebaseOnto(
+    deltas,
+    {
+      activityId,
+      curve: attempt.deltaSecs,
+      splits: attempt.splitDeltaSecs as ArrayLike<number> | undefined,
+    },
+    deltas.referenceSource
+  );
 }
 
 /**
@@ -398,6 +438,54 @@ export function layoutDelta(
   });
 
   return { laps, fill, zeroY, extentSecs, xForDistance, yForSecs };
+}
+
+/** Distance from a point to the segment from `a` to `b`. */
+function distanceToSegment(px: number, py: number, a: XY, b: XY): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  const t =
+    lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / lengthSq));
+  return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+}
+
+/**
+ * The lap, other than the emphasised one, whose line passes nearest a tap at
+ * (`x`, `y`) within `radius` pixels, or null. A gap in a curve joins nothing,
+ * so a tap over it picks nothing. Measured on the curves at full resolution.
+ */
+export function lapAt(
+  deltas: FfiDirectionDeltas,
+  gridStepM: number,
+  plot: Pick<DeltaLayout, 'xForDistance' | 'yForSecs'>,
+  x: number,
+  y: number,
+  radius: number,
+  selectedActivityId: string | undefined
+): string | null {
+  const emphasised = pickEmphasisedLap(deltas.laps, selectedActivityId);
+  let picked: string | null = null;
+  let nearest = radius;
+  for (const lap of deltas.laps) {
+    if (lap === emphasised) continue;
+    let prev: XY | null = null;
+    for (let i = 0; i < lap.deltaSecs.length; i += 1) {
+      const secs = lap.deltaSecs[i] as number;
+      if (!Number.isFinite(secs)) {
+        prev = null;
+        continue;
+      }
+      const point = { x: plot.xForDistance(i * gridStepM), y: plot.yForSecs(secs) };
+      const gap = distanceToSegment(x, y, prev ?? point, point);
+      prev = point;
+      if (gap <= nearest) {
+        nearest = gap;
+        picked = lap.activityId;
+      }
+    }
+  }
+  return picked;
 }
 
 /**

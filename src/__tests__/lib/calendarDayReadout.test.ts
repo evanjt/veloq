@@ -2,7 +2,8 @@
  * Scenario: a day selected on the calendar grid states the load figures and
  * each wellness value the athlete logged that day.
  *
- * Expected behaviour: form is the text the engine stated for the day, only
+ * Expected behaviour: fitness, fatigue and form are the text the engine stated
+ * for the day, never a number rounded here, only
  * logged values are listed, in a fixed order, and a day with no stored row
  * states none.
  */
@@ -18,8 +19,10 @@ describe('calendarDayReadout', () => {
     const readout = calendarDayReadout(
       day({
         ctl: 50.4,
-        atl: 60.2,
-        formText: '-10',
+        atl: 60.5,
+        fitnessText: '50',
+        fatigueText: '61',
+        formText: '-11',
         weight: 70,
         hrv: 62,
         restingHR: 48,
@@ -28,9 +31,9 @@ describe('calendarDayReadout', () => {
     );
 
     expect(readout).toEqual({
-      fitness: 50.4,
-      fatigue: 60.2,
-      form: '-10',
+      fitness: '50',
+      fatigue: '61',
+      form: '-11',
       logged: [
         { metric: 'hrv', value: 62 },
         { metric: 'restingHR', value: 48 },
@@ -41,8 +44,8 @@ describe('calendarDayReadout', () => {
   });
 
   it('states no form when the engine stated none, and no values for an unlogged day', () => {
-    expect(calendarDayReadout(day({ ctl: 40 }))).toEqual({
-      fitness: 40,
+    expect(calendarDayReadout(day({ ctl: 40, fitnessText: '40' }))).toEqual({
+      fitness: '40',
       fatigue: null,
       form: null,
       logged: [],

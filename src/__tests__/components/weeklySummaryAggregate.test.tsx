@@ -16,6 +16,7 @@ import { RangeCoverage } from 'veloqrs';
 
 import { WeeklySummary } from '@/features/stats/components/WeeklySummary';
 import { initialiseI18n } from '@/i18n';
+import { formatLoad } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
 import { summaryComparison, fitnessScreenRead } from '../__shared__/fitnessScreenRead';
 import { WithScreenRead } from '../__shared__/withScreenRead';
@@ -53,8 +54,8 @@ const engine = {
           load: { glyph: '↑', percent: 14 },
         },
       }),
-      year: summaryComparison(now, {
-        currentStats: stats(40, 60, 900, 3000),
+      sixMonths: summaryComparison(now, {
+        currentStats: stats(40, 60, 900, 1234.6),
         previousStats: stats(50, 80, 1200, 3600),
         moves: { count: { glyph: '↓', percent: 20 } },
       }),
@@ -128,11 +129,16 @@ describe('WeeklySummary', () => {
     );
     await waitFor(() => expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1));
 
-    await fireEvent.press(view.getByTestId('weekly-summary-range-year'));
+    await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
 
     await waitFor(() => expect(view.getByText('40')).toBeTruthy());
     expect(view.getByTestId('weekly-summary-count-delta')).toHaveTextContent('↓ 20%');
-    // Nothing the year has no earlier total of is judged.
+    // Load is printed as every load card prints it, grouped in the app locale.
+    expect(view.getByTestId('weekly-summary-tss')).toHaveTextContent(formatLoad(1234.6), {
+      exact: false,
+    });
+    expect(formatLoad(1234.6)).toBe('1,235');
+    // Nothing the six months has no earlier total of is judged.
     expect(view.queryByTestId('weekly-summary-duration-delta')).toBeNull();
     expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1);
   });

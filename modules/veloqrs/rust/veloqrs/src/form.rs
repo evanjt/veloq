@@ -51,6 +51,15 @@ pub(crate) fn form_reading(
     })
 }
 
+/// A day's fitness or fatigue as printed: the whole figure form is the
+/// difference of, so the three numbers on one day always add up. Absent with
+/// no load.
+pub(crate) fn load_text(load: Option<f64>) -> Option<String> {
+    let n = load.filter(|v| v.is_finite())?.round();
+    let n = if n == 0.0 { 0.0 } else { n };
+    Some(format!("{n}"))
+}
+
 /// One day's form number in the athlete's unit, see [`form_reading`].
 pub(crate) fn form_in_unit(ctl: Option<f64>, atl: Option<f64>, as_percent: bool) -> Option<f64> {
     let fitness = ctl.filter(|v| v.is_finite())?.round();

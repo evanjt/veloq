@@ -52,11 +52,18 @@ export interface PullProgress {
   bytes: number;
 }
 
+/** Which archive the phone writes: sealed objects, or open files it has unsealed itself. */
+export type ExportForm = 'encrypted' | 'decrypted';
+
 export interface ExportOptions {
   /** Unix seconds: keep rides that start at this time or later; all when null. */
   since: number | null;
-  /** Include each ride's kept original file. */
-  originals: boolean;
+  form: ExportForm;
+}
+
+/** The saved file's name, as the phone's own export names it: the form shows in the name. */
+export function exportFileName(form: ExportForm, day: string): string {
+  return form === 'encrypted' ? `veloq-export-${day}.sealed.zip` : `veloq-export-${day}.zip`;
 }
 
 export interface PullArchive {

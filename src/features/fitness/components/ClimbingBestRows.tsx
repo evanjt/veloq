@@ -6,7 +6,7 @@ import { themePalette } from '@/theme';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatClimbValue } from '../lib/bestEfforts';
 import type { ClimbBest } from '@/features/stats';
-import { BestEffortRow } from './BestEffortRow';
+import { ValueRow } from '@/shared/ui/ValueRow';
 
 interface ClimbingBestRowsProps {
   bests: ClimbBest[];
@@ -28,7 +28,7 @@ export function ClimbingBestRows({ bests }: ClimbingBestRowsProps) {
     <View>
       {bests.map((best, index) => {
         return (
-          <BestEffortRow
+          <ValueRow
             key={best.windowS}
             testID={`season-bests-climbing-${best.windowS}`}
             label={best.label}

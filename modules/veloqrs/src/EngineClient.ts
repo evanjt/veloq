@@ -21,6 +21,7 @@ import type {
   FfiDashboardData,
   FfiRecordCheck,
   FfiSeal,
+  FfiArchiveImport,
   FfiPackImport,
   FfiPackOffer,
   FfiPackRun,
@@ -695,6 +696,14 @@ class EngineClient implements DelegateHost {
     return this.timed('wrapBackupKey', () => generated.wrapBackupKey(seal, platformKey));
   }
 
+  /**
+   * The key a linked browser's sealed export seals under, or null while the
+   * recovery key is not saved, which refuses that export.
+   */
+  holdLinkExportSeal(seal: FfiSeal | null): void {
+    this.timed('holdLinkExportSeal', () => generated.holdLinkExportSeal(seal ?? undefined));
+  }
+
   /** The name of the manifest a library sealed under `seal` keeps at a carrier. */
   packManifestName(seal: FfiSeal): string {
     return this.timed('packManifestName', () => generated.packManifestName(seal));
@@ -757,13 +766,26 @@ class EngineClient implements DelegateHost {
     return this.engine.checkRecordWithPlatformKey(path, platformKey);
   }
 
-  /** `restoreRecordZip` of a file opened with the platform key in place of a typed secret. */
-  async restoreRecordZipWithPlatformKey(
+  /**
+   * Import the zip at `path`: an exported library restores its record and stores each ride under
+   * its own key, a record restores through the versioned restore, and a zip of recordings starts the
+   * file import. `secret` opens a sealed file. Rejects for a sealed file the key does not open,
+   * writing nothing.
+   */
+  async importArchive(path: string, secret?: ArrayBuffer): Promise<FfiArchiveImport> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const result = await this.engine.importArchive(path, secret);
+    this.notifyAll('activities', 'groups', 'sections', 'sync');
+    return result;
+  }
+
+  /** `importArchive` of a sealed zip opened with the platform key in place of a typed secret. */
+  async importArchiveWithPlatformKey(
     path: string,
     platformKey: ArrayBuffer
-  ): Promise<FfiRecordRestoreResult> {
+  ): Promise<FfiArchiveImport> {
     if (!this.ready) throw new Error('Engine not initialised');
-    const result = await this.engine.restoreRecordZipWithPlatformKey(path, platformKey);
+    const result = await this.engine.importArchiveWithPlatformKey(path, platformKey);
     this.notifyAll('activities', 'groups', 'sections', 'sync');
     return result;
   }
@@ -820,14 +842,6 @@ class EngineClient implements DelegateHost {
   async checkRecordJson(json: string): Promise<FfiRecordCheck> {
     if (!this.ready) throw new Error('Engine not initialised');
     return this.engine.checkRecord(FfiRecordSource.Json.new({ json }), undefined);
-  }
-
-  /** `secret` opens a sealed file, and a plain zip restores without one. */
-  async restoreRecordZip(path: string, secret?: ArrayBuffer): Promise<FfiRecordRestoreResult> {
-    if (!this.ready) throw new Error('Engine not initialised');
-    const result = await this.engine.restoreRecordZip(path, secret);
-    this.notifyAll('activities', 'groups', 'sections', 'sync');
-    return result;
   }
 
   async restoreRecordJson(json: string): Promise<FfiRecordRestoreResult> {

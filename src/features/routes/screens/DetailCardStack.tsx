@@ -36,6 +36,13 @@ function ActivityCard({ id, params }: MapSheetCardProps) {
   return <ActivityDetailCard id={id} tab={params.tab} />;
 }
 
+function ActivityZones({ id }: MapSheetCardProps) {
+  const { ActivityZonesCard } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('@/features/activity/components/ActivityZonesCard') as typeof import('@/features/activity/components/ActivityZonesCard');
+  return <ActivityZonesCard id={id} />;
+}
+
 function SectionHistory({ id }: MapSheetCardProps) {
   return <SectionHistoryCard id={id} />;
 }
@@ -63,6 +70,7 @@ export const DETAIL_CARDS: MapSheetCardRegistry = {
   route: RouteCard,
   section: SectionCard,
   activity: ActivityCard,
+  'activity-zones': ActivityZones,
   'section-history': SectionHistory,
   'section-laps': SectionLaps,
   'section-calendar': SectionCalendar,

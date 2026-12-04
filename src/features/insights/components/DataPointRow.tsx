@@ -1,22 +1,14 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  opacity,
-  spacing,
-  typography,
-  verdictColor,
-  type VerdictRung,
-  stroke,
-} from '@/theme';
+import { iconSize, opacity, spacing, verdictColor, type VerdictRung, stroke } from '@/theme';
 import type { DataPoint } from '@/types';
+import { absentLabel } from '@/shared/format/absent';
 import { Icon } from '@/shared/ui/Icon';
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
+import { StatTile, printedStatValue } from '@/shared/ui/StatTile';
 
 type Verdict = NonNullable<DataPoint['context']>;
 
@@ -43,29 +35,34 @@ export const DataPointRow = React.memo(function DataPointRow({ dataPoint }: Data
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const mark = dataPoint.context ? VERDICT_MARK[dataPoint.context] : null;
-  const value = `${String(dataPoint.value)}${dataPoint.unit ? ` ${dataPoint.unit}` : ''}`;
-  const label = [dataPoint.label, value, mark ? t(mark.word) : null].filter(Boolean).join(', ');
+  const value = String(dataPoint.value);
+  const unit = dataPoint.unit || undefined;
+  const parts = composeAccessibilityLabel(
+    dataPoint.label,
+    printedStatValue(value, unit),
+    mark ? t(mark.word) : null
+  );
+  const spoken = absentLabel(parts, t) ?? parts;
 
   return (
-    <View style={styles.container} accessible accessibilityLabel={label}>
-      <View style={styles.row}>
-        {mark ? (
-          <Icon
-            name={mark.glyph}
-            size={iconSize.sm}
-            color={verdictColor(mark.rung, isDark)}
-            style={styles.verdictGlyph}
-          />
-        ) : null}
-        <Text style={[styles.label, isDark && styles.labelDark]}>{dataPoint.label}</Text>
-        <View style={styles.valueContainer}>
-          <Text style={[styles.value, isDark && styles.valueDark]}>
-            {String(dataPoint.value)}
-            {dataPoint.unit ? (
-              <Text style={[styles.unit, isDark && styles.unitDark]}> {dataPoint.unit}</Text>
-            ) : null}
-          </Text>
-        </View>
+    <View style={styles.container}>
+      {mark ? (
+        <Icon
+          name={mark.glyph}
+          size={iconSize.sm}
+          color={verdictColor(mark.rung, isDark)}
+          style={styles.verdictGlyph}
+        />
+      ) : null}
+      <View style={styles.tile}>
+        <StatTile
+          layout="row"
+          size="sm"
+          label={dataPoint.label}
+          value={value}
+          unit={unit}
+          accessibilityLabel={spoken}
+        />
       </View>
     </View>
   );
@@ -73,41 +70,16 @@ export const DataPointRow = React.memo(function DataPointRow({ dataPoint }: Data
 
 const styles = StyleSheet.create({
   container: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: spacing.sm,
     borderBottomWidth: stroke.one,
     borderBottomColor: opacity.overlay.light,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   verdictGlyph: {
     marginRight: spacing.sm,
   },
-  label: {
-    ...typography.bodySmall,
+  tile: {
     flex: 1,
-    color: colors.textSecondary,
-  },
-  labelDark: {
-    color: darkColors.textSecondary,
-  },
-  valueContainer: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  value: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  valueDark: {
-    color: darkColors.textPrimary,
-  },
-  unit: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  unitDark: {
-    color: darkColors.textSecondary,
   },
 });

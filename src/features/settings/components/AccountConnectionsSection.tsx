@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
@@ -9,16 +9,62 @@ import { colors, darkColors, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
+import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
+import { useOAuthLogin } from '@/features/auth';
+import { InlineNotice, NavRow } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
-import { SettingsNavRow } from './SettingsNavRow';
 import { useGarminConnectorState } from '../hooks/useGarminConnectorState';
 import { useExperimental } from '../lib/experimental';
+
+function FilesConnections({ garminShown }: { garminShown: boolean }) {
+  const { isDark } = useTheme();
+  const { t } = useTranslation();
+  const exitFilesMode = useAuthStore((s) => s.exitFilesMode);
+  const [oauthError, setOAuthError] = useState<string | null>(null);
+  const { handleOAuthLogin, isLoading: oauthLoading } = useOAuthLogin({ setError: setOAuthError });
+
+  return (
+    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+      {oauthError ? (
+        <InlineNotice
+          testID="settings-connect-error"
+          tone="error"
+          icon="alert-circle-outline"
+          title={oauthError}
+        />
+      ) : null}
+      <NavRow
+        icon="chart-timeline-variant"
+        title={t('filesSource.connectIntervals')}
+        subtitle={t('filesSource.connectHint')}
+        onPress={() => void handleOAuthLogin()}
+        disabled={oauthLoading}
+        testID="settings-connect-intervals"
+      />
+      {garminShown ? (
+        <>
+          <RowDivider />
+          <NavRow
+            icon="watch"
+            title={t('filesSource.connectGarmin')}
+            onPress={() => {
+              setLoginEntrySection('garmin');
+              void exitFilesMode();
+            }}
+            testID="settings-connect-garmin"
+          />
+        </>
+      ) : null}
+    </View>
+  );
+}
 
 /**
  * The accounts beside the intervals.icu sign-in: the Garmin connector while its
  * experimental switch is on, and in a demo the switch that hides the demo banner.
  * A library filled from files has no account, so it offers the ways to add one.
- * Both leave the files source for the sign-in screen and keep the library.
+ * Connect intervals.icu signs in from the row and keeps the library; Connect Garmin
+ * leaves the files source for the sign-in screen with the Garmin key field open.
  */
 export function AccountConnectionsSection() {
   const { isDark } = useTheme();
@@ -29,32 +75,8 @@ export function AccountConnectionsSection() {
   const garminState = useGarminConnectorState();
   const garminShown = useExperimental('garminUpdate');
   const authMethod = useAuthStore((s) => s.authMethod);
-  const exitFilesMode = useAuthStore((s) => s.exitFilesMode);
-
-  if (sourceFor({ authMethod })?.id === 'files') {
-    return (
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
-        <SettingsNavRow
-          icon="chart-timeline-variant"
-          title={t('filesSource.connectIntervals')}
-          subtitle={t('filesSource.connectHint')}
-          onPress={() => void exitFilesMode()}
-          testID="settings-connect-intervals"
-        />
-        {garminShown ? (
-          <>
-            <RowDivider />
-            <SettingsNavRow
-              icon="watch"
-              title={t('filesSource.connectGarmin')}
-              onPress={() => void exitFilesMode()}
-              testID="settings-connect-garmin"
-            />
-          </>
-        ) : null}
-      </View>
-    );
-  }
+  if (sourceFor({ authMethod })?.id === 'files')
+    return <FilesConnections garminShown={garminShown} />;
 
   if (!isDemoMode && !garminShown) return null;
 
@@ -79,7 +101,7 @@ export function AccountConnectionsSection() {
       ) : null}
 
       {garminShown ? (
-        <SettingsNavRow
+        <NavRow
           icon="watch"
           title={t('garmin.title')}
           subtitle={garminState === 'keyNeeded' ? t('garmin.keyNeeded') : t('garmin.rowSubtitle')}

@@ -11,6 +11,8 @@ import type { DelegateHost } from './host';
 import type {
   AthleteProfile,
   SettingPair,
+  FfiLayoutChoice,
+  FfiPurposeState,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
   GpxFile as FfiGpxFile,
   FitCourseFile as FfiFitCourseFile,
@@ -292,6 +294,39 @@ export function setSettings(host: DelegateHost, pairs: SettingPair[]): void {
       // Settings write failed - non-critical
     }
   });
+}
+
+/**
+ * Store the blocks a screen draws and their order. The engine settles the
+ * list, so the next read of the screen returns what was kept: an unknown id is
+ * dropped, a block the list lacks takes its default place, and an anchor stays
+ * shown. Throws the engine's error when the screen has no layout.
+ */
+export function setScreenLayout(
+  host: DelegateHost,
+  screen: string,
+  blocks: FfiLayoutChoice[]
+): void {
+  host.write('setScreenLayout', () => host.engine.settings().setScreenLayout(screen, blocks));
+}
+
+/**
+ * The purpose preset in force and whether a screen has been edited away from
+ * it. Null before the engine opens.
+ */
+export function getPurposeState(host: DelegateHost): FfiPurposeState | null {
+  if (!host.ready) return null;
+  return host.timed('getPurposeState', () => host.engine.settings().purposeState()) ?? null;
+}
+
+/** Choose a purpose preset. Every screen returns to that preset's layout. */
+export function setPurpose(host: DelegateHost, purpose: string): void {
+  host.write('setPurpose', () => host.engine.settings().setPurpose(purpose));
+}
+
+/** Return a screen to the layout of the purpose in force. */
+export function resetScreenLayout(host: DelegateHost, screen: string): void {
+  host.write('resetScreenLayout', () => host.engine.settings().resetScreenLayout(screen));
 }
 
 /**

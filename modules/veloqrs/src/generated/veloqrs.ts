@@ -310,6 +310,33 @@ export function getRoutesStatusData(): FfiRoutesStatusData {
 }
 
 /**
+ * Hold the backup key a linked browser's sealed export seals under, or clear
+ * it with `None` while the recovery key is not saved, so that export is
+ * refused rather than written open.
+ *
+ * # Errors
+ *
+ * Fails when the key is malformed.
+ */
+export function holdLinkExportSeal(seal: FfiSeal | undefined): void /*throws*/ {
+  uniffiCaller.rustCallWithError(
+    /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+      FfiConverterTypeVeloqError,
+    ),
+    /*caller:*/ (callStatus) => {
+      nativeModule().ubrn_uniffi_veloqrs_fn_func_hold_link_export_seal(
+        FfiConverterOptionalTypeFfiSeal.lower(
+          seal,
+          nativeModule().rustbuffer_alloc,
+        ),
+        callStatus,
+      );
+    },
+    /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+  );
+}
+
+/**
  * Whether the cutover holds detection, owed or running. The one answer every
  * screen that defers to the migration reads.
  */
@@ -2703,6 +2730,10 @@ export type FfiExerciseSet = {
    * Unit: epoch_second.
    */
   startTime?: number;
+  /**
+   * The label the watch wrote, when the athlete changed this set's exercise.
+   */
+  recordedDisplayName?: string;
 };
 
 /**
@@ -2737,6 +2768,7 @@ const FfiConverterTypeFfiExerciseSet = (() => {
         weightKg: FfiConverterOptionalFloat64.readFromCursor(c),
         durationSecs: FfiConverterOptionalFloat64.readFromCursor(c),
         startTime: FfiConverterOptionalFloat64.readFromCursor(c),
+        recordedDisplayName: FfiConverterOptionalString.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -2750,6 +2782,7 @@ const FfiConverterTypeFfiExerciseSet = (() => {
       FfiConverterOptionalFloat64.writeIntoCursor(value.weightKg, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.durationSecs, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.startTime, c);
+      FfiConverterOptionalString.writeIntoCursor(value.recordedDisplayName, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -2762,7 +2795,8 @@ const FfiConverterTypeFfiExerciseSet = (() => {
         FfiConverterOptionalUInt16.allocationSize(value.repetitions) +
         FfiConverterOptionalFloat64.allocationSize(value.weightKg) +
         FfiConverterOptionalFloat64.allocationSize(value.durationSecs) +
-        FfiConverterOptionalFloat64.allocationSize(value.startTime)
+        FfiConverterOptionalFloat64.allocationSize(value.startTime) +
+        FfiConverterOptionalString.allocationSize(value.recordedDisplayName)
       );
     }
   }
@@ -3140,6 +3174,13 @@ export type FfiSectionWithPolyline = {
    * Unit: code.
    */
   trend?: number;
+  /**
+   * Great-circle distance from the athlete's position to the centre of the
+   * section's bounds, the figure the Nearby order sorts by. `None` without
+   * a position or without bounds.
+   * Unit: metre.
+   */
+  nearbyDistanceMeters?: number;
 };
 
 /**
@@ -3190,6 +3231,7 @@ const FfiConverterTypeFfiSectionWithPolyline = (() => {
         sportRankScore: FfiConverterOptionalFloat64.readFromCursor(c),
         latestIsRecord: FfiConverterBool.readFromCursor(c),
         trend: FfiConverterOptionalInt8.readFromCursor(c),
+        nearbyDistanceMeters: FfiConverterOptionalFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -3217,6 +3259,10 @@ const FfiConverterTypeFfiSectionWithPolyline = (() => {
       FfiConverterOptionalFloat64.writeIntoCursor(value.sportRankScore, c);
       FfiConverterBool.writeIntoCursor(value.latestIsRecord, c);
       FfiConverterOptionalInt8.writeIntoCursor(value.trend, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(
+        value.nearbyDistanceMeters,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -3243,7 +3289,8 @@ const FfiConverterTypeFfiSectionWithPolyline = (() => {
         FfiConverterOptionalFloat64.allocationSize(value.rankScore) +
         FfiConverterOptionalFloat64.allocationSize(value.sportRankScore) +
         FfiConverterBool.allocationSize(value.latestIsRecord) +
-        FfiConverterOptionalInt8.allocationSize(value.trend)
+        FfiConverterOptionalInt8.allocationSize(value.trend) +
+        FfiConverterOptionalFloat64.allocationSize(value.nearbyDistanceMeters)
       );
     }
   }
@@ -3349,6 +3396,12 @@ export type FfiSection = {
    */
   visitCount: number;
   /**
+   * Start of the newest included, complete traversal; None when it has none
+   * or the read did not date it.
+   * Unit: epoch_second.
+   */
+  lastDate?: number;
+  /**
    * Unit: ratio.
    */
   confidence?: number;
@@ -3452,6 +3505,7 @@ const FfiConverterTypeFfiSection = (() => {
         activityPortions:
           FfiConverterSequenceTypeFfiSectionPortion.readFromCursor(c),
         visitCount: FfiConverterUInt32.readFromCursor(c),
+        lastDate: FfiConverterOptionalFloat64.readFromCursor(c),
         confidence: FfiConverterOptionalFloat64.readFromCursor(c),
         observationCount: FfiConverterOptionalUInt32.readFromCursor(c),
         averageSpread: FfiConverterOptionalFloat64.readFromCursor(c),
@@ -3495,6 +3549,7 @@ const FfiConverterTypeFfiSection = (() => {
         c,
       );
       FfiConverterUInt32.writeIntoCursor(value.visitCount, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lastDate, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.confidence, c);
       FfiConverterOptionalUInt32.writeIntoCursor(value.observationCount, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.averageSpread, c);
@@ -3536,6 +3591,7 @@ const FfiConverterTypeFfiSection = (() => {
           value.activityPortions,
         ) +
         FfiConverterUInt32.allocationSize(value.visitCount) +
+        FfiConverterOptionalFloat64.allocationSize(value.lastDate) +
         FfiConverterOptionalFloat64.allocationSize(value.confidence) +
         FfiConverterOptionalUInt32.allocationSize(value.observationCount) +
         FfiConverterOptionalFloat64.allocationSize(value.averageSpread) +
@@ -7003,6 +7059,220 @@ const FfiConverterTypeFfiActivityStreams = (() => {
         FfiConverterArrayBuffer.allocationSize(value.temp) +
         FfiConverterArrayBuffer.allocationSize(value.wbal) +
         FfiConverterArrayBuffer.allocationSize(value.gap)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a zip is, read from its listing.
+ *
+ * The wire carries the variant's position, so the order is the contract:
+ * append, never reorder. The discriminants start at one so no member is falsy.
+ */
+export enum ArchiveForm {
+  /**
+   * Recordings, or anything that is not a backup: the file import reads it.
+   */
+  Files = 1,
+  /**
+   * One record, plain or sealed.
+   */
+  Record = 2,
+  /**
+   * A library export as open files.
+   */
+  Decrypted = 3,
+  /**
+   * A library export as the sealed objects of a carrier.
+   */
+  Encrypted = 4,
+}
+
+const FfiConverterTypeArchiveForm = (() => {
+  type TypeName = ArchiveForm;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return ArchiveForm.Files;
+        case 2:
+          return ArchiveForm.Record;
+        case 3:
+          return ArchiveForm.Decrypted;
+        case 4:
+          return ArchiveForm.Encrypted;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case ArchiveForm.Files:
+          return c.writeI32(1);
+        case ArchiveForm.Record:
+          return c.writeI32(2);
+        case ArchiveForm.Decrypted:
+          return c.writeI32(3);
+        case ArchiveForm.Encrypted:
+          return c.writeI32(4);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+export type FfiRecordRestoreResult = {
+  placed: number;
+  unplaced: number;
+  missingActivityIds: Array<string>;
+  /**
+   * History rows the latest restore left in its backup file, every pass
+   * so far included.
+   */
+  notRestored: number;
+  /**
+   * Route names the latest restore gave up on to a merged route, every
+   * pass so far included.
+   */
+  namesNotRestored: number;
+  /**
+   * The record left out the export privacy home, so it is unset and the
+   * athlete has to set it again.
+   */
+  exportHomeLeftOut: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiRecordRestoreResult} record objects.
+ */
+export const FfiRecordRestoreResult = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiRecordRestoreResult,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiRecordRestoreResult>,
+  });
+})();
+
+const FfiConverterTypeFfiRecordRestoreResult = (() => {
+  type TypeName = FfiRecordRestoreResult;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        placed: FfiConverterUInt32.readFromCursor(c),
+        unplaced: FfiConverterUInt32.readFromCursor(c),
+        missingActivityIds: FfiConverterSequenceString.readFromCursor(c),
+        notRestored: FfiConverterUInt32.readFromCursor(c),
+        namesNotRestored: FfiConverterUInt32.readFromCursor(c),
+        exportHomeLeftOut: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.placed, c);
+      FfiConverterUInt32.writeIntoCursor(value.unplaced, c);
+      FfiConverterSequenceString.writeIntoCursor(value.missingActivityIds, c);
+      FfiConverterUInt32.writeIntoCursor(value.notRestored, c);
+      FfiConverterUInt32.writeIntoCursor(value.namesNotRestored, c);
+      FfiConverterBool.writeIntoCursor(value.exportHomeLeftOut, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.placed) +
+        FfiConverterUInt32.allocationSize(value.unplaced) +
+        FfiConverterSequenceString.allocationSize(value.missingActivityIds) +
+        FfiConverterUInt32.allocationSize(value.notRestored) +
+        FfiConverterUInt32.allocationSize(value.namesNotRestored) +
+        FfiConverterBool.allocationSize(value.exportHomeLeftOut)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What an archive import did: which form the zip was, the record it restored,
+ * and what became of its rides.
+ */
+export type FfiArchiveImport = {
+  form: ArchiveForm;
+  /**
+   * What the record placed, for every form but recordings.
+   */
+  record?: FfiRecordRestoreResult;
+  ridesStored: number;
+  ridesSkipped: number;
+  ridesRefused: number;
+  /**
+   * Whether the file import started on a zip of recordings, which the
+   * import's progress then follows. Always false for a library.
+   */
+  jobStarted: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiArchiveImport} record objects.
+ */
+export const FfiArchiveImport = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiArchiveImport, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiArchiveImport>,
+  });
+})();
+
+const FfiConverterTypeFfiArchiveImport = (() => {
+  type TypeName = FfiArchiveImport;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        form: FfiConverterTypeArchiveForm.readFromCursor(c),
+        record:
+          FfiConverterOptionalTypeFfiRecordRestoreResult.readFromCursor(c),
+        ridesStored: FfiConverterUInt32.readFromCursor(c),
+        ridesSkipped: FfiConverterUInt32.readFromCursor(c),
+        ridesRefused: FfiConverterUInt32.readFromCursor(c),
+        jobStarted: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeArchiveForm.writeIntoCursor(value.form, c);
+      FfiConverterOptionalTypeFfiRecordRestoreResult.writeIntoCursor(
+        value.record,
+        c,
+      );
+      FfiConverterUInt32.writeIntoCursor(value.ridesStored, c);
+      FfiConverterUInt32.writeIntoCursor(value.ridesSkipped, c);
+      FfiConverterUInt32.writeIntoCursor(value.ridesRefused, c);
+      FfiConverterBool.writeIntoCursor(value.jobStarted, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeArchiveForm.allocationSize(value.form) +
+        FfiConverterOptionalTypeFfiRecordRestoreResult.allocationSize(
+          value.record,
+        ) +
+        FfiConverterUInt32.allocationSize(value.ridesStored) +
+        FfiConverterUInt32.allocationSize(value.ridesSkipped) +
+        FfiConverterUInt32.allocationSize(value.ridesRefused) +
+        FfiConverterBool.allocationSize(value.jobStarted)
       );
     }
   }
@@ -11174,6 +11444,20 @@ export type FfiDirectionLine = {
    */
   bestIsRecord: boolean;
   /**
+   * The direction's record time over every included traversal, whatever the
+   * range. `None` when the direction holds no record.
+   * Unit: second.
+   */
+  recordTimeSecs?: number;
+  /**
+   * The activity holding that record.
+   */
+  recordActivityId?: string;
+  /**
+   * The record as pace text, for a sport read as a pace.
+   */
+  recordPaceText?: FfiPaceText;
+  /**
    * The best as pace text, for a sport read as a pace.
    */
   bestPaceText?: FfiPaceText;
@@ -11213,6 +11497,9 @@ const FfiConverterTypeFfiDirectionLine = (() => {
         bestTimeSecs: FfiConverterFloat64.readFromCursor(c),
         bestEstimated: FfiConverterBool.readFromCursor(c),
         bestIsRecord: FfiConverterBool.readFromCursor(c),
+        recordTimeSecs: FfiConverterOptionalFloat64.readFromCursor(c),
+        recordActivityId: FfiConverterOptionalString.readFromCursor(c),
+        recordPaceText: FfiConverterOptionalTypeFfiPaceText.readFromCursor(c),
         bestPaceText: FfiConverterOptionalTypeFfiPaceText.readFromCursor(c),
         avgTimeSecs: FfiConverterOptionalFloat64.readFromCursor(c),
         avgPaceText: FfiConverterOptionalTypeFfiPaceText.readFromCursor(c),
@@ -11222,6 +11509,12 @@ const FfiConverterTypeFfiDirectionLine = (() => {
       FfiConverterFloat64.writeIntoCursor(value.bestTimeSecs, c);
       FfiConverterBool.writeIntoCursor(value.bestEstimated, c);
       FfiConverterBool.writeIntoCursor(value.bestIsRecord, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.recordTimeSecs, c);
+      FfiConverterOptionalString.writeIntoCursor(value.recordActivityId, c);
+      FfiConverterOptionalTypeFfiPaceText.writeIntoCursor(
+        value.recordPaceText,
+        c,
+      );
       FfiConverterOptionalTypeFfiPaceText.writeIntoCursor(
         value.bestPaceText,
         c,
@@ -11234,6 +11527,11 @@ const FfiConverterTypeFfiDirectionLine = (() => {
         FfiConverterFloat64.allocationSize(value.bestTimeSecs) +
         FfiConverterBool.allocationSize(value.bestEstimated) +
         FfiConverterBool.allocationSize(value.bestIsRecord) +
+        FfiConverterOptionalFloat64.allocationSize(value.recordTimeSecs) +
+        FfiConverterOptionalString.allocationSize(value.recordActivityId) +
+        FfiConverterOptionalTypeFfiPaceText.allocationSize(
+          value.recordPaceText,
+        ) +
         FfiConverterOptionalTypeFfiPaceText.allocationSize(value.bestPaceText) +
         FfiConverterOptionalFloat64.allocationSize(value.avgTimeSecs) +
         FfiConverterOptionalTypeFfiPaceText.allocationSize(value.avgPaceText)
@@ -13247,6 +13545,56 @@ const FfiConverterTypeRangeCoverage = (() => {
 })();
 
 /**
+ * Where a threshold pace came from.
+ */
+export enum FfiThresholdPaceSource {
+  /**
+   * The pace the athlete set in their sport settings.
+   */
+  Set,
+  /**
+   * The critical speed of the span's stored curve.
+   */
+  Curve,
+  /**
+   * The last critical speed a download stored.
+   */
+  Stored,
+}
+
+const FfiConverterTypeFfiThresholdPaceSource = (() => {
+  type TypeName = FfiThresholdPaceSource;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiThresholdPaceSource.Set;
+        case 2:
+          return FfiThresholdPaceSource.Curve;
+        case 3:
+          return FfiThresholdPaceSource.Stored;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiThresholdPaceSource.Set:
+          return c.writeI32(1);
+        case FfiThresholdPaceSource.Curve:
+          return c.writeI32(2);
+        case FfiThresholdPaceSource.Stored:
+          return c.writeI32(3);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * A threshold pace as a speed, with its text in both unit systems.
  */
 export type FfiThresholdPace = {
@@ -13254,6 +13602,7 @@ export type FfiThresholdPace = {
    * Unit: metre_per_second.
    */
   speed: number;
+  source: FfiThresholdPaceSource;
   /**
    * Per kilometre for running, per 100 m for swimming, with no unit.
    */
@@ -13287,18 +13636,21 @@ const FfiConverterTypeFfiThresholdPace = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         speed: FfiConverterFloat64.readFromCursor(c),
+        source: FfiConverterTypeFfiThresholdPaceSource.readFromCursor(c),
         metricText: FfiConverterString.readFromCursor(c),
         imperialText: FfiConverterString.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterFloat64.writeIntoCursor(value.speed, c);
+      FfiConverterTypeFfiThresholdPaceSource.writeIntoCursor(value.source, c);
       FfiConverterString.writeIntoCursor(value.metricText, c);
       FfiConverterString.writeIntoCursor(value.imperialText, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterFloat64.allocationSize(value.speed) +
+        FfiConverterTypeFfiThresholdPaceSource.allocationSize(value.source) +
         FfiConverterString.allocationSize(value.metricText) +
         FfiConverterString.allocationSize(value.imperialText)
       );
@@ -14148,10 +14500,6 @@ export type FfiSummaryComparisons = {
    * This calendar month and the five before it, to now.
    */
   sixMonths: FfiSummaryComparison;
-  /**
-   * The calendar year to now.
-   */
-  year: FfiSummaryComparison;
 };
 
 /**
@@ -14181,7 +14529,6 @@ const FfiConverterTypeFfiSummaryComparisons = (() => {
         month: FfiConverterTypeFfiSummaryComparison.readFromCursor(c),
         threeMonths: FfiConverterTypeFfiSummaryComparison.readFromCursor(c),
         sixMonths: FfiConverterTypeFfiSummaryComparison.readFromCursor(c),
-        year: FfiConverterTypeFfiSummaryComparison.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -14192,15 +14539,74 @@ const FfiConverterTypeFfiSummaryComparisons = (() => {
         c,
       );
       FfiConverterTypeFfiSummaryComparison.writeIntoCursor(value.sixMonths, c);
-      FfiConverterTypeFfiSummaryComparison.writeIntoCursor(value.year, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterTypeFfiSummaryComparison.allocationSize(value.week) +
         FfiConverterTypeFfiSummaryComparison.allocationSize(value.month) +
         FfiConverterTypeFfiSummaryComparison.allocationSize(value.threeMonths) +
-        FfiConverterTypeFfiSummaryComparison.allocationSize(value.sixMonths) +
-        FfiConverterTypeFfiSummaryComparison.allocationSize(value.year)
+        FfiConverterTypeFfiSummaryComparison.allocationSize(value.sixMonths)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One block of a screen, in the order the athlete's layout draws it.
+ */
+export type FfiLayoutBlock = {
+  /**
+   * The block's id, one of the screen's registry.
+   */
+  id: string;
+  /**
+   * Whether the screen draws it. A hidden block still lists, so an editor can show it again.
+   */
+  shown: boolean;
+  /**
+   * An anchor is always shown and its toggle is not offered.
+   */
+  anchor: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiLayoutBlock} record objects.
+ */
+export const FfiLayoutBlock = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLayoutBlock, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLayoutBlock>,
+  });
+})();
+
+const FfiConverterTypeFfiLayoutBlock = (() => {
+  type TypeName = FfiLayoutBlock;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        shown: FfiConverterBool.readFromCursor(c),
+        anchor: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterBool.writeIntoCursor(value.shown, c);
+      FfiConverterBool.writeIntoCursor(value.anchor, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterBool.allocationSize(value.shown) +
+        FfiConverterBool.allocationSize(value.anchor)
       );
     }
   }
@@ -14319,6 +14725,11 @@ export type FfiFitnessScreenData = {
    * Unit: count.
    */
   uncountedImports: number;
+  /**
+   * The tab's cards in the order the athlete's layout draws them, hidden
+   * ones included. Each page draws the cards that belong to it, in this order.
+   */
+  blocks: Array<FfiLayoutBlock>;
 };
 
 /**
@@ -14367,6 +14778,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
           FfiConverterSequenceTypeFfiSummaryComparison.readFromCursor(c),
         comparisons: FfiConverterTypeFfiSummaryComparisons.readFromCursor(c),
         uncountedImports: FfiConverterUInt32.readFromCursor(c),
+        blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -14405,6 +14817,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
         c,
       );
       FfiConverterUInt32.writeIntoCursor(value.uncountedImports, c);
+      FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -14437,7 +14850,8 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
         FfiConverterTypeFfiSummaryComparisons.allocationSize(
           value.comparisons,
         ) +
-        FfiConverterUInt32.allocationSize(value.uncountedImports)
+        FfiConverterUInt32.allocationSize(value.uncountedImports) +
+        FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks)
       );
     }
   }
@@ -15537,6 +15951,13 @@ export type FfiGroupWithPolyline = {
    * Unit: second.
    */
   bestTime?: number;
+  /**
+   * Great-circle distance from the athlete's position to the centre of the
+   * route's bounds, the figure the Nearby order sorts by. `None` without a
+   * position or without bounds.
+   * Unit: metre.
+   */
+  nearbyDistanceMeters?: number;
 };
 
 /**
@@ -15571,6 +15992,7 @@ const FfiConverterTypeFfiGroupWithPolyline = (() => {
         encodedPolyline: FfiConverterArrayBuffer.readFromCursor(c),
         sportTypes: FfiConverterSequenceString.readFromCursor(c),
         bestTime: FfiConverterOptionalFloat64.readFromCursor(c),
+        nearbyDistanceMeters: FfiConverterOptionalFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -15583,6 +16005,10 @@ const FfiConverterTypeFfiGroupWithPolyline = (() => {
       FfiConverterArrayBuffer.writeIntoCursor(value.encodedPolyline, c);
       FfiConverterSequenceString.writeIntoCursor(value.sportTypes, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.bestTime, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(
+        value.nearbyDistanceMeters,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -15594,7 +16020,8 @@ const FfiConverterTypeFfiGroupWithPolyline = (() => {
         FfiConverterFloat64.allocationSize(value.distanceMeters) +
         FfiConverterArrayBuffer.allocationSize(value.encodedPolyline) +
         FfiConverterSequenceString.allocationSize(value.sportTypes) +
-        FfiConverterOptionalFloat64.allocationSize(value.bestTime)
+        FfiConverterOptionalFloat64.allocationSize(value.bestTime) +
+        FfiConverterOptionalFloat64.allocationSize(value.nearbyDistanceMeters)
       );
     }
   }
@@ -18746,6 +19173,54 @@ const FfiConverterTypeFfiInsightsParams = (() => {
 })();
 
 /**
+ * One block as the athlete arranged it, to be stored for a screen.
+ */
+export type FfiLayoutChoice = {
+  id: string;
+  shown: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiLayoutChoice} record objects.
+ */
+export const FfiLayoutChoice = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiLayoutChoice, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLayoutChoice>,
+  });
+})();
+
+const FfiConverterTypeFfiLayoutChoice = (() => {
+  type TypeName = FfiLayoutChoice;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        shown: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterBool.writeIntoCursor(value.shown, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterBool.allocationSize(value.shown)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What a finished export wrote.
  */
 export type FfiLibraryExportResult = {
@@ -19766,6 +20241,74 @@ const FfiConverterTypeFfiLinkClient = (() => {
         FfiConverterOptionalString.allocationSize(value.userAgent) +
         FfiConverterOptionalString.allocationSize(value.tool) +
         FfiConverterOptionalString.allocationSize(value.toolVersion)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `strength.correctSets` is asked: the sets of one watch-recorded session
+ * to take one exercise, the name absent for an exercise with none.
+ */
+export type FfiLinkCorrectSetsAsk = {
+  activityId: string;
+  /**
+   * The `set_order` of each set to change.
+   * Unit: identifier.
+   */
+  setOrders: Array<number>;
+  /**
+   * Unit: identifier.
+   */
+  category: number;
+  /**
+   * Unit: identifier.
+   */
+  name?: number;
+};
+
+/**
+ * Generated factory for {@link FfiLinkCorrectSetsAsk} record objects.
+ */
+export const FfiLinkCorrectSetsAsk = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkCorrectSetsAsk,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkCorrectSetsAsk>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkCorrectSetsAsk = (() => {
+  type TypeName = FfiLinkCorrectSetsAsk;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        activityId: FfiConverterString.readFromCursor(c),
+        setOrders: FfiConverterSequenceUInt32.readFromCursor(c),
+        category: FfiConverterUInt16.readFromCursor(c),
+        name: FfiConverterOptionalUInt16.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.activityId, c);
+      FfiConverterSequenceUInt32.writeIntoCursor(value.setOrders, c);
+      FfiConverterUInt16.writeIntoCursor(value.category, c);
+      FfiConverterOptionalUInt16.writeIntoCursor(value.name, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.activityId) +
+        FfiConverterSequenceUInt32.allocationSize(value.setOrders) +
+        FfiConverterUInt16.allocationSize(value.category) +
+        FfiConverterOptionalUInt16.allocationSize(value.name)
       );
     }
   }
@@ -20874,7 +21417,52 @@ const FfiConverterTypeFfiLinkExerciseSummary = (() => {
 })();
 
 /**
- * What `export.begin` is asked: which rides the library export carries.
+ * Which archive `export.begin` writes.
+ */
+export enum FfiLinkExportForm {
+  /**
+   * The sealed objects a backup carrier holds. The phone seals them, and the
+   * keys never leave it.
+   */
+  Encrypted,
+  /**
+   * Open files: the record as JSON and each ride as a FIT file. The phone
+   * unseals them, so the page holds no key.
+   */
+  Decrypted,
+}
+
+const FfiConverterTypeFfiLinkExportForm = (() => {
+  type TypeName = FfiLinkExportForm;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiLinkExportForm.Encrypted;
+        case 2:
+          return FfiLinkExportForm.Decrypted;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiLinkExportForm.Encrypted:
+          return c.writeI32(1);
+        case FfiLinkExportForm.Decrypted:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `export.begin` is asked: which rides the library export carries and
+ * in which form.
  */
 export type FfiLinkExportBeginAsk = {
   /**
@@ -20884,9 +21472,9 @@ export type FfiLinkExportBeginAsk = {
    */
   since?: number;
   /**
-   * Read and ignored: a kept original is always written when one is held.
+   * Which archive to write.
    */
-  originals: boolean;
+  form: FfiLinkExportForm;
 };
 
 /**
@@ -20913,17 +21501,17 @@ const FfiConverterTypeFfiLinkExportBeginAsk = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         since: FfiConverterOptionalFloat64.readFromCursor(c),
-        originals: FfiConverterBool.readFromCursor(c),
+        form: FfiConverterTypeFfiLinkExportForm.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterOptionalFloat64.writeIntoCursor(value.since, c);
-      FfiConverterBool.writeIntoCursor(value.originals, c);
+      FfiConverterTypeFfiLinkExportForm.writeIntoCursor(value.form, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterOptionalFloat64.allocationSize(value.since) +
-        FfiConverterBool.allocationSize(value.originals)
+        FfiConverterTypeFfiLinkExportForm.allocationSize(value.form)
       );
     }
   }
@@ -27969,6 +28557,60 @@ const FfiConverterTypeFfiLinkRestoreWorkoutAsk = (() => {
 })();
 
 /**
+ * What `strength.revertSets` is asked: the sets of one watch-recorded session
+ * to put back to the exercise the watch wrote.
+ */
+export type FfiLinkRevertSetsAsk = {
+  activityId: string;
+  /**
+   * The `set_order` of each set to put back.
+   * Unit: identifier.
+   */
+  setOrders: Array<number>;
+};
+
+/**
+ * Generated factory for {@link FfiLinkRevertSetsAsk} record objects.
+ */
+export const FfiLinkRevertSetsAsk = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiLinkRevertSetsAsk,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiLinkRevertSetsAsk>,
+  });
+})();
+
+const FfiConverterTypeFfiLinkRevertSetsAsk = (() => {
+  type TypeName = FfiLinkRevertSetsAsk;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        activityId: FfiConverterString.readFromCursor(c),
+        setOrders: FfiConverterSequenceUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.activityId, c);
+      FfiConverterSequenceUInt32.writeIntoCursor(value.setOrders, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.activityId) +
+        FfiConverterSequenceUInt32.allocationSize(value.setOrders)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What `route.resetReference` is asked: the route.
  */
 export type FfiLinkRouteAsk = {
@@ -33625,6 +34267,67 @@ const FfiConverterTypeFfiPulledRideEntry = (() => {
 })();
 
 /**
+ * The purpose preset in force and how the athlete's layouts stand against it.
+ */
+export type FfiPurposeState = {
+  /**
+   * One of `lean`, `racer`, `endurance`, `commuter`, `strength`, `pool_and_track`, `data`.
+   */
+  purpose: string;
+  /**
+   * True when the athlete chose none and the engine inferred it from the library.
+   */
+  inferred: boolean;
+  /**
+   * True when a screen's stored layout differs from the preset.
+   */
+  custom: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiPurposeState} record objects.
+ */
+export const FfiPurposeState = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiPurposeState, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiPurposeState>,
+  });
+})();
+
+const FfiConverterTypeFfiPurposeState = (() => {
+  type TypeName = FfiPurposeState;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        purpose: FfiConverterString.readFromCursor(c),
+        inferred: FfiConverterBool.readFromCursor(c),
+        custom: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.purpose, c);
+      FfiConverterBool.writeIntoCursor(value.inferred, c);
+      FfiConverterBool.writeIntoCursor(value.custom, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.purpose) +
+        FfiConverterBool.allocationSize(value.inferred) +
+        FfiConverterBool.allocationSize(value.custom)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One quarantine, and what came out of the file it replaced.
  *
  * Every count is a row a rebuild cannot re-derive. The catalogue is not here
@@ -33949,81 +34652,6 @@ const FfiConverterTypeFfiRecordProgressions = (() => {
       return (
         FfiConverterSequenceTypeFfiRecordStep.allocationSize(value.forward) +
         FfiConverterSequenceTypeFfiRecordStep.allocationSize(value.reverse)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-export type FfiRecordRestoreResult = {
-  placed: number;
-  unplaced: number;
-  missingActivityIds: Array<string>;
-  /**
-   * History rows the latest restore left in its backup file, every pass
-   * so far included.
-   */
-  notRestored: number;
-  /**
-   * Route names the latest restore gave up on to a merged route, every
-   * pass so far included.
-   */
-  namesNotRestored: number;
-  /**
-   * The record left out the export privacy home, so it is unset and the
-   * athlete has to set it again.
-   */
-  exportHomeLeftOut: boolean;
-};
-
-/**
- * Generated factory for {@link FfiRecordRestoreResult} record objects.
- */
-export const FfiRecordRestoreResult = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<
-      FfiRecordRestoreResult,
-      ReturnType<typeof defaults>
-    >(defaults);
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () =>
-      Object.freeze(defaults()) as Partial<FfiRecordRestoreResult>,
-  });
-})();
-
-const FfiConverterTypeFfiRecordRestoreResult = (() => {
-  type TypeName = FfiRecordRestoreResult;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        placed: FfiConverterUInt32.readFromCursor(c),
-        unplaced: FfiConverterUInt32.readFromCursor(c),
-        missingActivityIds: FfiConverterSequenceString.readFromCursor(c),
-        notRestored: FfiConverterUInt32.readFromCursor(c),
-        namesNotRestored: FfiConverterUInt32.readFromCursor(c),
-        exportHomeLeftOut: FfiConverterBool.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterUInt32.writeIntoCursor(value.placed, c);
-      FfiConverterUInt32.writeIntoCursor(value.unplaced, c);
-      FfiConverterSequenceString.writeIntoCursor(value.missingActivityIds, c);
-      FfiConverterUInt32.writeIntoCursor(value.notRestored, c);
-      FfiConverterUInt32.writeIntoCursor(value.namesNotRestored, c);
-      FfiConverterBool.writeIntoCursor(value.exportHomeLeftOut, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterUInt32.allocationSize(value.placed) +
-        FfiConverterUInt32.allocationSize(value.unplaced) +
-        FfiConverterSequenceString.allocationSize(value.missingActivityIds) +
-        FfiConverterUInt32.allocationSize(value.notRestored) +
-        FfiConverterUInt32.allocationSize(value.namesNotRestored) +
-        FfiConverterBool.allocationSize(value.exportHomeLeftOut)
       );
     }
   }
@@ -38522,6 +39150,11 @@ export type FfiSectionDetailData = {
    * Unit: identifier.
    */
   pinnedVersion?: number;
+  /**
+   * The section card's blocks in the order the athlete's layout draws them,
+   * hidden ones included.
+   */
+  blocks: Array<FfiLayoutBlock>;
 };
 
 /**
@@ -38565,6 +39198,7 @@ const FfiConverterTypeFfiSectionDetailData = (() => {
         geometryVersions:
           FfiConverterSequenceTypeFfiSectionGeometryVersion.readFromCursor(c),
         pinnedVersion: FfiConverterOptionalFloat64.readFromCursor(c),
+        blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -38598,6 +39232,7 @@ const FfiConverterTypeFfiSectionDetailData = (() => {
         c,
       );
       FfiConverterOptionalFloat64.writeIntoCursor(value.pinnedVersion, c);
+      FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -38624,7 +39259,8 @@ const FfiConverterTypeFfiSectionDetailData = (() => {
         FfiConverterSequenceTypeFfiSectionGeometryVersion.allocationSize(
           value.geometryVersions,
         ) +
-        FfiConverterOptionalFloat64.allocationSize(value.pinnedVersion)
+        FfiConverterOptionalFloat64.allocationSize(value.pinnedVersion) +
+        FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks)
       );
     }
   }
@@ -42461,6 +43097,16 @@ export type FfiWellnessDays = {
    */
   tsbText: Array<string | undefined>;
   /**
+   * Beside `days`, each day's fitness as printed: the whole figure `form`
+   * is taken from. Absent on a day with no fitness.
+   */
+  fitnessText: Array<string | undefined>;
+  /**
+   * Beside `days`, each day's fatigue as printed, rounded as fitness is.
+   * Absent on a day with no fatigue.
+   */
+  fatigueText: Array<string | undefined>;
+  /**
    * Whether `form` is a percentage of fitness rather than absolute TSB,
    * from the athlete's `icu_form_as_percent`.
    */
@@ -42502,6 +43148,8 @@ const FfiConverterTypeFfiWellnessDays = (() => {
         formZone: FfiConverterSequenceOptionalString.readFromCursor(c),
         formText: FfiConverterSequenceOptionalString.readFromCursor(c),
         tsbText: FfiConverterSequenceOptionalString.readFromCursor(c),
+        fitnessText: FfiConverterSequenceOptionalString.readFromCursor(c),
+        fatigueText: FfiConverterSequenceOptionalString.readFromCursor(c),
         formAsPercent: FfiConverterBool.readFromCursor(c),
         formZoneEdges: FfiConverterSequenceFloat64.readFromCursor(c),
       };
@@ -42513,6 +43161,8 @@ const FfiConverterTypeFfiWellnessDays = (() => {
       FfiConverterSequenceOptionalString.writeIntoCursor(value.formZone, c);
       FfiConverterSequenceOptionalString.writeIntoCursor(value.formText, c);
       FfiConverterSequenceOptionalString.writeIntoCursor(value.tsbText, c);
+      FfiConverterSequenceOptionalString.writeIntoCursor(value.fitnessText, c);
+      FfiConverterSequenceOptionalString.writeIntoCursor(value.fatigueText, c);
       FfiConverterBool.writeIntoCursor(value.formAsPercent, c);
       FfiConverterSequenceFloat64.writeIntoCursor(value.formZoneEdges, c);
     }
@@ -42524,6 +43174,8 @@ const FfiConverterTypeFfiWellnessDays = (() => {
         FfiConverterSequenceOptionalString.allocationSize(value.formZone) +
         FfiConverterSequenceOptionalString.allocationSize(value.formText) +
         FfiConverterSequenceOptionalString.allocationSize(value.tsbText) +
+        FfiConverterSequenceOptionalString.allocationSize(value.fitnessText) +
+        FfiConverterSequenceOptionalString.allocationSize(value.fatigueText) +
         FfiConverterBool.allocationSize(value.formAsPercent) +
         FfiConverterSequenceFloat64.allocationSize(value.formZoneEdges)
       );
@@ -54766,9 +55418,19 @@ export interface SettingsManagerLike {
    */
   hrZoneFor(sportType: string, bpm: number) /*throws*/ : number | undefined;
   /**
+   * The purpose preset in force: the one the athlete chose, else the one the
+   * engine infers from the library, and whether a screen has been edited
+   * away from it.
+   */
+  purposeState() /*throws*/ : FfiPurposeState;
+  /**
    * The sports the record screen offers as chips, from the library.
    */
   recordScreenData() /*throws*/ : FfiRecordScreenData;
+  /**
+   * Return a screen to the layout of the purpose in force.
+   */
+  resetScreenLayout(screen: string) /*throws*/ : void;
   setAthleteProfile(json: string) /*throws*/ : void;
   /**
    * Hand the engine the notification templates for the locale the app is
@@ -54788,6 +55450,22 @@ export interface SettingsManagerLike {
     locale: string,
     templates: Array<SettingPair>,
   ) /*throws*/ : boolean;
+  /**
+   * Choose a purpose preset. Every screen returns to that preset, so a layout
+   * edited earlier is dropped.
+   */
+  setPurpose(purpose: string) /*throws*/ : void;
+  /**
+   * Store the blocks a screen draws and their order, as the athlete arranged
+   * them. The engine settles the list before it is stored: an id the screen
+   * does not have is dropped, a block the list lacks takes its default
+   * place, and an anchor stays shown. The next read of the screen returns
+   * the settled layout.
+   */
+  setScreenLayout(
+    screen: string,
+    blocks: Array<FfiLayoutChoice>,
+  ) /*throws*/ : void;
   /**
    * Set a single user preference (upsert).
    */
@@ -55302,6 +55980,31 @@ export class SettingsManager
   }
 
   /**
+   * The purpose preset in force: the one the athlete chose, else the one the
+   * engine infers from the library, and whether a screen has been edited
+   * away from it.
+   */
+  purposeState(): FfiPurposeState /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_purpose_state(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiPurposeState.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
    * The sports the record screen offers as chips, from the library.
    */
   recordScreenData(): FfiRecordScreenData /*throws*/ {
@@ -55322,6 +56025,25 @@ export class SettingsManager
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
+  }
+
+  /**
+   * Return a screen to the layout of the purpose in force.
+   */
+  resetScreenLayout(screen: string): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_reset_screen_layout(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(screen, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
   }
 
   setAthleteProfile(json: string): void /*throws*/ {
@@ -55376,6 +56098,56 @@ export class SettingsManager
         },
         /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
       ),
+    );
+  }
+
+  /**
+   * Choose a purpose preset. Every screen returns to that preset, so a layout
+   * edited earlier is dropped.
+   */
+  setPurpose(purpose: string): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_purpose(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(purpose, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * Store the blocks a screen draws and their order, as the athlete arranged
+   * them. The engine settles the list before it is stored: an id the screen
+   * does not have is dropped, a block the list lacks takes its default
+   * place, and an anchor stays shown. The next read of the screen returns
+   * the settled layout.
+   */
+  setScreenLayout(
+    screen: string,
+    blocks: Array<FfiLayoutChoice>,
+  ): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_screen_layout(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(screen, nativeModule().rustbuffer_alloc),
+          FfiConverterSequenceTypeFfiLayoutChoice.lower(
+            blocks,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
   }
 
@@ -55613,6 +56385,17 @@ export interface StrengthManagerLike {
    */
   batchFetchOwedFitFiles(): FfiStartResult;
   /**
+   * Set the exercise of the given sets of a watch session, and return the
+   * session as `get_exercise_sets` reads it. A session recorded on the
+   * phone, or a set the session lacks, is refused and nothing changes.
+   */
+  correctExerciseSets(
+    activityId: string,
+    setOrders: Array<number>,
+    category: number,
+    name: number | undefined,
+  ) /*throws*/ : FfiExerciseSession;
+  /**
    * Drop the live session and everything in it; the library is unchanged.
    */
   discardLiveStrengthSession() /*throws*/ : void;
@@ -55733,6 +56516,14 @@ export interface StrengthManagerLike {
    */
   recoverStrengthWorkout(id: string) /*throws*/ : void;
   /**
+   * Put the given sets back to the exercise the watch wrote, and return the
+   * session as `get_exercise_sets` reads it.
+   */
+  revertExerciseCorrections(
+    activityId: string,
+    setOrders: Array<number>,
+  ) /*throws*/ : FfiExerciseSession;
+  /**
    * Catalogue label keys best match first for a typed query. `relevance` maps a label
    * key to how much the athlete does it, larger first; an empty query returns every key.
    */
@@ -55812,6 +56603,46 @@ export class StrengthManager
     );
     try {
       return FfiConverterTypeFfiStartResult.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * Set the exercise of the given sets of a watch session, and return the
+   * session as `get_exercise_sets` reads it. A session recorded on the
+   * phone, or a set the session lacks, is refused and nothing changes.
+   */
+  correctExerciseSets(
+    activityId: string,
+    setOrders: Array<number>,
+    category: number,
+    name: number | undefined,
+  ): FfiExerciseSession /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_strengthmanager_correct_exercise_sets(
+          uniffiTypeStrengthManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(activityId, nativeModule().rustbuffer_alloc),
+          FfiConverterSequenceUInt32.lower(
+            setOrders,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterUInt16.lower(category, nativeModule().rustbuffer_alloc),
+          FfiConverterOptionalUInt16.lower(
+            name,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiExerciseSession.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -56286,6 +57117,38 @@ export class StrengthManager
       },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+  }
+
+  /**
+   * Put the given sets back to the exercise the watch wrote, and return the
+   * session as `get_exercise_sets` reads it.
+   */
+  revertExerciseCorrections(
+    activityId: string,
+    setOrders: Array<number>,
+  ): FfiExerciseSession /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_strengthmanager_revert_exercise_corrections(
+          uniffiTypeStrengthManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(activityId, nativeModule().rustbuffer_alloc),
+          FfiConverterSequenceUInt32.lower(
+            setOrders,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiExerciseSession.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
   }
 
   /**
@@ -57996,6 +58859,28 @@ export interface VeloqEngineLike {
   }) /*throws*/ : Promise<Array<FfiUnplacedRecord>>;
   heatmap(): HeatmapManagerLike;
   /**
+   * Import the zip at `path`, whatever the athlete exported or backed up.
+   * A library export restores its record and stores each ride under the
+   * key it was packed with. A sealed one needs `secret`, a missing or wrong
+   * one is refused before anything is written. A record restores through
+   * the versioned record restore, and a zip of recordings starts the file
+   * import. Off the JS thread.
+   */
+  importArchive(
+    path: string,
+    secret: ArrayBuffer | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiArchiveImport>;
+  /**
+   * `import_archive` of a sealed zip opened with the platform key in place
+   * of a typed secret.
+   */
+  importArchiveWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer,
+    asyncOpts_?: { signal: AbortSignal },
+  ) /*throws*/ : Promise<FfiArchiveImport>;
+  /**
    * Store the rides of the sealed pack at `path`, skipping those the
    * library already holds. A pack that does not authenticate is refused
    * whole and writes nothing. Off the JS thread, on a connection of its own.
@@ -58085,25 +58970,6 @@ export interface VeloqEngineLike {
    */
   restoreRecordJson(
     json: string,
-    asyncOpts_?: { signal: AbortSignal },
-  ) /*throws*/ : Promise<FfiRecordRestoreResult>;
-  /**
-   * Read a record file and apply its decisions off the JS thread. A plain
-   * zip restores as it always has. A sealed container needs `secret`, and a
-   * missing one is refused before the library is touched.
-   */
-  restoreRecordZip(
-    path: string,
-    secret: ArrayBuffer | undefined,
-    asyncOpts_?: { signal: AbortSignal },
-  ) /*throws*/ : Promise<FfiRecordRestoreResult>;
-  /**
-   * `restore_record_zip` of a record file opened with the platform key in
-   * place of a typed secret.
-   */
-  restoreRecordZipWithPlatformKey(
-    path: string,
-    platformKey: ArrayBuffer,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiRecordRestoreResult>;
   routes(): RouteManagerLike;
@@ -58691,6 +59557,130 @@ export class VeloqEngine
   }
 
   /**
+   * Import the zip at `path`, whatever the athlete exported or backed up.
+   * A library export restores its record and stores each ride under the
+   * key it was packed with. A sealed one needs `secret`, a missing or wrong
+   * one is refused before anything is written. A record restores through
+   * the versioned record restore, and a zip of recordings starts the file
+   * import. Off the JS thread.
+   */
+  async importArchive(
+    path: string,
+    secret: ArrayBuffer | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiArchiveImport> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_import_archive(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterOptionalBytes.lower(
+              secret,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiArchiveImport.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * `import_archive` of a sealed zip opened with the platform key in place
+   * of a typed secret.
+   */
+  async importArchiveWithPlatformKey(
+    path: string,
+    platformKey: ArrayBuffer,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiArchiveImport> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_import_archive_with_platform_key(
+            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
+            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+            FfiConverterArrayBuffer.lower(
+              platformKey,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiArchiveImport.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
    * Store the rides of the sealed pack at `path`, skipping those the
    * library already holds. A pack that does not authenticate is refused
    * whole and writes nothing. Off the JS thread, on a connection of its own.
@@ -59123,127 +60113,6 @@ export class VeloqEngine
           return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_json(
             uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
             FfiConverterString.lower(json, nativeModule().rustbuffer_alloc),
-          );
-        },
-        /*pollFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
-        /*freeFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
-        // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
-        // Borrowed view over foreign memory: the call site owns the free,
-        // as on the sync paths. Unconditional, a no-op where buffers are
-        // already JS-owned.
-        /*liftFunc:*/ (__rb) => {
-          try {
-            return FfiConverterTypeFfiRecordRestoreResult.lift(__rb);
-          } finally {
-            nativeModule().rustbuffer_free(__rb);
-          }
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
-          FfiConverterTypeVeloqError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  /**
-   * Read a record file and apply its decisions off the JS thread. A plain
-   * zip restores as it always has. A sealed container needs `secret`, and a
-   * missing one is refused before the library is touched.
-   */
-  async restoreRecordZip(
-    path: string,
-    secret: ArrayBuffer | undefined,
-    asyncOpts_?: { signal: AbortSignal },
-  ): Promise<FfiRecordRestoreResult> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip(
-            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
-            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
-            FfiConverterOptionalBytes.lower(
-              secret,
-              nativeModule().rustbuffer_alloc,
-            ),
-          );
-        },
-        /*pollFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
-        /*cancelFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
-        /*completeFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
-        /*freeFunc:*/ nativeModule()
-          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
-        // Async returns always go through the JS-side converter: the
-        // FFI symbol returns the future handle (u64), and the user-level
-        // RustBuffer comes back via the shared `rust_future_complete_*`
-        // export. The bytes the runtime hands back must be deserialized
-        // here using the per-callable return-type converter.
-        // Borrowed view over foreign memory: the call site owns the free,
-        // as on the sync paths. Unconditional, a no-op where buffers are
-        // already JS-owned.
-        /*liftFunc:*/ (__rb) => {
-          try {
-            return FfiConverterTypeFfiRecordRestoreResult.lift(__rb);
-          } finally {
-            nativeModule().rustbuffer_free(__rb);
-          }
-        },
-        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-        /*asyncOpts:*/ asyncOpts_,
-        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
-          FfiConverterTypeVeloqError,
-        ),
-      );
-    } catch (__error: any) {
-      if (uniffiIsDebug && __error instanceof Error) {
-        __error.stack = __stack;
-      }
-      throw __error;
-    }
-  }
-
-  /**
-   * `restore_record_zip` of a record file opened with the platform key in
-   * place of a typed secret.
-   */
-  async restoreRecordZipWithPlatformKey(
-    path: string,
-    platformKey: ArrayBuffer,
-    asyncOpts_?: { signal: AbortSignal },
-  ): Promise<FfiRecordRestoreResult> /*throws*/ {
-    const __stack = uniffiIsDebug ? new Error().stack : undefined;
-    try {
-      return await uniffiRustCallAsync(
-        /*rustCaller:*/ uniffiCaller,
-        /*rustFutureFunc:*/ () => {
-          return nativeModule().ubrn_uniffi_veloqrs_fn_method_veloqengine_restore_record_zip_with_platform_key(
-            uniffiTypeVeloqEngineObjectFactory.clonePointer(this),
-            FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
-            FfiConverterArrayBuffer.lower(
-              platformKey,
-              nativeModule().rustbuffer_alloc,
-            ),
           );
         },
         /*pollFunc:*/ nativeModule()
@@ -60175,6 +61044,11 @@ const FfiConverterSequenceTypeFfiActivityInterval = new FfiConverterArray(
   FfiConverterTypeFfiActivityInterval,
 );
 
+// FfiConverter for FfiRecordRestoreResult | undefined
+const FfiConverterOptionalTypeFfiRecordRestoreResult = new FfiConverterOptional(
+  FfiConverterTypeFfiRecordRestoreResult,
+);
+
 // FfiConverter for Array<number> | undefined
 const FfiConverterOptionalSequenceFloat64 = new FfiConverterOptional(
   FfiConverterSequenceFloat64,
@@ -60439,6 +61313,11 @@ const FfiConverterOptionalTypeFfiStatTrend = new FfiConverterOptional(
 // FfiConverter for Array<FfiSummaryComparison>
 const FfiConverterSequenceTypeFfiSummaryComparison = new FfiConverterArray(
   FfiConverterTypeFfiSummaryComparison,
+);
+
+// FfiConverter for Array<FfiLayoutBlock>
+const FfiConverterSequenceTypeFfiLayoutBlock = new FfiConverterArray(
+  FfiConverterTypeFfiLayoutBlock,
 );
 
 // FfiConverter for FfiFocusSet | undefined
@@ -61389,6 +62268,11 @@ const FfiConverterSequenceTypeSettingPair = new FfiConverterArray(
   FfiConverterTypeSettingPair,
 );
 
+// FfiConverter for Array<FfiLayoutChoice>
+const FfiConverterSequenceTypeFfiLayoutChoice = new FfiConverterArray(
+  FfiConverterTypeFfiLayoutChoice,
+);
+
 // FfiConverter for Map<string, number>
 const FfiConverterMapStringFloat64 = new FfiConverterMap(
   FfiConverterString,
@@ -61524,6 +62408,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_func_get_routes_status_data",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_func_hold_link_export_seal() !==
+    23592
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_func_hold_link_export_seal",
     );
   }
   if (
@@ -63497,11 +64389,27 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_purpose_state() !==
+    26775
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_purpose_state",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_record_screen_data() !==
     64853
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_record_screen_data",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout() !==
+    62135
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout",
     );
   }
   if (
@@ -63518,6 +64426,22 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_purpose() !==
+    4025
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_set_purpose",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_screen_layout() !==
+    18110
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_set_screen_layout",
     );
   }
   if (
@@ -63582,6 +64506,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_strengthmanager_batch_fetch_owed_fit_files",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_correct_exercise_sets() !==
+    53911
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_strengthmanager_correct_exercise_sets",
     );
   }
   if (
@@ -63718,6 +64650,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_strengthmanager_recover_strength_workout",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_revert_exercise_corrections() !==
+    45226
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_strengthmanager_revert_exercise_corrections",
     );
   }
   if (
@@ -64153,6 +65093,22 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_archive() !==
+    59704
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_import_archive",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_archive_with_platform_key() !==
+    48420
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_veloqengine_import_archive_with_platform_key",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_import_pack() !==
     36163
   ) {
@@ -64262,22 +65218,6 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_restore_record_json",
-    );
-  }
-  if (
-    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip() !==
-    18671
-  ) {
-    throw new UniffiInternalError.ApiChecksumMismatch(
-      "uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip",
-    );
-  }
-  if (
-    nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key() !==
-    19699
-  ) {
-    throw new UniffiInternalError.ApiChecksumMismatch(
-      "uniffi_veloqrs_checksum_method_veloqengine_restore_record_zip_with_platform_key",
     );
   }
   if (
@@ -64417,6 +65357,7 @@ export default Object.freeze({
   converters: {
     FfiConverterTypeActivityManager,
     FfiConverterTypeActivitySportMapping,
+    FfiConverterTypeArchiveForm,
     FfiConverterTypeAthleteProfile,
     FfiConverterTypeBackgroundJob,
     FfiConverterTypeBasemapManager,
@@ -64462,6 +65403,7 @@ export default Object.freeze({
     FfiConverterTypeFfiActivityStreams,
     FfiConverterTypeFfiActivitySummary,
     FfiConverterTypeFfiActivitySyncFailure,
+    FfiConverterTypeFfiArchiveImport,
     FfiConverterTypeFfiAttemptHistogram,
     FfiConverterTypeFfiAttemptHistograms,
     FfiConverterTypeFfiBackgroundJobsData,
@@ -64571,6 +65513,8 @@ export default Object.freeze({
     FfiConverterTypeFfiLapDelta,
     FfiConverterTypeFfiLapDeltaMissing,
     FfiConverterTypeFfiLapDeltaMissingReason,
+    FfiConverterTypeFfiLayoutBlock,
+    FfiConverterTypeFfiLayoutChoice,
     FfiConverterTypeFfiLibraryExportResult,
     FfiConverterTypeFfiLinkActivityAsk,
     FfiConverterTypeFfiLinkActivityFit,
@@ -64585,6 +65529,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkBoundsEdit,
     FfiConverterTypeFfiLinkBoundsPreview,
     FfiConverterTypeFfiLinkClient,
+    FfiConverterTypeFfiLinkCorrectSetsAsk,
     FfiConverterTypeFfiLinkCourseAsk,
     FfiConverterTypeFfiLinkDayLoads,
     FfiConverterTypeFfiLinkDetectionEnabledAsk,
@@ -64604,6 +65549,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkExportBeginAsk,
     FfiConverterTypeFfiLinkExportBegun,
     FfiConverterTypeFfiLinkExportBytes,
+    FfiConverterTypeFfiLinkExportForm,
     FfiConverterTypeFfiLinkExportReadAsk,
     FfiConverterTypeFfiLinkExportRef,
     FfiConverterTypeFfiLinkExportStatus,
@@ -64672,6 +65618,7 @@ export default Object.freeze({
     FfiConverterTypeFfiLinkRecordingsAnswer,
     FfiConverterTypeFfiLinkRecordingsAsk,
     FfiConverterTypeFfiLinkRestoreWorkoutAsk,
+    FfiConverterTypeFfiLinkRevertSetsAsk,
     FfiConverterTypeFfiLinkRouteAsk,
     FfiConverterTypeFfiLinkRouteAttemptsAsk,
     FfiConverterTypeFfiLinkRouteRenameAsk,
@@ -64800,6 +65747,7 @@ export default Object.freeze({
     FfiConverterTypeFfiPreviewSection,
     FfiConverterTypeFfiPreviewTrack,
     FfiConverterTypeFfiPulledRideEntry,
+    FfiConverterTypeFfiPurposeState,
     FfiConverterTypeFfiPushRun,
     FfiConverterTypeFfiQuarantineReport,
     FfiConverterTypeFfiRankedSection,
@@ -64924,6 +65872,7 @@ export default Object.freeze({
     FfiConverterTypeFfiThresholdField,
     FfiConverterTypeFfiThresholdFigure,
     FfiConverterTypeFfiThresholdPace,
+    FfiConverterTypeFfiThresholdPaceSource,
     FfiConverterTypeFfiThresholdSource,
     FfiConverterTypeFfiThresholdsScreenData,
     FfiConverterTypeFfiTimestampRange,

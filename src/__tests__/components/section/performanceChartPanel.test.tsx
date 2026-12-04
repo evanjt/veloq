@@ -21,14 +21,9 @@ import type {
   FfiSectionLapCurves,
   FfiSplitSummary,
 } from 'veloqrs';
-import { DirectionSwitch, ToggleButton } from '@/shared/ui';
-import {
-  colors,
-  colourTokens,
-  PERFORMANCE_BELOW_PLOT_HEIGHT,
-  PERFORMANCE_PLOT_HEIGHT,
-} from '@/theme';
+import { colourTokens, PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLOT_HEIGHT } from '@/theme';
 import { layoutViews } from '../../__shared__/layoutViews';
+import { chooseView, shownView, viewOffered } from '../../__shared__/performanceViewMenu';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
@@ -166,13 +161,13 @@ describe('PerformanceChartPanel', () => {
 
     expect(tree.getByText('sections.legendTrend')).toBeTruthy();
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
+    await fireEvent.press(tree.getByTestId('section-chart-direction'));
     expect(tree.queryByText('sections.legendTrend')).toBeNull();
   });
 
   vaultIt('names no direction in the legend, the direction switch does', async () => {
     const tree = await render(panel());
-    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
+    await fireEvent.press(tree.getByTestId('section-chart-direction'));
     const legend = within(tree.getByTestId('scatter-legend'));
     expect(legend.queryByText('sections.reverse')).toBeNull();
     expect(legend.queryByText('sections.forward')).toBeNull();
@@ -195,50 +190,30 @@ describe('PerformanceChartPanel', () => {
     const tree = await render(panel());
 
     expect(tree.queryByTestId('attempt-histogram')).toBeNull();
-    expect(tree.getByTestId('chart-plot-scatter').props.accessibilityState.selected).toBe(true);
+    expect(shownView(tree)).toBe('scatter');
 
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     expect(tree.getByTestId('attempt-histogram')).toBeTruthy();
-    expect(tree.getByTestId('chart-plot-histogram').props.accessibilityState.selected).toBe(true);
+    expect(shownView(tree)).toBe('histogram');
 
-    await fireEvent.press(tree.getByTestId('chart-plot-scatter'));
+    await chooseView(tree, 'scatter');
     expect(tree.queryByTestId('attempt-histogram')).toBeNull();
   });
 
-  vaultIt('draws the plot switch as chips, not bordered buttons', async () => {
+  it('swaps the direction from one chip naming the direction on show, with no count', async () => {
     const tree = await render(panel());
 
-    const style = StyleSheet.flatten(tree.getByTestId('chart-plot-scatter').props.style);
-    expect(style.borderColor).not.toBe(colors.controlBoundary);
-    expect([colors.controlOn, colors.fillNeutral]).toContain(style.backgroundColor);
-  });
-
-  vaultIt(
-    "wraps the plot switch inside the panel, so a narrow phone at large text keeps every view's chip",
-    async () => {
-      const tree = await render(panel());
-
-      const row = StyleSheet.flatten(tree.getByTestId('chart-plot-row').props.style);
-      expect(row.flexWrap).toBe('wrap');
-      expect(row.alignSelf).toBe('center');
-    }
-  );
-
-  it('switches direction on a grey track naming each direction, with no count', async () => {
-    const tree = await render(panel());
-
-    expect(tree.UNSAFE_getAllByType(DirectionSwitch)).toHaveLength(1);
-    const chips = tree.UNSAFE_queryAllByType(ToggleButton).map((chip) => chip.props.testID);
-    expect(chips.filter((id) => String(id).startsWith('section-chart-direction'))).toEqual([]);
-    expect(tree.getByTestId('section-chart-direction-forward')).not.toHaveTextContent(/12/);
-    expect(tree.getByTestId('section-chart-direction-reverse')).not.toHaveTextContent(/4/);
+    const chip = tree.getByTestId('section-chart-direction');
+    expect(chip).toHaveTextContent('sections.forward');
+    expect(chip).not.toHaveTextContent(/12/);
+    await fireEvent.press(chip);
+    expect(tree.getByTestId('section-chart-direction')).toHaveTextContent('sections.reverse');
   });
 
   vaultIt('draws no direction switch when the engine counts one direction empty', async () => {
     const tree = await render(panel({ reverseStats: { ...REVERSE_STATS, count: 0 } }));
 
-    expect(tree.queryByTestId('section-chart-direction-forward')).toBeNull();
-    expect(tree.queryByTestId('section-chart-direction-reverse')).toBeNull();
+    expect(tree.queryByTestId('section-chart-direction')).toBeNull();
   });
 
   vaultIt('hands the map the direction on show while both are drawn', async () => {
@@ -246,7 +221,7 @@ describe('PerformanceChartPanel', () => {
     const tree = await render(panel({ onShownDirectionChange }));
     expect(onShownDirectionChange).toHaveBeenLastCalledWith('forward');
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
+    await fireEvent.press(tree.getByTestId('section-chart-direction'));
     expect(onShownDirectionChange).toHaveBeenLastCalledWith('reverse');
 
     await tree.unmount();
@@ -265,9 +240,9 @@ describe('PerformanceChartPanel', () => {
     const drawn = captureRects();
     const tree = await render(panel());
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
+    await fireEvent.press(tree.getByTestId('section-chart-direction'));
     drawn.length = 0;
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     await layoutViews(tree, 400, 300);
 
     const bars = barsOf(drawn).slice(-2);
@@ -278,14 +253,14 @@ describe('PerformanceChartPanel', () => {
 
   it("labels the histogram's line Best while the direction holds no record", async () => {
     const tree = await render(panel({ bestForwardIsRecord: false }));
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
 
     expect(tree.getByTestId('attempt-histogram-record-key')).toHaveTextContent('sections.best');
   });
 
   it("labels the histogram's line PR once the direction holds a record", async () => {
     const tree = await render(panel({ bestForwardIsRecord: true }));
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
 
     expect(tree.getByTestId('attempt-histogram-record-key')).toHaveTextContent('sections.legendPr');
   });
@@ -293,30 +268,28 @@ describe('PerformanceChartPanel', () => {
   vaultIt('keeps the chosen direction when the plot changes', async () => {
     const tree = await render(panel());
 
-    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    await chooseView(tree, 'histogram');
 
-    expect(
-      tree.getByTestId('section-chart-direction-reverse').props.accessibilityState.selected
-    ).toBe(true);
+    expect(tree.getByTestId('section-chart-direction')).toHaveTextContent('sections.reverse');
   });
 
   vaultIt('offers no histogram segment when the direction has no bins', async () => {
     const tree = await render(panel({ histograms: { reverse: REVERSE } }));
 
-    expect(tree.queryByTestId('chart-plot-histogram')).toBeNull();
-    await fireEvent.press(tree.getByTestId('section-chart-direction-reverse'));
-    expect(tree.getByTestId('chart-plot-histogram')).toBeTruthy();
+    expect(viewOffered(tree, 'histogram')).toBe(false);
+    await fireEvent.press(tree.getByTestId('section-chart-direction'));
+    expect(viewOffered(tree, 'histogram')).toBe(true);
   });
 
   it('falls back to the scatter when the shown histogram loses its data', async () => {
     const tree = await render(panel());
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     expect(tree.getByTestId('attempt-histogram')).toBeTruthy();
 
     await tree.rerender(panel({ histograms: { reverse: REVERSE } }));
     expect(tree.queryByTestId('attempt-histogram')).toBeNull();
-    expect(tree.queryByTestId('chart-plot-histogram')).toBeNull();
+    expect(viewOffered(tree, 'histogram')).toBe(false);
 
     // The data returning does not bring the histogram back unasked.
     await tree.rerender(panel());
@@ -329,7 +302,7 @@ describe('PerformanceChartPanel', () => {
     const tree = await render(panel({ highlightedActivityId: 'act-0' }));
     drawn.length = 0;
     lines.length = 0;
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     await layoutViews(tree, 400, 300);
 
     const attempt = thisActivityMarks(lines);
@@ -347,7 +320,7 @@ describe('PerformanceChartPanel', () => {
     const tree = await render(panel({ highlightedActivityId: 'act-0', bestForwardIsRecord: true }));
     expect(tree.getByTestId('scatter-legend-this-activity')).toBeTruthy();
 
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     // The histogram carries its own key, with the same two entries.
     expect(tree.queryByTestId('scatter-legend')).toBeNull();
     expect(tree.queryAllByText('sections.legendPr')).toHaveLength(1);
@@ -395,11 +368,11 @@ describe('PerformanceChartPanel plot height', () => {
         StyleSheet.flatten(tree.getByTestId(testID).props.style).height;
 
       const seen = [heightOf('section-scatter-chart')];
-      await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+      await chooseView(tree, 'histogram');
       seen.push(heightOf('attempt-histogram-plot'));
-      await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+      await chooseView(tree, 'delta');
       seen.push(heightOf('section-delta-plot'));
-      await fireEvent.press(tree.getByTestId('chart-plot-scatter'));
+      await chooseView(tree, 'scatter');
       seen.push(heightOf('section-scatter-chart'));
 
       expect(seen).toEqual(Array(4).fill(PERFORMANCE_PLOT_HEIGHT));
@@ -414,11 +387,11 @@ describe('PerformanceChartPanel plot height', () => {
       StyleSheet.flatten(tree.getByTestId('performance-below-plot').props.style).minHeight;
 
     const seen = [reserveOf()];
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     seen.push(reserveOf());
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
     seen.push(reserveOf());
-    await fireEvent.press(tree.getByTestId('chart-plot-scatter'));
+    await chooseView(tree, 'scatter');
     seen.push(reserveOf());
 
     expect(PERFORMANCE_BELOW_PLOT_HEIGHT).toEqual(expect.any(Number));
@@ -427,7 +400,7 @@ describe('PerformanceChartPanel plot height', () => {
 
   vaultIt('draws the typical attempt at the same height when no attempt is chosen', async () => {
     const tree = await render(panel({ curves: forwardCurves(true) }));
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
 
     expect(
       StyleSheet.flatten(tree.getByTestId('section-delta-summary-plot').props.style).height
@@ -596,7 +569,34 @@ describe('the route page chart', () => {
     );
 
     expect(tree.getByTestId('performance-chart-panel')).toBeTruthy();
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     expect(tree.getByTestId('attempt-histogram')).toBeTruthy();
+  });
+});
+
+describe('PerformanceChartPanel compare', () => {
+  it('measures against the chosen attempt without changing the reference', async () => {
+    const onSetAsReference = jest.fn();
+    const tree = await render(
+      panel({
+        curves: forwardCurves(false),
+        highlightedActivityId: 'act-0',
+        onSetAsReference,
+        referenceActivityId: 'act-0',
+      })
+    );
+    await chooseView(tree, 'delta');
+    await fireEvent.press(tree.getByTestId('selected-attempt-compare'));
+
+    expect(tree.getByTestId('section-delta-reference-name').props.children).toBe(
+      'sections.deltaReferenceAttempt'
+    );
+    expect(onSetAsReference).not.toHaveBeenCalled();
+  });
+
+  it('offers Compare only for an attempt the engine gave a curve', async () => {
+    const tree = await render(panel({ highlightedActivityId: 'act-0' }));
+
+    expect(tree.queryByTestId('selected-attempt-compare')).toBeNull();
   });
 });

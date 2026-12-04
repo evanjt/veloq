@@ -29,6 +29,7 @@ jest.mock('expo-router', () => ({
   useSegments: () => ['(tabs)', 'map'],
 }));
 jest.mock('@/features/maps', () => ({
+  ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   FILTER_CHIP: { fill: 'teal', ink: 'black' },
   DEFAULT_MAP_PERIOD: 'all',
   ...jest.requireActual('@/features/maps/lib/filterSheet'),

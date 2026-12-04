@@ -49,32 +49,29 @@ export interface FitnessEntry {
   place?: FitnessPlace | null;
 }
 
-/** A collapsible section of the fitness tab. */
-export type FitnessSection = 'trends';
-
 /**
- * Where a chart sits on the fitness tab: the page that draws it, the section
- * to expand, if it is in one, and the sport the tab must show for it to be
- * drawn at all. Fitness and form are the always-open card at the top; the
- * wellness readings, the week and the calendar are always-open cards drawn for
- * every sport. Fitness, form and the wellness readings are on the fitness
- * page, the week and the calendar on the calendar page, the pace and swim
- * curves on the performance page and the eFTP trend on the trends page.
+ * Where a chart sits on the fitness tab: the page that draws it, and the sport
+ * the tab must show for it to be drawn at all. Fitness and form are the
+ * always-open card at the top; the wellness readings, the week and the calendar
+ * are always-open cards drawn for every sport. Fitness, form and the wellness
+ * readings are on the fitness page, the week and the calendar on the calendar
+ * page, the pace and swim curves on the performance page and the eFTP trend on
+ * the trends page.
  */
 export const FITNESS_CHART_PLACEMENT: Record<
   FitnessChart,
-  { place: FitnessPlace; section: FitnessSection | null; sport: PrimarySport | null }
+  { place: FitnessPlace; sport: PrimarySport | null }
 > = {
-  fitness: { place: 'fitness', section: null, sport: null },
-  form: { place: 'fitness', section: null, sport: null },
-  ftp: { place: 'trends', section: 'trends', sport: 'Cycling' },
-  pace: { place: 'performance', section: null, sport: 'Running' },
-  css: { place: 'performance', section: null, sport: 'Swimming' },
-  hrv: { place: 'fitness', section: null, sport: null },
-  rhr: { place: 'fitness', section: null, sport: null },
-  weight: { place: 'fitness', section: null, sport: null },
-  week: { place: 'calendar', section: null, sport: null },
-  calendar: { place: 'calendar', section: null, sport: null },
+  fitness: { place: 'fitness', sport: null },
+  form: { place: 'fitness', sport: null },
+  ftp: { place: 'trends', sport: 'Cycling' },
+  pace: { place: 'performance', sport: 'Running' },
+  css: { place: 'performance', sport: 'Swimming' },
+  hrv: { place: 'fitness', sport: null },
+  rhr: { place: 'fitness', sport: null },
+  weight: { place: 'fitness', sport: null },
+  week: { place: 'calendar', sport: null },
+  calendar: { place: 'calendar', sport: null },
 };
 
 /**
@@ -87,11 +84,15 @@ export function fitnessPlaceOf(entry: Partial<FitnessEntry>): FitnessPlace {
   return entry.place ?? 'fitness';
 }
 
-/** A place on the fitness tab a link scrolls to: a section, or a card outside one. */
-export type FitnessAnchor = FitnessSection | 'chart' | 'wellness' | 'week' | 'calendar';
+/** A place on the fitness tab a link scrolls to: a card on the page. */
+export type FitnessAnchor = 'trends' | 'chart' | 'wellness' | 'week' | 'calendar';
 
-/** The always-open card that draws a chart, beside the fitness and form card. */
+/**
+ * The card that draws a chart when it is not the fitness and form card at the
+ * top: the always-open wellness, week and calendar cards, and the eFTP trend.
+ */
 const FITNESS_CHART_CARD: Partial<Record<FitnessChart, FitnessAnchor>> = {
+  ftp: 'trends',
   hrv: 'wellness',
   rhr: 'wellness',
   weight: 'wellness',
@@ -99,9 +100,9 @@ const FITNESS_CHART_CARD: Partial<Record<FitnessChart, FitnessAnchor>> = {
   calendar: 'calendar',
 };
 
-/** Where the tab scrolls to reveal a chart: its card, else its section, else the top card. */
+/** Where the tab scrolls to reveal a chart: its card, else the top card. */
 export function fitnessChartAnchor(chart: FitnessChart): FitnessAnchor {
-  return FITNESS_CHART_CARD[chart] ?? FITNESS_CHART_PLACEMENT[chart].section ?? 'chart';
+  return FITNESS_CHART_CARD[chart] ?? 'chart';
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;

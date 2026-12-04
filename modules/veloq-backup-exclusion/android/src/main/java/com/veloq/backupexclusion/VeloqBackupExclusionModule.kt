@@ -195,6 +195,13 @@ class VeloqBackupExclusionModule : Module() {
       }
     }
 
+    AsyncFunction("deleteSharedDocument") Coroutine { name: String ->
+      requireSharedDocuments()
+      withContext(Dispatchers.IO) {
+        SharedDocuments.delete(context.contentResolver, name)
+      }
+    }
+
     // The folder picker took a persistable grant on the tree. Giving it back
     // takes the folder off the grants the system holds for the app, which are
     // capped in number. A grant already gone has nothing to release.

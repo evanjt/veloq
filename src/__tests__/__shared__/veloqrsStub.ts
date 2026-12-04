@@ -359,6 +359,13 @@ export enum RangeCoverage {
   Loaded = 3,
 }
 
+/** `FfiThresholdPaceSource` as generated, held to the source by the same test. */
+export enum FfiThresholdPaceSource {
+  Set,
+  Curve,
+  Stored,
+}
+
 /** `GarminKeyStatus` as generated, held to the source by the same test. */
 export enum GarminKeyStatus {
   Connected,
@@ -575,6 +582,10 @@ export const settings = {
   getSetting: jest.fn(() => undefined),
   setSetting: jest.fn(),
   setSettings: jest.fn(),
+  setScreenLayout: jest.fn(),
+  resetScreenLayout: jest.fn(),
+  getPurposeState: jest.fn(() => ({ purpose: 'lean', inferred: true, custom: false })),
+  setPurpose: jest.fn(),
   setNotificationTemplates: jest.fn(),
   deleteSetting: jest.fn(),
   setStreamRetentionDays: jest.fn(),
@@ -654,6 +665,8 @@ export const recordings = {
 
 export const strength = {
   getExerciseSets: jest.fn(),
+  correctExerciseSets: jest.fn(),
+  revertExerciseCorrections: jest.fn(),
   getExerciseDetailData: jest.fn(),
   getExercisePickerData: jest.fn(),
   getStrengthStartData: jest.fn(),
@@ -716,6 +729,8 @@ export const fitness = {
     formZone: [],
     formText: [],
     tsbText: [],
+    fitnessText: [],
+    fatigueText: [],
     formAsPercent: false,
     formZoneEdges: [],
   })),
@@ -980,6 +995,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiStartOutcome,
     FfiInitOutcome,
     RangeCoverage,
+    FfiThresholdPaceSource,
     GarminKeyStatus,
     FfiGarminPullPhase,
     FfiGarminHalt,

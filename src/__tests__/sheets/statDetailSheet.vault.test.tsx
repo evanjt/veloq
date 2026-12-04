@@ -58,6 +58,7 @@ beforeEach(() => {
 describe('the stat detail sheet', () => {
   it('opens as a route when a stat card is tapped, without drawing its own overlay', async () => {
     const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
+    fireEvent.press(card.getByTestId('activity-all-figures'));
     expect(mockPush).not.toHaveBeenCalled();
     await fireEvent.press(card.getByText('metrics.trainingLoad'));
     expect(mockPush).toHaveBeenCalledTimes(1);
@@ -67,6 +68,7 @@ describe('the stat detail sheet', () => {
 
   it('shows the tapped stat in the route', async () => {
     const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
+    fireEvent.press(card.getByTestId('activity-all-figures'));
     await fireEvent.press(card.getByText('metrics.trainingLoad'));
     mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
     await render(<StatDetailSheet />);

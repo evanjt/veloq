@@ -39,15 +39,7 @@ jest.mock('@/features/stats', () => ({
 }));
 
 function renderCyclingSection(currentFTP: number | null) {
-  render(
-    <PerformanceCurveSection
-      sportMode="Cycling"
-      days={90}
-      currentFTP={currentFTP}
-      thresholdPace={undefined}
-      swimThresholdPace={undefined}
-    />
-  );
+  render(<PerformanceCurveSection sportMode="Cycling" days={90} currentFTP={currentFTP} />);
 }
 
 describe('the FTP setting is labelled as the setting', () => {

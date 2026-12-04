@@ -12,6 +12,7 @@ import React from 'react';
 import { render } from '@testing-library/react-native';
 
 import { i18n, initialiseI18n } from '@/i18n';
+import { SectionLapsCard } from '@/features/routes';
 
 const mockParams: { id: string; range?: string; sport?: string } = { id: 'section-1' };
 const mockPerformance: { sportType: string; sportCounts: { sportType: string; count: number }[] } =
@@ -118,5 +119,15 @@ describe('the section laps screen', () => {
 
     expect(getByTestId('section-lap-list')).toBeTruthy();
     expect(queryByTestId('section-laps-scope')).toBeNull();
+  });
+});
+
+describe('the section laps card in a map sheet', () => {
+  it('titles itself once, since the sheet has no native header to name it', async () => {
+    Object.assign(mockParams, { range: undefined, sport: undefined });
+    mockPerformance.sportCounts = [{ sportType: 'Ride', count: 4 }];
+    const { getAllByRole } = await render(<SectionLapsCard id="section-1" />);
+
+    expect(getAllByRole('header', { name: i18n.t('sections.laps') })).toHaveLength(1);
   });
 });

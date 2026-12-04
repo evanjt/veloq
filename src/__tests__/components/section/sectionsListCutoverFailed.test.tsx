@@ -112,7 +112,7 @@ describe('SectionsList after a failed rebuild', () => {
 
     await renderList(HELD_BY_MIGRATION);
 
-    expect(screen.getByTestId('cutover-failed')).toBeTruthy();
+    expect(screen.getByTestId('sections-status')).toBeTruthy();
     expect(screen.getByText(DID_NOT_FINISH)).toBeTruthy();
   });
 
@@ -140,7 +140,7 @@ describe('SectionsList after a failed rebuild', () => {
 
       await renderList(null);
 
-      expect(screen.queryByTestId('cutover-failed')).toBeNull();
+      expect(screen.queryByTestId('sections-status')).toBeNull();
     }
   );
 });

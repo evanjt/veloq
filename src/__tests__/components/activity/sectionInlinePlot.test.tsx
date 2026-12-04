@@ -13,6 +13,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 
 import { SectionInlinePlot } from '@/features/activity/components/SectionInlinePlot';
 import { groupSectionEncounters } from '@/features/activity/lib/groupSectionEncounters';
+import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
 import { colors, darkColors, sectionPalette, sectionPaletteIndex, stroke } from '@/theme';
 import type { SectionEncounter } from 'veloqrs';
 
@@ -549,5 +550,92 @@ describe('SectionInlinePlot', () => {
     expect(card.props.accessibilityActions).toEqual([{ name: 'hide', label: 'common.hide' }]);
     await fireEvent(card, 'accessibilityAction', { nativeEvent: { actionName: 'hide' } });
     expect(hide).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SectionInlinePlot hold', () => {
+  const touch = {
+    persist: () => {},
+    currentTarget: 1,
+    nativeEvent: {
+      changedTouches: [],
+      touches: [],
+      identifier: 0,
+      locationX: 0,
+      locationY: 0,
+      pageX: 0,
+      pageY: 0,
+      timestamp: 0,
+    },
+  };
+
+  function renderCard(onPress: () => void) {
+    const [group] = groupSectionEncounters([encounter({ sectionId: 'sec-hold' })]);
+    return render(
+      <SectionInlinePlot
+        group={group}
+        activityId="act-1"
+        sportType="Ride"
+        index={0}
+        isHighlighted={false}
+        isDark={false}
+        isMetric
+        onPress={onPress}
+        onSwipeableOpen={jest.fn()}
+        renderRightActions={() => null}
+        actionsFor={() => []}
+        swipeableRefs={{ current: new Map() }}
+      />
+    );
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('does not press the row when a hold that scrubs the sections is released', () => {
+    const onPress = jest.fn();
+    const { getByRole } = renderCard(onPress);
+    const card = getByRole('button');
+
+    act(() => {
+      fireEvent(card, 'responderGrant', touch);
+    });
+    act(() => {
+      jest.advanceTimersByTime(DELIBERATE_HOLD_MS + 50);
+    });
+    act(() => {
+      fireEvent(card, 'responderRelease', touch);
+    });
+    expect(onPress).not.toHaveBeenCalled();
+
+    act(() => {
+      fireEvent(card, 'responderGrant', touch);
+    });
+    act(() => {
+      fireEvent(card, 'responderRelease', touch);
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('presses the row for a tap released before the scrub hold', () => {
+    const onPress = jest.fn();
+    const { getByRole } = renderCard(onPress);
+    const card = getByRole('button');
+
+    act(() => {
+      fireEvent(card, 'responderGrant', touch);
+    });
+    act(() => {
+      jest.advanceTimersByTime(DELIBERATE_HOLD_MS - 100);
+    });
+    act(() => {
+      fireEvent(card, 'responderRelease', touch);
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

@@ -180,6 +180,7 @@ describe('the map control column', () => {
           isDark={isDark}
           is3DMode
           can3D
+          compassShown={false}
           showActivities
           showHeatmap={false}
           showSections

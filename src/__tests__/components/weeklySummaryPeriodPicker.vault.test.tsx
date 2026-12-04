@@ -91,4 +91,21 @@ describe('WeeklySummary period picker', () => {
     expect(pickers[0]?.props.testID).toBe('weekly-summary-range');
     expect(view.getByTestId('weekly-summary-range-month').props.accessibilityRole).toBe('tab');
   });
+
+  it('offers the week, month, three and six months, with no year segment', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
+      engineHolding(STATS) as unknown as ReturnType<typeof getEngine>
+    );
+
+    const view = await render(
+      <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
+      { wrapper: wrapperWith(client) }
+    );
+
+    for (const range of ['week', 'month', '3m', '6m']) {
+      expect(view.getByTestId(`weekly-summary-range-${range}`)).toBeTruthy();
+    }
+    expect(view.queryByTestId('weekly-summary-range-year')).toBeNull();
+  });
 });

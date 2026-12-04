@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,6 @@ import { useTheme } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { TodayRows } from '@/features/routes';
 import { InsightListCard } from './InsightListCard';
-import { InsightDebugPanel } from './InsightDebugPanel';
 import { EmptyState, ErrorState, useScrollEndInset, PressTarget } from '@/shared/ui';
 import { Card } from '@/shared/ui/Card';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
@@ -63,7 +62,6 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   const scrollRef = useRef<ScrollViewInstance>(null);
   useScrollToTopOnReselect('/insights', scrollRef);
   const { t } = useTranslation();
-  const [debugOpen, setDebugOpen] = useState(false);
   const openSheet = useSheetOpener();
   const handleInsightPress = useCallback(
     (insight: Insight) => {
@@ -72,8 +70,8 @@ export const InsightsPanel = React.memo(function InsightsPanel({
     [openSheet]
   );
   const handleLongPress = useCallback(() => {
-    if (__DEV__) setDebugOpen(true);
-  }, []);
+    if (__DEV__) void openSheet<undefined, never>('sheets/insight-debug', undefined);
+  }, [openSheet]);
 
   // Open the deep-linked insight once it appears in the list.
   useEffect(() => {
@@ -149,7 +147,6 @@ export const InsightsPanel = React.memo(function InsightsPanel({
           {routesNotice}
         </View>
       </ScrollView>
-      <InsightDebugPanel visible={debugOpen} onClose={() => setDebugOpen(false)} />
     </View>
   );
 });

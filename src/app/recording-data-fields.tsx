@@ -2,12 +2,12 @@ import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Card, Row, ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { ToggleButton } from '@/shared/ui/Button';
+import { IconButton } from '@/shared/ui/IconButton';
+import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import {
-  ALL_DATA_FIELDS,
   fieldsForMode,
   latestSportInMode,
   MAX_DATA_FIELDS,
@@ -34,20 +34,15 @@ function RecordingDataFieldsScreenContent() {
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
-  const handleToggleField = useCallback(
+  const handleRemoveField = useCallback(
     (mode: string, sport: ActivityType | null, field: DataFieldType) => {
       const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
-      const isSelected = current.includes(field);
-      let updated: DataFieldType[];
-      if (isSelected) {
-        // Don't allow removing all fields
-        if (current.length <= 1) return;
-        updated = current.filter((f) => f !== field);
-      } else {
-        if (current.length >= MAX_DATA_FIELDS) return;
-        updated = [...current, field];
-      }
-      useRecordingPreferences.getState().setDataFields(mode, updated);
+      // A mode keeps at least one field.
+      if (current.length <= 1) return;
+      useRecordingPreferences.getState().setDataFields(
+        mode,
+        current.filter((f) => f !== field)
+      );
     },
     []
   );
@@ -68,6 +63,21 @@ function RecordingDataFieldsScreenContent() {
     [openSheet]
   );
 
+  const handleAddField = useCallback(
+    async (mode: string, sport: ActivityType | null) => {
+      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
+      if (current.length >= MAX_DATA_FIELDS) return;
+      const result = await openSheet<FieldPickerSheetInput, DataFieldType>('sheets/field-picker', {
+        selectedField: null,
+        excludedFields: current,
+      });
+      if (result.kind === 'selected' && !current.includes(result.value)) {
+        useRecordingPreferences.getState().setDataFields(mode, [...current, result.value]);
+      }
+    },
+    [openSheet]
+  );
+
   return (
     <ScreenSafeAreaView testID="recording-data-fields-screen">
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
@@ -76,6 +86,7 @@ function RecordingDataFieldsScreenContent() {
             const sport = latestSportInMode(mode, recordedActivityTypes);
             const selectedFields = fieldsForMode(dataFields, mode, sport);
             const atCap = selectedFields.length >= MAX_DATA_FIELDS;
+            const canRemove = selectedFields.length > 1;
             return (
               <View key={mode} style={styles.modeFrame}>
                 <Card variant="flat">
@@ -87,26 +98,17 @@ function RecordingDataFieldsScreenContent() {
                       testID={`settings-field-count-${mode}`}
                       style={[styles.fieldCount, { color: textSecondary }]}
                     >
-                      {t('recording.fieldsSelected', {
-                        selected: selectedFields.length,
-                        max: MAX_DATA_FIELDS,
-                      })}
+                      {sport
+                        ? t('recording.fieldsSelectedFor', {
+                            selected: selectedFields.length,
+                            max: MAX_DATA_FIELDS,
+                            sport: t(`activityTypes.${sport}` as never, sport) as string,
+                          })
+                        : t('recording.fieldsSelected', {
+                            selected: selectedFields.length,
+                            max: MAX_DATA_FIELDS,
+                          })}
                     </Text>
-                  </View>
-                  <View style={styles.fieldGrid}>
-                    {ALL_DATA_FIELDS.map((field) => {
-                      const isSelected = selectedFields.includes(field);
-                      return (
-                        <ToggleButton
-                          key={field}
-                          testID={`settings-field-${mode}-${field}`}
-                          label={t(`recording.fields.${field}`)}
-                          selected={isSelected}
-                          disabled={atCap ? !isSelected : false}
-                          onPress={() => handleToggleField(mode, sport, field)}
-                        />
-                      );
-                    })}
                   </View>
                   <Text style={[styles.tileOrderTitle, { color: textPrimary }]}>
                     {t('recording.tileOrder')}
@@ -127,6 +129,19 @@ function RecordingDataFieldsScreenContent() {
                             field: fieldLabel,
                           })}
                           onPress={() => handleEditTile(mode, sport, index)}
+                          accessory={
+                            canRemove ? (
+                              <IconButton
+                                testID={`settings-tile-remove-${mode}-${index}`}
+                                accessibilityLabel={t('recording.removeField', {
+                                  field: fieldLabel,
+                                })}
+                                onPress={() => handleRemoveField(mode, sport, field)}
+                              >
+                                <Icon name="close" size={iconSize.md} color={textSecondary} />
+                              </IconButton>
+                            ) : undefined
+                          }
                         >
                           <Text style={[styles.tileNumber, { color: textSecondary }]}>
                             {index + 1}
@@ -137,6 +152,25 @@ function RecordingDataFieldsScreenContent() {
                         </Row>
                       );
                     })}
+                    {atCap ? (
+                      <Text
+                        testID={`settings-cap-${mode}`}
+                        style={[styles.capCaption, { color: textSecondary }]}
+                      >
+                        {t('recording.fieldsCapReached', { max: MAX_DATA_FIELDS })}
+                      </Text>
+                    ) : (
+                      <Row
+                        testID={`settings-add-${mode}`}
+                        behaviour="navigate"
+                        accessibilityLabel={t('recording.addField')}
+                        onPress={() => handleAddField(mode, sport)}
+                      >
+                        <Text style={[styles.linkText, { color: textPrimary }]}>
+                          {t('recording.addField')}
+                        </Text>
+                      </Row>
+                    )}
                   </View>
                 </Card>
               </View>
@@ -161,7 +195,7 @@ const styles = StyleSheet.create({
   },
   modeLabel: { ...typography.bodyBold },
   fieldCount: { ...typography.caption },
-  fieldGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  capCaption: { ...typography.caption, marginHorizontal: spacing.md, paddingVertical: spacing.sm },
   tileOrderTitle: { ...typography.bodyBold, marginTop: spacing.md },
   tileOrderList: {
     marginTop: spacing.xs,

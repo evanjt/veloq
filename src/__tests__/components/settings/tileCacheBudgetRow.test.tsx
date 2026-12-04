@@ -11,6 +11,7 @@
  */
 
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { StorageStatsPanel } from '@/features/settings/components/StorageStatsPanel';
@@ -126,6 +127,13 @@ describe('the tile budget row', () => {
     await waitFor(() => expect(onBudgetApplied).toHaveBeenCalledTimes(1));
   });
 
+  it('draws the limit as a row at least the platform tap target tall', () => {
+    const view = renderPanel();
+    const style = StyleSheet.flatten(view.getByTestId('settings-tile-cache-limit').props.style);
+
+    expect(style.minHeight).toBeGreaterThanOrEqual(44);
+  });
+
   vaultIt('says what raising the limit buys', async () => {
     const view = await renderPanel();
 
@@ -134,13 +142,19 @@ describe('the tile budget row', () => {
     );
   });
 
-  vaultIt('draws what the store holds against the budget, with free space beside it', async () => {
+  vaultIt('draws what the store holds against the budget', async () => {
     const view = await renderPanel();
     const used = view.getByTestId('settings-tile-cache-used');
 
     // 12 MB held against a 50 MB budget.
     expect(used.props.children).toBe('settings.tileCacheUsedOfBudget');
-    expect(view.getByTestId('settings-tile-cache-free')).toBeTruthy();
+  });
+
+  vaultIt('states the free space once, in the breakdown line', async () => {
+    const view = await renderPanel();
+
+    expect(view.getAllByText('settings.storageUsedAndFree')).toHaveLength(1);
+    expect(view.queryByTestId('settings-tile-cache-free')).toBeNull();
   });
 
   vaultIt('does not claim a usage figure while a store has not answered', async () => {

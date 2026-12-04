@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { colors, iconSize, layout, spacing, stroke, typography } from '@/theme';
-import { Icon } from '@/shared/ui/Icon';
+import { View, StyleSheet } from 'react-native';
+import { spacing } from '@/theme';
+import { InlineNotice } from '@/shared/ui/InlineNotice';
 
 interface DebugWarning {
   level: 'warn' | 'error';
@@ -12,12 +12,7 @@ interface DebugWarningBannerProps {
   warnings: DebugWarning[];
 }
 
-// A debug build's own strip, drawn light in both themes on the status tints.
-const WARN_BG = colors.warningBg;
-const WARN_INK = colors.warningText;
-const ERROR_BG = colors.errorBg;
-const ERROR_INK = colors.errorText;
-
+/** A debug build's warnings about what it just read, one notice each. */
 export function DebugWarningBanner({ warnings }: DebugWarningBannerProps) {
   if (warnings.length === 0) return null;
 
@@ -26,25 +21,13 @@ export function DebugWarningBanner({ warnings }: DebugWarningBannerProps) {
       {warnings.map((w, i) => {
         const isError = w.level === 'error';
         return (
-          <View
+          <InlineNotice
             key={i}
-            style={[
-              styles.banner,
-              {
-                backgroundColor: isError ? ERROR_BG : WARN_BG,
-                borderLeftColor: isError ? ERROR_INK : WARN_INK,
-              },
-            ]}
-          >
-            <Icon
-              name={isError ? 'alert-circle' : 'alert'}
-              size={iconSize.sm}
-              color={isError ? ERROR_INK : WARN_INK}
-            />
-            <Text style={[styles.text, { color: isError ? ERROR_INK : WARN_INK }]}>
-              {w.message}
-            </Text>
-          </View>
+            testID={`debug-warning-${i}`}
+            tone={isError ? 'error' : 'warning'}
+            icon={isError ? 'alert-circle' : 'alert'}
+            title={w.message}
+          />
         );
       })}
     </View>
@@ -56,19 +39,5 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
     gap: spacing.xs,
-  },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xsPlus,
-    paddingHorizontal: spacing.smPlus,
-    borderRadius: layout.borderRadiusSm,
-    borderLeftWidth: stroke.three,
-  },
-  text: {
-    fontSize: typography.caption.fontSize,
-    fontFamily: typography.code.fontFamily,
-    flex: 1,
   },
 });

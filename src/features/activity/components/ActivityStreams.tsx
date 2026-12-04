@@ -20,7 +20,8 @@ import {
 } from '@/features/activity/lib/chartConfig';
 import type { ActivityStreams as Streams, ActivityInterval, ActivityType } from '@/types';
 import { ChartErrorBoundary, EmptyState, FitText } from '@/shared/ui';
-import { DENSE_TEXT_SCALE, DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import {
   ChartCanvas,
   ChartCrosshair,
@@ -348,7 +349,6 @@ export const ActivityStreams = React.memo(function ActivityStreams({
                 xAxisMode={xAxisMode}
                 maxX={maxX}
                 xUnit={xUnit}
-                isDark={isDark}
                 // The stats barrel imports this feature back, so its lane
                 // geometry is read at render rather than at module load.
                 style={[styles.xAxis, { height: LANE_AXIS_HEIGHT }]}
@@ -404,7 +404,6 @@ function StreamLane({
       lane.kind === 'line' ? (engineAverage ?? seriesAverage(lane.config, lane.rawData)) : null,
     [lane, engineAverage]
   );
-  const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
   const strongStyle = [chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark];
   const { t } = useTranslation();
   // The rest value reads the whole stream, so it is taken once rather than per scrub tick.
@@ -433,9 +432,9 @@ function StreamLane({
           accessibilityLabel={mark ? `${t(mark.spoken)} ${spokenValue}` : spokenValue}
         >
           {mark && readout.mark ? (
-            <DenseText testID={`activity-lane-${lane.id}-${readout.mark}`} style={labelStyle}>
+            <ChartLabel testID={`activity-lane-${lane.id}-${readout.mark}`}>
               {`${t(mark.shown)} `}
-            </DenseText>
+            </ChartLabel>
           ) : null}
           {readout.value}
         </FitText>
@@ -448,15 +447,12 @@ function StreamLane({
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
         >
-          <DenseText testID={`activity-lane-${lane.id}-max`} style={[labelStyle, styles.tickTop]}>
+          <ChartLabel testID={`activity-lane-${lane.id}-max`} style={styles.tickTop}>
             {formatScrubValue(lane.config, top, isMetric)}
-          </DenseText>
-          <DenseText
-            testID={`activity-lane-${lane.id}-min`}
-            style={[labelStyle, styles.tickBottom]}
-          >
+          </ChartLabel>
+          <ChartLabel testID={`activity-lane-${lane.id}-min`} style={styles.tickBottom}>
             {formatScrubValue(lane.config, bottom, isMetric)}
-          </DenseText>
+          </ChartLabel>
         </View>
         <View style={styles.plot}>
           <ChartCanvas

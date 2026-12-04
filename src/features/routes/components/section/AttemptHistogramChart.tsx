@@ -14,7 +14,8 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { DashPathEffect, Line, vec } from '@shopify/react-native-skia';
 
 import { useMetricSystem } from '@/shared/app';
-import { DenseText } from '@/shared/ui/DenseText';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import { formatDuration, formatSportSpeedText } from '@/shared/format/format';
 import {
   binIndexForTime,
@@ -26,7 +27,8 @@ import {
   ChartBar,
   ChartCanvas,
   ChartCrosshair,
-  ChartMarkKey,
+  ChartKey,
+  type ChartKeyEntry,
   ChartSurface,
   REFERENCE_DASH,
   YAxisLabels,
@@ -36,7 +38,6 @@ import {
   partsTable,
   useChartColors,
   useChartGestures,
-  type ChartMarkKeyKind,
 } from '@/shared/charts';
 import { chartStyles, PERFORMANCE_PLOT_HEIGHT, spacing } from '@/theme';
 import type { FfiAttemptHistogram } from 'veloqrs';
@@ -184,16 +185,34 @@ export function AttemptHistogramChart({
       : null;
 
   const scrubbed = scrubIndex >= 0 ? bins[scrubIndex] : undefined;
-  const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
+
+  const keyEntries: ChartKeyEntry[] = [];
+  if (highlight !== null) {
+    keyEntries.push({
+      kind: 'mark',
+      mark: 'line',
+      color: chartColors.ink,
+      label: t('sections.legendThisActivity'),
+      testID: 'attempt-histogram-highlight-key',
+      markTestID: 'attempt-histogram-highlight-key-mark',
+    });
+  }
+  if (record !== null) {
+    keyEntries.push({
+      kind: 'mark',
+      mark: 'dashedLine',
+      color: chartColors.recordLine,
+      label: recordHeld ? t('sections.legendPr') : t('sections.best'),
+      testID: 'attempt-histogram-record-key',
+      markTestID: 'attempt-histogram-record-key-mark',
+    });
+  }
 
   return (
     <View testID="attempt-histogram" style={styles.container}>
-      <DenseText
-        testID="attempt-histogram-readout"
-        style={[chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark]}
-      >
+      <ChartLabel strong testID="attempt-histogram-readout">
         {scrubbed ? describeBin(scrubbed) : ' '}
-      </DenseText>
+      </ChartLabel>
       <ChartSurface
         testID="attempt-histogram-plot"
         summary={spoken.summary}
@@ -269,9 +288,7 @@ export function AttemptHistogramChart({
               <ChartCrosshair style={crosshairStyle} />
               <View style={styles.edgeAxis} pointerEvents="none" testID="attempt-histogram-x-axis">
                 {edgeLabels.map((label, i) => (
-                  <DenseText key={i} style={labelStyle}>
-                    {label}
-                  </DenseText>
+                  <ChartLabel key={i}>{label}</ChartLabel>
                 ))}
               </View>
             </View>
@@ -279,59 +296,22 @@ export function AttemptHistogramChart({
         </View>
       </ChartSurface>
       {record !== null || highlight !== null ? (
-        <View style={styles.key} testID="attempt-histogram-key">
-          {highlight !== null ? (
-            <KeyRow
-              testID="attempt-histogram-highlight-key"
-              mark="line"
-              color={chartColors.ink}
-              label={t('sections.legendThisActivity')}
-              isDark={isDark}
-            />
-          ) : null}
-          {record !== null ? (
-            <KeyRow
-              testID="attempt-histogram-record-key"
-              mark="dashedLine"
-              color={chartColors.recordLine}
-              label={recordHeld ? t('sections.legendPr') : t('sections.best')}
-              isDark={isDark}
-            />
-          ) : null}
-        </View>
+        <ChartKey
+          testID="attempt-histogram-key"
+          isDark={isDark}
+          style={styles.key}
+          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          entries={keyEntries}
+        />
       ) : null}
-      <DenseText testID="attempt-histogram-caption" style={[labelStyle, styles.caption]}>
+      <ChartLabel testID="attempt-histogram-caption" style={styles.caption}>
         {t('sections.histogramBinned', { attempts: histogram.binned })}
-      </DenseText>
+      </ChartLabel>
       {histogram.unbinnedOutsideBand > 0 && (
-        <DenseText testID="attempt-histogram-outside-band" style={[labelStyle, styles.caption]}>
+        <ChartLabel testID="attempt-histogram-outside-band" style={styles.caption}>
           {t('sections.histogramOutsideBand', { attempts: histogram.unbinnedOutsideBand })}
-        </DenseText>
+        </ChartLabel>
       )}
-    </View>
-  );
-}
-
-/** One line's key: its mark drawn as the plot draws it, then its name. */
-function KeyRow({
-  mark,
-  color,
-  label,
-  isDark,
-  testID,
-}: {
-  mark: ChartMarkKeyKind;
-  color: string;
-  label: string;
-  isDark: boolean;
-  testID: string;
-}) {
-  return (
-    <View style={styles.keyRow} testID={testID}>
-      <ChartMarkKey mark={mark} color={color} testID={`${testID}-mark`} />
-      <DenseText style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>
-        {label}
-      </DenseText>
     </View>
   );
 }
@@ -357,16 +337,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
+  // Each drawn line keeps a row of its own, so the two keys stack.
   key: {
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: spacing.xxs,
     marginTop: spacing.xs,
-  },
-  keyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+    alignItems: 'flex-start',
   },
   caption: {
     textAlign: 'center',

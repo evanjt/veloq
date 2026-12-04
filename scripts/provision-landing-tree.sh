@@ -27,6 +27,8 @@ unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 
 say() { echo "provision: $*" >&2; }
 
+SCRIPTS=$(cd "$(dirname "$0")" && pwd -P)
+
 # True when `dir` is the top of a repository of its own. An empty submodule
 # directory has no `.git`, and git run there resolves to the superproject, so
 # a checkout meant for the engine would move the landing tree instead.
@@ -153,6 +155,23 @@ require_current_install() {
   }
 }
 
+# The packages this tree's package.json declares that the install being linked
+# does not hold. A lockfile can name a package the install was never made with,
+# which the record check above cannot see, and `tsc` then reports it as a module
+# the tree cannot find.
+require_declared_install() {
+  local manifest="$TREE/package.json" missing
+  [ -f "$manifest" ] || return 0
+  missing=$(node "$SCRIPTS/declared-missing.mjs" "$manifest" "$MAIN/node_modules") || {
+    say "could not read the packages $manifest declares"
+    return 1
+  }
+  [ -z "$missing" ] && return 0
+  say "the main checkout's install lacks packages this tree declares: $(printf '%s' "$missing" | paste -sd' ' -)"
+  say "run npm ci in $MAIN, then provision again."
+  return 1
+}
+
 # One link per package of the main checkout's install, so nothing is installed
 # or patched here, and `veloqrs` pointed at this tree's own module, so `tsc` and
 # the bindings check read the candidate. A whole-directory link would make that
@@ -174,6 +193,7 @@ provision_modules() {
     return 0
   fi
   require_current_install || exit 1
+  require_declared_install || exit 1
   if [ -L "$here" ]; then
     rm "$here"
   fi

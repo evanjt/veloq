@@ -3,7 +3,7 @@ import { View, StyleSheet, Text } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, typography, spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
-import { ChartErrorBoundary, CardHeader } from '@/shared/ui';
+import { ChartErrorBoundary, ChartCard } from '@/shared/ui';
 import { formatDurationHuman } from '@/shared/format/format';
 
 /** One zone as the engine resolved it, in the unit the card's formatter prints. */
@@ -18,6 +18,8 @@ interface ZoneTimeBand {
 }
 
 interface ZoneTimeCardProps {
+  /** The card's stable identity, from which its test ids derive */
+  blockId: string;
   title: string;
   /** The reference the bands are drawn against, already formatted with its unit */
   headerLabel?: string | undefined;
@@ -33,6 +35,7 @@ interface ZoneTimeCardProps {
 
 /** Time in each zone of one activity, with the range each zone covers. */
 export function ZoneTimeCard({
+  blockId,
   title,
   headerLabel,
   notes,
@@ -59,29 +62,32 @@ export function ZoneTimeCard({
   return (
     <ChartErrorBoundary height={200} chartName={chartName}>
       <View style={styles.container}>
-        <CardHeader
+        <ChartCard
+          blockId={blockId}
+          embedded
           title={title}
           accessory={
             headerLabel != null ? (
               <Text style={[styles.label, isDark && styles.labelDark]}>{headerLabel}</Text>
             ) : null
           }
-        />
-        {notes != null && notes.length > 0 && (
-          <View style={styles.notes}>
-            {notes.map((note) => (
-              <Text key={note} style={[styles.label, isDark && styles.labelDark]}>
-                {note}
-              </Text>
-            ))}
+        >
+          {notes != null && notes.length > 0 && (
+            <View style={styles.notes}>
+              {notes.map((note) => (
+                <Text key={note} style={[styles.label, isDark && styles.labelDark]}>
+                  {note}
+                </Text>
+              ))}
+            </View>
+          )}
+          <View style={styles.totalsRow}>
+            <Text style={[styles.label, isDark && styles.labelDark]}>
+              {zoneTotalLabel(formatDurationHuman(zoneTotal))}
+            </Text>
           </View>
-        )}
-        <View style={styles.totalsRow}>
-          <Text style={[styles.label, isDark && styles.labelDark]}>
-            {zoneTotalLabel(formatDurationHuman(zoneTotal))}
-          </Text>
-        </View>
-        <ZoneHistogram title={title} bands={histogram} />
+          <ZoneHistogram title={title} bands={histogram} />
+        </ChartCard>
       </View>
     </ChartErrorBoundary>
   );

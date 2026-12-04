@@ -421,7 +421,7 @@ fn hrv_verdict(
 pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
-    use crate::form::{FORM_ZONE_EDGES, form_reading, form_text, form_zone};
+    use crate::form::{FORM_ZONE_EDGES, form_reading, form_text, form_zone, load_text};
 
     use super::{
         WellnessRow, finite, forward_fill, forward_fill_round, iso_days_after, iso_days_before,
@@ -445,6 +445,8 @@ pub(crate) mod pooled {
             .iter()
             .map(|day| form_reading(day.ctl, day.atl, false).map(|r| r.text))
             .collect();
+        let fitness_text = days.iter().map(|day| load_text(day.ctl)).collect();
+        let fatigue_text = days.iter().map(|day| load_text(day.atl)).collect();
         Ok(crate::FfiWellnessDays {
             days,
             coverage: coverage(conn, oldest, newest),
@@ -461,6 +463,8 @@ pub(crate) mod pooled {
                 .map(|r| r.as_ref().map(|r| r.text.clone()))
                 .collect(),
             tsb_text,
+            fitness_text,
+            fatigue_text,
             form_as_percent,
             form_zone_edges: FORM_ZONE_EDGES.to_vec(),
         })

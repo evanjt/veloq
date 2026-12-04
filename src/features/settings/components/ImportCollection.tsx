@@ -32,27 +32,42 @@ function titleKey(progress: FfiImportProgress) {
 
 export function ImportCollection({ isDark }: ImportCollectionProps) {
   const { t } = useTranslation();
-  const { progress, running, refused, pickFiles, pickArchive, pickFolder, cancel } =
-    useImportCollection();
+  const {
+    progress,
+    running,
+    refused,
+    failure,
+    recordPlaced,
+    pickFiles,
+    pickArchive,
+    pickFolder,
+    cancel,
+  } = useImportCollection();
   const text = isDark ? styles.textLight : undefined;
   const secondary = isDark ? styles.textSecondaryDark : styles.textSecondary;
 
+  // The failures list carries the failed count in its heading, so the Failed row waits for a
+  // running job, which has no list yet.
+  const failureListShown = !running && (progress?.failures.length ?? 0) > 0;
   const counts = progress
     ? [
-        { name: 'seen', label: t('importCollection.seen'), value: progress.seen },
-        { name: 'stored', label: t('importCollection.stored'), value: progress.stored },
         {
           name: 'alreadyStored',
           label: t('importCollection.alreadyStored'),
           value: progress.alreadyStored,
         },
-        { name: 'failed', label: t('importCollection.failed'), value: progress.failed },
+        {
+          name: 'failed',
+          label: t('importCollection.failed'),
+          value: progress.failed,
+          hidden: failureListShown,
+        },
         {
           name: 'otherFormat',
           label: t('importCollection.otherFormat'),
           value: progress.otherFormat,
         },
-      ]
+      ].filter((count) => count.value > 0 && !count.hidden)
     : [];
   const halt = progress?.halt;
   const haltText =
@@ -94,10 +109,20 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
           {t('importCollection.refused')}
         </Text>
       ) : null}
+      {failure ? (
+        <Text testID="import-collection-failure" style={[styles.line, secondary]}>
+          {failure.kind === 'key' ? t(failure.key) : failure.message}
+        </Text>
+      ) : null}
       {progress && progress.phase !== FfiImportPhase.Idle ? (
         <View testID="import-collection-progress">
           <Row>
             <Text style={[styles.title, text]}>{t(titleKey(progress))}</Text>
+          </Row>
+          <Row testID="import-collection-summary">
+            <Text style={[styles.label, text]}>
+              {t('importCollection.storedOfSeen', { stored: progress.stored, seen: progress.seen })}
+            </Text>
           </Row>
           {counts.map(({ name, label, value }) => (
             <Row key={name} testID={`import-collection-${name}`}>
@@ -105,6 +130,12 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
               <Text style={[styles.value, text]}>{value}</Text>
             </Row>
           ))}
+          {recordPlaced !== undefined ? (
+            <Row testID="import-collection-record">
+              <Text style={[styles.label, secondary]}>{t('importCollection.recordPlaced')}</Text>
+              <Text style={[styles.value, text]}>{recordPlaced}</Text>
+            </Row>
+          ) : null}
           {running && progress.current ? (
             <Text testID="import-collection-current" style={[styles.line, secondary]}>
               {t('importCollection.current')}: {progress.current}
@@ -123,9 +154,11 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
               variant="ghost"
             />
           ) : null}
-          {!running && progress.failures.length ? (
+          {failureListShown ? (
             <View testID="import-collection-failures">
-              <Text style={[styles.title, text]}>{t('importCollection.failedHeading')}</Text>
+              <Text style={[styles.title, text]}>
+                {t('importCollection.failedHeading', { failed: progress.failed })}
+              </Text>
               {progress.failures.map((failure, index) => (
                 <Text key={`${failure.name}-${index}`} style={[styles.line, secondary]}>
                   {failure.name}: {failure.reason}

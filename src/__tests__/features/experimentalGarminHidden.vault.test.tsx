@@ -193,7 +193,7 @@ describe('the master switch alone', () => {
   it('shows no account row, offer card or connector', async () => {
     await render(<AccountScreen />);
     expect(screen.queryByTestId('settings-nav-garmin', ALL)).toBeNull();
-    await render(<GarminOfferCard />);
+    await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
     expect(screen.queryByTestId('garmin-offer-card', ALL)).toBeNull();
     await render(<GarminConnectorScreen />);
     expect(screen.queryByTestId('garmin-connector-body', ALL)).toBeNull();
@@ -226,13 +226,13 @@ describe('the account settings', () => {
 describe('the feed', () => {
   it('carries no Garmin offer card while the switch is off', async () => {
     setGarmin(false);
-    await render(<GarminOfferCard />);
+    await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
     expect(screen.queryByTestId('garmin-offer-card', ALL)).toBeNull();
   });
 
   it('carries the Garmin offer card while the switch is on', async () => {
     setGarmin(true);
-    await render(<GarminOfferCard />);
+    await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
     expect(screen.getByTestId('garmin-offer-card')).toBeTruthy();
   });
 });

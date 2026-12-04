@@ -276,6 +276,7 @@ fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
                 weight_kg: set.weight_kg,
                 duration_secs: set.duration_secs,
                 start_time: set.done_at,
+                corrected_from: None,
             });
             order += 1;
         }
@@ -285,7 +286,7 @@ fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
 
 /// Whether a finished session holds `key` as its ride's key or as the id the
 /// upload gave it.
-pub(super) fn claims(conn: &Connection, key: &str) -> SqlResult<bool> {
+pub(crate) fn claims(conn: &Connection, key: &str) -> SqlResult<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM strength_sessions
                        WHERE kind = 'finished'
@@ -981,6 +982,7 @@ mod tests {
                 weight_kg: Some(10.0),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             })
             .collect();
         restored.settle_exercise_sets("i700", &copy).unwrap();

@@ -2,11 +2,12 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet, Image, type ScrollViewInstance } from 'react-native';
 import {
   canDrawProfilePhoto,
-  ListSectionHeader,
+  NavRow,
   Row,
   RowGroup,
   ScreenSafeAreaView,
   ScreenScrollView,
+  SectionTitle,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { logScreenRender } from '@/shared/debug/renderTimer';
@@ -26,7 +27,6 @@ import {
   useLastBackupTimestamp,
   useAutoBackupEnabled,
   useNotificationPreferences,
-  SettingsNavRow,
   BackgroundJobsHeaderItem,
   RemoteLinkHeaderItem,
   ActivityHistoryRow,
@@ -36,6 +36,7 @@ import {
   SupportSection,
   settingsStyles,
   useMapPreferences,
+  mapsHubSubtitle,
   useDashboardPreferences,
   useGarminConnectorState,
   useExperimental,
@@ -141,7 +142,7 @@ function AccountRow({
 interface SpokeRowProps {
   /** The root-stack route the row opens, which is also where its title comes from. */
   route: string;
-  icon: React.ComponentProps<typeof SettingsNavRow>['icon'];
+  icon: React.ComponentProps<typeof NavRow>['icon'];
   subtitle?: string | undefined;
   testID: string;
 }
@@ -153,7 +154,7 @@ interface SpokeRowProps {
 function SpokeRow({ route, icon, subtitle, testID }: SpokeRowProps) {
   const { t } = useTranslation();
   return (
-    <SettingsNavRow
+    <NavRow
       icon={icon}
       title={headerTitleOf(SCREEN_HEADERS[route], t)}
       subtitle={subtitle}
@@ -205,11 +206,12 @@ function SettingsScreenContent() {
   );
 
   // Subtitle: Maps
-  const { preferences: mapPreferences } = useMapPreferences();
+  const {
+    preferences: { defaultStyle, terrain3DMode },
+  } = useMapPreferences();
   const mapsSubtitle = useMemo(
-    () =>
-      `${t(`settings.${mapPreferences.defaultStyle}` as never)}, 3D: ${t(`settings.terrain3D${mapPreferences.terrain3DMode.charAt(0).toUpperCase()}${mapPreferences.terrain3DMode.slice(1)}` as never)}`,
-    [t, mapPreferences.defaultStyle, mapPreferences.terrain3DMode]
+    () => mapsHubSubtitle(t, { defaultStyle, terrain3DMode }),
+    [t, defaultStyle, terrain3DMode]
   );
 
   // Subtitle: Summary Card
@@ -300,9 +302,9 @@ function SettingsScreenContent() {
 
         {/* Grouped by what the athlete is doing, not by which subsystem owns
               the screen: that is how the heatmap toggle came to sit under sync. */}
-        <ListSectionHeader testID="settings-group-shows">
+        <SectionTitle level="group" testID="settings-group-shows">
           {t('settings.groupShows', 'Appearance')}
-        </ListSectionHeader>
+        </SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <RowGroup>
             <SpokeRow
@@ -326,9 +328,9 @@ function SettingsScreenContent() {
           </RowGroup>
         </View>
 
-        <ListSectionHeader testID="settings-group-collects">
+        <SectionTitle level="group" testID="settings-group-collects">
           {t('settings.groupCollects', 'Data & recording')}
-        </ListSectionHeader>
+        </SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <RowGroup>
             <ActivityHistoryRow />
@@ -361,9 +363,9 @@ function SettingsScreenContent() {
 
         {/* Detection is a computation, but what the athlete manages on that
               screen is the catalogue it keeps, so it sits here. */}
-        <ListSectionHeader testID="settings-group-keeps">
+        <SectionTitle level="group" testID="settings-group-keeps">
           {t('settings.groupKeeps', 'Library & backup')}
-        </ListSectionHeader>
+        </SectionTitle>
         <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
           <RowGroup>
             <SpokeRow

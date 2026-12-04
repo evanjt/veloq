@@ -24,6 +24,7 @@ export {
   ActivityCardContextMenu,
   ActivityChartsSection,
   ActivityRoutesSection,
+  ActivityZonesCard,
   ActivityDetailLoading,
   ActivityDetailReadFailed,
   ActivitySectionsSection,
@@ -63,13 +64,17 @@ export { storableTimeStreams } from '@/shared/demo/activity/streams';
 export { isFeedFiltered, isFeedSearch } from './lib/feedFilter';
 export type { NumericRange } from './lib/feedFilter';
 export { CARD_MARGIN } from './lib/cardLayout';
-export { activitySecondaryStatLabels } from './lib/activityCardA11yLabel';
+export {
+  activityEnergyAndWeatherLabels,
+  activitySecondaryStatLabels,
+} from './lib/activityCardA11yLabel';
 export type { FeedGroup } from './lib/feedActivityGroups';
 export { groupSectionEncounters, sectionRowLabels } from './lib/groupSectionEncounters';
 export type { DecouplingSource } from './lib/decoupling';
 export type { SectionEncounterGroup } from './lib/groupSectionEncounters';
 export { setVisibleRange } from './lib/previewRange';
 export { createScrollHold } from './lib/feedScrollHold';
+export { activityExportAvailability } from './lib/activityExportAvailability';
 
 export type { ActivityType } from './types';
 

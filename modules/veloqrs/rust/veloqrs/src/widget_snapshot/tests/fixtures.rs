@@ -344,6 +344,7 @@ fn store_session(
                 weight_kg: Some(*weight_kg),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             });
         }
     }

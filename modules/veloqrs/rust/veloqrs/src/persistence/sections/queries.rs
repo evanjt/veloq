@@ -1769,6 +1769,14 @@ mod tests {
             .unwrap();
         let dates = crate::persistence::sections::pooled::section_last_dates(&engine.db);
         assert_eq!(dates.get("s0"), Some(&1_800_000_000.0));
+        assert_eq!(
+            crate::persistence::sections::pooled::section_last_date(&engine.db, "s0"),
+            Some(1_800_000_000.0)
+        );
+        assert_eq!(
+            crate::persistence::sections::pooled::section_last_date(&engine.db, "missing"),
+            None
+        );
 
         engine
             .db

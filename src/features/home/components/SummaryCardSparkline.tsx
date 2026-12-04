@@ -21,7 +21,8 @@ import {
   useChartColors,
   useChartGestures,
 } from '@/shared/charts';
-import { DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
+import { denseExtent } from '@/shared/ui/DenseText';
 
 const PLOT_TOP = 2;
 const PLOT_BOTTOM = 2;
@@ -243,17 +244,9 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
           {/* Optional inline labels (settings preview only) */}
           {showLabels ? (
             <View style={[styles.labelColumn, { width: labelWidth }]}>
-              <DenseText
-                style={[chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark]}
-              >
-                {t('metrics.fitness')}
-              </DenseText>
+              <ChartLabel strong>{t('metrics.fitness')}</ChartLabel>
               <View style={{ flex: 1 }} />
-              <DenseText
-                style={[chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark]}
-              >
-                {t('metrics.form')}
-              </DenseText>
+              <ChartLabel strong>{t('metrics.form')}</ChartLabel>
             </View>
           ) : null}
 
@@ -320,14 +313,9 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
             </Canvas>
 
             {/* Time range label */}
-            <DenseText
-              style={[
-                styles.rangeLabel,
-                { color: isDark ? darkColors.textSecondary : colors.textSecondary },
-              ]}
-            >
+            <ChartLabel style={styles.rangeLabel}>
               {t('units.daysShort', { days: fitnessData.length })}
-            </DenseText>
+            </ChartLabel>
 
             <ChartCrosshair style={crosshairStyle} topOffset={0} bottomOffset={0} />
           </View>
@@ -351,7 +339,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxs,
   },
   rangeLabel: {
-    ...typography.caption,
     position: 'absolute',
     bottom: '100%',
     right: 2,

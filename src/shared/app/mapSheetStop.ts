@@ -187,9 +187,8 @@ export function requestSheetStop(key: string, stop: number): void {
   dispatch(key, { type: 'requested', stop }, true);
 }
 
-export interface MapSheetStop {
-  /** The stop the sheet rests at. */
-  stop: number;
+/** The ways to move a sheet and report it, none of which subscribes to the stop. */
+export interface MapSheetStopActions {
   /** The sheet's `onSheetDetentChanged`, taking the stop it settled at. */
   onDetentChanged(event: { index: number; isStable: boolean }): void;
   /** Moves the sheet to a stop, and does nothing when it already rests there. */
@@ -200,43 +199,25 @@ export interface MapSheetStop {
   pressHandle(): void;
   /** A tap on the handle: one stop up, Full wrapping to Peek. A press the sheet moved under steps nothing. */
   tapHandle(): void;
-  /** Whether a tool runs on the map, with the sheet put away. */
-  toolActive: boolean;
   /** Records the stop as a tool opens and puts the sheet away. */
   enterTool(): void;
   /** Presents the sheet at the stop the tool recorded, on Cancel or Save alike. */
   leaveTool(): void;
 }
 
+export interface MapSheetStop extends MapSheetStopActions {
+  /** The stop the sheet rests at. */
+  stop: number;
+  /** Whether a tool runs on the map, with the sheet put away. */
+  toolActive: boolean;
+}
+
 /**
- * One map sheet's stop, by a key the screen and its sheet route share, such as the section id.
- *
- * The screen passes `present`, which registers it for the key while the screen is mounted, and
- * the sheet's stop is dropped when the last screen on the key goes. The sheet's own content passes
- * none and reaches the screen's presenter through the key.
+ * The actions on one map sheet, by a key the screen and its sheet route share. They read the stop
+ * when they run and do not subscribe to it, so a component that only acts on the sheet renders
+ * when its own state changes and not on every settled detent.
  */
-export function useMapSheetStop(key: string, present?: MapSheetPresenter): MapSheetStop {
-  const stop = useMapSheetStops((store) => (store.sheets[key] ?? OPENED).stop);
-  const toolActive = useMapSheetStops((store) => (store.sheets[key] ?? OPENED).toolReturn !== null);
-
-  useEffect(() => {
-    if (!present) return undefined;
-    useMapSheetStops.setState((store) => ({
-      presenters: { ...store.presenters, [key]: [...(store.presenters[key] ?? []), present] },
-    }));
-    return () =>
-      useMapSheetStops.setState((store) => {
-        const left = (store.presenters[key] ?? []).filter((held) => held !== present);
-        const presenters = { ...store.presenters, [key]: left };
-        const sheets = { ...store.sheets };
-        if (left.length === 0) {
-          delete presenters[key];
-          delete sheets[key];
-        }
-        return { presenters, sheets };
-      });
-  }, [key, present]);
-
+export function useMapSheetStopActions(key: string): MapSheetStopActions {
   const onDetentChanged = useCallback(
     (event: { index: number; isStable: boolean }) => {
       if (!event.isStable) {
@@ -263,15 +244,43 @@ export function useMapSheetStop(key: string, present?: MapSheetPresenter): MapSh
   const enterTool = useCallback(() => dispatch(key, { type: 'toolEntered' }, true), [key]);
   const leaveTool = useCallback(() => dispatch(key, { type: 'toolLeft' }, true), [key]);
 
-  return {
-    stop,
-    onDetentChanged,
-    request,
-    step,
-    pressHandle,
-    tapHandle,
-    toolActive,
-    enterTool,
-    leaveTool,
-  };
+  return { onDetentChanged, request, step, pressHandle, tapHandle, enterTool, leaveTool };
+}
+
+/** Whether a tool runs on a map sheet, which re-renders its reader only when a tool starts or ends. */
+export function useMapSheetToolActive(key: string): boolean {
+  return useMapSheetStops((store) => (store.sheets[key] ?? OPENED).toolReturn !== null);
+}
+
+/**
+ * One map sheet's stop, by a key the screen and its sheet route share, such as the section id.
+ *
+ * The screen passes `present`, which registers it for the key while the screen is mounted, and
+ * the sheet's stop is dropped when the last screen on the key goes. The sheet's own content passes
+ * none and reaches the screen's presenter through the key.
+ */
+export function useMapSheetStop(key: string, present?: MapSheetPresenter): MapSheetStop {
+  const stop = useMapSheetStops((store) => (store.sheets[key] ?? OPENED).stop);
+  const toolActive = useMapSheetToolActive(key);
+  const actions = useMapSheetStopActions(key);
+
+  useEffect(() => {
+    if (!present) return undefined;
+    useMapSheetStops.setState((store) => ({
+      presenters: { ...store.presenters, [key]: [...(store.presenters[key] ?? []), present] },
+    }));
+    return () =>
+      useMapSheetStops.setState((store) => {
+        const left = (store.presenters[key] ?? []).filter((held) => held !== present);
+        const presenters = { ...store.presenters, [key]: left };
+        const sheets = { ...store.sheets };
+        if (left.length === 0) {
+          delete presenters[key];
+          delete sheets[key];
+        }
+        return { presenters, sheets };
+      });
+  }, [key, present]);
+
+  return { ...actions, stop, toolActive };
 }

@@ -3228,6 +3228,7 @@ impl PersistentEngine {
              DELETE FROM route_names;
              DELETE FROM route_numbers;
              DELETE FROM heatmap_hidden_activities;
+             DELETE FROM exercise_set_corrections;
              DELETE FROM gps_tracks;
              DELETE FROM signatures;
              DELETE FROM activities;
@@ -7697,7 +7698,9 @@ mod tests {
         // trimmed by count, and a removed activity does not unmake the run
         // that happened. `heatmap_hidden_activities` is kept past the activity
         // on purpose: a sync that removes an activity and stores it again must
-        // not show it on the heatmap.
+        // not show it on the heatmap, and `exercise_set_corrections` for the
+        // same reason: the exercises the athlete chose are put back on the
+        // sets of the file stored again.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -7708,6 +7711,7 @@ mod tests {
             "activity_new_ground",
             "push_runs",
             "heatmap_hidden_activities",
+            "exercise_set_corrections",
             "activity_curves",
         ];
         let uncovered: Vec<&String> = tables

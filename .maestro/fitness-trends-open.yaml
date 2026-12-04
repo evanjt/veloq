@@ -1,0 +1,37 @@
+# Fitness Trends Open Test
+# The Trends page draws its zones, eFTP trend and threshold sections as open cards, with no press.
+
+appId: ${APP_ID}
+tags:
+  - tier2
+  - pack-fitness
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/navigate-to-fitness.yaml
+
+# Zones, the eFTP trend, thresholds and decoupling are on the trends page.
+- tapOn:
+    id: "tab-trends"
+- extendedWaitUntil:
+    visible:
+      id: "fitness-section-zones"
+    timeout: 10000
+
+# The zone charts are in the card body, so the page shows them without a press.
+- assertVisible:
+    id: "zone-bar-2"
+
+- takeScreenshot: "screenshots/fitness-trends-open-zones"
+
+- scrollUntilVisible:
+    element:
+      id: "fitness-section-trends"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    optional: true
+
+- takeScreenshot: "screenshots/fitness-trends-open-complete"

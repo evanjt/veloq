@@ -29,7 +29,8 @@ import { useMuscleGroups } from '../hooks/useExerciseSets';
 import { useMuscleDetail } from '../hooks/useMuscleDetail';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { BodyPairWithLoupe } from './BodyPairWithLoupe';
-import { IconButton, useHeroHeaderBottom, Dot } from '@/shared/ui';
+import { IconButton, useHeroHeaderBottom } from '@/shared/ui';
+import { ChartKey } from '@/shared/charts';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -72,6 +73,7 @@ export function MuscleGroupView({
     refetch: refetchMuscleGroups,
   } = useMuscleGroups(activityId, hasExercises);
   const [selectedMuscle, setSelectedMuscle] = useState<string | null>(null);
+  const [infoHeight, setInfoHeight] = useState(0);
   const muscleDetail = useMuscleDetail(activityId, selectedMuscle);
 
   const handleMuscleTap = useCallback(
@@ -112,7 +114,17 @@ export function MuscleGroupView({
       />
 
       {/* Body diagrams with unified loupe + center column */}
-      <View style={[styles.bodyContainer, { paddingTop: headerBottom }]}>
+      <View
+        testID="muscle-hero-body"
+        style={[
+          styles.bodyContainer,
+          {
+            paddingTop: headerBottom,
+            // The info block grows with the text size, so the figures clear it at any size.
+            paddingBottom: Math.max(MUSCLE_VIEW_BOTTOM_PADDING, infoHeight + spacing.sm),
+          },
+        ]}
+      >
         <BodyPairWithLoupe
           data={bodyData}
           selectedSlug={selectedMuscle}
@@ -131,14 +143,21 @@ export function MuscleGroupView({
           centerWidth={CENTER_COLUMN_WIDTH}
           centerContent={
             <View style={styles.centerColumn}>
-              <View style={styles.legendItem}>
-                <Dot color={roleColours.primary} />
-                <Text style={styles.legendText}>{t('activityDetail.primary')}</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <Dot color={roleColours.secondary} />
-                <Text style={styles.legendText}>{t('activityDetail.secondary')}</Text>
-              </View>
+              <ChartKey
+                isDark={isDark}
+                entries={[
+                  {
+                    kind: 'dot',
+                    color: roleColours.primary,
+                    label: t('activityDetail.primary'),
+                  },
+                  {
+                    kind: 'dot',
+                    color: roleColours.secondary,
+                    label: t('activityDetail.secondary'),
+                  },
+                ]}
+              />
 
               {muscleGroupsError ? (
                 <ErrorState
@@ -231,7 +250,12 @@ export function MuscleGroupView({
         style={styles.gradient}
         pointerEvents="none"
       />
-      <View style={styles.infoOverlay} pointerEvents="none">
+      <View
+        testID="muscle-hero-info"
+        style={styles.infoOverlay}
+        pointerEvents="none"
+        onLayout={(event) => setInfoHeight(event.nativeEvent.layout.height)}
+      >
         <NameText
           accessibilityRole="header"
           style={[styles.activityName, !isDark && styles.activityNameLight]}
@@ -267,7 +291,6 @@ const makeStyles = (palette: Palette) =>
     },
     bodyContainer: {
       paddingHorizontal: spacing.sm,
-      paddingBottom: MUSCLE_VIEW_BOTTOM_PADDING,
     },
     centerColumn: {
       width: CENTER_COLUMN_WIDTH,
@@ -276,15 +299,6 @@ const makeStyles = (palette: Palette) =>
       gap: spacing.xs,
       paddingHorizontal: spacing.xs,
       paddingTop: spacing.xl,
-    },
-    legendItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
-    legendText: {
-      ...typography.micro,
-      color: palette.textSecondary,
     },
     hintText: {
       fontSize: typography.pillLabel.fontSize,
@@ -368,11 +382,13 @@ const makeStyles = (palette: Palette) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: spacing.sm,
       marginTop: spacing.xs,
     },
     activityDate: {
       ...typography.bodyCompact,
       color: colors.textOnFill,
+      flexShrink: 1,
     },
     activityDateLight: {
       color: palette.textSecondary,
@@ -382,6 +398,7 @@ const makeStyles = (palette: Palette) =>
       color: colors.textOnFill,
       textShadowColor: colorWithOpacity(ink.black, opacity.disabled),
       ...mapTextShadow,
+      flexShrink: 0,
     },
     durationStatLight: {
       color: colors.textPrimary,

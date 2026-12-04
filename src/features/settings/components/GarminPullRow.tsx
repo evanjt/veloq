@@ -48,30 +48,24 @@ function GarminPullRowBody({ isDark }: GarminPullRowProps) {
     .join(' · ');
 
   return (
-    <Row testID="settings-garmin-pull">
+    <Row
+      testID="settings-garmin-pull"
+      value={t(line.key, { time: line.time })}
+      valueTestID="settings-garmin-pull-status"
+      accessory={
+        offersPullNow(pull) ? (
+          <Button
+            testID="settings-garmin-pull-now"
+            label={t('garmin.pullNow')}
+            onPress={pullNow}
+            variant="ghost"
+            size="sm"
+          />
+        ) : null
+      }
+    >
       <View style={styles.block}>
-        <View style={styles.infoRow}>
-          <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
-            {t('garmin.pullTitle')}
-          </Text>
-          <View style={styles.infoValueRow}>
-            <Text
-              testID="settings-garmin-pull-status"
-              style={[styles.infoValue, isDark && styles.textLight]}
-            >
-              {t(line.key, { time: line.time })}
-            </Text>
-            {offersPullNow(pull) ? (
-              <Button
-                testID="settings-garmin-pull-now"
-                label={t('garmin.pullNow')}
-                onPress={pullNow}
-                variant="ghost"
-                size="sm"
-              />
-            ) : null}
-          </View>
-        </View>
+        <Text style={[styles.name, isDark && styles.textSecondary]}>{t('garmin.pullTitle')}</Text>
         <Text
           testID="settings-garmin-pull-detail"
           style={[styles.detail, isDark && styles.textSecondary]}
@@ -96,31 +90,14 @@ const styles = StyleSheet.create({
   block: {
     flex: 1,
   },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
   detail: {
     ...typography.bodySmall,
     color: colors.textSecondary,
     marginTop: spacing.xs,
   },
-  infoLabel: {
+  name: {
     ...typography.bodySmall,
     color: colors.textSecondary,
-  },
-  infoValue: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
-  },
-  infoValueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  textLight: {
-    color: colors.textOnFill,
   },
   textSecondary: {
     color: darkColors.textSecondary,

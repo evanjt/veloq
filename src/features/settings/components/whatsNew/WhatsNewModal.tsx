@@ -8,12 +8,10 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withTiming,
-  runOnJS,
   type SharedValue,
 } from 'react-native-reanimated';
 import Constants from 'expo-constants';
@@ -21,17 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { navigateTab } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
 import { useReduceMotion } from '@/shared/ui/reduceMotion';
-import { useGestureCallback } from '@/shared/ui/useGestureCallback';
-import {
-  colors,
-  darkColors,
-  spacing,
-  layout,
-  ink,
-  colorWithOpacity,
-  duration,
-  easing,
-} from '@/theme';
+import { colors, darkColors, spacing, layout, ink, colorWithOpacity, duration } from '@/theme';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useCutoverSummary, useGroupSummaries, useSectionSummaries } from '@/features/routes';
@@ -50,7 +38,6 @@ import {
   tourFooterLayout,
   tourSlideAreaHeight,
 } from '../../lib/tourSlideFit';
-import { tourPageOffset } from '../../lib/tourPageOffset';
 import { tourResumeMotion } from '../../lib/tourResume';
 import {
   getAllSlides,
@@ -62,12 +49,9 @@ import { WhatsNewSlide } from './WhatsNewSlide';
 import { useUsesGarmin } from '../../hooks/useGarminOffer';
 import { useSurfaceShown } from '../../lib/experimental';
 import { TourSyncLine } from './TourSyncLine';
-import { Button, pageAccessibility } from '@/shared/ui';
+import { Button, SwipeableTabs, type SwipeableTab } from '@/shared/ui';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 
-const SWIPE_THRESHOLD_RATIO = 0.2;
-const VELOCITY_THRESHOLD = 400;
-const TIMING_CONFIG = { duration: duration.standard, easing: easing.standard };
 // The modal's own fade, which the resume slide waits out so the slide across is seen.
 const ENTER_FADE_MS = duration.slow;
 
@@ -92,7 +76,6 @@ export function WhatsNewModal() {
   const [chromeHeight, setChromeHeight] = useState(0);
   const slideAreaHeight = tourSlideAreaHeight(overlayHeight || windowHeight, chromeHeight);
   const contentWidth = tourCardWidth(windowWidth);
-  const swipeThreshold = contentWidth * SWIPE_THRESHOLD_RATIO;
   const reduceMotion = useReduceMotion();
   const isLoaded = useWhatsNewStore((s) => s.isLoaded);
   const lastSeenVersion = useWhatsNewStore((s) => s.lastSeenVersion);
@@ -177,28 +160,23 @@ export function WhatsNewModal() {
   );
   const slideCount = slides.length;
 
-  const translateX = useSharedValue(0);
+  // The pager owns the drag and the slide across. This index is what the footer, the dots and
+  // the pager's active page render from, and the shared value is the dots' mirror of it, so a
+  // dot recolours on the UI thread with the settle.
   const activeIndex = useSharedValue(0);
-  // The shared value drives the gesture on the UI thread; this mirror of it is what
-  // the footer, the pager value and the slides' accessibility render from. Every
-  // move goes through `placeSlide` or the gesture's end, which set both.
   const [currentIndex, setCurrentIndex] = useState(0);
+  // A tour opening or resuming places its slide with no slide across, which the pager gives
+  // only to a fresh mount, so such a placement remounts it on the slide.
+  const [pagerKey, setPagerKey] = useState(0);
 
   const placeSlide = useCallback(
     (index: number, animate: boolean) => {
       activeIndex.value = index;
-      const offset = tourPageOffset(index, contentWidth);
-      translateX.value = animate ? withTiming(offset, TIMING_CONFIG) : offset;
       setCurrentIndex(index);
+      if (!animate) setPagerKey((key) => key + 1);
     },
-    [translateX, activeIndex, contentWidth]
+    [activeIndex]
   );
-
-  // A fold, split screen or rotation resizes the card at once, so the row moves with it
-  // or the card shows parts of two slides.
-  useEffect(() => {
-    translateX.value = tourPageOffset(activeIndex.value, contentWidth);
-  }, [contentWidth, translateX, activeIndex]);
 
   const dismiss = useCallback(() => {
     dismissTour(currentVersion, setUpInSettings());
@@ -289,45 +267,19 @@ export function WhatsNewModal() {
     startTour(newMode);
   }, [tourState?.mode, startTour]);
 
-  const settleOnJS = useGestureCallback(setCurrentIndex);
-  const panGesture = useMemo(
+  const slideTabs = useMemo<SwipeableTab[]>(
     () =>
-      Gesture.Pan()
-        .activeOffsetX([-10, 10])
-        .failOffsetY([-10, 10])
-        .onUpdate((event) => {
-          'worklet';
-          const currentOffset = tourPageOffset(activeIndex.value, contentWidth);
-          let newX = currentOffset + event.translationX;
-          const maxOffset = tourPageOffset(slideCount - 1, contentWidth);
-          newX = Math.max(maxOffset, Math.min(0, newX));
-          translateX.value = newX;
-        })
-        .onEnd((event) => {
-          'worklet';
-          const velocity = event.velocityX;
-          const currentOffset = tourPageOffset(activeIndex.value, contentWidth);
-          const distance = translateX.value - currentOffset;
-
-          let targetIndex = activeIndex.value;
-          if (Math.abs(distance) > swipeThreshold || Math.abs(velocity) > VELOCITY_THRESHOLD) {
-            if (distance < 0 && velocity <= 0) {
-              targetIndex = Math.min(slideCount - 1, activeIndex.value + 1);
-            } else if (distance > 0 && velocity >= 0) {
-              targetIndex = Math.max(0, activeIndex.value - 1);
-            }
-          }
-
-          activeIndex.value = targetIndex;
-          translateX.value = withTiming(tourPageOffset(targetIndex, contentWidth), TIMING_CONFIG);
-          runOnJS(settleOnJS)(targetIndex);
-        }),
-    [translateX, activeIndex, slideCount, contentWidth, swipeThreshold, settleOnJS]
+      slides.map((slide, index) => ({
+        key: String(index),
+        label: '',
+        icon: slide.icon as SwipeableTab['icon'],
+      })),
+    [slides]
   );
-
-  const contentStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
+  const handleSlideChange = useCallback(
+    (key: string) => placeSlide(Number(key), true),
+    [placeSlide]
+  );
 
   const position = t('whatsNew.slidePosition', { n: currentIndex + 1, total: slideCount });
   // Modal is visible when tour is active and user is NOT exploring
@@ -370,27 +322,28 @@ export function WhatsNewModal() {
           accessibilityViewIsModal
           style={[styles.card, { width: contentWidth, backgroundColor: bgColor }]}
         >
-          <GestureDetector gesture={panGesture}>
-            <View style={[styles.slideArea, { maxHeight: slideAreaHeight }]}>
-              <Animated.View
-                testID="whats-new-slide-row"
-                style={[styles.slideRow, { width: contentWidth * slideCount }, contentStyle]}
-              >
-                {slides.map((slide, index) => (
-                  <View key={index} {...pageAccessibility(index, currentIndex)}>
-                    <WhatsNewSlide
-                      icon={slide.icon}
-                      title={t(slide.titleKey as never)}
-                      body={t(slide.bodyKey as never)}
-                      availableHeight={slideAreaHeight}
-                    >
-                      <slide.Component />
-                    </WhatsNewSlide>
-                  </View>
-                ))}
-              </Animated.View>
-            </View>
-          </GestureDetector>
+          <View style={[styles.slideArea, { maxHeight: slideAreaHeight }]}>
+            <SwipeableTabs
+              key={pagerKey}
+              tabs={slideTabs}
+              activeTab={String(currentIndex)}
+              onTabChange={handleSlideChange}
+              isDark={isDark}
+              showTabBar={false}
+            >
+              {slides.map((slide, index) => (
+                <WhatsNewSlide
+                  key={index}
+                  icon={slide.icon}
+                  title={t(slide.titleKey as never)}
+                  body={t(slide.bodyKey as never)}
+                  availableHeight={slideAreaHeight}
+                >
+                  <slide.Component />
+                </WhatsNewSlide>
+              ))}
+            </SwipeableTabs>
+          </View>
 
           <View
             onLayout={(event: LayoutChangeEvent) =>
@@ -616,9 +569,6 @@ const styles = StyleSheet.create({
   },
   slideArea: {
     overflow: 'hidden',
-  },
-  slideRow: {
-    flexDirection: 'row',
   },
   indicators: {
     alignItems: 'center',

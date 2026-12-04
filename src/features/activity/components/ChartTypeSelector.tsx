@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { I18nManager, ScrollView, View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
-import { DenseText } from '@/shared/ui/DenseText';
+import { Txt } from '@/shared/ui/Txt';
 import { useTheme } from '@/shared/app';
 import { chipFrame, selectedChipPaint, PressTarget, usePagerScrollerGesture } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -109,7 +109,9 @@ export function ChartTypeSelector({
                   ]}
                 />
                 <Icon name={config.icon} size={iconSize.xs} color={textColor} />
-                <DenseText style={[styles.chipLabel, { color: textColor }]}>{label}</DenseText>
+                <Txt role="badge" dense style={[styles.chipLabel, { color: textColor }]}>
+                  {label}
+                </Txt>
               </PressTarget>
             );
           })}
@@ -163,7 +165,6 @@ const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusFull,
   },
   chipLabel: {
-    ...typography.badge,
     lineHeight: typography.label.lineHeight,
   },
   trailingFade: {

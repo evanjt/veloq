@@ -16,7 +16,8 @@ import {
   withoutRecordMarks,
 } from '../hooks/useSectionPerformances';
 import { scopeLabels } from '../lib/heroStats';
-import { SheetCardScroll, type CardScrollProps } from './SheetCardScroll';
+import { type CardPlacement } from './cardPlacement';
+import { SheetCardScroll } from './SheetCardScroll';
 
 export interface SectionLapsCardProps {
   /** The section's id. */
@@ -27,8 +28,10 @@ export interface SectionLapsCardProps {
   sport?: string | undefined;
   /** The activity the laps were opened for, scrolled to and marked. */
   activityId?: string | undefined;
-  /** The scroll the body sits in: the sheet's, unless the route passes its screen's. */
-  Scroll?: React.ComponentType<CardScrollProps>;
+  /** Where the card sits: a map sheet names it, a route's stack header does. */
+  placement?: CardPlacement;
+  /** The route screen's scroll, which the focus scroll drives. A sheet's card keeps its own. */
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
 }
 
 /** A section's laps: every activity that rode it more than once, lap by lap. */
@@ -37,9 +40,11 @@ export function SectionLapsCard({
   range,
   sport,
   activityId,
-  Scroll = SheetCardScroll,
+  placement = 'sheet',
+  scrollRef: screenScrollRef,
 }: SectionLapsCardProps) {
   const { t } = useTranslation();
+  const titled = placement === 'sheet';
   const { isDark } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const { data: detail, status } = useSectionDetailData(id, refreshKey);
@@ -78,21 +83,25 @@ export function SectionLapsCard({
   );
   const laps = useSectionLaps(id);
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const ownScrollRef = useRef<ScrollViewInstance>(null);
+  const scrollRef = screenScrollRef ?? ownScrollRef;
   // Once only, so a re-read after an exclusion leaves the athlete where they scrolled to.
   const scrolledToFocus = useRef(false);
-  const scrollToFocus = useCallback((target: ViewInstance) => {
-    const scroll = scrollRef.current;
-    const content = scroll?.getInnerViewRef?.();
-    if (scrolledToFocus.current || !scroll || !content) return;
-    scrolledToFocus.current = true;
-    // The scroll learns its new content size a frame after the layout that reports the target.
-    target.measureLayout(content, (_x: number, y: number) => {
-      requestAnimationFrame(() =>
-        scroll.scrollTo({ y: Math.max(0, y - spacing.sm), animated: false })
-      );
-    });
-  }, []);
+  const scrollToFocus = useCallback(
+    (target: ViewInstance) => {
+      const scroll = scrollRef.current;
+      const content = scroll?.getInnerViewRef?.();
+      if (scrolledToFocus.current || !scroll || !content) return;
+      scrolledToFocus.current = true;
+      // The scroll learns its new content size a frame after the layout that reports the target.
+      target.measureLayout(content, (_x: number, y: number) => {
+        requestAnimationFrame(() =>
+          scroll.scrollTo({ y: Math.max(0, y - spacing.sm), animated: false })
+        );
+      });
+    },
+    [scrollRef]
+  );
   const excludeLap = useCallback(
     (activityId: string, startIndex: number) => {
       laps.excludeLap(activityId, startIndex);
@@ -119,8 +128,8 @@ export function SectionLapsCard({
     );
   }
 
-  return (
-    <Scroll scrollRef={scrollRef}>
+  const body = (
+    <>
       {scope.length > 0 ? (
         <Text
           testID="section-laps-scope"
@@ -139,7 +148,7 @@ export function SectionLapsCard({
         />
       ) : null}
       {!streamsError && ready && outstanding > 0 ? (
-        <SectionStreamsNotice isDark={isDark} outstanding={outstanding} onRetry={refetchStreams} />
+        <SectionStreamsNotice outstanding={outstanding} onRetry={refetchStreams} />
       ) : null}
       {performanceError !== undefined && (
         <ErrorState
@@ -151,14 +160,21 @@ export function SectionLapsCard({
       )}
       <SectionLapList
         isDark={isDark}
-        showTitle={false}
+        showTitle={titled}
         records={records}
         focusActivityId={activityId}
         onFocusLayout={activityId ? scrollToFocus : undefined}
         onExcludeLap={excludeLap}
         onIncludeLap={includeLap}
       />
-    </Scroll>
+    </>
+  );
+
+  // A route's screen holds the scroll, so the card sits in it without one of its own.
+  return placement === 'screen' ? (
+    body
+  ) : (
+    <SheetCardScroll scrollRef={scrollRef}>{body}</SheetCardScroll>
   );
 }
 

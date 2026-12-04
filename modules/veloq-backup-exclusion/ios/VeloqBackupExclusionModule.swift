@@ -94,6 +94,12 @@ public final class VeloqBackupExclusionModule: Module {
       return answer
     }
 
+    AsyncFunction("deleteFromBookmarkedFolder") {
+      (bookmark: String, name: String) throws -> [String: Any] in
+      let (_, refreshed) = try Self.inFolder(bookmark) { try deleteFromFolder($0, name: name) }
+      return Self.answer(refreshed)
+    }
+
     AsyncFunction("readFromBookmarkedFolder") {
       (bookmark: String, name: String, to: String) throws -> [String: Any] in
       let (_, refreshed) = try Self.inFolder(bookmark) {

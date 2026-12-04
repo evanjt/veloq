@@ -52,17 +52,16 @@ interface ChipSource {
 }
 
 /**
- * Every activity id the history panel will draw a chip for, once each and in
- * the order they appear.
+ * Every activity id a change names, once each and in the order they appear.
  *
- * Capped per row, the way the panel caps its own rows, so a section with
- * hundreds of traversals does not ask the engine for names nothing will draw.
+ * Not capped to the chips drawn at first: a change's count opens every one of
+ * them in place, so each needs its name before it is opened.
  */
-export function ledgerChipIds(history: ChipSource[], maxPerList: number): string[] {
+export function ledgerChipIds(history: ChipSource[]): string[] {
   const seen = new Set<string>();
   for (const event of history) {
     const details = event.details ?? NO_EVENT_DETAILS;
-    for (const id of details.around.slice(0, maxPerList)) seen.add(id);
+    for (const id of details.around) seen.add(id);
   }
   return [...seen];
 }

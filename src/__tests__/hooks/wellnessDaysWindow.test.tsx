@@ -44,6 +44,8 @@ describe('useWellnessDays', () => {
       formZone: [],
       formText: [],
       tsbText: [],
+      fitnessText: [],
+      fatigueText: [],
       formAsPercent: false,
       formZoneEdges: [],
     });

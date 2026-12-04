@@ -201,14 +201,11 @@ it('the sections scrub fires one light impact when it lands on a row', async () 
           historyDates: [],
         } as unknown as SectionEncounter,
       ]}
-      coordinates={[]}
       isDark={false}
       isMetric
-      sectionCreationMode={false}
       cacheDays={30}
       highlightedSectionId={null}
       onHighlightedSectionIdChange={onHighlight}
-      onSectionCreationModeChange={jest.fn()}
       removeSection={jest.fn()}
     />
   );

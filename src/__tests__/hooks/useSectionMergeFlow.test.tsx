@@ -1,10 +1,9 @@
 /**
- * Scenario: the section screen's merge button opens the candidates sheet when the section has
- * several candidates, the confirmation sheet for the chosen one, and merges on its answer.
+ * Scenario: the section screen's merge button opens one merge sheet, which holds the candidates
+ * when the section has several, and merges the pair it answers with.
  *
- * Expected behaviour: a selected pair runs the merge once and moves to the surviving section; a
- * dismissal at either sheet merges nothing and the confirmation never opens after a dismissed
- * candidates sheet; a single candidate goes straight to the confirmation.
+ * Expected behaviour: a selected pair runs the merge once and moves to the surviving section; the
+ * flow opens a single sheet whatever the number of candidates; a dismissal merges nothing.
  */
 import { act, renderHook } from '@testing-library/react-native';
 import type { FfiMergeCandidate } from 'veloqrs';
@@ -70,11 +69,7 @@ describe('the section merge flow', () => {
     mockMerge.mockReturnValue('sec-c');
     const flow = await mount(TWO);
     await act(() => void flow.result.current());
-    expect(pushedPaths()).toEqual(['sheets/merge-candidates']);
-
-    await answerSheet(mockPush, mockParams, TWO[1]);
-    await act(async () => {});
-    expect(pushedPaths()).toEqual(['sheets/merge-candidates', 'sheets/merge-confirm']);
+    expect(pushedPaths()).toEqual(['sheets/merge-confirm']);
 
     await answerSheet(mockPush, mockParams, { primaryId: 'sec-a', secondaryId: 'sec-c' });
     await act(async () => {});
@@ -93,29 +88,19 @@ describe('the section merge flow', () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it('skips the candidates sheet for a single candidate', async () => {
+  it('opens the same single sheet for one candidate', async () => {
     const flow = await mount([TWO[0]]);
     await act(() => void flow.result.current());
     expect(pushedPaths()).toEqual(['sheets/merge-confirm']);
     expect(mockPush.mock.calls[0][0].params.request).toBeTruthy();
   });
 
-  it('opens nothing and merges nothing when the candidates sheet is dismissed', async () => {
+  it('merges nothing when the merge sheet is dismissed', async () => {
     const flow = await mount(TWO);
     await act(() => void flow.result.current());
     await answerSheet(mockPush, mockParams, null);
     await act(async () => {});
-    expect(pushedPaths()).toEqual(['sheets/merge-candidates']);
-    expect(mockMerge).not.toHaveBeenCalled();
-  });
-
-  it('merges nothing when the confirmation sheet is dismissed', async () => {
-    const flow = await mount(TWO);
-    await act(() => void flow.result.current());
-    await answerSheet(mockPush, mockParams, TWO[0]);
-    await act(async () => {});
-    await answerSheet(mockPush, mockParams, null);
-    await act(async () => {});
+    expect(pushedPaths()).toEqual(['sheets/merge-confirm']);
     expect(mockMerge).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
   });
@@ -126,13 +111,11 @@ describe('the section merge flow', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  vaultIt('hands the confirmation both sections', async () => {
+  vaultIt('hands the sheet the section and every candidate', async () => {
     const flow = await mount(TWO);
     await act(() => void flow.result.current());
-    await answerSheet(mockPush, mockParams, TWO[1]);
-    await act(async () => {});
-    const { useSheetRequest } = jest.requireActual('@/shared/app/sheetRequest');
     mockParams.request = mockPush.mock.calls.at(-1)[0].params.request;
+    const { useSheetRequest } = jest.requireActual('@/shared/app/sheetRequest');
     const reader = await renderHook(() => useSheetRequest());
     expect(reader.result.current.input).toEqual({
       primary: {
@@ -142,13 +125,7 @@ describe('the section merge flow', () => {
         visitCount: 5,
         distanceMeters: 600,
       },
-      secondary: {
-        id: 'sec-c',
-        name: 'Climb sec-c',
-        sportTypes: ['Ride'],
-        visitCount: 9,
-        distanceMeters: 650,
-      },
+      candidates: TWO,
     });
     await reader.unmount();
   });

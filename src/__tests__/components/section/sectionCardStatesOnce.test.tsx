@@ -26,14 +26,19 @@ const best = (id: string, time: number) => ({
 });
 
 const oneYear: CalendarSummary = {
-  years: [{ year: 2026, traversalCount: 12, forward: best('a', 390), months: [] }],
+  years: [
+    { year: 2026, traversalCount: 12, activityCount: 12, forward: best('a', 390), months: [] },
+  ],
   forwardPr: best('a', 390),
   sectionDistance: 2000,
 };
 
 const twoYears: CalendarSummary = {
   ...oneYear,
-  years: [...oneYear.years, { year: 2025, traversalCount: 5, forward: best('b', 400), months: [] }],
+  years: [
+    ...oneYear.years,
+    { year: 2025, traversalCount: 5, activityCount: 5, forward: best('b', 400), months: [] },
+  ],
 };
 
 function cards(calendar: CalendarSummary, rangeCount: number | undefined = 12) {

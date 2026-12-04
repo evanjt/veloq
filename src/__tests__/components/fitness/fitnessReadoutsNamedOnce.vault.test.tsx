@@ -72,13 +72,7 @@ describe('the performance curve section', () => {
     ['Swimming', 'Swim pace curve'],
   ] as const)('names the %s curve once', async (sport, title) => {
     await render(
-      <PerformanceCurveSection
-        sportMode={sport as PrimarySport}
-        days={30}
-        currentFTP={300}
-        thresholdPace={undefined}
-        swimThresholdPace={undefined}
-      />
+      <PerformanceCurveSection sportMode={sport as PrimarySport} days={30} currentFTP={300} />
     );
 
     expect(screen.getAllByText(title, { exact: true })).toHaveLength(1);
@@ -86,13 +80,7 @@ describe('the performance curve section', () => {
 
   vaultIt('prints the FTP setting once, on its curve line', async () => {
     const tree = await render(
-      <PerformanceCurveSection
-        sportMode="Cycling"
-        days={30}
-        currentFTP={300}
-        thresholdPace={undefined}
-        swimThresholdPace={undefined}
-      />
+      <PerformanceCurveSection sportMode="Cycling" days={30} currentFTP={300} />
     );
     await layOut(tree);
 

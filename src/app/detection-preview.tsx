@@ -29,21 +29,20 @@ import { useLocalSearchParams } from 'expo-router';
 import { detection, hasStarted, previewClient } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import {
-  Button,
   ButtonRow,
   ErrorState,
-  ProgressBar,
+  ProgressRow,
   ScreenSafeAreaView,
   useBottomClearance,
-  Spinner,
 } from '@/shared/ui';
-import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import {
   usePreviewDetect,
   getPhaseDisplayKey,
   useCutoverHeld,
   useDetectionHold,
   rescanRefusalKey,
+  previewNotice,
   previewRefusalKey,
   previewNewNumber,
   isElevationHold,
@@ -59,6 +58,7 @@ import {
   PreviewSheet,
   PreviewSectionPopover,
   RetiredPairCard,
+  RetiredRowList,
   buildRetiredLines,
   centreHoldingRetired,
   describeRetiredSelection,
@@ -73,9 +73,8 @@ import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { attemptEngineRead } from '@/shared/native/engineError';
 import type { PreviewCentre, PreviewParams, PreviewSection } from 'veloqrs';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { goBack, navigateTo } from '@/shared/app/navigation';
+import { goBack } from '@/shared/app/navigation';
 import { confirmAction, inform } from '@/shared/ui/dialog';
-import { FitText } from '@/shared/ui/FitText';
 
 const PARAM_KEYS = [
   'proximityThreshold',
@@ -157,6 +156,18 @@ function DetectionPreviewScreenContent() {
   const [params, setParams] = useState<PreviewParams>(savedParams);
   const changed = PARAM_KEYS.some((k) => params[k] !== savedParams[k]);
   const [selected, setSelected] = useState<PreviewSection | null>(null);
+  // Returning from the list with another section named re-points the screen
+  // at it, since the screen is reused rather than pushed again.
+  const [seenRetiredId, setSeenRetiredId] = useState(openedRetiredId);
+  if (seenRetiredId !== openedRetiredId) {
+    setSeenRetiredId(openedRetiredId);
+    if (openedOnRetired && openedRetiredId) {
+      setShowRetired(true);
+      setSelected(null);
+      setCentre(null);
+      setSelectedRetiredId(openedRetiredId);
+    }
+  }
   const newNumber = useMemo(
     () => previewNewNumber(result?.sections ?? [], selected),
     [result, selected]
@@ -164,8 +175,6 @@ function DetectionPreviewScreenContent() {
   const [showCurrent, setShowCurrent] = useState(true);
   const [showRemoved, setShowRemoved] = useState(true);
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const surface = isDark ? darkColors.surface : colors.surface;
-  const border = isDark ? darkColors.border : colors.border;
   const danger = isDark ? darkColors.errorText : colors.errorText;
 
   // Opened on the retired layer, the area is the one holding the most retired
@@ -450,14 +459,22 @@ function DetectionPreviewScreenContent() {
               {cards}
             </ScrollView>
           ) : null}
-          {retiredLayer && showRetired ? (
-            <Button
-              variant="ghost"
-              onPress={() => navigateTo('/section-retired')}
-              icon="format-list-bulleted"
-              label={t('sectionHistory.seeRetiredList')}
-              testID="preview-retired-list-link"
-            />
+          {retiredData && retiredLines && retiredLayer && showRetired ? (
+            <ScrollView
+              style={styles.rowScroll}
+              contentContainerStyle={styles.cardContent}
+              testID="preview-retired-rows"
+            >
+              <RetiredRowList
+                data={retiredData}
+                rows={retiredLines.rows}
+                selectedId={selectedRetiredId}
+                onSelect={(id) => {
+                  setSelected(null);
+                  setSelectedRetiredId(id);
+                }}
+              />
+            </ScrollView>
           ) : null}
           <Text
             style={[styles.notice, { color: textSecondary }]}
@@ -473,20 +490,24 @@ function DetectionPreviewScreenContent() {
   // The map fills the screen and the controls sit over it. Collapsed, the sheet
   // holds what a decision needs: the diff, the run state and Discard and Keep.
   // The sliders and the run's cost open on a drag.
+  const notice = previewNotice({
+    currentFailed,
+    status,
+    refusalKey,
+    migrating,
+    hasResult: result !== null,
+    awaitingDetection,
+  });
   const summary = (
     <>
       {result ? <PreviewDiffStrip counts={result.counts} /> : null}
       {running ? (
         <View>
-          <View style={[styles.runBtn, { backgroundColor: surface, borderColor: border }]}>
-            <Spinner label={runLabel} />
-            <FitText style={[styles.runText, { color: textSecondary }]}>{runLabel}</FitText>
-          </View>
-          <ProgressBar
+          <ProgressRow
+            label={runLabel}
             done={runPercent}
             total={100}
-            label={runLabel}
-            testID="preview-progress"
+            barTestID="preview-progress"
             fillTestID="preview-progress-fill"
           />
           {lapsed ? (
@@ -514,39 +535,14 @@ function DetectionPreviewScreenContent() {
         />
       ) : null}
 
-      {currentFailed ? (
-        <Text style={[styles.notice, { color: danger }]} testID="preview-current-failed">
-          {t('settings.previewCurrentFailed')}
+      {notice ? (
+        <Text
+          style={[styles.notice, { color: notice.tone === 'danger' ? danger : textSecondary }]}
+          testID={notice.testID}
+        >
+          {t(notice.key, { count: notice.count })}
         </Text>
       ) : null}
-      {status === 'error' && (
-        <Text style={[styles.notice, { color: danger }]}>{t('settings.previewFailed')}</Text>
-      )}
-      {status === 'pool_unusable' && (
-        <Text style={[styles.notice, { color: danger }]} testID="preview-pool-unusable">
-          {t('settings.previewPoolUnusable')}
-        </Text>
-      )}
-      {refusalKey ? (
-        <Text style={[styles.notice, { color: textSecondary }]} testID="preview-refusal">
-          {t(refusalKey)}
-        </Text>
-      ) : null}
-      {migrating ? (
-        <Text style={[styles.notice, { color: textSecondary }]} testID="preview-migrating">
-          {t('settings.previewMigrating')}
-        </Text>
-      ) : null}
-      {migrating && result ? (
-        <Text style={[styles.notice, { color: textSecondary }]} testID="preview-keep-after-upgrade">
-          {t('settings.previewKeepAfterUpgrade')}
-        </Text>
-      ) : null}
-      {awaitingDetection !== null && awaitingDetection > 0 && (
-        <Text style={[styles.notice, { color: textSecondary }]} testID="preview-stale-catalogue">
-          {t('settings.previewStaleCatalogue', { count: awaitingDetection })}
-        </Text>
-      )}
     </>
   );
 
@@ -566,6 +562,8 @@ function DetectionPreviewScreenContent() {
         <PreviewSheet
           summary={summary}
           bottomInset={bottomClearance}
+          initiallyExpanded={result === null}
+          collapseWhen={result !== null}
           handleTestID="preview-control-panel-handle"
           testID="preview-control-panel"
         >
@@ -584,6 +582,10 @@ const styles = StyleSheet.create({
   },
   mapFill: {
     flex: 1,
+  },
+  rowScroll: {
+    maxHeight: '35%',
+    flexGrow: 0,
   },
   cardScroll: {
     maxHeight: '50%',
@@ -604,17 +606,6 @@ const styles = StyleSheet.create({
   },
   pickerWrap: {
     marginHorizontal: -spacing.md,
-  },
-  runBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: layout.borderRadius,
-  },
-  runText: {
-    ...typography.bodyBold,
   },
   notice: {
     ...typography.bodySmall,

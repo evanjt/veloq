@@ -30,7 +30,7 @@ import {
   spacing,
   typography,
 } from '@/theme';
-import { DenseText } from '@/shared/ui/DenseText';
+import { Txt } from '@/shared/ui/Txt';
 
 const BAR_PADDING_VERTICAL = spacing.xxs;
 const BAR_LINE_HEIGHT = typography.micro.lineHeight;
@@ -130,15 +130,15 @@ export const AttributionOverlay = memo(
             ]}
             onLayout={handleLayout}
           >
-            <DenseText
+            <Txt
+              dense
+              role="micro"
+              tone="secondary"
               testID="map-attribution-text"
-              style={[
-                attributionStyles.attributionText,
-                isDark && attributionStyles.attributionTextDark,
-              ]}
+              style={attributionStyles.attributionText}
             >
               {attribution}
-            </DenseText>
+            </Txt>
           </View>
         </View>
       );
@@ -169,11 +169,6 @@ const attributionStyles = StyleSheet.create({
     borderTopRightRadius: layout.borderRadiusSm,
   },
   attributionText: {
-    ...typography.micro,
-    color: colors.textSecondary,
     textAlign: 'right',
-  },
-  attributionTextDark: {
-    color: darkColors.textSecondary,
   },
 });

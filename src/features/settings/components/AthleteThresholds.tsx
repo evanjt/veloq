@@ -6,7 +6,7 @@ import type { TFunction } from 'i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
 import { weightUnitLabel } from '@/shared/format/weight';
-import { Button, ListSectionHeader, TextField } from '@/shared/ui';
+import { Button, SectionTitle, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { FfiThresholdField, FfiThresholdSource, type FfiThresholdFigure } from 'veloqrs';
 import { useThresholdsScreen } from '../hooks/useThresholdsScreen';
@@ -32,14 +32,15 @@ function fieldLabel(t: TFunction, field: FfiThresholdField): string {
   }
 }
 
-function fieldUnit(field: FfiThresholdField, isMetric: boolean): string {
+/** The unit a field is entered in, the symbol every value of that kind prints with. */
+function fieldUnit(t: TFunction, field: FfiThresholdField, isMetric: boolean): string {
   switch (field) {
     case FfiThresholdField.Ftp:
-      return 'W';
+      return t('units.watts');
     case FfiThresholdField.WeightKg:
       return weightUnitLabel(isMetric);
     default:
-      return 'bpm';
+      return t('units.bpm');
   }
 }
 
@@ -105,7 +106,7 @@ function FigureField({ sport, figure, text, error, onChangeText }: FigureFieldPr
   return (
     <TextField
       label={fieldLabel(t, figure.field)}
-      unit={fieldUnit(figure.field, isMetric)}
+      unit={fieldUnit(t, figure.field, isMetric)}
       value={text}
       onChangeText={(next) => onChangeText(draftKey(sport, figure.field), next)}
       keyboardType="decimal-pad"
@@ -158,9 +159,9 @@ function SportThresholds({
   const isMetric = useMetricSystem();
   return (
     <>
-      <ListSectionHeader testID={`threshold-group-${sport.sport}`}>
+      <SectionTitle level="group" testID={`threshold-group-${sport.sport}`}>
         {sportTitle(t, sport.sport)}
-      </ListSectionHeader>
+      </SectionTitle>
       <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
         <View style={styles.group}>
           {sport.figures.map((figure) => {
@@ -288,7 +289,9 @@ export function AthleteThresholds() {
           onChangeText={onChangeText}
         />
       ))}
-      <ListSectionHeader testID="threshold-zones-header">{t('thresholds.zones')}</ListSectionHeader>
+      <SectionTitle level="group" testID="threshold-zones-header">
+        {t('thresholds.zones')}
+      </SectionTitle>
       <Text style={[styles.note, note]} testID="threshold-zone-defaults">
         {t('thresholds.zoneDefaults', {
           percents: data.hrZoneDefaultPercents.join(', '),

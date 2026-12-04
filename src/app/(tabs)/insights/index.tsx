@@ -391,7 +391,6 @@ function InsightsScreenContent() {
           batchGroups={routesData?.groups ?? []}
           onLoadMore={loadMoreGroups}
           hasMore={hasMoreGroups}
-          userLocation={userLocation}
           totalGroupCount={routeGroupCount}
           shownGroupCount={routesData?.filteredGroupCount ?? routeGroupCount}
           sortOption={routeSort}
@@ -418,7 +417,6 @@ function InsightsScreenContent() {
       retryRoutesRead,
       loadMoreGroups,
       hasMoreGroups,
-      userLocation,
       routeGroupCount,
       routeSort,
       routeSearch,
@@ -438,7 +436,6 @@ function InsightsScreenContent() {
           hasMore={hasMoreSections}
           totalSectionCount={totalSections}
           shownSectionCount={shownSections}
-          userLocation={userLocation}
           sortOption={sectionSort}
           onSortChange={handleSectionSortChange}
           searchQuery={sectionSearch}
@@ -470,7 +467,6 @@ function InsightsScreenContent() {
       hasMoreSections,
       totalSections,
       shownSections,
-      userLocation,
       sectionSort,
       sectionSearch,
       sectionHidden,

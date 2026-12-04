@@ -9,13 +9,9 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 
 import { ActivityChartsSection } from '@/features/activity/components/ActivityChartsSection';
-import { Button } from '@/shared/ui';
-import { paint } from '@/shared/ui/Button';
-import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import type { ActivityStreams } from '@/types';
 import { activityRecord } from '../__shared__/activityRecord';
 
@@ -93,11 +89,9 @@ function section(transitionSettled: boolean) {
       streamsDownloaded
       intervalsData={undefined}
       activityWellness={null}
-      coordinates={[{ latitude: 1, longitude: 2 }]}
       isDark={false}
       isMetric
       debugEnabled={false}
-      gpxExporting={false}
       chartInteracting={false}
       engineSectionCount={0}
       customSectionCount={0}
@@ -105,16 +99,12 @@ function section(transitionSettled: boolean) {
       transitionSettled={transitionSettled}
       onPointSelect={() => {}}
       onInteractionChange={() => {}}
-      onExportGpx={() => {}}
-      onExportFit={() => {}}
-      heatmapHidden={false}
-      onToggleHeatmapHidden={() => {}}
     />
   );
 }
 
 function expectBelowFold(present: boolean) {
-  for (const id of ['insightful-stats', 'activity-export-gpx', 'device-attribution']) {
+  for (const id of ['insightful-stats']) {
     if (present) expect(screen.getByTestId(id)).toBeTruthy();
     else expect(screen.queryByTestId(id)).toBeNull();
   }
@@ -135,7 +125,7 @@ it('mounts the top chart with the screen and holds the rest while the transition
   await render(section(false));
 
   expect(screen.getByTestId('activity-streams')).toBeTruthy();
-  expect(screen.getByTestId('hr-zones-chart')).toBeTruthy();
+  expect(screen.getByTestId('activity-zones-row')).toBeTruthy();
   expectBelowFold(false);
 
   await flushFrame();
@@ -170,30 +160,4 @@ it('keeps the rest mounted once shown', async () => {
 
   await view.rerender(section(false));
   expectBelowFold(true);
-});
-
-it('draws the GPX export as a share, since it opens the share sheet', async () => {
-  await render(section(true));
-  await flushFrame();
-
-  const glyphs = screen
-    .getByTestId('activity-export-gpx')
-    .findAll((n) => n.type === ChromeIcon)
-    .map((n) => n.props.name);
-  expect(glyphs).toEqual(['share']);
-});
-
-it('draws the GPX export as a secondary action with no shadow, under the one primary on the screen', async () => {
-  await render(section(true));
-  await flushFrame();
-
-  const exportButton = screen
-    .UNSAFE_getAllByType(Button)
-    .find((n) => n.props.testID === 'activity-export-gpx')!;
-  expect(exportButton.props.variant).toBe('secondary');
-  const flat = StyleSheet.flatten(exportButton.props.style) ?? {};
-  expect(flat).not.toHaveProperty('elevation');
-  expect(flat).not.toHaveProperty('shadowOpacity');
-  const icon = screen.getByTestId('activity-export-gpx').findByType(ChromeIcon);
-  expect(icon.props.color).toBe(paint('secondary', false).color);
 });

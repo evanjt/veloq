@@ -1,6 +1,6 @@
 /**
  * Scenario: an account with years of rides on a device that has downloaded
- * ninety days. The summary on `month` or `year` totals what is held and, for a
+ * ninety days. The summary on `month` or `6m` totals what is held and, for a
  * period the device never pulled, says there were no activities in it.
  *
  * Expected behaviour: the engine's comparison carries each period's census
@@ -42,7 +42,7 @@ const NOON = new Date(2026, 5, 17, 12);
 const WINDOWS = {
   week: [new Date(2026, 5, 15), new Date(2026, 5, 8), new Date(2026, 5, 10, 12)],
   month: [new Date(2026, 5, 1), new Date(2026, 4, 1), new Date(2026, 4, 17, 12)],
-  year: [new Date(2026, 0, 1), new Date(2025, 0, 1), new Date(2025, 5, 17, 12)],
+  sixMonths: [new Date(2026, 0, 1), new Date(2025, 6, 1), new Date(2025, 11, 17, 12)],
 } as const;
 
 /** How many activities every window the read answers holds. */
@@ -67,7 +67,7 @@ const engine = {
           currentCoverage: coverageOf(currentStart),
           previousCoverage: coverageOf(previousStart),
         });
-      return { week: of(WINDOWS.week), month: of(WINDOWS.month), year: of(WINDOWS.year) };
+      return { week: of(WINDOWS.week), month: of(WINDOWS.month), sixMonths: of(WINDOWS.sixMonths) };
     },
   }),
   rangeCoverage: jest.fn((_oldest: string, _newest: string) => RangeCoverage.Loaded),
@@ -138,27 +138,27 @@ describe('WeeklySummary over a range never downloaded', () => {
     expect(view.queryByText('stats.rangeNotDownloaded')).toBeNull();
   });
 
-  it('adds a quiet line when the year is partly downloaded', async () => {
+  it('adds a quiet line when the six months are partly downloaded', async () => {
     coverageBy({ '2026-01-01': RangeCoverage.NotFetched });
 
     const view = await render(
       <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
       { wrapper }
     );
-    await fireEvent.press(view.getByTestId('weekly-summary-range-year'));
+    await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
 
     await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
     expect(view.getByTestId('weekly-summary-partial')).toBeTruthy();
   });
 
   vaultIt('adds the quiet line when the period compared against is not downloaded', async () => {
-    coverageBy({ '2025-01-01': RangeCoverage.NotFetched });
+    coverageBy({ '2025-07-01': RangeCoverage.NotFetched });
 
     const view = await render(
       <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
       { wrapper }
     );
-    await fireEvent.press(view.getByTestId('weekly-summary-range-year'));
+    await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
 
     await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
     expect(view.getByTestId('weekly-summary-partial')).toBeTruthy();
@@ -169,7 +169,7 @@ describe('WeeklySummary over a range never downloaded', () => {
       <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
       { wrapper }
     );
-    await fireEvent.press(view.getByTestId('weekly-summary-range-year'));
+    await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
 
     await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
     expect(view.queryByTestId('weekly-summary-partial')).toBeNull();

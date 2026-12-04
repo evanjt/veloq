@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-// A text style that reads one role's `fontSize` and sets a weight of its own
-// keeps the size and drops the rest of the role: its line height, tracking,
-// family and tabular figures. Two texts meant to match then draw at two line
-// heights, and a figure loses its fixed digit width. A type style is spread
-// whole, `...typography.captionBold`, and overrides only what it must.
+// A text style that reads one property of a role and sets the rest by hand
+// keeps that property and drops the rest of the role: its size, line height,
+// weight, tracking, family and tabular figures. Two texts meant to match then
+// draw at two line heights, and a figure loses its fixed digit width. A type
+// style is spread whole, `...typography.captionBold`, and overrides only what
+// it must.
 //
-// About 160 plucks remain whose size and weight no role holds, so this is a
-// ratchet in the shape of `lint-heading-tokens.mjs` rather than a rule that
-// refuses. `scripts/font-size-pluck-baseline.json` holds the plucks each file
-// still carries. A file above its baseline fails, a file the baseline never
-// listed fails, and a file the tree has already beaten fails with the flag to
-// paste back.
+// The plucks still in the tree are a ratchet in the shape of
+// `lint-heading-tokens.mjs` rather than a rule that refuses.
+// `scripts/font-size-pluck-baseline.json` holds the plucks each file still
+// carries. A file above its baseline fails, a file the baseline never listed
+// fails, and a file the tree has already beaten fails with the flag to paste
+// back.
 //
-// Counted: `fontSize: typography.<role>.fontSize`.
+// Counted: `fontSize`, `lineHeight` or `fontWeight` set to `typography.<role>.<same key>`.
 //
 // Not counted: `src/theme/`, which defines the roles, and tests.
 
@@ -35,7 +36,7 @@ const WRITE = process.argv.includes('--write');
 
 const EXEMPT = ['src/theme/', 'src/__tests__/'];
 
-const PLUCK = /\bfontSize:\s*typography\.\w+\.fontSize\b/g;
+const PLUCK = /\b(fontSize|lineHeight|fontWeight):\s*typography\.\w+\.\1\b/g;
 
 const tree = treeView(ROOT, [relative(ROOT, SRC)]);
 
@@ -82,8 +83,9 @@ if (over.length === 0 && under.length === 0) {
 }
 
 if (over.length > 0) {
-  console.error("A role's font size read alone, which drops its line height, tracking and");
-  console.error('figures. Spread the whole role from src/theme, `...typography.<role>`.\n');
+  console.error("A role's size, line height or weight read alone, which drops the rest of the");
+  console.error('role: tracking and figures too. Spread the whole role from src/theme,');
+  console.error('`...typography.<role>`.\n');
   for (const [file, n, allowed] of over) {
     console.error(`  ${file}  ${n}, baseline ${allowed}`);
   }

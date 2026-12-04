@@ -15,8 +15,6 @@ type PreviewKeyId = 'current' | 'unchanged' | 'changed' | 'new' | 'gone' | 'area
 
 export interface PreviewKeyEntry {
   id: PreviewKeyId;
-  /** Sections in the category, absent for the entries that are not counted. */
-  count?: number;
   swatch: string;
   dashed: boolean;
 }
@@ -31,6 +29,28 @@ function categoryColour(id: (typeof DIFF_CATEGORIES)[number], palette: MapPalett
   const match = layers.find((l) => l.id === 'proposed-line')?.paint?.['line-color'] as unknown[];
   const at = match.indexOf(id);
   return (at === -1 ? match[match.length - 1] : match[at + 1]) as string;
+}
+
+type PreviewKeyLabelKey =
+  | 'settings.previewCurrentLayer'
+  | 'settings.previewAreaLayer'
+  | 'settings.previewKeyUnchanged'
+  | 'settings.previewKeyChanged'
+  | 'settings.previewKeyNew'
+  | 'settings.previewKeyGone';
+
+/** The label a key entry reads. The key names colours only; the sheet holds the numbers. */
+const KEY_LABELS: Record<PreviewKeyId, PreviewKeyLabelKey> = {
+  current: 'settings.previewCurrentLayer',
+  area: 'settings.previewAreaLayer',
+  unchanged: 'settings.previewKeyUnchanged',
+  changed: 'settings.previewKeyChanged',
+  new: 'settings.previewKeyNew',
+  gone: 'settings.previewKeyGone',
+};
+
+export function previewKeyLabelKey(id: PreviewKeyId): PreviewKeyLabelKey {
+  return KEY_LABELS[id];
 }
 
 export function buildPreviewKey(
@@ -51,7 +71,6 @@ export function buildPreviewKey(
       if (counts[id] > 0) {
         entries.push({
           id,
-          count: counts[id],
           swatch: categoryColour(id, palette),
           dashed: id === 'gone',
         });

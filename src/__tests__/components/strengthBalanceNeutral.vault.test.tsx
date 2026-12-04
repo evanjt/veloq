@@ -2,7 +2,7 @@
  * Scenario: the volume split lists antagonist pairs at different ratios.
  *
  * Expected behaviour: a split between two muscles has no better side, so each pair's badge and
- * the featured ratio draw neutral in both themes and name the measured band rather than a
+ * the ratio draw neutral in both themes and name the measured band rather than a
  * verdict.
  */
 import React from 'react';
@@ -10,8 +10,9 @@ import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
 import { StrengthBalanceView } from '@/features/strength/components/StrengthBalanceView';
+import { formatBalanceRatio, type BalanceCopyKey } from '@/features/strength/lib/formatting';
 import { i18n, initialiseI18n } from '@/i18n';
-import { verdict } from '@/theme';
+import { typography, verdict } from '@/theme';
 import type { StrengthBalancePair } from '@/types';
 
 let mockIsDark = false;
@@ -67,19 +68,33 @@ beforeAll(async () => {
   await initialiseI18n();
 });
 
+describe('the volume split card', () => {
+  it('titles itself with the card header, its explanation at the trailing edge', async () => {
+    await render(<StrengthBalanceView visibleBalancePairs={[WIDE]} />);
+    const title = i18n.t('insights.strengthBalance.volumeSplit') as string;
+    const heading = screen.getByRole('header', { name: title });
+    expect(StyleSheet.flatten(heading.props.style).fontSize).toBe(typography.cardTitle.fontSize);
+    expect(screen.getByTestId('strength-volume-split-header')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: i18n.t('strength.pairsInfoTitle') as string })
+    ).toBeTruthy();
+  });
+
+  it('draws each pair ratio once, with no restated sentence or footnote', async () => {
+    await render(<StrengthBalanceView visibleBalancePairs={[WIDE, MIDDLE]} />);
+    const copy = (key: BalanceCopyKey) => i18n.t(key) as string;
+    expect(screen.getAllByText(formatBalanceRatio(WIDE, copy))).toHaveLength(1);
+    expect(screen.queryByText(i18n.t('strength.balanceFootnote'))).toBeNull();
+  });
+});
+
 describe.each([false, true])('the volume split with isDark=%s', (isDark) => {
   beforeEach(() => {
     mockIsDark = isDark;
   });
 
-  it('draws no pair or featured ratio in a verdict polarity', async () => {
-    await render(
-      <StrengthBalanceView
-        visibleBalancePairs={PAIRS}
-        featuredBalancePair={WIDE}
-        periodLabel="4 weeks"
-      />
-    );
+  it('draws no pair or ratio in a verdict polarity', async () => {
+    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
     const tones = polarityTones(isDark).map((tone) => tone.toLowerCase());
     for (const colour of drawnColours()) {
       const base = colour.toLowerCase().slice(0, 7);
@@ -88,13 +103,7 @@ describe.each([false, true])('the volume split with isDark=%s', (isDark) => {
   });
 
   it('names the measured band of each pair instead of a judgement', async () => {
-    await render(
-      <StrengthBalanceView
-        visibleBalancePairs={PAIRS}
-        featuredBalancePair={WIDE}
-        periodLabel="4 weeks"
-      />
-    );
+    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
     expect(screen.getByText(i18n.t('insights.strengthBalance.bandHigh'))).toBeTruthy();
     expect(screen.getByText(i18n.t('insights.strengthBalance.bandMiddle'))).toBeTruthy();
     expect(screen.getByText(i18n.t('insights.strengthBalance.bandLow'))).toBeTruthy();

@@ -6,6 +6,13 @@ import { startsInBackSwipeEdge } from '@/shared/ui/backSwipeEdge';
  */
 export const SCRUB_SLOP = 8;
 
+/**
+ * Points of sideways travel a scrub needs per point of vertical travel before
+ * it claims a move. A move that leads by less is a slant, and a slanted drag
+ * belongs to the page it sits in, so it scrolls or moves that page.
+ */
+export const SCRUB_LEAD = 2;
+
 type ScrubPanDecision = 'activate' | 'fail' | 'wait';
 
 interface ScrubPanInput {
@@ -20,9 +27,11 @@ interface ScrubPanInput {
 }
 
 /**
- * Whether a chart scrub takes a pan. A scrub starts on the first horizontal
- * move, with no hold, and fails on a vertical one so the page still scrolls.
- * A touch in the leading-edge strip is left to the system back swipe.
+ * Whether a chart scrub takes a pan. A scrub starts on a sideways move with no
+ * hold, once it leads its vertical travel by `SCRUB_LEAD`, and fails on a move
+ * whose vertical travel is at least its sideways travel, so the page still
+ * scrolls or moves. Between those, it waits. A touch in the leading-edge strip
+ * is left to the system back swipe.
  */
 export function scrubPanDecision({
   startX,
@@ -37,5 +46,6 @@ export function scrubPanDecision({
   const dx = Math.abs(translationX);
   const dy = Math.abs(translationY);
   if (dx <= slop && dy <= slop) return 'wait';
-  return dx > dy ? 'activate' : 'fail';
+  if (dy >= dx) return 'fail';
+  return dx > SCRUB_LEAD * dy ? 'activate' : 'wait';
 }

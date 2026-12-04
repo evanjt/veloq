@@ -12,8 +12,9 @@
 // under `src/app/`, the map sheet routes. The guard reads each, and each
 // component one of them renders whose own file, found by the component's name
 // under `src/`, holds the body. A `ScrollView`, `FlatList` or `SectionList`
-// there passes when its opening tag spreads `sheetScrollProps` or `pageScroll` or scrolls
-// sideways with `horizontal`.
+// there, and in each component those render in turn, passes when its opening tag spreads `sheetScrollProps` or `pageScroll` or scrolls
+// sideways with `horizontal`, does not scroll (`scrollEnabled={false}`), sets `nestedScrollEnabled`
+// itself, or follows a `sheet-scroll-exempt: reason` comment, for a view in a window of its own.
 
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +60,9 @@ function openingTag(text, start) {
 
 const SCROLLER = /<(?:Animated\.)?(ScrollView|FlatList|SectionList)[\s/>]/g;
 const HANDS_OFF = /\{\s*\.\.\.(?:sheetScrollProps|pageScroll)\s*\}/;
+const INERT = /\sscrollEnabled=\{\s*false\s*\}/;
+const NESTED = /\snestedScrollEnabled(?:[\s/>]|=\{\s*true\s*\})/;
+const EXEMPT = /sheet-scroll-exempt:/;
 const SIDEWAYS = /\shorizontal(?:[\s/>]|=\{\s*true\s*\})/;
 
 /** The line of each bare vertical scroll view in a file's text. */
@@ -66,34 +70,65 @@ function bareScrollers(text) {
   const lines = [];
   for (const match of text.matchAll(SCROLLER)) {
     const tag = openingTag(text, match.index);
-    if (HANDS_OFF.test(tag) || SIDEWAYS.test(tag)) continue;
+    if (HANDS_OFF.test(tag) || SIDEWAYS.test(tag) || INERT.test(tag) || NESTED.test(tag)) continue;
+    const before = text.slice(0, match.index).split('\n').slice(-4).join('\n');
+    if (EXEMPT.test(before)) continue;
     lines.push(text.slice(0, match.index).split('\n').length);
   }
   return lines;
 }
 
+/** The component files a file's text renders, by the names of its opening tags. */
+const rendered = (file) => {
+  const text = tree.text(file) ?? '';
+  return [...text.matchAll(/<([A-Z]\w*)[\s/>]/g)].flatMap((match) => fileOfComponent(match[1]));
+};
+
+// Every component a route renders, and each of theirs in turn: a sheet's body is often two or
+// three components below the route.
 const bodies = new Set(routes);
-for (const route of routes) {
-  const text = tree.text(route) ?? '';
-  for (const match of text.matchAll(/<([A-Z]\w*)[\s/>]/g)) {
-    for (const file of fileOfComponent(match[1])) bodies.add(file);
+const pending = [...routes];
+while (pending.length > 0) {
+  for (const file of rendered(pending.pop())) {
+    if (bodies.has(file)) continue;
+    bodies.add(file);
+    pending.push(file);
   }
 }
+
+// `usePagerPageScrollProps` reads the page the pager gives its children, so a component that
+// renders the pager and calls the hook itself reads outside it, where every page is on show.
+const HOOK_CALL = /usePagerPageScrollProps\s*\(/;
+const PAGER = /<SwipeableTabs[\s/>]/;
+const outsidePager = [...bodies].filter((file) => {
+  const text = tree.text(file) ?? '';
+  return PAGER.test(text) && HOOK_CALL.test(text);
+});
 
 const bare = [];
 for (const file of [...bodies].sort()) {
   for (const line of bareScrollers(tree.text(file) ?? '')) bare.push(`${relOf(file)}:${line}`);
 }
 
-if (bare.length === 0) {
+if (bare.length === 0 && outsidePager.length === 0) {
   console.log(
     `sheet scroll guard: ${routes.length} sheet routes and ${bodies.size - routes.length} body components, every vertical scroll view scrolls nested.`
   );
   process.exit(0);
 }
-console.error('A vertical scroll view in a sheet body that does not scroll nested. Android');
-console.error('then hands every downward drag to the sheet, so the body never scrolls back');
-console.error('to its top. Scroll through SheetScrollView, or spread sheetScrollProps from');
-console.error('src/shared/ui/SheetScrollView.tsx on a list:\n');
-for (const entry of bare) console.error(`  ${entry}`);
+if (outsidePager.length > 0) {
+  console.error(
+    'A component renders SwipeableTabs and calls usePagerPageScrollProps itself, so it'
+  );
+  console.error('reads outside the pager and every page scrolls nested. Call it inside a page:\n');
+  for (const file of outsidePager.sort()) console.error(`  ${relOf(file)}`);
+  console.error('');
+}
+if (bare.length > 0) {
+  console.error('A vertical scroll view in a sheet body that does not scroll nested. Android');
+  console.error('then hands every downward drag to the sheet, so the body never scrolls back');
+  console.error('to its top. Scroll through SheetScrollView, or spread sheetScrollProps from');
+  console.error('src/shared/ui/SheetScrollView.tsx on a list:\n');
+  for (const entry of bare) console.error(`  ${entry}`);
+}
 process.exit(1);

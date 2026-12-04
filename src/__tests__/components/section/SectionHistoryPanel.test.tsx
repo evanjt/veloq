@@ -485,13 +485,44 @@ describe('one headline and one reason per change', () => {
   });
 
   vaultIt('says how many rides followed the change and draws three chips and a count', async () => {
-    const { getByText, getByTestId, queryByTestId } = await renderPanel({
+    const { getByText, getByTestId, queryByTestId, getByRole } = await renderPanel({
       history: [summaryEvent(22, 'recut', {}, { around: ['r1', 'r2', 'r3', 'r4'] })],
     });
     expect(getByText('sectionHistory.ridesAfter:4')).toBeTruthy();
     expect(getByTestId('section-history-around-22-r3')).toBeTruthy();
     expect(queryByTestId('section-history-around-22-r4')).toBeNull();
-    expect(getByText('+1')).toBeTruthy();
+    expect(getByRole('button', { name: 'sectionHistory.showMoreRides:1' })).toBe(
+      getByTestId('section-history-around-22-more')
+    );
+  });
+
+  it('expands the rides past three in place when the count is pressed', async () => {
+    const { getByTestId, queryByTestId } = await renderPanel({
+      history: [
+        {
+          id: 24,
+          at: '2026-10-12 00:00:00',
+          kind: 'recut',
+          details: details({ around: ['r1', 'r2', 'r3', 'r4', 'r5'] }),
+          geometryVersion: 2,
+        },
+      ],
+    });
+    await fireEvent.press(getByTestId('section-history-around-24-more'));
+    expect(getByTestId('section-history-around-24-r4')).toBeTruthy();
+    expect(getByTestId('section-history-around-24-r5')).toBeTruthy();
+    expect(queryByTestId('section-history-around-24-more')).toBeNull();
+  });
+
+  vaultIt('leaves the title off a panel the screen around it already titles', async () => {
+    const { getByTestId, queryByRole, queryByText } = await renderPanel({
+      showTitle: false,
+      pinnedVersion: 1,
+    });
+    expect(getByTestId('section-history-panel')).toBeTruthy();
+    expect(queryByRole('header')).toBeNull();
+    expect(queryByText('sectionHistory.title')).toBeNull();
+    expect(getByTestId('section-history-unpin')).toBeTruthy();
   });
 
   vaultIt('counts the rides of a new section', async () => {

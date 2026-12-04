@@ -36,7 +36,12 @@ import {
   type MapSheetCardKind,
   type MapSheetKind,
 } from './mapSheetHost';
-import { MAP_SHEET_HALF_STOP, restingStop, useMapSheetStop } from './mapSheetStop';
+import {
+  MAP_SHEET_HALF_STOP,
+  restingStop,
+  useMapSheetStop,
+  useMapSheetStopActions,
+} from './mapSheetStop';
 import { NativeDismissRefused } from './useBackDismiss';
 import { mapSheetPanelWidth, mapSheetScreenOptions, sheetSurface } from './screenHeaders';
 import { useSheetWindow } from './TopSafeAreaContext';
@@ -169,7 +174,7 @@ export function createMapSheetHostLayout(kind: MapSheetKind) {
     const navigation = useNavigation();
     const { isDark } = useTheme();
     const sheetWindow = useSheetWindow();
-    const { onDetentChanged } = useMapSheetStop(key);
+    const { onDetentChanged } = useMapSheetStopActions(key);
     const [mapless, setMapless] = useState(false);
 
     const setHeaderOptions = useCallback(

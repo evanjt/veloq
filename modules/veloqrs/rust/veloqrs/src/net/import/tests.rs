@@ -983,3 +983,72 @@ fn gpx_and_tcx_files_are_stored_as_rides() {
     assert_eq!(again.stored, 0);
     assert_eq!(again.already_stored, 2, "the same bytes are one row");
 }
+
+/// Scenario: a library export arrives from the linked browser, which hands
+/// every archive to the one job.
+///
+/// Expected behaviour: a decrypted export restores its record and stores its
+/// rides rather than walking its entries as recordings, and an encrypted one,
+/// which the job holds no key for, ends with the message that asks for one and
+/// writes nothing.
+#[test]
+fn a_library_export_handed_to_the_job_is_restored_not_walked() {
+    use crate::ffi_types::{FfiImportHalt, FfiImportPhase};
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_library_job.db");
+    let install = crate::persistence::engine_install();
+    crate::objects::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+        .unwrap();
+    let record = serde_json::json!({
+        "version": 1,
+        "athlete_id": "athlete-1",
+        "entries": [{"table": "settings", "values": {"key": "units", "value": "miles"}}]
+    });
+    let index = serde_json::json!({
+        "format": 1,
+        "rides": [{ "key": "lone", "source": "unknown", "start": 1, "kinds": ["original.fit"] }]
+    });
+    let export = zip_of(&[
+        ("record.json", serde_json::to_vec(&record).unwrap()),
+        ("rides/lone/original.fit", ride_at(0)),
+        ("library.json", serde_json::to_vec(&index).unwrap()),
+    ]);
+    let files = TempDir::new().unwrap();
+    write(files.path(), "export.zip", &export);
+
+    assert!(start(install, files.path().join("export.zip")));
+    let done = wait_until_ended();
+
+    assert_eq!(done.phase, FfiImportPhase::Done, "{done:#?}");
+    assert_eq!((done.seen, done.stored, done.failed), (1, 1, 0));
+    let units = test_engine(install, |e| e.get_setting("units").unwrap()).unwrap();
+    assert_eq!(units.as_deref(), Some("miles"));
+
+    let sealing =
+        crate::persistence::seal::Sealing::new(b"1234", &mut crate::persistence::seal::OsRandom)
+            .unwrap();
+    let sealed = crate::persistence::seal::seal(
+        &zip_of(&[("record.json", serde_json::to_vec(&record).unwrap())]),
+        crate::persistence::seal::Kind::Record,
+        &sealing,
+        &mut crate::persistence::seal::OsRandom,
+    )
+    .unwrap();
+    write(
+        files.path(),
+        "export.sealed.zip",
+        &zip_of(&[("veloq-record.sealed", sealed)]),
+    );
+    assert!(start(install, files.path().join("export.sealed.zip")));
+    let refused = wait_until_ended();
+    crate::objects::sync::clear_test_credentials();
+
+    assert_eq!(refused.phase, FfiImportPhase::Stopped, "{refused:#?}");
+    assert_eq!(
+        refused.halt,
+        Some(FfiImportHalt::Unreadable {
+            reason: crate::persistence::record_backup::SEALED_NEEDS_SECRET.to_string()
+        })
+    );
+    assert_eq!(refused.stored, 0);
+}

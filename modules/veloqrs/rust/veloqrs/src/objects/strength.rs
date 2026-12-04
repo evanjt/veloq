@@ -411,6 +411,31 @@ impl StrengthManager {
         })?
     }
 
+    /// Set the exercise of the given sets of a watch session, and return the
+    /// session as `get_exercise_sets` reads it. A session recorded on the
+    /// phone, or a set the session lacks, is refused and nothing changes.
+    fn correct_exercise_sets(
+        &self,
+        activity_id: String,
+        set_orders: Vec<u32>,
+        category: u16,
+        name: Option<u16>,
+    ) -> Result<FfiExerciseSession, VeloqError> {
+        with_engine(|engine| {
+            correct_session(&engine.db, &activity_id, &set_orders, category, name)
+        })?
+    }
+
+    /// Put the given sets back to the exercise the watch wrote, and return the
+    /// session as `get_exercise_sets` reads it.
+    fn revert_exercise_corrections(
+        &self,
+        activity_id: String,
+        set_orders: Vec<u32>,
+    ) -> Result<FfiExerciseSession, VeloqError> {
+        with_engine(|engine| revert_session(&engine.db, &activity_id, &set_orders))?
+    }
+
     /// Check if FIT file has been processed for this activity.
     fn is_fit_processed(&self, activity_id: String) -> Result<bool, VeloqError> {
         with_reader(|conn| {
@@ -598,7 +623,9 @@ pub(crate) fn exercise_session_from(
     activity_id: &str,
 ) -> rusqlite::Result<FfiExerciseSession> {
     let sets = pooled::exercise_sets(conn, activity_id)?;
-    Ok(summarise_session(sets_to_ffi(activity_id, &sets)))
+    let mut session = summarise_session(sets_to_ffi(activity_id, &sets));
+    session.phone_recorded = crate::persistence::strength_sessions::claims(conn, activity_id)?;
+    Ok(session)
 }
 
 /// Convert internal FitExerciseSet to FFI-safe FfiExerciseSet with display names.
@@ -615,8 +642,43 @@ pub(crate) fn sets_to_ffi(activity_id: &str, sets: &[fit::FitExerciseSet]) -> Ve
             weight_kg: s.weight_kg,
             duration_secs: s.duration_secs,
             start_time: s.start_time.map(|time| time as f64),
+            recorded_display_name: s
+                .corrected_from
+                .map(|(category, name)| fit::exercise_display_name(category, name)),
         })
         .collect()
+}
+
+/// Change the exercise of the given sets of a watch session and read the
+/// session back.
+pub(crate) fn correct_session(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    set_orders: &[u32],
+    category: u16,
+    name: Option<u16>,
+) -> Result<FfiExerciseSession, VeloqError> {
+    crate::persistence::exercise_corrections::correct(
+        conn,
+        activity_id,
+        set_orders,
+        category,
+        name,
+    )
+    .map_err(|e| VeloqError::database(e.to_string()))?;
+    exercise_session_from(conn, activity_id).map_err(|e| VeloqError::database(e.to_string()))
+}
+
+/// Put the given sets back to the exercise the watch wrote and read the
+/// session back.
+pub(crate) fn revert_session(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    set_orders: &[u32],
+) -> Result<FfiExerciseSession, VeloqError> {
+    crate::persistence::exercise_corrections::revert(conn, activity_id, set_orders)
+        .map_err(|e| VeloqError::database(e.to_string()))?;
+    exercise_session_from(conn, activity_id).map_err(|e| VeloqError::database(e.to_string()))
 }
 
 /// The one rule for what a session's active sets, exercise groups and totals
@@ -657,6 +719,7 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
         exercise_count: names.len() as u32,
         total_volume_kg,
         total_duration_secs,
+        phone_recorded: false,
     }
 }
 
@@ -1388,8 +1451,130 @@ mod tests {
                 weight_kg: Some(40.0),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             },
         )
+    }
+
+    fn watch_set(order: u32, exercise: (u16, u16)) -> fit::FitExerciseSet {
+        fit::FitExerciseSet {
+            set_order: order,
+            exercise_category: exercise.0,
+            exercise_name: Some(exercise.1),
+            set_type: 0,
+            repetitions: Some(8),
+            weight_kg: Some(40.0),
+            duration_secs: None,
+            start_time: None,
+            corrected_from: None,
+        }
+    }
+
+    /// A watch session of nine sets, three each of three exercises.
+    fn watch_engine() -> (tempfile::TempDir, crate::persistence::PersistentEngine) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::persistence::PersistentEngine::new(
+            dir.path().join("routes.db").to_str().unwrap(),
+        )
+        .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time,
+                  elevation_gain, sport_type)
+                 VALUES ('a', 'Weights', 1800000000, 0, 0, 0, 0, 'WeightTraining')",
+                [],
+            )
+            .unwrap();
+        let file: Vec<_> = (0..9)
+            .map(|order| watch_set(order, [(0, 1), (23, 2), (28, 3)][order as usize / 3]))
+            .collect();
+        engine.store_exercise_sets("a", &file).unwrap();
+        (dir, engine)
+    }
+
+    #[test]
+    fn a_session_reports_whether_the_phone_recorded_it() {
+        let (_dir, engine) = watch_engine();
+        assert!(!exercise_session_from(&engine.db, "a").unwrap().phone_recorded);
+        engine
+            .db
+            .execute(
+                "INSERT INTO strength_sessions (id, kind, activity_key, started_at, ended_at, created_at)
+                 VALUES ('s1', 'finished', 'a', 1, 2, 3)",
+                [],
+            )
+            .unwrap();
+        assert!(exercise_session_from(&engine.db, "a").unwrap().phone_recorded);
+        assert!(!exercise_session_from(&engine.db, "other").unwrap().phone_recorded);
+    }
+
+    #[test]
+    fn correcting_three_sets_returns_the_session_with_the_watch_label_kept() {
+        let (_dir, engine) = watch_engine();
+        let recorded = exercise_session_from(&engine.db, "a").unwrap();
+        let chosen = fit::exercise_display_name(28, Some(3));
+
+        let session = correct_session(&engine.db, "a", &[3, 4, 5], 28, Some(3)).unwrap();
+
+        for set in &session.sets {
+            if (3..=5).contains(&set.set_order) {
+                assert_eq!(set.display_name, chosen);
+                assert_eq!(
+                    set.recorded_display_name.as_deref(),
+                    Some(fit::exercise_display_name(23, Some(2)).as_str())
+                );
+            } else {
+                assert_eq!(set.recorded_display_name, None);
+            }
+        }
+        assert_eq!(session.sets[0].display_name, recorded.sets[0].display_name);
+        let read = exercise_session_from(&engine.db, "a").unwrap();
+        let shape = |s: &FfiExerciseSession| {
+            s.sets
+                .iter()
+                .map(|x| (x.display_name.clone(), x.recorded_display_name.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shape(&read), shape(&session));
+    }
+
+    #[test]
+    fn reverting_one_corrected_set_clears_its_recorded_label() {
+        let (_dir, engine) = watch_engine();
+        correct_session(&engine.db, "a", &[3, 4], 28, Some(3)).unwrap();
+
+        let session = revert_session(&engine.db, "a", &[3]).unwrap();
+
+        assert_eq!(session.sets[3].recorded_display_name, None);
+        assert_eq!(
+            session.sets[3].display_name,
+            fit::exercise_display_name(23, Some(2))
+        );
+        assert!(session.sets[4].recorded_display_name.is_some());
+    }
+
+    #[test]
+    fn a_claimed_phone_session_refuses_a_correction_and_keeps_its_sets() {
+        let (_dir, engine) = watch_engine();
+        engine
+            .db
+            .execute(
+                "INSERT INTO strength_sessions (id, kind, activity_key, started_at, ended_at, created_at)
+                 VALUES ('s1', 'finished', 'a', 1, 2, 3)",
+                [],
+            )
+            .unwrap();
+        let before = exercise_session_from(&engine.db, "a").unwrap();
+
+        let refused = correct_session(&engine.db, "a", &[3], 28, Some(3));
+
+        assert!(refused.is_err());
+        let after = exercise_session_from(&engine.db, "a").unwrap();
+        assert_eq!(after.sets.len(), before.sets.len());
+        assert!(after.sets.iter().all(|s| s.recorded_display_name.is_none()));
+        assert_eq!(after.sets[3].display_name, before.sets[3].display_name);
     }
 
     /// The same set, recorded against a second activity.
@@ -1415,6 +1600,7 @@ mod tests {
             weight_kg: kg,
             duration_secs: Some(30.0),
             start_time: None,
+            recorded_display_name: None,
         }
     }
 

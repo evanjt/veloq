@@ -1,19 +1,32 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  View,
+  StyleSheet,
+  useWindowDimensions,
+} from 'react-native';
 import { Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useTheme, useMetricSystem } from '@/shared/app';
+import { useTheme } from '@/shared/app';
 import { replaceTo, navigateTo } from '@/shared/app/navigation';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
-import { colors, darkColors, iconSize, layout, spacing, typography, stroke } from '@/theme';
-import { Button, InlineNotice, ScreenScrollView, TextField } from '@/shared/ui';
-import { PressTarget } from '@/shared/ui/PressTarget';
-import { Icon } from '@/shared/ui/Icon';
-import { formatDistance, formatDuration } from '@/shared/format/format';
+import { colors, darkColors, spacing, typography } from '@/theme';
+import {
+  Button,
+  ButtonRow,
+  InlineNotice,
+  KeyboardClearance,
+  ScreenScrollView,
+  TextField,
+  useBottomClearance,
+  type ButtonProps,
+} from '@/shared/ui';
+import { selectLabel } from '@/shared/ui/SelectButton';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 
@@ -55,7 +68,6 @@ function ReviewScreenContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
-  const isMetric = useMetricSystem();
   const params = useLocalSearchParams<{
     manual?: string;
     name?: string;
@@ -175,19 +187,18 @@ function ReviewScreenContent() {
   );
 
   // Summary, trim delta, and trimmed-stream accessor extracted to useActivitySummary
-  const { summary, trimDelta, getTrimmedStreams, trimStartIndex, pausedSecondsInWindow } =
-    useActivitySummary({
-      streams,
-      startTime,
-      stopTime,
-      pausedDuration,
-      pauseIntervals,
-      trimStart,
-      trimEnd,
-      canTrim,
-      isManual,
-      params,
-    });
+  const { summary, getTrimmedStreams, trimStartIndex, pausedSecondsInWindow } = useActivitySummary({
+    streams,
+    startTime,
+    stopTime,
+    pausedDuration,
+    pauseIntervals,
+    trimStart,
+    trimEnd,
+    canTrim,
+    isManual,
+    params,
+  });
 
   const movingSecondsAt = useCallback(
     (index: number) => movingSecondsAtIndex(streams.time ?? [], pauseIntervals, index),
@@ -263,12 +274,10 @@ function ReviewScreenContent() {
     resumeStoppedRecording().catch(() => {});
   }, []);
 
-  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const bg = isDark ? darkColors.surfacePage : colors.surfacePage;
-  const surface = isDark ? darkColors.surface : colors.surface;
-  const border = isDark ? darkColors.border : colors.border;
   const activityColor = sportMarkColour(type, isDark);
+  const sportName = t(`activityTypes.${type}`, type);
   const isProcessing = isUploading;
   // The header back hides while a save is in flight, and Android's back control is held with it.
   useBackIntercept(
@@ -279,11 +288,45 @@ function ReviewScreenContent() {
   useDiscardGuard(ownedReview && edited && !isProcessing && !leaving);
   const { height: windowHeight } = useWindowDimensions();
   const mapHeight = hasGps ? windowHeight * MAP_FRACTION : 0;
+  const bottomClearance = useBottomClearance();
 
   if (!ownedReview) return null;
 
+  const actions: ButtonProps[] = [
+    {
+      testID: 'review-save-button',
+      label: t('common.save', 'Save'),
+      onPress: handleSave,
+      disabled: isProcessing,
+      loading: isUploading,
+    },
+    ...(isManual
+      ? []
+      : [
+          {
+            testID: 'review-resume-button',
+            label: t('recording.controls.resume'),
+            variant: 'secondary' as const,
+            onPress: handleResume,
+            disabled: isProcessing,
+          },
+        ]),
+    {
+      testID: 'review-discard-button',
+      label: t('recording.discard', 'Discard'),
+      variant: 'destructive',
+      opensConfirm: true,
+      onPress: handleDiscard,
+      disabled: isProcessing,
+    },
+  ];
+
   return (
-    <View testID="review-screen" style={[styles.container, { backgroundColor: bg }]}>
+    <KeyboardAvoidingView
+      testID="review-screen"
+      style={[styles.container, { backgroundColor: bg }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       {/* A GPS recording opens on a map hero that runs under the status bar, so
           its header is the transparent one the detail heroes take, with the
           platform's back floating over the map. Either way the header back is
@@ -314,125 +357,94 @@ function ReviewScreenContent() {
         />
       ) : null}
 
-      {/* Bottom sheet content */}
-      <ScreenScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Activity Name */}
-        <TextField
-          testID="review-activity-name"
-          label={t('recording.activityName')}
-          value={name}
-          onChangeText={handleNameChange}
-          placeholder={generatedActivityName(t, type, startTime)}
-          editable={!isProcessing}
-        />
-
-        {/* Compact stat row */}
-        <ActivityStatsCard summary={summary} activityType={type} />
-
-        {/* Trim delta feedback */}
-        {trimDelta ? (
-          <Text style={[styles.trimDelta, { color: textSecondary }]}>
-            {t('recording.trimmedOff', {
-              distance: formatDistance(trimDelta.distance, isMetric),
-              time: formatDuration(trimDelta.duration),
-            })}
-          </Text>
-        ) : null}
-
-        {/* Activity Type (tappable) */}
-        <PressTarget
-          accessibilityRole="button"
-          testID="review-activity-type"
-          style={[styles.typeChip, { backgroundColor: surface, borderColor: border }]}
-          onPress={() => !isProcessing && openTypePicker()}
-        >
-          <Icon name={getActivityIcon(type)} size={iconSize.md} color={activityColor} />
-          <Text style={[styles.typeText, { color: textPrimary }]}>
-            {t(`activityTypes.${type}`, type)}
-          </Text>
-          <Icon name="chevron-down" size={iconSize.md} color={textSecondary} />
-        </PressTarget>
-
-        {/* Notes */}
-        <TextField
-          testID="review-notes"
-          label={t('recording.notes')}
-          style={styles.notesField}
-          value={notes}
-          onChangeText={handleNotesChange}
-          placeholder={t('recording.notesPlaceholder', 'How did it feel?')}
-          multiline
-          numberOfLines={3}
-          editable={!isProcessing}
-        />
-
-        {/* The scope the athlete recorded past: say where the ride is going. */}
-        {ridingWithoutScope ? (
-          <Text
-            testID="review-stays-on-device"
-            style={[styles.localOnly, { color: textSecondary }]}
-          >
-            {t('recording.savedLocallyNoScope')}
-          </Text>
-        ) : null}
-
-        {unbackedRide ? (
-          <InlineNotice
-            testID="review-no-backup"
-            tone="warning"
-            icon="content-save-alert-outline"
-            title={t('recording.reviewNoBackup')}
-            style={styles.noBackupBanner}
+      <KeyboardClearance>
+        {/* The form scrolls; the actions below it stay in view. */}
+        <ScreenScrollView contentContainerStyle={styles.scrollContent}>
+          {/* Activity Name */}
+          <TextField
+            testID="review-activity-name"
+            label={t('recording.activityName')}
+            value={name}
+            onChangeText={handleNameChange}
+            placeholder={generatedActivityName(t, type, startTime)}
+            editable={!isProcessing}
           />
-        ) : null}
 
-        {/* Error banner */}
-        <SaveErrorBanner
-          errorMessage={errorMessage}
-          detail={errorDetail}
-          showPermissionFix={showPermissionFix}
-          isOAuthLoading={isOAuthLoading}
-          onUpgradePermissions={handleUpgradeToOAuth}
-          onRetry={canRetry ? handleSave : undefined}
-          isRetrying={isUploading}
-          onOpenRecording={
-            keptRecording ? () => replaceTo(`/recordings/${keptRecording.id}`) : undefined
-          }
-          onShareFit={keptRecording?.kind === 'fit' ? shareKeptRecording : undefined}
-          onFreeSpace={lowStorage ? () => navigateTo('/cache-settings') : undefined}
-        />
+          {/* Compact stat row */}
+          <ActivityStatsCard summary={summary} activityType={type} />
 
-        {/* Action Buttons */}
-        <View style={styles.actions}>
+          {/* Activity Type (tappable) */}
           <Button
-            testID="review-save-button"
-            label={t('common.save', 'Save')}
-            onPress={handleSave}
+            testID="review-activity-type"
+            variant="secondary"
+            size="sm"
+            opensMenu
+            icon={{ name: getActivityIcon(type), ink: activityColor }}
+            label={sportName}
+            accessibilityLabel={selectLabel(t('recording.changeType'), sportName)}
             disabled={isProcessing}
-            loading={isUploading}
+            onPress={openTypePicker}
+            style={styles.typeButton}
           />
 
-          {!isManual && (
-            <Button
-              testID="review-resume-button"
-              label={t('recording.controls.resume')}
-              variant="secondary"
-              onPress={handleResume}
-              disabled={isProcessing}
+          {/* Notes */}
+          <TextField
+            testID="review-notes"
+            label={t('recording.notes')}
+            style={styles.notesField}
+            value={notes}
+            onChangeText={handleNotesChange}
+            placeholder={t('recording.notesPlaceholder', 'How did it feel?')}
+            multiline
+            numberOfLines={3}
+            editable={!isProcessing}
+          />
+
+          {/* The scope the athlete recorded past: say where the ride is going. */}
+          {ridingWithoutScope ? (
+            <Text
+              testID="review-stays-on-device"
+              style={[styles.localOnly, { color: textSecondary }]}
+            >
+              {t('recording.savedLocallyNoScope')}
+            </Text>
+          ) : null}
+
+          {unbackedRide ? (
+            <InlineNotice
+              testID="review-no-backup"
+              tone="warning"
+              icon="content-save-alert-outline"
+              title={t('recording.reviewNoBackup')}
+              style={styles.noBackupBanner}
             />
-          )}
+          ) : null}
 
-          <Button
-            testID="review-discard-button"
-            label={t('recording.discard', 'Discard')}
-            variant="destructive"
-            opensConfirm
-            onPress={handleDiscard}
-            disabled={isProcessing}
+          {/* Error banner */}
+          <SaveErrorBanner
+            errorMessage={errorMessage}
+            detail={errorDetail}
+            showPermissionFix={showPermissionFix}
+            isOAuthLoading={isOAuthLoading}
+            onUpgradePermissions={handleUpgradeToOAuth}
+            onRetry={canRetry ? handleSave : undefined}
+            isRetrying={isUploading}
+            onOpenRecording={
+              keptRecording ? () => replaceTo(`/recordings/${keptRecording.id}`) : undefined
+            }
+            onShareFit={keptRecording?.kind === 'fit' ? shareKeptRecording : undefined}
+            onFreeSpace={lowStorage ? () => navigateTo('/cache-settings') : undefined}
           />
+        </ScreenScrollView>
+
+        <View
+          testID="review-actions"
+          style={[styles.actionFooter, { paddingBottom: bottomClearance }]}
+        >
+          <ButtonRow testID="review-action-buttons" actions={actions} />
         </View>
-      </ScreenScrollView>
-    </View>
+      </KeyboardClearance>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -445,31 +457,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
   },
-  trimDelta: {
-    ...typography.caption,
-    textAlign: 'center',
-    marginTop: spacing.xs,
-  },
   localOnly: {
     ...typography.caption,
     textAlign: 'center',
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
   },
-  // Activity type chip
-  typeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: layout.borderRadiusSm,
-    borderWidth: stroke.hairline,
+  // Activity type: sized to its label, not stretched across the column
+  typeButton: {
     alignSelf: 'flex-start',
     marginTop: spacing.md,
-  },
-  typeText: {
-    ...typography.body,
   },
   // Notes
   notesField: {
@@ -479,10 +476,10 @@ const styles = StyleSheet.create({
   noBackupBanner: {
     marginTop: spacing.sm,
   },
-  // Actions
-  actions: {
-    marginTop: spacing.lg,
-    gap: spacing.sm,
+  // Actions, pinned under the scroll view
+  actionFooter: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
   },
 });
 

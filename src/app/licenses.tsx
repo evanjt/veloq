@@ -45,7 +45,7 @@ interface LicenseSection {
 }
 
 // License data structured for display
-const LICENSE_DATA: LicenseSection[] = [
+export const LICENSE_DATA: LicenseSection[] = [
   {
     title: 'Core framework',
     titleKey: 'licenses.sectionCoreFramework',
@@ -411,11 +411,6 @@ const LICENSE_DATA: LicenseSection[] = [
       },
       { name: 'lru', license: 'MIT', repository: 'https://github.com/jeromefroe/lru-rs' },
       { name: 'zip', license: 'MIT', repository: 'https://github.com/zip-rs/zip2' },
-      {
-        name: 'flate2',
-        license: 'MIT OR Apache-2.0',
-        repository: 'https://github.com/rust-lang/flate2-rs',
-      },
       { name: 'quick-xml', license: 'MIT', repository: 'https://github.com/tafia/quick-xml' },
       { name: 'log', license: 'MIT OR Apache-2.0', repository: 'https://github.com/rust-lang/log' },
       {

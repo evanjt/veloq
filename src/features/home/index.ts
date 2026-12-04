@@ -5,6 +5,7 @@ export {
   SummaryCardSparkline,
   SummaryCardHRVSparkline,
   SupportCard,
+  FeedOffers,
   FeedFirstSyncStandby,
   FeedEmptyLibrary,
 } from './components';

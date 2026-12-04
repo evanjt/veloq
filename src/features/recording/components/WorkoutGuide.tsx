@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     ...typography.statsValue,
   },
   title: {
-    ...typography.cardTitle,
+    ...typography.bodyBold,
   },
   target: {
     ...typography.bodyBold,

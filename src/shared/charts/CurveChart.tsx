@@ -2,7 +2,8 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { DENSE_TEXT_SCALE, DenseText } from '@/shared/ui/DenseText';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { ChartLabel } from './ChartLabel';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { DashPathEffect, Line as SkiaLine, vec } from '@shopify/react-native-skia';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -60,6 +61,8 @@ interface CurveReading {
   lowerIsBetter?: boolean;
   /** A series over time reads its latest value, a curve over a duration or distance its ends. */
   shape: 'series' | 'curve';
+  /** Facts about the whole series, such as a fit's parameters, listed under the Show data rows. */
+  notes?: string[] | undefined;
 }
 
 /** A further series drawn beside the first, read off the same samples. */
@@ -205,7 +208,10 @@ export function CurveChart<T extends ChartSample>({
     const summarise = reading.shape === 'curve' ? curveSummary : seriesSummary;
     return {
       summary: summarise(series, t),
-      table: seriesTable(reading.title, reading.xHeader, [series]),
+      table: {
+        ...seriesTable(reading.title, reading.xHeader, [series]),
+        ...(reading.notes?.length ? { notes: reading.notes } : {}),
+      },
     };
   }, [data, reading, formatY, t]);
 
@@ -235,8 +241,6 @@ export function CurveChart<T extends ChartSample>({
     () => placeLabels(xLabels, xDomain ?? dataExtent(data, x), width, PLACED_LABEL_HALF_WIDTH),
     [xLabels, xDomain, data, x, width]
   );
-
-  const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
   const yTicks = useMemo(
     () =>
       (yMarks ?? [yDomain[1], (yDomain[0] + yDomain[1]) / 2, yDomain[0]]).map((value, i) => ({
@@ -278,9 +282,7 @@ export function CurveChart<T extends ChartSample>({
       {...(plotHeight != null && { style: styles.sized })}
     >
       {axisTitle != null ? (
-        <DenseText style={labelStyle} {...(testID ? { testID: `${testID}-axis-title` } : {})}>
-          {axisTitle}
-        </DenseText>
+        <ChartLabel {...(testID ? { testID: `${testID}-axis-title` } : {})}>{axisTitle}</ChartLabel>
       ) : null}
       <View style={[styles.row, plotRow]} testID={testID}>
         <YAxisLabels ticks={yTicks} domain={yDomain} padding={PADDING} />
@@ -399,10 +401,9 @@ export function CurveChart<T extends ChartSample>({
             </ChartCanvas>
 
             {showReference && referenceLabelTop != null ? (
-              <DenseText
+              <ChartLabel
+                strong
                 style={[
-                  chartStyles.chartLabelStrong,
-                  isDark && chartStyles.chartLabelStrongDark,
                   chartLabelHalo,
                   { textShadowColor: chartColors.surface },
                   styles.referenceLabel,
@@ -412,7 +413,7 @@ export function CurveChart<T extends ChartSample>({
                 {...(referenceLine.testID ? { testID: referenceLine.testID } : {})}
               >
                 {referenceLine.label}
-              </DenseText>
+              </ChartLabel>
             ) : null}
 
             <ChartCrosshair style={crosshairStyle} />
@@ -422,7 +423,7 @@ export function CurveChart<T extends ChartSample>({
                 <Text
                   maxFontSizeMultiplier={DENSE_TEXT_SCALE}
                   key={item.label}
-                  style={[labelStyle, styles.placedLabel, { left: item.left }]}
+                  style={[styles.placedLabel, { left: item.left }]}
                 >
                   {item.label}
                 </Text>

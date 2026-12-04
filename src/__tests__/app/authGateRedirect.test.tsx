@@ -322,7 +322,10 @@ describe('the decisions zip a device backup brought back', () => {
       getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
       launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
       checkRecordZip: jest.fn(async () => ({ writtenAt: '2026-06-01T08:30:00.000Z' })),
-      restoreRecordZip: jest.fn(async () => ({ placed: 3, unplaced: 0, missingActivityIds: [] })),
+      importArchive: jest.fn(async () => ({
+        form: 2,
+        record: { placed: 3, unplaced: 0, missingActivityIds: [] },
+      })),
     });
     await render(<AuthGate>{null}</AuthGate>);
 
@@ -337,7 +340,7 @@ describe('the decisions zip a device backup brought back', () => {
         entry: expect.objectContaining({ id: ZIP_URI, timestamp: '2026-06-01T08:30:00.000Z' }),
       })
     );
-    expect(mockEngineHolder.engine?.restoreRecordZip).not.toHaveBeenCalled();
+    expect(mockEngineHolder.engine?.importArchive).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();
     expect(notice).not.toHaveBeenCalled();
   });

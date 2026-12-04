@@ -201,7 +201,7 @@ const SCREENS: { name: string; pageId: string; element: () => React.ReactElement
         routes={[{ groupId: 'g1', encodedPolyline: new ArrayBuffer(0) }]}
         centre={null}
         painted={[]}
-        mergedCount={0}
+
         mapStyle="light"
       />
     ),

@@ -120,6 +120,33 @@ fn the_wellness_read_carries_each_days_zone_and_text_beside_its_form() {
 }
 
 #[test]
+fn the_wellness_read_prints_each_days_fitness_and_fatigue_as_form_rounds_them() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_wellness(&[
+            day("2026-03-01", Some(42.5), Some(12.49)),
+            day("2026-03-02", Some(0.0), Some(0.2)),
+            day("2026-03-03", None, Some(1234.6)),
+            day("2026-03-04", Some(80.0), None),
+        ])
+        .unwrap();
+
+    let read = pooled::days_with_coverage(&engine.db, "2026-03-01", "2026-03-04").unwrap();
+
+    let text = |s: &str| Some(s.to_string());
+    assert_eq!(
+        read.fitness_text,
+        vec![text("43"), text("0"), None, text("80")]
+    );
+    assert_eq!(
+        read.fatigue_text,
+        vec![text("12"), text("0"), text("1235"), None]
+    );
+    // The printed loads are the ones form is the difference of.
+    assert_eq!(read.form_text[0], text("+31"));
+}
+
+#[test]
 fn the_summary_zones_and_prints_its_form_on_the_athletes_denominator() {
     // Fitness 80, fatigue 100: form -20, a quarter of fitness below it.
     let mut engine = PersistentEngine::in_memory().unwrap();

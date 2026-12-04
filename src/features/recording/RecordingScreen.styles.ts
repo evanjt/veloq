@@ -22,19 +22,6 @@ export const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: spacing.xs,
   },
-  typeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: layout.borderRadiusSm,
-    borderWidth: stroke.hairline,
-  },
-  typeBadgeText: {
-    ...typography.captionBold,
-    maxWidth: 80,
-  },
   timerText: {
     ...typography.statsHero,
   },

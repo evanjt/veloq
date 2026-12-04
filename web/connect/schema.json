@@ -1336,6 +1336,28 @@
       }
     },
     {
+      "name": "strength.correctSets",
+      "write": true,
+      "description": "Takes the given sets of a watch-recorded session to one exercise, and answers the session as the activity's exercise sets read it.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkCorrectSetsAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiExerciseSession"
+      }
+    },
+    {
+      "name": "strength.revertSets",
+      "write": true,
+      "description": "Puts the given sets of a watch-recorded session back to the exercise the watch wrote, and answers the session as the activity's exercise sets read it.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkRevertSetsAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiExerciseSession"
+      }
+    },
+    {
       "name": "import.begin",
       "write": true,
       "description": "Starts an import of an archive the page will send, named by name, size and the SHA-256 of its bytes. It answers the id the binary frames carry and how many bytes the phone already holds, so a dropped link sends only the rest.",
@@ -4752,6 +4774,40 @@
           "type": "boolean",
           "description": "The best is the lap this direction's record stands on, judged over\nevery included traversal. A range's best that is not is only the best\nof the range."
         },
+        "recordTimeSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direction's record time over every included traversal, whatever the\nrange. `None` when the direction holds no record.",
+          "unit": "second"
+        },
+        "recordActivityId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The activity holding that record."
+        },
+        "recordPaceText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPaceText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The record as pace text, for a sport read as a pace."
+        },
         "bestPaceText": {
           "anyOf": [
             {
@@ -4791,6 +4847,9 @@
         "bestTimeSecs",
         "bestEstimated",
         "bestIsRecord",
+        "recordTimeSecs",
+        "recordActivityId",
+        "recordPaceText",
         "bestPaceText",
         "avgTimeSecs",
         "avgPaceText"
@@ -5257,6 +5316,17 @@
             }
           ],
           "unit": "epoch_second"
+        },
+        "recordedDisplayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The label the watch wrote, when the athlete changed this set's exercise."
         }
       },
       "required": [
@@ -5269,7 +5339,8 @@
         "repetitions",
         "weightKg",
         "durationSecs",
-        "startTime"
+        "startTime",
+        "recordedDisplayName"
       ],
       "additionalProperties": false,
       "description": "A single exercise set from a FIT file, exposed to TypeScript."
@@ -5751,6 +5822,13 @@
           "type": "number",
           "description": "The imported rides the server's figures leave out: shown as rides, and\nin no curve, best effort or fitness day. Zero for a Garmin-only library.",
           "unit": "count"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLayoutBlock"
+          },
+          "description": "The tab's cards in the order the athlete's layout draws them, hidden\nones included. Each page draws the cards that belong to it, in this order."
         }
       },
       "required": [
@@ -5773,7 +5851,8 @@
         "seasonYear",
         "seasonMonths",
         "comparisons",
-        "uncountedImports"
+        "uncountedImports",
+        "blocks"
       ],
       "additionalProperties": false,
       "description": "Everything the fitness tab paints with that stays fixed while it is\nmounted, its calendar, weekly card and year comparison among it. Its sport\nis chosen with a tap, so the reads over it are their own; the parts that\nfollow the range carry every span, and the weekly card every range, so a\ntap reads nothing."
@@ -6395,6 +6474,18 @@
           ],
           "description": "Moving time in seconds of the fastest attempt not excluded from the\nroute, `None` when no attempt has a time.",
           "unit": "second"
+        },
+        "nearbyDistanceMeters": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Great-circle distance from the athlete's position to the centre of the\nroute's bounds, the figure the Nearby order sorts by. `None` without a\nposition or without bounds.",
+          "unit": "metre"
         }
       },
       "required": [
@@ -6406,7 +6497,8 @@
         "distanceMeters",
         "encodedPolyline",
         "sportTypes",
-        "bestTime"
+        "bestTime",
+        "nearbyDistanceMeters"
       ],
       "additionalProperties": false,
       "description": "Group summary with the representative polyline for the Routes screen.\nAvoids N separate getRepresentativeRoute() calls."
@@ -7185,6 +7277,30 @@
       ],
       "description": "Why a lap in range has no delta curve."
     },
+    "FfiLayoutBlock": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The block's id, one of the screen's registry."
+        },
+        "shown": {
+          "type": "boolean",
+          "description": "Whether the screen draws it. A hidden block still lists, so an editor can show it again."
+        },
+        "anchor": {
+          "type": "boolean",
+          "description": "An anchor is always shown and its toggle is not offered."
+        }
+      },
+      "required": [
+        "id",
+        "shown",
+        "anchor"
+      ],
+      "additionalProperties": false,
+      "description": "One block of a screen, in the order the athlete's layout draws it."
+    },
     "FfiLinkActivityAsk": {
       "type": "object",
       "properties": {
@@ -7597,6 +7713,45 @@
       ],
       "additionalProperties": false,
       "description": "What a client says it is in `link.hello`: a browser sends its user agent,\na computer tool its name and version. The phone shows it as the client's\nown claim, never as verified."
+    },
+    "FfiLinkCorrectSetsAsk": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "setOrders": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The `set_order` of each set to change.",
+          "unit": "identifier"
+        },
+        "category": {
+          "type": "number",
+          "unit": "identifier"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "identifier"
+        }
+      },
+      "required": [
+        "activityId",
+        "setOrders",
+        "category",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.correctSets` is asked: the sets of one watch-recorded session\nto take one exercise, the name absent for an exercise with none."
     },
     "FfiLinkCourseAsk": {
       "type": "object",
@@ -8110,17 +8265,17 @@
           "description": "Keep the rides that start at this Unix time or later; the record and the\nlibrary tables are written whole whatever this says.",
           "unit": "second"
         },
-        "originals": {
-          "type": "boolean",
-          "description": "Read and ignored: a kept original is always written when one is held."
+        "form": {
+          "$ref": "#/$defs/FfiLinkExportForm",
+          "description": "Which archive to write."
         }
       },
       "required": [
         "since",
-        "originals"
+        "form"
       ],
       "additionalProperties": false,
-      "description": "What `export.begin` is asked: which rides the library export carries."
+      "description": "What `export.begin` is asked: which rides the library export carries and\nin which form."
     },
     "FfiLinkExportBegun": {
       "type": "object",
@@ -8148,6 +8303,14 @@
       ],
       "additionalProperties": false,
       "description": "What `export.read` answers: not JSON. The reply is binary frames carrying\nthe bytes of the range under [`FRAME_RAW`], and a failure is a text reply\nwith an `error`. The record names the one field that describes the frames."
+    },
+    "FfiLinkExportForm": {
+      "type": "string",
+      "enum": [
+        "encrypted",
+        "decrypted"
+      ],
+      "description": "Which archive `export.begin` writes."
     },
     "FfiLinkExportReadAsk": {
       "type": "object",
@@ -10129,6 +10292,28 @@
       ],
       "additionalProperties": false,
       "description": "What `strength.restoreWorkout` is asked: a deleted workout as it was read\nbefore the delete, to be put back under its id with its times."
+    },
+    "FfiLinkRevertSetsAsk": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "setOrders": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The `set_order` of each set to put back.",
+          "unit": "identifier"
+        }
+      },
+      "required": [
+        "activityId",
+        "setOrders"
+      ],
+      "additionalProperties": false,
+      "description": "What `strength.revertSets` is asked: the sets of one watch-recorded session\nto put back to the exercise the watch wrote."
     },
     "FfiLinkRouteAsk": {
       "type": "object",
@@ -15940,6 +16125,18 @@
           "type": "number",
           "unit": "count"
         },
+        "lastDate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Start of the newest included, complete traversal; None when it has none\nor the read did not date it.",
+          "unit": "epoch_second"
+        },
         "confidence": {
           "anyOf": [
             {
@@ -16185,6 +16382,7 @@
         "activityIds",
         "activityPortions",
         "visitCount",
+        "lastDate",
         "confidence",
         "observationCount",
         "averageSpread",
@@ -16765,6 +16963,13 @@
           ],
           "description": "The pinned version, or `None` when the section follows the newest cut",
           "unit": "identifier"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLayoutBlock"
+          },
+          "description": "The section card's blocks in the order the athlete's layout draws them,\nhidden ones included."
         }
       },
       "required": [
@@ -16779,7 +16984,8 @@
         "missingTimeStreamIds",
         "history",
         "geometryVersions",
-        "pinnedVersion"
+        "pinnedVersion",
+        "blocks"
       ],
       "additionalProperties": false,
       "description": "The section detail reads that do not depend on time streams."
@@ -18183,6 +18389,18 @@
           ],
           "description": "Faster or slower in the selected sport, or the sport with most visits.",
           "unit": "code"
+        },
+        "nearbyDistanceMeters": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Great-circle distance from the athlete's position to the centre of the\nsection's bounds, the figure the Nearby order sorts by. `None` without\na position or without bounds.",
+          "unit": "metre"
         }
       },
       "required": [
@@ -18209,7 +18427,8 @@
         "rankScore",
         "sportRankScore",
         "latestIsRecord",
-        "trend"
+        "trend",
+        "nearbyDistanceMeters"
       ],
       "additionalProperties": false,
       "description": "Section summary with embedded polyline for the Routes screen.\nCarries each section's line so the screen needs no per-section read."
@@ -19256,18 +19475,13 @@
         "sixMonths": {
           "$ref": "#/$defs/FfiSummaryComparison",
           "description": "This calendar month and the five before it, to now."
-        },
-        "year": {
-          "$ref": "#/$defs/FfiSummaryComparison",
-          "description": "The calendar year to now."
         }
       },
       "required": [
         "week",
         "month",
         "threeMonths",
-        "sixMonths",
-        "year"
+        "sixMonths"
       ],
       "additionalProperties": false,
       "description": "Every range the weekly card offers, so a tap between them reads nothing."
@@ -19485,6 +19699,9 @@
           "type": "number",
           "unit": "metre_per_second"
         },
+        "source": {
+          "$ref": "#/$defs/FfiThresholdPaceSource"
+        },
         "metricText": {
           "type": "string",
           "description": "Per kilometre for running, per 100 m for swimming, with no unit."
@@ -19496,11 +19713,21 @@
       },
       "required": [
         "speed",
+        "source",
         "metricText",
         "imperialText"
       ],
       "additionalProperties": false,
       "description": "A threshold pace as a speed, with its text in both unit systems."
+    },
+    "FfiThresholdPaceSource": {
+      "type": "string",
+      "enum": [
+        "set",
+        "curve",
+        "stored"
+      ],
+      "description": "Where a threshold pace came from."
     },
     "FfiThresholdSource": {
       "type": "string",
@@ -20143,6 +20370,34 @@
           },
           "description": "Beside `form`, each day's absolute TSB as printed whatever the\nsetting: rounded fitness less rounded fatigue, signed. Absent on a day\nmissing a load."
         },
+        "fitnessText": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Beside `days`, each day's fitness as printed: the whole figure `form`\nis taken from. Absent on a day with no fitness."
+        },
+        "fatigueText": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Beside `days`, each day's fatigue as printed, rounded as fitness is.\nAbsent on a day with no fatigue."
+        },
         "formAsPercent": {
           "type": "boolean",
           "description": "Whether `form` is a percentage of fitness rather than absolute TSB,\nfrom the athlete's `icu_form_as_percent`."
@@ -20163,6 +20418,8 @@
         "formZone",
         "formText",
         "tsbText",
+        "fitnessText",
+        "fatigueText",
         "formAsPercent",
         "formZoneEdges"
       ],

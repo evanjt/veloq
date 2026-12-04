@@ -766,6 +766,31 @@ impl PersistentEngine {
                     .map_err(|e| e.to_string())?;
                 Ok(true)
             }
+            "exercise_set_corrections" => {
+                let (Some(activity_id), Some(set_order), Some(from_category), Some(category)) = (
+                    string(&row.values, "activity_id"),
+                    integer(&row.values, "set_order"),
+                    integer(&row.values, "from_category"),
+                    integer(&row.values, "exercise_category"),
+                ) else {
+                    return Ok(false);
+                };
+                let Ok(set_order) = u32::try_from(set_order) else {
+                    return Ok(false);
+                };
+                super::exercise_corrections::place(
+                    &self.db,
+                    activity_id,
+                    set_order,
+                    &super::exercise_corrections::PlacedCorrection {
+                        from: (from_category, integer(&row.values, "from_name")),
+                        chosen: (category, integer(&row.values, "exercise_name")),
+                        corrected_at: integer(&row.values, "corrected_at").unwrap_or(0),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
             table if super::strength_sessions::SESSION_TABLES.contains(&table) => {
                 self.place_strength_session_row(row)
             }
@@ -3538,6 +3563,162 @@ mod tests {
             restored.heatmap_hidden_activity_ids(),
             "the restored choice was not stored"
         );
+    }
+
+    fn watch_sets() -> Vec<crate::fit::FitExerciseSet> {
+        (0..4)
+            .map(|order| crate::fit::FitExerciseSet {
+                set_order: order,
+                exercise_category: 23,
+                exercise_name: Some(2),
+                set_type: 0,
+                repetitions: Some(8),
+                weight_kg: Some(40.0),
+                duration_secs: None,
+                start_time: None,
+                corrected_from: None,
+            })
+            .collect()
+    }
+
+    /// A library that holds a watch session's four sets, the athlete having
+    /// relabelled two of them, and the record it backs up.
+    fn corrected_watch_payload(dir: &TempDir) -> String {
+        let source =
+            PersistentEngine::new(dir.path().join("sets-source.db").to_str().unwrap()).unwrap();
+        source
+            .store_exercise_sets("watch-1", &watch_sets())
+            .unwrap();
+        crate::persistence::exercise_corrections::correct(
+            &source.db,
+            "watch-1",
+            &[1, 2],
+            28,
+            Some(3),
+        )
+        .unwrap();
+        let payload =
+            crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
+        assert_eq!(
+            payload
+                .entries
+                .iter()
+                .filter(|row| row.table == "exercise_set_corrections")
+                .count(),
+            2
+        );
+        serde_json::to_string(&payload).unwrap()
+    }
+
+    type Labelled = (u16, Option<u16>, Option<(u16, Option<u16>)>);
+
+    fn labels(engine: &PersistentEngine) -> Vec<Labelled> {
+        engine
+            .get_exercise_sets("watch-1")
+            .unwrap()
+            .iter()
+            .map(|set| (set.exercise_category, set.exercise_name, set.corrected_from))
+            .collect()
+    }
+
+    /// Scenario: the athlete relabelled two sets of a watch session, backed up
+    /// and restored onto a library that already holds the session's sets.
+    ///
+    /// Expected behaviour: the two sets read as the athlete chose them, with
+    /// what the watch wrote beside them, and the usage counts follow.
+    #[test]
+    fn test_corrected_watch_sets_survive_a_restore_onto_the_stored_sets() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let json = corrected_watch_payload(&dir);
+        let mut restored =
+            PersistentEngine::new(dir.path().join("sets-restored.db").to_str().unwrap()).unwrap();
+        restored
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time,
+                  elevation_gain, sport_type)
+                 VALUES ('watch-1', 'Weights', 1_799_000_000, 0, 0, 0, 0, 'WeightTraining')",
+                [],
+            )
+            .unwrap();
+        restored
+            .store_exercise_sets("watch-1", &watch_sets())
+            .unwrap();
+
+        let result = restored.restore_record_json(&json).unwrap();
+
+        assert_eq!(result.unplaced, 0);
+        let recorded = (23, Some(2), None);
+        let chosen = (28, Some(3), Some((23, Some(2))));
+        assert_eq!(labels(&restored), vec![recorded, chosen, chosen, recorded]);
+        let ranked = crate::persistence::exercise_usage::ranked(&restored.db, 1_800_000_000)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.category, e.name))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ranked.len(),
+            2,
+            "both exercises are used, none of the old label alone"
+        );
+        assert!(ranked.contains(&(28, Some(3))));
+        assert!(ranked.contains(&(23, Some(2))));
+    }
+
+    /// Scenario: the same record restored onto a new phone whose sync has not
+    /// stored the session yet.
+    ///
+    /// Expected behaviour: the choice waits for the sets, and the parse that
+    /// stores them shows it.
+    #[test]
+    fn test_a_correction_restored_before_its_sets_is_applied_when_they_arrive() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let json = corrected_watch_payload(&dir);
+        let mut restored =
+            PersistentEngine::new(dir.path().join("sets-new.db").to_str().unwrap()).unwrap();
+
+        let result = restored.restore_record_json(&json).unwrap();
+        assert_eq!(result.unplaced, 0);
+        assert!(restored.get_exercise_sets("watch-1").unwrap().is_empty());
+
+        restored
+            .store_exercise_sets("watch-1", &watch_sets())
+            .unwrap();
+
+        let recorded = (23, Some(2), None);
+        let chosen = (28, Some(3), Some((23, Some(2))));
+        assert_eq!(labels(&restored), vec![recorded, chosen, chosen, recorded]);
+    }
+
+    /// Expected behaviour: a correction the library already holds for a set is
+    /// not overwritten by the payload's.
+    #[test]
+    fn test_a_restore_keeps_the_correction_the_library_already_holds() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().unwrap();
+        let json = corrected_watch_payload(&dir);
+        let mut restored =
+            PersistentEngine::new(dir.path().join("sets-held.db").to_str().unwrap()).unwrap();
+        restored
+            .store_exercise_sets("watch-1", &watch_sets())
+            .unwrap();
+        crate::persistence::exercise_corrections::correct(
+            &restored.db,
+            "watch-1",
+            &[1],
+            0,
+            Some(9),
+        )
+        .unwrap();
+
+        restored.restore_record_json(&json).unwrap();
+
+        let read = labels(&restored);
+        assert_eq!(read[1], (0, Some(9), Some((23, Some(2)))));
+        assert_eq!(read[2], (28, Some(3), Some((23, Some(2)))));
     }
 
     /// A library whose cutover retired `old-climb` over `ride-1`'s 10..40,

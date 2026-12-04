@@ -1,14 +1,26 @@
 /**
- * Scenario: the section history panel draws up to six chips per change, and a
- * long-lived section carries many changes.
+ * Scenario: the section history panel draws three chips per change and a count
+ * that opens the rest in place, and a long-lived section carries many changes.
  *
- * Expected behaviour: one read covers every chip on the screen, asking only
- * for the ids that are actually drawn.
+ * Expected behaviour: one read covers every chip the panel can draw, the ones
+ * behind a count included, so no opened ride falls back to its id.
  */
 
+import { renderHook } from '@testing-library/react-native';
 import { ledgerChipIds, NO_EVENT_DETAILS } from '@/features/routes/lib/sectionLedger';
+import { useLedgerActivityNames } from '@/features/routes/hooks/useLedgerActivityNames';
 import type { FfiSectionEventDetails } from 'veloqrs';
 import type { SectionHistoryEvent } from '@/features/routes/hooks/useSectionLedger';
+
+const mockGetActivityNames = jest.fn();
+
+jest.mock('veloqrs', () => ({
+  ...require('../__shared__/veloqrsStub'),
+  activities: { getActivityNames: (...args: unknown[]) => mockGetActivityNames(...args) },
+}));
+jest.mock('@/shared/native/useEngineSubscription', () => ({
+  useEngineRead: () => (read: (engine: unknown) => unknown) => read({}),
+}));
 
 const event = (id: number, details: Partial<FfiSectionEventDetails>): SectionHistoryEvent => ({
   id,
@@ -25,25 +37,19 @@ describe('ledgerChipIds', () => {
       event(2, { around: ['c'] }),
     ];
 
-    expect(ledgerChipIds(history, 6)).toEqual(['a', 'b', 'c']);
+    expect(ledgerChipIds(history)).toEqual(['a', 'b', 'c']);
   });
 
   vaultIt('asks for each id once, however many changes name it', () => {
     const history = [event(1, { around: ['a', 'b'] }), event(2, { around: ['b', 'a'] })];
 
-    expect(ledgerChipIds(history, 6)).toEqual(['a', 'b']);
+    expect(ledgerChipIds(history)).toEqual(['a', 'b']);
   });
 
-  it('asks only for the ids the panel draws', () => {
+  it('asks for every ride a change names, since its count opens them all', () => {
     const history = [event(1, { around: ['a', 'b', 'c', 'd'] })];
 
-    expect(ledgerChipIds(history, 2)).toEqual(['a', 'b']);
-  });
-
-  it('caps each change on its own, not the whole history', () => {
-    const history = [event(1, { around: ['a', 'b', 'c'] }), event(2, { around: ['d', 'e', 'f'] })];
-
-    expect(ledgerChipIds(history, 2)).toEqual(['a', 'b', 'd', 'e']);
+    expect(ledgerChipIds(history)).toEqual(['a', 'b', 'c', 'd']);
   });
 
   vaultIt('reads nothing out of a change with no details', () => {
@@ -51,6 +57,17 @@ describe('ledgerChipIds', () => {
       { id: 1, at: '2026-08-20 00:00:00', kind: 'formed', details: undefined, geometryVersion: 1 },
     ];
 
-    expect(ledgerChipIds(history, 6)).toEqual([]);
+    expect(ledgerChipIds(history)).toEqual([]);
+  });
+});
+
+describe('useLedgerActivityNames', () => {
+  it('reads the name of every ride a change names, the ones behind its count too', () => {
+    mockGetActivityNames.mockReturnValue([]);
+    const history = [event(1, { around: ['a', 'b', 'c', 'd', 'e'] })];
+
+    renderHook(() => useLedgerActivityNames(history));
+
+    expect(mockGetActivityNames).toHaveBeenCalledWith(['a', 'b', 'c', 'd', 'e']);
   });
 });

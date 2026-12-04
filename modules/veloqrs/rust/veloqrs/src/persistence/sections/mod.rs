@@ -3038,18 +3038,33 @@ pub(crate) mod pooled {
     /// included, complete passes `visit_count` counts, dated by their
     /// activity. A section with none has no entry.
     pub(crate) fn section_last_dates(conn: &Connection) -> std::collections::HashMap<String, f64> {
+        read_last_dates(conn, "", &[])
+    }
+
+    /// One section's newest traversal, by the same rule as `section_last_dates`.
+    pub(crate) fn section_last_date(conn: &Connection, section_id: &str) -> Option<f64> {
+        read_last_dates(conn, " AND sa.section_id = ?", &[&section_id]).remove(section_id)
+    }
+
+    fn read_last_dates(
+        conn: &Connection,
+        extra_filter: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> std::collections::HashMap<String, f64> {
         let query = format!(
             "SELECT sa.section_id, MAX(am.date)
              FROM section_activities sa
              JOIN sections s ON s.id = sa.section_id
              JOIN activity_metrics am ON am.activity_id = sa.activity_id
-             WHERE sa.excluded = 0{}
+             WHERE sa.excluded = 0{}{extra_filter}
              GROUP BY sa.section_id",
             crate::persistence::records::complete_traversal_clause("sa", "s")
         );
         let read = || -> rusqlite::Result<std::collections::HashMap<String, f64>> {
             conn.prepare(&query)?
-                .query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as f64)))?
+                .query_map(params, |row| {
+                    Ok((row.get(0)?, row.get::<_, i64>(1)? as f64))
+                })?
                 .collect()
         };
         read().unwrap_or_else(|error| {

@@ -165,6 +165,58 @@ function verticalPadding(entries) {
   return Math.max(last.get('paddingTop') ?? base, last.get('paddingBottom') ?? base);
 }
 
+// The style keys a PressTarget or pressable() style declares, or undefined when
+// any part of it cannot be read from the file (a function, an imported style, a
+// spread), since a style that cannot be read cannot be judged.
+function declaredKeys(expr, styleObjects) {
+  if (ts.isParenthesizedExpression(expr)) return declaredKeys(expr.expression, styleObjects);
+  if (ts.isArrayLiteralExpression(expr)) {
+    const keys = new Set();
+    for (const part of expr.elements) {
+      if (ts.isIdentifier(part) && part.text === 'undefined') continue;
+      const inner = declaredKeys(part, styleObjects);
+      if (!inner) return undefined;
+      for (const key of inner) keys.add(key);
+    }
+    return keys;
+  }
+  if (ts.isBinaryExpression(expr)) {
+    const kind = expr.operatorToken.kind;
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken)
+      return declaredKeys(expr.right, styleObjects);
+    return undefined;
+  }
+  if (ts.isConditionalExpression(expr)) {
+    const keys = new Set();
+    for (const branch of [expr.whenTrue, expr.whenFalse]) {
+      if (ts.isIdentifier(branch) && branch.text === 'undefined') continue;
+      if (ts.isNumericLiteral(branch) || branch.kind === ts.SyntaxKind.FalseKeyword) continue;
+      const inner = declaredKeys(branch, styleObjects);
+      if (!inner) return undefined;
+      for (const key of inner) keys.add(key);
+    }
+    return keys;
+  }
+  if (ts.isPropertyAccessExpression(expr)) {
+    const owner = styleObjects.get(expr.expression.getText());
+    const property = owner?.properties.find(
+      (part) => ts.isPropertyAssignment(part) && part.name.getText() === expr.name.text
+    );
+    return property && ts.isPropertyAssignment(property)
+      ? declaredKeys(property.initializer, styleObjects)
+      : undefined;
+  }
+  if (!ts.isObjectLiteralExpression(expr)) return undefined;
+  const keys = new Set();
+  for (const part of expr.properties) {
+    if (!ts.isPropertyAssignment(part) && !ts.isShorthandPropertyAssignment(part)) return undefined;
+    keys.add(part.name.getText());
+  }
+  return keys;
+}
+
+const HEIGHT_KEYS = ['height', 'minHeight', ...PADDING_KEYS];
+
 function styleObjectsIn(file) {
   const objects = new Map();
   const constants = new Map();
@@ -202,6 +254,26 @@ function literalSlop(expr, objects, constants) {
         (ts.isIdentifier(part.initializer) && constants.has(part.initializer.text)))
   );
 }
+
+// A PressTarget whose style declares no height is sized by its content. Each
+// entry below is one such control, keyed by file and style expression, with why
+// the content alone reaches the floor. An entry that no longer matches a
+// control fails, so the list cannot outlive the code it excuses.
+const CONTENT_SIZED = new Map([
+  [
+    'src/shared/ui/CircleOption.tsx styles.option',
+    'the option holds a circle drawn no smaller than a button, with its name underneath',
+  ],
+  [
+    'src/features/activity/components/SectionInlinePlot.tsx [styles.card,',
+    'the press covers a whole card: header, plot and stats',
+  ],
+  [
+    'src/features/home/components/SummaryCard.tsx styles.heroSection',
+    'the press covers the hero value and its caption, stacked, and fills the card row',
+  ],
+]);
+const usedExceptions = new Set();
 
 const failures = [];
 const literalSlops = [];
@@ -278,6 +350,22 @@ for (const file of files) {
         const reasons = small.map(({ axis }) => axis);
         if (!tall && padding !== undefined && padding <= thinPadding) reasons.push('padding');
         if (reasons.length) failures.push(`${relative(root, file)}:${line}: ${reasons.join(', ')}`);
+        else {
+          const keys = sized.length === 1 ? declaredKeys(sized[0], objects) : undefined;
+          const exception = [...CONTENT_SIZED.keys()].find(
+            (entry) =>
+              entry.startsWith(`${relative(root, file)} `) &&
+              sized[0]
+                .getText(parsed)
+                .replace(/\s+/g, ' ')
+                .replace('[ ', '[')
+                .startsWith(entry.slice(relative(root, file).length + 1))
+          );
+          if (exception) usedExceptions.add(exception);
+          else if (keys && !HEIGHT_KEYS.some((key) => keys.has(key))) {
+            failures.push(`${relative(root, file)}:${line}: no height, vertical padding or slop`);
+          }
+        }
       }
     }
     ts.forEachChild(node, visit);
@@ -285,6 +373,12 @@ for (const file of files) {
   visit(parsed);
 }
 
+if (!process.argv.includes('--root')) {
+  for (const entry of CONTENT_SIZED.keys()) {
+    if (!usedExceptions.has(entry))
+      failures.push(`${entry}: content-sized exception matches no control`);
+  }
+}
 if (failures.length) {
   console.error(
     `Pressable axes below the ${floor} point tap-target floor without hitSlop, or a Text with onPress outside ${LINK_COMPONENT}:`

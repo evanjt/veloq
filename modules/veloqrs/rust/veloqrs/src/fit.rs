@@ -27,6 +27,9 @@ pub struct FitExerciseSet {
     pub weight_kg: Option<f64>,
     pub duration_secs: Option<f64>,
     pub start_time: Option<i64>,
+    /// The exercise the file said, when the athlete chose another for this set.
+    /// Set only by a read of the stored sets; a parse and a write leave it `None`.
+    pub corrected_from: Option<(u16, Option<u16>)>,
 }
 
 /// A set handed over the FFI, as demo mode and the sample library carry them.
@@ -41,6 +44,7 @@ impl From<&crate::FfiExerciseSet> for FitExerciseSet {
             weight_kg: set.weight_kg,
             duration_secs: set.duration_secs,
             start_time: set.start_time.map(|time| time as i64),
+            corrected_from: None,
         }
     }
 }
@@ -1047,6 +1051,7 @@ fn sets_from_records(records: &[fitparser::FitDataRecord]) -> Vec<FitExerciseSet
             weight_kg,
             duration_secs,
             start_time: start_time.or(timestamp),
+            corrected_from: None,
         });
         set_order += 1;
     }
@@ -2006,6 +2011,7 @@ pub(crate) mod tests {
                 weight_kg: Some(60.0),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             },
             FitExerciseSet {
                 set_order: 1,
@@ -2016,6 +2022,7 @@ pub(crate) mod tests {
                 weight_kg: Some(15.0),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             },
         ];
 
@@ -2045,6 +2052,7 @@ pub(crate) mod tests {
             weight_kg: None,
             duration_secs: Some(60.0),
             start_time: None,
+            corrected_from: None,
         }];
 
         let groups = aggregate_muscle_groups(&sets);

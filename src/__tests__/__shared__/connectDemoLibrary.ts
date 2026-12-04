@@ -93,6 +93,8 @@ export function demoScript(
             formZone: WELLNESS.formZone,
             formText: WELLNESS.formText,
             tsbText: WELLNESS.tsbText,
+            fitnessText: WELLNESS.fitnessText,
+            fatigueText: WELLNESS.fatigueText,
           },
           rest: {
             coverage: WELLNESS.coverage,

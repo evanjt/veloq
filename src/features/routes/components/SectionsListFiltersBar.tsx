@@ -2,8 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { spacing } from '@/theme';
-import { SelectButton, ToggleButton } from '@/shared/ui';
-import type { SectionsSortOption } from './SectionsList';
+import { ToggleButton } from '@/shared/ui';
 
 type HiddenFilters = {
   custom: boolean;
@@ -13,13 +12,6 @@ type HiddenFilters = {
 };
 
 interface SectionsListFiltersBarProps {
-  regularSectionsCount: number;
-  sortOption: SectionsSortOption;
-  onSortChange: (next: SectionsSortOption) => void;
-  sortChips: {
-    key: SectionsSortOption;
-    label: string;
-  }[];
   customCount: number;
   hiddenFilters: HiddenFilters;
   onFilterPress: (filterType: keyof HiddenFilters) => void;
@@ -29,14 +21,10 @@ interface SectionsListFiltersBarProps {
 }
 
 /**
- * The sort, a choice of one from more than three orders, is the menu control.
- * Each filter is on or off on its own, so it is a selector chip.
+ * The kind filters, opened from the header's filter button. Each is on or off
+ * on its own, so it is a selector chip.
  */
 export function SectionsListFiltersBar({
-  regularSectionsCount,
-  sortOption,
-  onSortChange,
-  sortChips,
   customCount,
   hiddenFilters,
   onFilterPress,
@@ -47,16 +35,7 @@ export function SectionsListFiltersBar({
   const { t } = useTranslation();
 
   return (
-    <View style={styles.row}>
-      {regularSectionsCount > 1 && (
-        <SelectButton
-          testID="sections-sort"
-          accessibilityLabel={t('routes.sortBy')}
-          value={sortOption}
-          options={sortChips.map((chip) => ({ value: chip.key, label: chip.label }))}
-          onChange={onSortChange}
-        />
-      )}
+    <View style={styles.row} testID="sections-filter-panel">
       {customCount > 0 && (
         <ToggleButton
           icon="account"

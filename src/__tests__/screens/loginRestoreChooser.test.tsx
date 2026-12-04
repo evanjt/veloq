@@ -131,6 +131,9 @@ beforeEach(async () => {
 async function openChooser() {
   await render(<LoginScreen />);
   await act(async () => {
+    await fireEvent.press(screen.getByTestId('login-other-ways-button'));
+  });
+  await act(async () => {
     await fireEvent.press(screen.getByTestId('login-restore-button'));
   });
 }

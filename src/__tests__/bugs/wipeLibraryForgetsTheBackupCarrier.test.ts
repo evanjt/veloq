@@ -248,7 +248,10 @@ const mockEngine = {
   }),
   getActivityCount: () => 0,
   sealedKeyId: jest.fn(async () => undefined),
-  restoreRecordZip: jest.fn(async () => ({ unplaced: 0, missingActivityIds: [] as string[] })),
+  importArchive: jest.fn(async () => ({
+    form: 2,
+    record: { unplaced: 0, missingActivityIds: [] as string[] },
+  })),
   checkRecordZip: jest.fn(async () => ({
     namesAccount: true,
     names: 0,
@@ -659,11 +662,11 @@ describe('the wipe every hand-off takes', () => {
 
   it('takes every restore copy inside the directory the wipe deletes', async () => {
     const restoreCopies: string[] = [];
-    mockEngine.restoreRecordZip.mockImplementation(async () => {
+    mockEngine.importArchive.mockImplementation(async () => {
       restoreCopies.push(
         ...[...mockFiles.keys()].filter((uri) => uri.startsWith('file:///cache/'))
       );
-      return { unplaced: 0, missingActivityIds: [] };
+      return { form: 2, record: { unplaced: 0, missingActivityIds: [] } };
     });
     mockFiles.set('file:///picked/athlete-a.zip', 'zip');
     mockFiles.set('file:///picked/athlete-a.veloqdb', 'db');

@@ -8,9 +8,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  Alert,
   Button,
   Card,
   CardHeader,
+  ConfirmDialog,
   DataTable,
   DetailHeader,
   GridCell,
@@ -53,6 +55,9 @@ import type { QueryClient, ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
 import { useQueries, useRead, useReads, useRetryFailed } from '../useRead';
 import { useEdit } from '../useEdit';
+import { CompareAdd } from '../CompareAdd';
+import { settledNow, wallSeconds } from '../fitness';
+import { exerciseKey, type PickerRow } from '../workoutBuilder';
 import { usePageActionsRegistered } from '../paletteActions';
 import { usePageName } from '../shell/pageName';
 import type { PageProps } from './types';
@@ -434,6 +439,7 @@ export function ActivityPage(props: {
             focus={pickedLap === null ? null : range}
           />
           <ActivityTabs
+            activityId={props.id}
             facts={facts}
             summary={summary}
             detailData={detailData}
@@ -682,6 +688,7 @@ type TabId = 'intervals' | 'figures' | 'zones' | 'sections' | 'route' | 'exercis
  * none to offer nothing is drawn. The chosen tab is kept in the address.
  */
 function ActivityTabs(props: {
+  activityId: string;
   facts: Facts;
   summary: StatGroup[];
   detailData: DetailData | undefined;
@@ -771,7 +778,9 @@ function ActivityTabs(props: {
     items.push({
       id: 'exercises',
       label: t('connectPage.activity.tab.exercises'),
-      panel: <Exercises session={props.exercises as FfiExerciseSession} />,
+      panel: (
+        <Exercises activityId={props.activityId} session={props.exercises as FfiExerciseSession} />
+      ),
     });
   }
   if (lengths) {
@@ -1127,14 +1136,22 @@ function Routes({ routes }: { routes: NonNullable<Facts['routes']> }) {
   );
 }
 
-/** A strength session's sets, grouped by exercise in the order they were done. */
-function Exercises({ session }: { session: FfiExerciseSession }) {
+/**
+ * A strength session's sets, grouped by exercise in the order they were done. Each group's
+ * exercise can be changed and put back through the engine's correction writes.
+ */
+function Exercises({ activityId, session }: { activityId: string; session: FfiExerciseSession }) {
   const { t } = useTranslation();
+  const editor = useEdit();
   type Row = FfiExerciseSession['groups'][number];
+  const [changing, setChanging] = useState<string | null>(null);
+  const [reverting, setReverting] = useState<Row | null>(null);
   const best = (group: Row) =>
     group.bestSet?.weightKg == null
       ? ''
       : `${group.bestSet.weightKg} kg × ${group.bestSet.repetitions ?? 1}`;
+  const orders = (group: Row) => group.sets.map((set) => set.setOrder);
+  const corrected = (group: Row) => group.sets.some((set) => set.recordedDisplayName != null);
   const columns: Column<Row>[] = [
     {
       key: 'name',
@@ -1160,14 +1177,112 @@ function Exercises({ session }: { session: FfiExerciseSession }) {
       numeric: true,
       cell: best,
     },
+    {
+      key: 'change',
+      header: '',
+      cell: (group) => (
+        <span className="activity-exercise-actions">
+          <Button variant="ghost" size="sm" onClick={() => setChanging(groupKey(group))}>
+            {t('connectPage.strength.changeExercise')}
+          </Button>
+          {corrected(group) ? (
+            <Button variant="ghost" size="sm" onClick={() => setReverting(group)}>
+              {t('connectPage.strength.revertExercise')}
+            </Button>
+          ) : null}
+        </span>
+      ),
+    },
   ];
+  const picking = session.groups.find((group) => groupKey(group) === changing) ?? null;
   return (
-    <DataTable
-      label={t('connectPage.activity.tab.exercises')}
-      columns={columns}
-      rows={session.groups}
-      rowKey={(group) => `${group.name}:${group.sets[0]?.setOrder ?? 0}`}
-    />
+    <>
+      <DataTable
+        label={t('connectPage.activity.tab.exercises')}
+        columns={columns}
+        rows={session.groups}
+        rowKey={groupKey}
+      />
+      {picking ? (
+        <ExerciseChange
+          onPick={(row) => {
+            setChanging(null);
+            void editor.run({
+              kind: 'correctSets',
+              activityId,
+              setOrders: orders(picking),
+              category: row.category,
+              name: row.name,
+            });
+          }}
+          onClose={() => setChanging(null)}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={reverting !== null}
+        title={t('connectPage.strength.revertTitle')}
+        description={t('connectPage.strength.revertBody')}
+        confirmLabel={t('connectPage.strength.revertConfirm')}
+        cancelLabel={t('connectPage.workouts.cancel')}
+        variant="destructive"
+        onConfirm={() => {
+          const group = reverting;
+          setReverting(null);
+          if (group) void editor.run({ kind: 'revertSets', activityId, setOrders: orders(group) });
+        }}
+        onClose={() => setReverting(null)}
+      />
+      {editor.refusal ? <Alert tone="error">{editor.refusal}</Alert> : null}
+    </>
+  );
+}
+
+/** A group's key in the table: its name and the first set it holds. */
+const groupKey = (group: FfiExerciseSession['groups'][number]) =>
+  `${group.name}:${group.sets[0]?.setOrder ?? 0}`;
+
+/** The exercise picker a group's exercise is changed to, over the engine's picker list. */
+function ExerciseChange({
+  onPick,
+  onClose,
+}: {
+  onPick: (row: PickerRow) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [needle, setNeedle] = useState('');
+  const matches = useRead('strength.picker', {
+    equipment: [],
+    region: null,
+    muscle: null,
+    query: needle.trim(),
+    afterCategory: null,
+    afterName: null,
+    nowWallSeconds: wallSeconds(settledNow()),
+  });
+  const rows = matches.data?.rows ?? [];
+  const byKey = new Map(rows.map((row) => [exerciseKey(row.category, row.name), row]));
+  return (
+    <Card label={t('connectPage.strength.changeExercise')}>
+      <CompareAdd
+        label={t('connectPage.strength.pickExercise')}
+        needle={needle}
+        onNeedle={setNeedle}
+        candidates={rows.map((row) => ({
+          id: exerciseKey(row.category, row.name),
+          name: row.displayName,
+        }))}
+        taken={[]}
+        max={1}
+        onAdd={(id) => {
+          const row = byKey.get(id);
+          if (row) onPick(row);
+        }}
+      />
+      <Button variant="ghost" onClick={onClose}>
+        {t('connectPage.workouts.cancel')}
+      </Button>
+    </Card>
   );
 }
 

@@ -1,7 +1,4 @@
 export {
-  BestEffortRow,
-  BestEffortRowsSkeleton,
-  BEST_EFFORT_ROW_COUNT,
   ClimbingBestRows,
   ClimbingStatusNote,
   SportToggleSelector,
@@ -19,7 +16,6 @@ export {
 
 export {
   useFitnessRefresh,
-  useFitnessComputations,
   useFitnessScreenData,
   useFitnessWindow,
   useValueWhileActive,
@@ -30,6 +26,7 @@ export type { FtpSeriesPoint } from './lib/ftpTrendView';
 
 export {
   bestEffortCheckpointLabel,
+  BEST_EFFORT_ROW_COUNT,
   formatEffortValue,
   formZoneColor,
   formZoneBandColor,

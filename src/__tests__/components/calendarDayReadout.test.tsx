@@ -51,6 +51,8 @@ beforeEach(() => {
     formZone: ['greyZone', 'greyZone'],
     formText: ['-10', '-4'],
     tsbText: ['-10', '-4'],
+    fitnessText: ['50', '51'],
+    fatigueText: ['60', '55'],
     formAsPercent: false,
     formZoneEdges: [-30, -10, 5, 25],
   });
@@ -88,6 +90,8 @@ describe('CalendarDayReadout', () => {
       formZone: ['greyZone'],
       formText: ['+20%'],
       tsbText: ['+20%'],
+      fitnessText: ['50'],
+      fatigueText: ['40'],
       formAsPercent: false,
       formZoneEdges: [-30, -10, 5, 25],
     });
@@ -106,6 +110,8 @@ describe('CalendarDayReadout', () => {
       formZone: ['greyZone'],
       formText: ['+10'],
       tsbText: ['+10'],
+      fitnessText: ['50'],
+      fatigueText: ['40'],
       formAsPercent: false,
       formZoneEdges: [-30, -10, 5, 25],
     });

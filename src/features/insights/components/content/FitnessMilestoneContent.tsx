@@ -11,22 +11,23 @@ import { verdictRung } from '@/shared/format/trend';
 import { ChangeChip } from '@/shared/ui/ChangeChip';
 import { InsightHistoryChart } from '../InsightHistoryChart';
 
-/** What each milestone compares, named as its card names it. */
+/**
+ * What each milestone compares, named as its card names it. The summary says
+ * where the estimate comes from in words: the hero carries the current value,
+ * the chip the change and the timeline or chart the earlier value.
+ */
 const CONTEXT_COPY = {
   power: {
     heading: 'insights.milestoneSheet.powerHeading',
     summary: 'insights.milestoneSheet.powerSummary',
-    undated: 'insights.milestoneSheet.powerSummaryUndated',
   },
   run: {
     heading: 'insights.milestoneSheet.runHeading',
     summary: 'insights.milestoneSheet.runSummary',
-    undated: 'insights.milestoneSheet.runSummary',
   },
   swim: {
     heading: 'insights.milestoneSheet.swimHeading',
     summary: 'insights.milestoneSheet.swimSummary',
-    undated: 'insights.milestoneSheet.swimSummary',
   },
 } as const;
 
@@ -59,19 +60,8 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
   // or before the window's start, so it is named by its date, never by the window.
   const previousDate = previousPoint.date != null ? formatEpochDayUtc(previousPoint.date) : null;
   const currentDate = currentPoint.date != null ? formatEpochDayUtc(currentPoint.date) : null;
-  const dated = previousDate != null && currentDate != null;
-  const summaryValues = {
-    previous: String(previousPoint.value),
-    current: String(currentPoint.value),
-    unit,
-    previousDate,
-    currentDate,
-  };
   const contextHeading = t(CONTEXT_COPY[kind].heading);
-  const contextSummary = t(
-    dated ? CONTEXT_COPY[kind].summary : CONTEXT_COPY[kind].undated,
-    summaryValues
-  );
+  const contextSummary = t(CONTEXT_COPY[kind].summary);
 
   const lineColor = isDark ? darkColors.border : colors.border;
   const history = insight.supportingData?.history;
@@ -89,7 +79,8 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
         />
       ) : null}
 
-      {/* The card's history in full, or the two values it compares when it had none */}
+      {/* The card's history in full, or the two days it compares when it had none: the
+          earlier with its value, the current with its day alone, its value being the hero */}
       {hasHistory ? (
         <InsightHistoryChart history={history} category={insight.category} />
       ) : (
@@ -125,16 +116,6 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
             <View style={styles.timelineContent}>
               <Text style={[styles.timelineLabel, isDark && styles.timelineLabelDark]}>
                 {currentDate ? `${currentPoint.label} · ${currentDate}` : currentPoint.label}
-              </Text>
-              <Text
-                style={[
-                  styles.timelineValue,
-                  isDark && styles.timelineValueDark,
-                  rung === 'positive' && { color: rungColor },
-                ]}
-              >
-                {String(currentPoint.value)}
-                {currentPoint.unit ? ` ${currentPoint.unit}` : ''}
               </Text>
             </View>
           </View>

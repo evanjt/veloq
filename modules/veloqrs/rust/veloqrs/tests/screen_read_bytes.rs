@@ -255,6 +255,7 @@ fn section_detail(v: FfiSectionDetailData) -> Lowered {
         history => |v: &FfiSectionDetailData| v.history.len(),
         geometry_versions => |v: &FfiSectionDetailData| v.geometry_versions.len(),
         pinned_version,
+        blocks => |v: &FfiSectionDetailData| v.blocks.len(),
     )
 }
 
@@ -355,6 +356,7 @@ fn startup(v: FfiStartupData) -> Lowered {
 
 fn fitness(v: FfiFitnessScreenData) -> Lowered {
     lower!(FfiFitnessScreenData, v;
+        blocks => |v: &FfiFitnessScreenData| v.blocks.len(),
         ftp_trend,
         ftp_trend_coverage,
         threshold_paces,

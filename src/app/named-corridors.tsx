@@ -150,7 +150,11 @@ function NamedCorridorsScreenContent() {
                     onPress={() => confirmRemove(corridor)}
                     accessibilityLabel={t('namedCorridors.delete')}
                   >
-                    <ChromeIcon name="delete" size={iconSize.md} color={colors.errorText} />
+                    <ChromeIcon
+                      name="delete"
+                      size={iconSize.md}
+                      color={isDark ? darkColors.errorText : colors.errorText}
+                    />
                   </IconButton>
                 </View>
               </Card>

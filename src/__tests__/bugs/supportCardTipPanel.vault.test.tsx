@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe('the support card tip panel', () => {
   it('exposes no purchase or sponsor button while collapsed', async () => {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
 
     expect(
       screen.queryByTestId('support-card-sponsor-button', { includeHiddenElements: false })
@@ -85,7 +85,7 @@ describe('the support card tip panel', () => {
   });
 
   it('opens to the height of its content rather than a fixed one', async () => {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
 
     await fireEvent.press(screen.getByTestId('support-card-tip-toggle'));
 
@@ -96,7 +96,7 @@ describe('the support card tip panel', () => {
   });
 
   it('hides the buttons again when closed a second time', async () => {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
     const toggle = screen.getByTestId('support-card-tip-toggle');
 
     await fireEvent.press(toggle);
@@ -112,7 +112,7 @@ describe('support card actions at a narrow width', () => {
   const WORD_WIDTH = 60;
 
   async function layoutOf(rowWidth: number) {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
     const row = screen.getByTestId('support-card-actions');
     for (const word of screen.getAllByTestId(/^support-card-actions-word-/, {
       includeHiddenElements: true,

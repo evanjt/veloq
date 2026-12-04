@@ -39,7 +39,7 @@ pub const MANIFEST_FORMAT_VERSION: u16 = 1;
 const INDEX_LIMIT: u64 = 16 * 1024 * 1024;
 /// The largest inflated ride entry a reader accepts, far above any real ride,
 /// so a small pack cannot inflate until the allocator aborts.
-pub(super) const ENTRY_LIMIT: u64 = 512 * 1024 * 1024;
+pub(crate) const ENTRY_LIMIT: u64 = 512 * 1024 * 1024;
 /// The largest manifest listing a reader accepts.
 const MANIFEST_LIMIT: u64 = 64 * 1024 * 1024;
 /// The longest ride key a pack names, in bytes.
@@ -296,7 +296,7 @@ pub fn manifest_name(key_id: &[u8; KEY_ID_LEN]) -> String {
 }
 
 /// A ride key is a directory name inside the zip, so it names one level of it.
-fn check_key(key: &str) -> Result<(), PackError> {
+pub(crate) fn check_key(key: &str) -> Result<(), PackError> {
     let bad = key.is_empty()
         || key.len() > KEY_LIMIT
         || key == "."

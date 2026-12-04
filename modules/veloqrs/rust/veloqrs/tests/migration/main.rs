@@ -93,6 +93,9 @@ mod migration_strength_sessions;
 #[path = "../migration_heatmap_hidden.rs"]
 mod migration_heatmap_hidden;
 
+#[path = "../migration_exercise_corrections.rs"]
+mod migration_exercise_corrections;
+
 #[path = "../migration_pace_history_window_prune.rs"]
 mod migration_pace_history_window_prune;
 

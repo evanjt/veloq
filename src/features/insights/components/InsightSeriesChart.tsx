@@ -4,13 +4,12 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { CurveChart, type FurtherSeries } from '@/shared/charts';
+import { ChartKey, CurveChart, type FurtherSeries } from '@/shared/charts';
 import { CardHeader } from '@/shared/ui/CardHeader';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import { chartStyles, colors, darkColors, spacing, typography } from '@/theme';
 import { seriesChartModel, type SeriesDatum, type SeriesSample } from '../lib/seriesChart';
-import { Dot } from '@/shared/ui';
 
 const CHART_HEIGHT = 140;
 
@@ -63,6 +62,12 @@ interface InsightSeriesChartProps {
   actions?: readonly AccessibleAction[];
   /** The dates the axis spans at least, so charts stacked over one time axis line up. */
   xRange?: { from: number; to: number } | undefined;
+  /**
+   * Draws the title row above the plot. Off where the card the chart sits in already
+   * titles it: `title` then still names the reading and the key, and the readout takes
+   * a row of its own.
+   */
+  titled?: boolean;
 }
 
 /** Engine dates are wall-clock stamps stored as UTC, so the day is read in UTC. */
@@ -92,6 +97,7 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
   area = true,
   actions,
   xRange,
+  titled = true,
 }: InsightSeriesChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -147,34 +153,37 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
   const shown = selected ?? model?.data.at(-1);
   if (!model || !shown) return null;
 
+  const readout = (
+    <View style={styles.trailing}>
+      {accessory}
+      <View style={styles.readout}>
+        <Text
+          testID="insight-series-readout-value"
+          style={[styles.readoutValue, isDark && styles.primaryDark]}
+        >
+          {[shown.value, ...shown.others]
+            .map((value) => (value == null ? '–' : formatValue(value, decimals)))
+            .join(' · ')}
+        </Text>
+        {shown.date != null ? (
+          <Text
+            testID="insight-series-readout-date"
+            style={[styles.readoutDate, isDark && styles.secondaryDark]}
+          >
+            {formatDate(shown.date)}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+
   return (
     <View>
-      <CardHeader
-        title={title}
-        accessory={
-          <View style={styles.trailing}>
-            {accessory}
-            <View style={styles.readout}>
-              <Text
-                testID="insight-series-readout-value"
-                style={[styles.readoutValue, isDark && styles.primaryDark]}
-              >
-                {[shown.value, ...shown.others]
-                  .map((value) => (value == null ? '–' : formatValue(value, decimals)))
-                  .join(' · ')}
-              </Text>
-              {shown.date != null ? (
-                <Text
-                  testID="insight-series-readout-date"
-                  style={[styles.readoutDate, isDark && styles.secondaryDark]}
-                >
-                  {formatDate(shown.date)}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        }
-      />
+      {titled ? (
+        <CardHeader title={title} accessory={readout} />
+      ) : (
+        <View style={styles.untitledRow}>{readout}</View>
+      )}
       <View style={styles.chart}>
         <CurveChart
           testID="insight-series-chart"
@@ -226,16 +235,16 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
         </Text>
       ) : null}
       {others.length > 0 ? (
-        <View testID="insight-series-key" style={styles.key}>
-          {[{ label: label ?? title, color }, ...others].map((entry) => (
-            <View key={entry.label} style={styles.keyEntry}>
-              <Dot color={entry.color} />
-              <Text style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>
-                {entry.label}
-              </Text>
-            </View>
-          ))}
-        </View>
+        <ChartKey
+          testID="insight-series-key"
+          isDark={isDark}
+          style={styles.key}
+          entries={[{ label: label ?? title, color }, ...others].map((entry) => ({
+            kind: 'dot' as const,
+            color: entry.color,
+            label: entry.label,
+          }))}
+        />
       ) : null}
     </View>
   );
@@ -246,6 +255,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  untitledRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: spacing.sm,
   },
   readout: {
     alignItems: 'flex-end',
@@ -268,14 +282,6 @@ const styles = StyleSheet.create({
     height: CHART_HEIGHT,
   },
   key: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
     marginTop: spacing.xs,
-  },
-  keyEntry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
 });

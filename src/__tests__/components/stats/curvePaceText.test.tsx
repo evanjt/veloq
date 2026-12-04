@@ -30,6 +30,8 @@ interface Curve {
   pace_texts: (PaceText | undefined)[];
   criticalSpeed?: number | undefined;
   criticalPace?: PaceText | undefined;
+  dPrime?: number;
+  r2?: number;
   days: number;
 }
 
@@ -84,6 +86,7 @@ const chartProps: {
     data: readonly ChartPoint[];
     describePoint: (point: ChartPoint) => string;
     referenceLine: { label: string } | null;
+    reading: { notes?: string[] };
   } | null;
 } = { current: null };
 
@@ -118,7 +121,16 @@ describe('the run pace curve', () => {
     expect(screen.getByText(/^7:31\/km$/)).toBeTruthy();
     expect(described(1000)).toMatch(/7:21\/km$/);
     expect(chartProps.current!.referenceLine!.label).toBe('CS 9:41/km');
-    expect(screen.getByText(/^CS 9:41\/km/)).toBeTruthy();
+    expect(screen.queryByText(/^CS 9:41\/km/)).toBeNull();
+  });
+
+  it("lists the fit's D' and R² in the Show data notes, not under the plot", async () => {
+    mockPace.run = { ...RUN, dPrime: 180, r2: 0.98 };
+    await render(<PaceCurveChart />);
+
+    expect(chartProps.current!.reading.notes).toEqual(["D' 180 m", 'R² 0.9800']);
+    expect(screen.queryByText(/D' 180/)).toBeNull();
+    expect(screen.queryByText(/R²/)).toBeNull();
   });
 
   it('prints the imperial text per mile when imperial', async () => {

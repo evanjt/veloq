@@ -14,8 +14,6 @@ export interface FormChartPoint {
   zone: FormZone | null;
   /** `form` as the engine prints it, null with it. */
   text: string | null;
-  fitness: number;
-  fatigue: number;
 }
 
 /**
@@ -31,8 +29,6 @@ export function formChartSeries(data: WellnessData[]): FormChartPoint[] {
     form: day.form ?? null,
     zone: day.formZone ?? null,
     text: day.formText ?? null,
-    fitness: Math.round(day.ctl ?? 0),
-    fatigue: Math.round(day.atl ?? 0),
   }));
 }
 

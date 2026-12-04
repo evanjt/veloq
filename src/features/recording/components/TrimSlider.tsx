@@ -234,7 +234,7 @@ export function TrimSlider({
     left: endFraction * trackWidth - HANDLE_SIZE / 2,
   }));
 
-  const pillBg = isDark
+  const panelBg = isDark
     ? colorWithOpacity(darkColors.surfaceRaised, 0.92)
     : colorWithOpacity(colors.surface, 0.95);
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
@@ -269,7 +269,7 @@ export function TrimSlider({
 
   return (
     <View
-      style={[styles.pill, raised('elevated', isDark), { backgroundColor: pillBg }]}
+      style={[styles.panel, raised('elevated', isDark), { backgroundColor: panelBg }]}
       testID="review-trim-slider"
     >
       {/* Title + time labels */}
@@ -375,7 +375,7 @@ export function TrimSlider({
 const HANDLE_ON_TOP = layers.raised + 1;
 
 const styles = StyleSheet.create({
-  pill: {
+  panel: {
     borderRadius: layout.borderRadius,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,

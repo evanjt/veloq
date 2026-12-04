@@ -271,6 +271,69 @@ impl SettingsManager {
         })
     }
 
+    /// Store the blocks a screen draws and their order, as the athlete arranged
+    /// them. The engine settles the list before it is stored: an id the screen
+    /// does not have is dropped, a block the list lacks takes its default
+    /// place, and an anchor stays shown. The next read of the screen returns
+    /// the settled layout.
+    fn set_screen_layout(
+        &self,
+        screen: String,
+        blocks: Vec<crate::FfiLayoutChoice>,
+    ) -> Result<(), VeloqError> {
+        let screen =
+            crate::persistence::screen_layout::Screen::from_name(&screen).ok_or_else(|| {
+                VeloqError::NotFound {
+                    msg: format!("no screen layout named {screen}"),
+                }
+            })?;
+        let value = crate::persistence::screen_layout::encode(screen, &blocks);
+        with_settings_writer(|conn| {
+            crate::persistence::settings::set_settings_on(
+                conn,
+                &[(screen.settings_key().to_string(), value)],
+            )
+            .map(|_| ())
+        })
+    }
+
+    /// The purpose preset in force: the one the athlete chose, else the one the
+    /// engine infers from the library, and whether a screen has been edited
+    /// away from it.
+    fn purpose_state(&self) -> Result<crate::FfiPurposeState, VeloqError> {
+        with_reader(|conn| {
+            let state = crate::persistence::screen_layout::purpose_state(conn);
+            crate::FfiPurposeState {
+                purpose: state.purpose.name().to_string(),
+                inferred: state.inferred,
+                custom: state.custom,
+            }
+        })
+    }
+
+    /// Choose a purpose preset. Every screen returns to that preset, so a layout
+    /// edited earlier is dropped.
+    fn set_purpose(&self, purpose: String) -> Result<(), VeloqError> {
+        let purpose =
+            crate::persistence::screen_layout::Purpose::from_name(&purpose).ok_or_else(|| {
+                VeloqError::NotFound {
+                    msg: format!("no purpose named {purpose}"),
+                }
+            })?;
+        with_settings_writer(|conn| crate::persistence::screen_layout::set_purpose(conn, purpose))
+    }
+
+    /// Return a screen to the layout of the purpose in force.
+    fn reset_screen_layout(&self, screen: String) -> Result<(), VeloqError> {
+        let screen =
+            crate::persistence::screen_layout::Screen::from_name(&screen).ok_or_else(|| {
+                VeloqError::NotFound {
+                    msg: format!("no screen layout named {screen}"),
+                }
+            })?;
+        with_settings_writer(|conn| crate::persistence::screen_layout::reset_layout(conn, screen))
+    }
+
     /// Set several user preferences in one transaction, skipping each pair
     /// whose value is already stored. Returns how many were written.
     fn set_settings(&self, pairs: Vec<SettingPair>) -> Result<u32, VeloqError> {

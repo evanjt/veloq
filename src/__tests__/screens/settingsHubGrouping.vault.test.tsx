@@ -78,20 +78,13 @@ jest.mock('@/features/settings', () => ({
   RemoteLinkHeaderItem: jest.requireActual('@/features/settings/components/RemoteLinkHeaderItem')
     .RemoteLinkHeaderItem,
   ActivityHistoryRow: () =>
-    jest
-      .requireActual('react')
-      .createElement(
-        jest.requireActual('@/features/settings/components/SettingsNavRow').SettingsNavRow,
-        {
-          icon: 'history',
-          title: 'settings.activityHistory',
-          subtitle: 'Last 90 days',
-          onPress: () => {},
-          testID: 'settings-nav-sync',
-        }
-      ),
-  SettingsNavRow: jest.requireActual('@/features/settings/components/SettingsNavRow')
-    .SettingsNavRow,
+    jest.requireActual('react').createElement(jest.requireActual('@/shared/ui/NavRow').NavRow, {
+      icon: 'history',
+      title: 'settings.activityHistory',
+      subtitle: 'Last 90 days',
+      onPress: () => {},
+      testID: 'settings-nav-sync',
+    }),
   RecordingPermissionSection: jest.requireActual(
     '@/features/settings/components/RecordingPermissionSection'
   ).RecordingPermissionSection,

@@ -3,7 +3,8 @@
  *
  * Expected behaviour: several sports draw one dropdown labelled with the sport on
  * screen alone, whose menu lists every offered sport with its count in the order given.
- * Choosing one hands it to the caller. A single sport is stated as text with no menu.
+ * A route's menu counts its activities, a section's its traversals. Choosing one hands it to
+ * the caller. A single sport is stated as text with no menu.
  */
 import React from 'react';
 import { Platform } from 'react-native';
@@ -17,8 +18,13 @@ import { SportSelectButton } from '@/features/routes/components/SportSelectButto
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
   useTranslation: () => ({
-    t: (key: string, arg?: { count: number }) =>
-      key === 'sections.traversalsCount' && arg ? `${arg.count} traversals` : key,
+    t: (key: string, arg?: { count: number }) => {
+      const noun: Record<string, string> = {
+        'sections.traversalsCount': 'traversals',
+        'maps.activitiesCount': 'activities',
+      };
+      return noun[key] && arg ? `${arg.count} ${noun[key]}` : key;
+    },
   }),
 }));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
@@ -67,6 +73,29 @@ describe('SportSelectButton', () => {
       ]);
     }
   );
+
+  vaultIt("counts a route's sports in activities in its menu", async () => {
+    await render(
+      <PaperProvider>
+        <SportSelectButton
+          options={THREE}
+          selectedType="Ride"
+          onSelect={jest.fn()}
+          subject="route"
+        />
+      </PaperProvider>
+    );
+
+    await act(async () => {
+      await fireEvent.press(screen.getByTestId('section-sport'));
+    });
+    const rows = await screen.findAllByRole('menuitem');
+    expect(rows.map((row) => row.props.accessibilityLabel)).toEqual([
+      'activityTypes.Ride · 6 activities',
+      'activityTypes.Run · 3 activities',
+      'activityTypes.Hike · 2 activities',
+    ]);
+  });
 
   vaultIt('draws the activity-type icon of each sport beside its name in the menu', async () => {
     await render(

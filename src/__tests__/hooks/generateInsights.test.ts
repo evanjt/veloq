@@ -274,8 +274,9 @@ describe('generateInsights', () => {
       );
       const ftp = result.find((i) => i.id === 'fitness_milestone-ftp');
       expect(ftp!.priority).toBe(2);
-      expect(ftp!.title).toContain('current: 260');
-      expect(ftp!.title).toContain('change: 10');
+      expect(ftp!.title).toBe('insights.milestone.eftpUp');
+      expect(ftp!.supportingData?.hero).toMatchObject({ value: 260, unit: 'W' });
+      expect(ftp!.supportingData?.change).toMatchObject({ value: '+10', unit: 'W' });
     });
 
     it('does not generate FTP insight when FTP decreased', () => {
@@ -312,7 +313,9 @@ describe('generateInsights', () => {
         mockT
       );
       const pace = result.find((i) => i.id === 'fitness_milestone-pace');
-      expect(pace!.title).toContain('delta: units.secondsValue {value: 20}/km');
+      expect(pace!.title).toBe('insights.milestone.runUp');
+      expect(pace!.supportingData?.hero).toMatchObject({ value: '4:40', unit: '/km' });
+      expect(pace!.supportingData?.change).toMatchObject({ value: '+7%' });
     });
 
     it('does not generate pace insight when pace got worse', () => {
@@ -349,7 +352,9 @@ describe('generateInsights', () => {
         mockT
       );
       const swim = result.find((i) => i.id === 'fitness_milestone-swim-pace');
-      expect(swim!.title).toContain('delta: units.secondsValue {value: 9}/100m');
+      expect(swim!.title).toBe('insights.milestone.swimUp');
+      expect(swim!.supportingData?.hero).toMatchObject({ value: '1:31', unit: '/100m' });
+      expect(swim!.supportingData?.change).toMatchObject({ value: '+10%' });
     });
   });
 
@@ -466,7 +471,7 @@ describe('generateInsights', () => {
         mockT
       );
       const vol = result.find((i) => i.id === 'period_comparison-volume');
-      expect(vol!.title).toContain('percent: 100');
+      expect(vol!.title).toContain('percent: +100%');
       expect(vol!.supportingData!.comparisonData!.previous.value).toBe(100);
     });
 
@@ -491,7 +496,7 @@ describe('generateInsights', () => {
       );
       const vol = result.find((i) => i.id === 'period_comparison-volume');
       expect(vol!.icon).toBe('trending-up');
-      expect(vol!.title).toContain('weeklyLoadUp');
+      expect(vol!.title).toContain('weeklyLoadChange');
     });
 
     vaultIt('detects load decrease >15% (uses TSS when available)', () => {
@@ -515,7 +520,7 @@ describe('generateInsights', () => {
       );
       const vol = result.find((i) => i.id === 'period_comparison-volume');
       expect(vol!.icon).toBe('trending-down');
-      expect(vol!.title).toContain('weeklyLoadDown');
+      expect(vol!.title).toContain('weeklyLoadChange');
     });
 
     it('no insight when load change <15%', () => {
@@ -560,7 +565,7 @@ describe('generateInsights', () => {
         mockT
       );
       const vol = result.find((i) => i.id === 'period_comparison-volume');
-      expect(vol!.title).toContain('weeklyVolumeUp');
+      expect(vol!.title).toContain('weeklyVolumeChange');
       expect(vol!.supportingData!.comparisonData!.current.value).toBe(120);
       expect(vol!.supportingData!.comparisonData!.current.unit).toBe('min');
       expect(vol!.supportingData!.comparisonData!.previous.value).toBe(83);
@@ -1245,7 +1250,7 @@ describe('generateInsights - boundary conditions', () => {
       mockT
     );
     const ftp = result.find((i) => i.id === 'fitness_milestone-ftp');
-    expect(ftp!.title).toContain('change: 5');
+    expect(ftp!.supportingData?.change).toMatchObject({ value: '+5', unit: 'W' });
   });
 
   /**

@@ -39,7 +39,6 @@ const headerProps = {
   isLocked: false,
   textPrimary: '#000',
   textSecondary: '#000',
-  border: '#000',
   onOpenTypePicker: jest.fn(),
   onLock: jest.fn(),
 };

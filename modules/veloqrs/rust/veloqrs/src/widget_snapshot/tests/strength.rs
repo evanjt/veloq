@@ -40,6 +40,7 @@ fn sets(category: u16, count: u32, weight_kg: f64) -> Vec<FitExerciseSet> {
             weight_kg: Some(weight_kg),
             duration_secs: None,
             start_time: None,
+            corrected_from: None,
         })
         .collect()
 }

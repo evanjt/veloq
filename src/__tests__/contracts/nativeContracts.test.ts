@@ -2130,6 +2130,7 @@ const SETS: SetContract[] = [
       ['FfiAbsoluteUnits', stub.FfiAbsoluteUnits],
       ['FfiRetiredPairLink', stub.FfiRetiredPairLink],
       ['DisconnectReason', stub.DisconnectReason],
+      ['FfiThresholdPaceSource', stub.FfiThresholdPaceSource],
     ] as const
   ).map(([name, value]): SetContract => ({
     agree: `the binding stub carries ${name}, declared without discriminants, in the generated order`,

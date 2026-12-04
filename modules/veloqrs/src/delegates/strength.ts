@@ -32,11 +32,42 @@ const EMPTY_SESSION: FfiExerciseSession = {
   exerciseCount: 0,
   totalVolumeKg: 0,
   totalDurationSecs: 0,
+  phoneRecorded: false,
 };
 
 export function getExerciseSets(host: DelegateHost, activityId: string): FfiExerciseSession {
   if (!host.ready) return EMPTY_SESSION;
   return host.timed('getExerciseSets', () => host.engine.strength().getExerciseSets(activityId));
+}
+
+/**
+ * Set the exercise of the given sets of a watch session and return the session
+ * as `getExerciseSets` reads it. The engine refuses a session recorded on the
+ * phone or a set the session lacks, and the refusal throws.
+ */
+export function correctExerciseSets(
+  host: DelegateHost,
+  activityId: string,
+  setOrders: number[],
+  category: number,
+  name: number | undefined
+): FfiExerciseSession | null {
+  if (!host.ready) return null;
+  return host.timed('correctExerciseSets', () =>
+    host.engine.strength().correctExerciseSets(activityId, setOrders, category, name)
+  );
+}
+
+/** Put the given sets back to the exercise the watch wrote, and return the session. */
+export function revertExerciseCorrections(
+  host: DelegateHost,
+  activityId: string,
+  setOrders: number[]
+): FfiExerciseSession | null {
+  if (!host.ready) return null;
+  return host.timed('revertExerciseCorrections', () =>
+    host.engine.strength().revertExerciseCorrections(activityId, setOrders)
+  );
 }
 
 /** Hand the engine the athlete's exercise labels, a catalogue label key to its text. */

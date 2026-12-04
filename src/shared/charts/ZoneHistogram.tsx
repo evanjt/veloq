@@ -3,10 +3,11 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, opacity, spacing, typography, zoneColour } from '@/theme';
+import { colors, layout, opacity, spacing, typography, zoneColour } from '@/theme';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { formatPercent } from '@/shared/format';
-import { DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { denseExtent } from '@/shared/ui/DenseText';
+import { Txt } from '@/shared/ui/Txt';
 
 import { ChartSurface } from './ChartSurface';
 import { partsSummary, partsTable, type SummaryPart } from './chartSummary';
@@ -88,15 +89,17 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
           const primary = filled ? (band.primary ?? ABSENT) : ABSENT;
           return (
             <View key={band.key} style={[styles.row, { paddingVertical: rowPadding }]}>
-              <DenseText style={[styles.label, isDark && styles.textOnDark]}>
+              <Txt role="captionBold" dense style={[styles.label, isDark && styles.textOnDark]}>
                 {band.label}
-              </DenseText>
-              <DenseText
+              </Txt>
+              <Txt
+                role="caption"
+                dense
                 style={[styles.percent, isDark && styles.textOnDark]}
                 accessibilityLabel={absentLabel(share, t)}
               >
                 {share}
-              </DenseText>
+              </Txt>
               <View style={[styles.track, { height: barHeight }, isDark && styles.trackDark]}>
                 <View
                   testID={`zone-bar-${band.key}`}
@@ -111,16 +114,18 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
                 />
               </View>
               <View style={styles.stats}>
-                <DenseText
+                <Txt
+                  role="captionBold"
+                  dense
                   style={[styles.primary, isDark && styles.textOnDark]}
                   accessibilityLabel={absentLabel(primary, t)}
                 >
                   {primary}
-                </DenseText>
+                </Txt>
                 {band.secondary != null && (
-                  <DenseText style={[styles.secondary, isDark && styles.secondaryDark]}>
+                  <Txt role="caption" tone="secondary" dense style={styles.secondary}>
                     {band.secondary}
-                  </DenseText>
+                  </Txt>
                 )}
               </View>
             </View>
@@ -142,16 +147,12 @@ const styles = StyleSheet.create({
   },
   // The zone is named in text colour beside its fill, never in the fill's colour.
   label: {
-    ...typography.captionBold,
-    color: colors.textPrimary,
     width: denseExtent(typography.captionBold.fontSize, LABEL_EMS),
   },
   percent: {
-    ...typography.caption,
     fontVariant: ['tabular-nums'],
     width: denseExtent(typography.caption.fontSize, PERCENT_EMS),
     textAlign: 'right',
-    color: colors.textPrimary,
     marginRight: spacing.xsPlus,
   },
   textOnDark: {
@@ -176,16 +177,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   primary: {
-    ...typography.captionBold,
     fontVariant: ['tabular-nums'],
-    color: colors.textPrimary,
   },
   secondary: {
-    ...typography.caption,
     fontVariant: ['tabular-nums'],
-    color: colors.textSecondary,
-  },
-  secondaryDark: {
-    color: darkColors.textSecondary,
   },
 });

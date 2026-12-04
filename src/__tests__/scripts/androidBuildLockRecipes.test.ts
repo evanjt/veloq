@@ -87,7 +87,14 @@ async function held(lock: string): Promise<ChildProcess> {
 }
 
 function writers(log: string): string[] {
-  return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+  // Stopping the tree's Gradle daemon after the build writes nothing.
+  return fs.existsSync(log)
+    ? fs
+        .readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .filter((line) => !line.startsWith('gradlew --stop'))
+    : [];
 }
 
 async function runWhileHeld(script: string) {

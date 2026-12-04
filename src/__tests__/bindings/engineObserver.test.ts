@@ -167,7 +167,7 @@ vaultIt('refreshes activity reads when stored rows are announced', async () => {
   off();
 });
 
-it.each(['restoreRecordZip', 'restoreRecordJson'] as const)(
+it.each(['importArchive', 'restoreRecordJson'] as const)(
   'rereads mounted engine data after %s commits without a sync',
   async (method) => {
     const { client } = clientWithFakeEngine();

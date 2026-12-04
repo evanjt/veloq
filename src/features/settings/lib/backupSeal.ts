@@ -14,7 +14,7 @@ import type { FfiSeal } from 'veloqrs';
 /** The answer while the key is not yet recoverable: write nothing. */
 export const SEAL_WITHHELD = 'withheld' as const;
 
-type RunSeal = FfiSeal | typeof SEAL_WITHHELD | undefined;
+type RunSeal = FfiSeal | typeof SEAL_WITHHELD;
 
 type SealSource = () => Promise<FfiSeal | typeof SEAL_WITHHELD>;
 
@@ -27,11 +27,12 @@ export function setBackupSealSource(next: SealSource | null): void {
 
 /**
  * The seal the next record run writes under, `withheld` while the key is not
- * yet recoverable, or undefined for a plain zip where no source is installed,
- * which only a test harness leaves.
+ * yet recoverable. Before a source is installed nothing says where the key is
+ * kept, so that answers `withheld` too: a run that starts ahead of the install
+ * writes nothing rather than a plain file.
  */
 export async function readBackupSeal(): Promise<RunSeal> {
-  return source ? source() : undefined;
+  return source ? source() : SEAL_WITHHELD;
 }
 
 /** An export refused because the recovery key is not saved yet. */

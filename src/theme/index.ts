@@ -61,7 +61,7 @@ export { surface, type SurfaceLevel, type SurfaceStyle } from './surface';
 export { iconSize, type IconSize } from './iconSize';
 export { stroke } from './stroke';
 export { floatingLayers, layers } from './layers';
-export { gapBetweenTargets, slopToMinTapTarget } from './tapTarget';
+export { gapBetweenTargets, minTapTarget, slopToMinTapTarget } from './tapTarget';
 export { typography } from './typography';
 export { faceWeight } from './typography';
 export {

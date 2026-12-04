@@ -276,7 +276,7 @@ const builders: [string, (palette: MapPalette) => unknown][] = [
   ['the regroup preview', (palette) => buildPreviewLayers(palette)],
   ['the grouping paint', (palette) => groupingLayerPaint(palette)],
   ['the grouping preview', (palette) => groupingPreviewLayers(palette)],
-  ['the grouping key', (palette) => groupingLegendRows(3, palette)],
+  ['the grouping key', (palette) => groupingLegendRows(palette)],
   ['the recording map', (palette) => recordingMapLayers(palette, true, TURN_MARK_SIZE)],
   ['the home radius', (palette) => homeRadiusLayers(palette)],
 ];

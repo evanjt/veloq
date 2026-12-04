@@ -7,13 +7,10 @@
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { MapSheetCardCloseSpace } from '@/shared/app/MapSheetCards';
-import { Button, HeroStatsRow } from '@/shared/ui';
-import { heroPeekStyles } from '@/shared/ui/DetailHero';
-import { FitText } from '@/shared/ui/FitText';
+import { Button, HeroDateLine, HeroPeek, HeroStatsRow } from '@/shared/ui';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { SectionNameEditor } from './SectionNameEditor';
@@ -57,6 +54,8 @@ export interface SectionHeaderProps {
   reverseLine?: FfiDirectionLine | null | undefined;
   /** What the lines read as, the basis the chart plots on. */
   basis?: AttemptBasis | undefined;
+  /** Called with the record's activity when a direction's PR is pressed. */
+  onShowRecord?: ((activityId: string) => void) | undefined;
   /** Which kept state shows, as `sectionActionChips` decides it. */
   chips?: SectionActionChips | undefined;
   /** Some laps of some activity are excluded, not the whole activity. */
@@ -92,6 +91,7 @@ export function SectionHeader({
   forwardLine = null,
   reverseLine = null,
   basis = 'time',
+  onShowRecord,
   chips,
   partlyExcluded = false,
   customName,
@@ -120,7 +120,7 @@ export function SectionHeader({
   const statusWords = chips ? sectionStatusWords(chips, partlyExcluded, t) : [];
 
   return (
-    <View testID="section-card-peek" style={heroPeekStyles.peek}>
+    <HeroPeek testID="section-card-peek">
       <SectionNameEditor
         onSurface
         name={sectionHeroName(section, customName)}
@@ -149,22 +149,13 @@ export function SectionHeader({
       {dateLine || statusWords.length > 0 || section.isLift ? (
         <View style={styles.dateRow}>
           {dateLine ? (
-            <FitText
-              testID="section-card-date-line"
-              style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}
-            >
-              {dateLine}
-            </FitText>
+            <HeroDateLine testID="section-card-date-line">{dateLine}</HeroDateLine>
           ) : null}
           {statusWords.map((word) => (
-            <Text
-              key={word.testID}
-              testID={word.testID}
-              style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}
-            >
+            <HeroDateLine key={word.testID} testID={word.testID} fit={false}>
               {PEEK_SEPARATOR}
               {word.text}
-            </Text>
+            </HeroDateLine>
           ))}
           {section.isLift ? (
             <PressTarget
@@ -176,10 +167,10 @@ export function SectionHeader({
               disabled={!onUnflagLift}
               hitSlop={liftStateSlop}
             >
-              <Text style={[heroPeekStyles.dateLine, { color: palette.textSecondary }]}>
+              <HeroDateLine fit={false}>
                 {PEEK_SEPARATOR}
                 {t('sections.liftGround')}
-              </Text>
+              </HeroDateLine>
               {onUnflagLift ? (
                 <Icon
                   name="close"
@@ -197,8 +188,13 @@ export function SectionHeader({
         testID="section-detail-stats"
         stats={[...detailPeekStats(peek, t, isMetric), ...sectionGradeStats(section, t)]}
       />
-      <DirectionLines forwardLine={forwardLine} reverseLine={reverseLine} basis={basis} />
-    </View>
+      <DirectionLines
+        forwardLine={forwardLine}
+        reverseLine={reverseLine}
+        basis={basis}
+        onShowRecord={onShowRecord}
+      />
+    </HeroPeek>
   );
 }
 

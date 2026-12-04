@@ -122,11 +122,13 @@ async function mount(element: React.ReactElement) {
 
 /** The address the page reads its tab from, which the tab strip reads off `window`. */
 function addressIs(hash: string) {
+  const address = { hash, assign: () => undefined };
   (globalThis as { window?: unknown }).window = {
-    location: { hash, assign: () => undefined },
+    location: address,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };
+  (globalThis as { location?: unknown }).location = address;
   (globalThis as { document?: unknown }).document = { activeElement: null };
 }
 
@@ -138,6 +140,7 @@ async function unmount(root: ReactTestRenderer) {
 }
 
 afterEach(() => {
+  delete (globalThis as { location?: unknown }).location;
   delete (globalThis as { window?: unknown }).window;
   delete (globalThis as { document?: unknown }).document;
 });
@@ -487,7 +490,7 @@ describe('the words on the section header', () => {
     await unmount(root);
   });
 
-  it('toasts a hide and a permanent delete from different keys', async () => {
+  it('toasts a hide and a retire from different keys', async () => {
     const hide = withOrigin(false);
     const hideRoot = await mount(hide.phone.wrap(<SectionDetailPage route={detailRoute} />));
     await openManage(hideRoot);
@@ -499,18 +502,15 @@ describe('the words on the section header', () => {
     const goneRoot = await mount(gone.phone.wrap(<SectionDetailPage route={detailRoute} />));
     await openManage(goneRoot);
     await act(async () => {
-      button(goneRoot, 'sections.deleteSection').props.onClick({});
-    });
-    await act(async () => {
-      button(goneRoot, 'common.delete').props.onClick({});
+      button(goneRoot, 'connectPage.sections.retire').props.onClick({});
     });
     await settle();
-    const deleted = toasts(goneRoot).map(nodeText).join('');
+    const retired = toasts(goneRoot).map(nodeText).join('');
     await unmount(goneRoot);
 
     expect(hidden).toContain('connectPage.sections.hidden');
-    expect(deleted).toContain('connectPage.sections.deleted');
-    expect(hidden).not.toEqual(deleted);
+    expect(retired).toContain('connectPage.sections.retiredToast');
+    expect(hidden).not.toEqual(retired);
   });
 });
 

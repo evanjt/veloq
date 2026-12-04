@@ -67,7 +67,6 @@ const SPELLING = [
   'settings.previewStaleCatalogue_one',
   'settings.previewStaleCatalogue_other',
   'settings.reanalyzeSections',
-  'settings.unitsMetricHint',
   'spoken.kilometres_one',
   'spoken.kilometres_other',
   'spoken.metres_one',

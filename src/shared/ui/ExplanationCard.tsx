@@ -5,6 +5,7 @@ import { useTheme } from '@/shared/app';
 import { openExternal } from '@/shared/app/openExternal';
 import { colors, darkColors, layout, opacity, spacing, typography, stroke } from '@/theme';
 import { Card } from './Card';
+import { CardHeader } from './CardHeader';
 import { TextLink } from './TextLink';
 
 /** One line of an explanation: an optional name in bold, then what it means. */
@@ -42,7 +43,7 @@ export function ExplanationCard({ title, rows, links, testID }: ExplanationCardP
   return (
     <View testID={testID} style={styles.frame}>
       <Card variant="raised">
-        <Text style={[styles.title, isDark && styles.titleDark]}>{title}</Text>
+        <CardHeader title={title} />
 
         {rows.map((row) => (
           <View key={row.key} style={styles.row}>
@@ -87,14 +88,6 @@ export function ExplanationCard({ title, rows, links, testID }: ExplanationCardP
 const styles = StyleSheet.create({
   frame: {
     marginBottom: spacing.md,
-  },
-  title: {
-    ...typography.cardTitle,
-    color: colors.textPrimary,
-    marginBottom: spacing.md,
-  },
-  titleDark: {
-    color: darkColors.textPrimary,
   },
   row: {
     flexDirection: 'row',

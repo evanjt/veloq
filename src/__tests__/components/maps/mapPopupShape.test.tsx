@@ -108,7 +108,7 @@ describe('map popups', () => {
     const card = within(screen.getByTestId('section-popup'));
     expect(card.getByTestId('map-popup-stats')).toBeTruthy();
     expect(card.getByText('View details')).toBeTruthy();
-    expect(card.getByText('2 traversals · 1.2 km')).toBeTruthy();
+    expect(card.getByText('1.2 km · 2 traversals')).toBeTruthy();
   });
 
   it('render the route through the shared card, with the distance the engine read', async () => {

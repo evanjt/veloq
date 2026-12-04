@@ -67,7 +67,7 @@ jest.mock('veloqrs', () =>
 async function pressPreset(days: number) {
   const screen = await render(
     <View>
-      <SupportCard />
+      <SupportCard holdsAsk />
       <DebugScreen />
     </View>
   );

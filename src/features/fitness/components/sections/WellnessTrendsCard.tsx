@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RangeCoverage } from 'veloqrs';
 
-import { Button, Card, CardHeader, ChartSkeleton, ErrorState, selectLabel } from '@/shared/ui';
+import { Button, ChartCard, ChartSkeleton, ErrorState, selectLabel } from '@/shared/ui';
 import { WellnessTrendsChart, type TimeRange } from '@/features/wellness';
 import type { WellnessData } from '@/types';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
@@ -81,24 +81,23 @@ export function WellnessTrendsCard({
     smoothingWindow === null ? null : getSmoothingChipLabel(smoothingWindow, timeRange, t as never);
 
   return (
-    <Card variant="flat">
-      <CardHeader
-        testID="wellness-trends-header"
-        title={t('wellnessScreen.trends')}
-        accessory={
-          chipLabel === null ? undefined : (
-            <Button
-              variant="secondary"
-              size="sm"
-              opensMenu
-              label={chipLabel}
-              accessibilityLabel={selectLabel(t('wellness.smoothingTitle' as never), chipLabel)}
-              onPress={pickSmoothing}
-              testID="wellness-smoothing-button"
-            />
-          )
-        }
-      />
+    <ChartCard
+      blockId="wellness-trends"
+      title={t('wellnessScreen.trends')}
+      accessory={
+        chipLabel === null ? undefined : (
+          <Button
+            variant="secondary"
+            size="sm"
+            opensMenu
+            label={chipLabel}
+            accessibilityLabel={selectLabel(t('wellness.smoothingTitle' as never), chipLabel)}
+            onPress={pickSmoothing}
+            testID="wellness-smoothing-button"
+          />
+        )
+      }
+    >
       {readError ? (
         <ErrorState
           variant="inline"
@@ -112,12 +111,11 @@ export function WellnessTrendsCard({
         <WellnessTrendsChart
           data={wellness}
           coverage={coverage}
-          height={CHART_HEIGHT}
           timeRange={timeRange}
           smoothingWindow={smoothingWindow}
           held={held}
         />
       )}
-    </Card>
+    </ChartCard>
   );
 }

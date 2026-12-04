@@ -15,6 +15,7 @@ import {
   Txt,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
+import { ValueRow, ValueRowsSkeleton } from '@/shared/ui/ValueRow';
 import type { Period } from '@/shared/app/period';
 import {
   BEST_EFFORTS_SPORT,
@@ -36,8 +37,6 @@ import { formatDurationOrNull } from '@/shared/format/format';
 import { formatDecimal } from '@/shared/format';
 import {
   BEST_EFFORT_ROW_COUNT,
-  BestEffortRow,
-  BestEffortRowsSkeleton,
   ClimbingBestRows,
   ClimbingStatusNote,
   formatEffortValue,
@@ -100,7 +99,10 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
         </View>
 
         {isLoading || (notFetched && curve.status === 'waiting') ? (
-          <BestEffortRowsSkeleton rows={BEST_EFFORT_ROW_COUNT[sport]} />
+          <ValueRowsSkeleton
+            testID="best-effort-rows-skeleton"
+            rows={BEST_EFFORT_ROW_COUNT[sport]}
+          />
         ) : notFetched ? (
           <BodyNotDownloaded
             testID={`best-efforts-not-downloaded-${sport}`}
@@ -125,7 +127,7 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
             const isLast = index === efforts.length - 1;
 
             return (
-              <BestEffortRow
+              <ValueRow
                 key={effort.checkpoint}
                 testID={`best-efforts-row-${sport}-${effort.checkpoint}`}
                 label={effort.label}
@@ -144,7 +146,7 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
                     {t('activitySummary.notDownloaded')}
                   </Txt>
                 ) : null}
-              </BestEffortRow>
+              </ValueRow>
             );
           })
         )}
@@ -182,7 +184,10 @@ function ClimbingSection({ sport, bests, status, isLoading, isDark }: ClimbingSe
         </View>
 
         {isLoading ? (
-          <BestEffortRowsSkeleton rows={BEST_EFFORT_ROW_COUNT.climbing} />
+          <ValueRowsSkeleton
+            testID="best-effort-rows-skeleton"
+            rows={BEST_EFFORT_ROW_COUNT.climbing}
+          />
         ) : !hasAnyValue && !hasNote ? (
           <EmptyState variant="inline" title={t('statsScreen.noEffortData')} />
         ) : (

@@ -7,6 +7,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { KeyDot, SheetHeader } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
+import { StatTile } from '@/shared/ui/StatTile';
 import {
   chartStreamColour,
   iconSize,
@@ -38,10 +39,17 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
           <View testID="stat-icon-disc" style={styles.iconContainer}>
             <Icon name={stat.icon} size={iconSize.xl} color={styles.icon.color} />
           </View>
-          <Text style={styles.value}>
-            {stat.value}
-            {stat.unit ? <Text style={styles.unit}> {stat.unit}</Text> : null}
-          </Text>
+          <View style={styles.value}>
+            <StatTile
+              testID="stat-detail-value"
+              size="hero"
+              figures="tabular"
+              label={stat.title}
+              hideLabel
+              value={stat.value}
+              unit={stat.unit}
+            />
+          </View>
           {stat.stream ? <KeyDot color={chartStreamColour(stat.stream, isDark)} /> : null}
         </View>
 
@@ -75,8 +83,13 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
           <View style={styles.detailsList}>
             {stat.details.map((detail, i) => (
               <View key={i} style={styles.detailRow}>
-                <Text style={styles.detailLabel}>{detail.label}</Text>
-                <Text style={styles.detailValue}>{detail.value}</Text>
+                <StatTile
+                  testID={`stat-detail-row-${i}`}
+                  layout="row"
+                  size="sm"
+                  label={detail.label}
+                  value={detail.value}
+                />
               </View>
             ))}
           </View>
@@ -113,13 +126,7 @@ const makeStyles = (palette: Palette, isDark: boolean) => {
       color: palette.textSecondary,
     },
     value: {
-      ...typography.headlineNumber,
       flex: 1,
-      color: palette.textPrimary,
-    },
-    unit: {
-      ...typography.bodyBold,
-      color: palette.textSecondary,
     },
     provenance: {
       ...typography.caption,
@@ -157,19 +164,9 @@ const makeStyles = (palette: Palette, isDark: boolean) => {
       marginBottom: spacing.md,
     },
     detailRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
       paddingVertical: spacing.sm,
       borderBottomWidth: stroke.one,
       borderBottomColor: overlay.light,
-    },
-    detailLabel: {
-      ...typography.bodySmall,
-      color: palette.textSecondary,
-    },
-    detailValue: {
-      ...typography.bodySmallBold,
-      color: palette.textPrimary,
     },
   });
 };

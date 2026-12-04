@@ -1,4 +1,4 @@
-import { MAP_ACTIVITY_GROUPS } from '@/features/settings/components/MapsSection';
+import { MAP_ACTIVITY_GROUPS } from '@/features/settings/components/MapOverridesSection';
 import { groupStyleState, groupTerrainState } from '@/features/settings/lib/mapStyleGroupState';
 
 const types = (key: string) => MAP_ACTIVITY_GROUPS.find((group) => group.key === key)!.types;

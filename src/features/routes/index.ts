@@ -21,6 +21,7 @@ export {
   PreviewSheet,
   PreviewSectionPopover,
   RetiredPairCard,
+  RetiredRowList,
   type RetiredLayerProps,
   DetailMapHost,
   SectionMapView,
@@ -63,9 +64,11 @@ export { usePreviewCentres } from './hooks/usePreviewCentres';
 export { usePreviewCurrentSections } from './hooks/usePreviewCurrentSections';
 export { usePreviewDetect } from './hooks/usePreviewDetect';
 export { DetailCardStack } from './screens/DetailCardStack';
+export { ScreenCardScroll } from './screens/ScreenCardScroll';
 export { SectionHistoryCard } from './screens/SectionHistoryCard';
 export { SectionLapsCard } from './screens/SectionLapsCard';
-export { type CardScrollProps } from './screens/SheetCardScroll';
+export { SheetCardScroll, type CardScrollProps } from './screens/SheetCardScroll';
+export { SCREEN_CARD_CONTENT } from './screens/cardPlacement';
 export { useRouteReoptimisation } from './hooks/useRouteReoptimisation';
 export { useRouteSettingsFollowsEngine } from './hooks/useRouteSettingsFollowsEngine';
 export { useSectionDisplayNames } from './hooks/useSectionDisplayNames';
@@ -89,7 +92,6 @@ export { fromEditorValue, toEditorText } from './lib/paramUnits';
 export type { ParamEditorSheetInput } from './lib/paramEditorSheet';
 export type { RenameSheetInput } from './lib/renameSheet';
 export type {
-  MergeCandidatesSheetInput,
   MergeConfirmSheetInput,
   MergeConfirmSheetResult,
   MergeSectionInfo,
@@ -109,7 +111,8 @@ export {
   describeRetiredSelection,
 } from './lib/retiredLineCollection';
 export { previewRefusalKey } from './lib/previewRefusal';
-export { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH } from './lib/rowLayout';
+export { previewNotice } from './lib/previewNotice';
+export { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH } from '@/shared/ui/trackRowLayout';
 export { preferSectionWithUndo, removeSectionWithUndo } from './lib/sectionVisibility';
 export { rescanRefusalKey } from './lib/rescanRefusal';
 export { directionColour } from './lib/directionColour';

@@ -113,6 +113,18 @@ export function makePerspectiveMap({ pitch, elevation = () => 0, unit = 1 }: Fak
       if (o.pitch !== undefined) state.pitch = o.pitch;
       if (o.padding) state.padding = o.padding;
     },
+    /** The ground height under a point, as the library's terrain query answers it. */
+    queryTerrainElevation: (point: Pt): number => elevation(point),
+    /** The eye: behind the centre along the bearing, at the height the pitch leaves it. */
+    getFreeCameraOptions: () => {
+      const p = (state.pitch * Math.PI) / 180;
+      const b = (state.bearing * Math.PI) / 180;
+      const back = (EYE * Math.sin(p)) / scale() / unit;
+      const [east, north] = turn(0, -back, b);
+      const at: Pt = [state.center[0] + east, state.center[1] - north];
+      const altitude = (EYE * Math.cos(p)) / scale();
+      return { position: { toLngLat: () => at, toAltitude: () => altitude } };
+    },
     easeTo: () => {
       throw new Error('a zero duration moves with jumpTo');
     },

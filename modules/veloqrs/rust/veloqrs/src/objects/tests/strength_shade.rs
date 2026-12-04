@@ -14,6 +14,7 @@ fn sets_of(category: u16, count: u32) -> Vec<(String, fit::FitExerciseSet)> {
                     weight_kg: Some(40.0),
                     duration_secs: None,
                     start_time: None,
+                    corrected_from: None,
                 },
             )
         })

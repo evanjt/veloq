@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { Button, EmptyState, StatTile } from '@/shared/ui';
+import { Button, ChartCard, EmptyState } from '@/shared/ui';
 import { Text } from 'react-native-paper';
 import { RangeCoverage } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
@@ -14,8 +14,6 @@ import { formatPercent } from '@/shared/format';
 interface DecouplingChartProps {
   /** The ride and the decoupling intervals.icu stored for it, null when none has one */
   source: DecouplingSource | null;
-  /** Height of the empty state */
-  height?: number | undefined;
   /**
    * The census answer for the period the ride is picked from. `NotFetched`
    * turns the empty state into "not downloaded". Absent, the chart claims
@@ -29,40 +27,39 @@ interface DecouplingChartProps {
  * the ride named so the figure can be found again on its activity screen. It
  * states the measurement and grades nothing.
  */
-export function DecouplingChart({ source, height = 150, coverage }: DecouplingChartProps) {
+export function DecouplingChart({ source, coverage }: DecouplingChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
 
   if (!source) {
     return (
       <View style={styles.container}>
-        <View style={[styles.emptyState, { height }]}>
-          {coverage === RangeCoverage.NotFetched ? (
-            <EmptyState
-              variant="inline"
-              testID="decoupling-not-downloaded"
-              title={t('stats.rangeNotDownloaded')}
-            />
-          ) : (
-            <EmptyState
-              variant="inline"
-              title={t('stats.noDecouplingData')}
-              description={t('stats.completeDecouplingHint')}
-            />
-          )}
-        </View>
+        {coverage === RangeCoverage.NotFetched ? (
+          <EmptyState
+            variant="chart"
+            testID="decoupling-not-downloaded"
+            title={t('stats.rangeNotDownloaded')}
+          />
+        ) : (
+          <EmptyState
+            variant="chart"
+            title={t('stats.noDecouplingData')}
+            description={t('stats.completeDecouplingHint')}
+          />
+        )}
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <StatTile
-        testID="decoupling-value"
-        label={t('activity.stats.decoupling')}
-        value={formatPercent(source.decoupling, 1)}
-      />
-
+    <ChartCard
+      blockId="decoupling"
+      embedded
+      headline={{
+        label: t('activity.stats.decoupling'),
+        value: formatPercent(source.decoupling, 1),
+      }}
+    >
       <Button
         testID="decoupling-source"
         variant="ghost"
@@ -78,7 +75,7 @@ export function DecouplingChart({ source, height = 150, coverage }: DecouplingCh
       <Text style={[styles.explanation, isDark && styles.textDark]}>
         {t('stats.decouplingExplanation')}
       </Text>
-    </View>
+    </ChartCard>
   );
 }
 
@@ -101,9 +98,5 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     lineHeight: typography.caption.lineHeight,
     marginTop: spacing.md,
-  },
-  emptyState: {
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

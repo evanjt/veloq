@@ -5,7 +5,7 @@
  * from the host's entry, so a scrub renders the map and not the card.
  */
 import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import { View, ScrollView } from 'react-native';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTranslation } from 'react-i18next';
 import {
@@ -54,8 +54,7 @@ import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapS
 import { MapSheetCardCloseSpace, useOpenDetail } from '@/shared/app/MapSheetCards';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { ErrorState, HeroNameRow, HeroStatsRow, useBottomClearance } from '@/shared/ui';
-import { heroPeekStyles } from '@/shared/ui/DetailHero';
-import { FitText } from '@/shared/ui/FitText';
+import { HeroDateLine, HeroPeek } from '@/shared/ui/DetailHero';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 
 import { useFFITimer } from '@/shared/debug/useFFITimer';
@@ -67,7 +66,7 @@ import type {
   FfiSectionSportCount,
   FfiSectionTrendCurves,
 } from 'veloqrs';
-import { colors, darkColors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 const EMPTY_SPORT_COUNTS: FfiSectionSportCount[] = [];
 const EMPTY_EXCLUDED_POINTS: FfiSectionChartPoint[] = [];
@@ -278,7 +277,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
         {...pageScroll}
       >
         {/* Peek: what the lowest stop shows. */}
-        <View testID="route-card-peek" style={heroPeekStyles.peek}>
+        <HeroPeek testID="route-card-peek">
           <HeroNameRow
             onSurface
             name={displayName}
@@ -290,18 +289,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             }}
             editable={{ testIDPrefix: 'route', onStartEdit: startRename }}
           />
-          {dateLine ? (
-            <FitText
-              testID="route-card-date-line"
-              style={[
-                heroPeekStyles.dateLine,
-                peekStyles.dateLine,
-                isDark && peekStyles.dateLineDark,
-              ]}
-            >
-              {dateLine}
-            </FitText>
-          ) : null}
+          {dateLine ? <HeroDateLine testID="route-card-date-line">{dateLine}</HeroDateLine> : null}
           <HeroStatsRow
             onSurface
             testID="route-detail-stats"
@@ -312,7 +300,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             reverseLine={performance?.reverseLine}
             basis={attemptBasis(effectiveSportType, true)}
           />
-        </View>
+        </HeroPeek>
 
         {performanceReadError !== undefined ? (
           <ErrorState
@@ -356,10 +344,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             onToggleShowExcluded={handleToggleShowExcluded}
             onTimeRangeChange={setRouteTimeRange}
             sportOptions={sportOptions}
-            onSelectSport={(st) => {
-              // Tapping the pill already picked hands the choice back to the engine's default.
-              setSelectedSportType(selectedSportType === st ? undefined : st);
-            }}
+            onSelectSport={setSelectedSportType}
           >
             <DetailCardLinks
               subject="route"
@@ -395,12 +380,3 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
     </View>
   );
 }
-
-const peekStyles = StyleSheet.create({
-  dateLine: {
-    color: colors.textSecondary,
-  },
-  dateLineDark: {
-    color: darkColors.textSecondary,
-  },
-});

@@ -26,6 +26,7 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/features/maps', () => ({
+  ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   ATTRIBUTION_CLEARANCE: 26,
   AttributionOverlay: () => null,

@@ -3,12 +3,13 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import {
   Card,
-  ListSectionHeader,
   Row,
   RowDivider,
   ScreenSafeAreaView,
   ScreenScrollView,
+  SectionTitle,
   SwitchRow,
+  NavRow,
 } from '@/shared/ui';
 import { ToggleButton } from '@/shared/ui/Button';
 import { Stepper, type StepperScale } from '@/shared/ui/Stepper';
@@ -35,7 +36,6 @@ import {
   useRecordingPreferences,
   type GpsAccuracyMode,
 } from '@/features/recording';
-import { SettingsNavRow } from '@/features/settings';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { getSetting, setSetting } from '@/shared/storage';
@@ -143,7 +143,8 @@ function RecordingSettingsScreenContent() {
   const unitSystem = isMetric ? 'metric' : 'imperial';
 
   const gpsSport = latestSportInMode('gps', recordedActivityTypes);
-  const fieldsSummary = t('recording.fieldsSelected', {
+  const fieldsSummary = t('recording.fieldsSelectedInMode', {
+    mode: t('recording.fieldModeGps'),
     selected: fieldsForMode(dataFields, 'gps', gpsSport).length,
     max: MAX_DATA_FIELDS,
   });
@@ -151,9 +152,9 @@ function RecordingSettingsScreenContent() {
   return (
     <ScreenSafeAreaView testID="recording-settings-screen">
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
-        <ListSectionHeader testID="recording-group-gps">
+        <SectionTitle level="group" testID="recording-group-gps">
           {t('recording.settingsGps')}
-        </ListSectionHeader>
+        </SectionTitle>
         <View style={styles.section}>
           <Card variant="flat">
             <Text style={[styles.rowLabel, { color: textPrimary }]}>
@@ -219,9 +220,9 @@ function RecordingSettingsScreenContent() {
           </Card>
         </View>
 
-        <ListSectionHeader testID="recording-group-auto-pause">
+        <SectionTitle level="group" testID="recording-group-auto-pause">
           {t('recording.settingsAutoPause')}
-        </ListSectionHeader>
+        </SectionTitle>
         <View style={styles.section}>
           <Card variant="flat">
             <SwitchRow
@@ -286,9 +287,9 @@ function RecordingSettingsScreenContent() {
           </Card>
         </View>
 
-        <ListSectionHeader testID="recording-group-upload">
+        <SectionTitle level="group" testID="recording-group-upload">
           {t('recording.settingsUpload')}
-        </ListSectionHeader>
+        </SectionTitle>
         <View style={styles.section}>
           <Card testID="settings-upload-card" variant="flat">
             <SwitchRow
@@ -320,7 +321,7 @@ function RecordingSettingsScreenContent() {
 
         <View style={styles.section}>
           <Card variant="flat" padding="none">
-            <SettingsNavRow
+            <NavRow
               testID="settings-data-fields-link"
               icon="view-grid-outline"
               title={headerTitleOf(SCREEN_HEADERS['recording-data-fields'], t)}

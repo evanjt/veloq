@@ -121,4 +121,23 @@ describe('the regional map compass', () => {
     await act(() => rendered.result.current.handleRegionIsChanging(cameraState(0)));
     expect(Math.abs(readValue(bearingAnim))).toBe(0);
   });
+
+  it('shows the compass only while the reported bearing or pitch is off north-up flat', async () => {
+    const { rendered } = await mount();
+    expect(rendered.result.current.compassShown).toBe(false);
+
+    await act(() => rendered.result.current.handleRegionIsChanging(cameraState(30)));
+    expect(rendered.result.current.compassShown).toBe(true);
+
+    await act(() => rendered.result.current.handleRegionIsChanging(cameraState(0)));
+    expect(rendered.result.current.compassShown).toBe(false);
+
+    await act(() =>
+      rendered.result.current.handleRegionIsChanging({ ...cameraState(0), pitch: 40 })
+    );
+    expect(rendered.result.current.compassShown).toBe(true);
+
+    await act(() => rendered.result.current.handleRegionDidChange(cameraState(0)));
+    expect(rendered.result.current.compassShown).toBe(false);
+  });
 });

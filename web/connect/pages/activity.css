@@ -379,3 +379,8 @@
 .activity-notes dd {
   margin: 0;
 }
+
+.activity-exercise-actions {
+  display: inline-flex;
+  gap: var(--space-sm);
+}

@@ -182,7 +182,6 @@
   "fitnessScreen": {},
   "login": {
     "connectionFailed": "Couldn't connect. Check your API key and have another go.",
-    "createAccountHint": "Make a free account to keep track of your training.",
     "invalidApiKey": "That API key didn't work. Check it and have another go.",
     "queuedOffline": "No connection. Your key's saved and will sign you in once you're back online.",
     "oauthFailed": "Sign in didn't work. Have another go.",

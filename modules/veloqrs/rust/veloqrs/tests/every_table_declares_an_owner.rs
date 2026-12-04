@@ -120,6 +120,7 @@ fn every_class_is_used_and_the_record_set_is_named() {
         record,
         vec![
             "heatmap_hidden_activities",
+            "exercise_set_corrections",
             "route_names",
             "route_numbers",
             "section_forced_matches",

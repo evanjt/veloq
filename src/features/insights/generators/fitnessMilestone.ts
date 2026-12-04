@@ -70,6 +70,7 @@ function addPaceMilestoneInsight(
     sport: 'run' | 'swim';
     isMetric: boolean;
     lineKey: string;
+    titleKeys: { up: string; down: string };
   }
 ): void {
   if (
@@ -134,13 +135,8 @@ function addPaceMilestoneInsight(
       priority: 2,
       icon: options.icon as Insight['icon'],
       iconTone: declining ? verdictRung('declined') : options.iconTone,
-      title: t(declining ? 'insights.paceChange' : 'insights.paceImproved', {
-        delta: `${declining ? '-' : ''}${t('units.secondsValue', { value: Math.abs(deltaSecs) })}${options.paceUnit}`,
-      }),
-      subtitle: t('insights.caption.fromTo', {
-        previous: `${previousText}${options.paceUnit}`,
-        current: `${latestText}${options.paceUnit}`,
-      }),
+      title: t(declining ? options.titleKeys.down : options.titleKeys.up),
+      subtitle: t('insights.milestone.paceSource'),
       line: t(options.lineKey, {
         change: printedValue(paceChange),
         current: printedValue(current),
@@ -234,14 +230,8 @@ export function generateFitnessMilestoneInsights(
           priority: 2,
           icon: 'lightning-bolt',
           iconTone: declining ? verdictRung('declined') : 'positive',
-          title: t(declining ? 'insights.ftpChange' : 'insights.ftpIncrease', {
-            current: formatPower(ftp.latestFtp),
-            change: `${declining ? '-' : ''}${formatPower(Math.abs(delta))}`,
-          }),
-          subtitle: t('insights.caption.fromTo', {
-            previous: formatPower(ftp.previousFtp),
-            current: formatPower(ftp.latestFtp),
-          }),
+          title: t(declining ? 'insights.milestone.eftpDown' : 'insights.milestone.eftpUp'),
+          subtitle: t('insights.milestone.powerSource'),
           line: t('insights.line.eftp', {
             change: printedValue(ftpChange),
             current: printedValue(currentFtp),
@@ -288,6 +278,7 @@ export function generateFitnessMilestoneInsights(
     sport: 'run',
     isMetric,
     lineKey: 'insights.line.runPace',
+    titleKeys: { up: 'insights.milestone.runUp', down: 'insights.milestone.runDown' },
   });
 
   addPaceMilestoneInsight(insights, swimPaceTrend ?? null, now, t, {
@@ -298,6 +289,7 @@ export function generateFitnessMilestoneInsights(
     sport: 'swim',
     isMetric,
     lineKey: 'insights.line.swimPace',
+    titleKeys: { up: 'insights.milestone.swimUp', down: 'insights.milestone.swimDown' },
   });
 
   return insights;

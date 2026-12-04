@@ -1,9 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
-import { chartStyles, spacing, typography } from '@/theme';
-import { useTheme } from '@/shared/app';
-import { DenseText } from '@/shared/ui/DenseText';
+import { spacing, typography } from '@/theme';
+import { ChartLabel } from './ChartLabel';
 import { axisLabelTops, type AxisTick } from './axisLabels';
 import type { Domain } from './cartesian';
 
@@ -35,7 +34,6 @@ export function YAxisLabels({
   minWidth,
   onWidth,
 }: YAxisLabelsProps) {
-  const { isDark } = useTheme();
   const [height, setHeight] = useState(0);
   const onLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -45,8 +43,6 @@ export function YAxisLabels({
     },
     [onWidth]
   );
-
-  const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
   const tops =
     height > 0
       ? axisLabelTops(
@@ -67,20 +63,18 @@ export function YAxisLabels({
       {/* Sizes the gutter to the widest label without taking any height. */}
       <View style={styles.sizer} importantForAccessibility="no-hide-descendants">
         {ticks.map((tick, i) => (
-          <DenseText key={i} style={labelStyle}>
-            {tick.label}
-          </DenseText>
+          <ChartLabel key={i}>{tick.label}</ChartLabel>
         ))}
       </View>
       {tops
         ? ticks.map((tick, i) => (
-            <DenseText
+            <ChartLabel
               key={i}
-              style={[labelStyle, styles.label, { top: tops[i] ?? 0 }]}
+              style={[styles.label, { top: tops[i] ?? 0 }]}
               testID={tick.testID ?? (testID ? `${testID}-${i}` : undefined)}
             >
               {tick.label}
-            </DenseText>
+            </ChartLabel>
           ))
         : null}
     </View>

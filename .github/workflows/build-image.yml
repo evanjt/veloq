@@ -1,0 +1,105 @@
+name: Build image
+
+# Publishes the build image to the repository's container registry, so any
+# machine can pull it. Two layers, each tagged by what it is made from:
+#
+#   build-toolchain:<pins>  the compilers and SDKs, tagged by a hash of the
+#                           files that pin them (scripts/build-image/toolchain.Dockerfile)
+#   build-deps:<lock>       the toolchain with node_modules, a built Rust target/
+#                           and Gradle's caches (scripts/build-image/warm.Dockerfile),
+#                           tagged by the toolchain tag, both lockfiles and the
+#                           two files that warm it
+#
+# It runs when a pin, a lockfile or the image definitions change on main, and on
+# demand. A layer already in the registry under its tag is not built again.
+# Nothing is pushed unless the image holds public inputs only. The token it
+# uses can write packages and nothing else.
+on:
+  push:
+    branches: [main]
+    paths:
+      - rust-toolchain.toml
+      - .nvmrc
+      - package-lock.json
+      - modules/veloqrs/rust/Cargo.lock
+      - scripts/build-image/**
+      - scripts/lib/build-container.js
+      - .github/workflows/build-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# A build in progress finishes: the registry takes the newest push of a tag
+# either way, and a cancelled push to main reads as red.
+concurrency:
+  group: build-image
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  image:
+    name: Build image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # An on-demand run from another branch would publish under tags main reads.
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Name the layers
+        id: names
+        run: |
+          repository=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          pins=$(node -e "const l=require('./scripts/lib/build-container.js');process.stdout.write(l.toolchainTag(process.cwd(), l.TOOLCHAIN_PINS))")
+          locks=$(cat package-lock.json modules/veloqrs/rust/Cargo.lock scripts/build-image/warm.sh scripts/build-image/warm.Dockerfile | sha256sum | cut -c1-16)
+          echo "toolchain=$REGISTRY/$repository/build-toolchain:$pins" >> "$GITHUB_OUTPUT"
+          echo "deps=$REGISTRY/$repository/build-deps:$pins-$locks" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build the toolchain layer
+        id: toolchain
+        env:
+          IMAGE: ${{ steps.names.outputs.toolchain }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            docker pull "$IMAGE"
+            exit 0
+          fi
+          docker build -f scripts/build-image/toolchain.Dockerfile \
+            --build-arg "NODE_MAJOR=$(cat .nvmrc)" -t "$IMAGE" .
+          scripts/build-image/check-image.sh "$IMAGE"
+          docker push "$IMAGE"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the dependency layer
+        env:
+          TOOLCHAIN: ${{ steps.names.outputs.toolchain }}
+          IMAGE: ${{ steps.names.outputs.deps }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "$IMAGE is already published"
+            exit 0
+          fi
+          start=$(date +%s)
+          docker build -f scripts/build-image/warm.Dockerfile --build-arg "BASE=$TOOLCHAIN" -t "$IMAGE" .
+          echo "dependency layer built in $(( $(date +%s) - start )) s"
+          docker image ls "$IMAGE" --format 'size {{.Size}}'
+          scripts/build-image/check-image.sh "$IMAGE"
+          docker push "$IMAGE"

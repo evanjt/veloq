@@ -74,6 +74,21 @@ describe('the style class ratchets', () => {
       'const s = StyleSheet.create({ countBadge: { borderRadius: layout.borderRadius, paddingHorizontal: spacing.sm } });',
     ],
     ['theme-import', "import { colors } from '@/theme/colors';"],
+    [
+      'style-combo',
+      'const s = StyleSheet.create({ caption: { ...typography.caption, color: colors.textSecondary } });',
+    ],
+    [
+      'style-combo',
+      "const s = StyleSheet.create({ row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs } });",
+    ],
+    [
+      'style-combo',
+      'const s = StyleSheet.create({ screen: { flex: 1, backgroundColor: colors.surfacePage } });',
+    ],
+    ['layout-constant', 'const BAR_RADIUS = 4;'],
+    ['layout-constant', 'export const IOS_SHEET_FLOAT_MARGIN = 8;'],
+    ['shadow', "const s = StyleSheet.create({ lifted: { shadowColor: '#000' } });"],
   ])('%s refuses a hand-written value and names its file', (className, source) => {
     const result = lintClass(treeWith({ [COMPONENT]: `${source}\n` }), className);
 
@@ -106,6 +121,67 @@ describe('the style class ratchets', () => {
     const result = lintClass(treeWith({ [COMPONENT]: `${source}\n` }), 'alpha');
 
     expect(result.status).toBe(0);
+  });
+
+  it('style-combo names the primitive that replaces each restated shape', () => {
+    const source = [
+      'const s = StyleSheet.create({',
+      '  caption: { ...typography.caption, color: colors.textSecondary },',
+      "  row: { flexDirection: 'row', alignItems: 'center' },",
+      '  screen: { flex: 1, backgroundColor: colors.surfacePage },',
+      '});',
+    ].join('\n');
+    const result = lintClass(treeWith({ [COMPONENT]: `${source}\n` }), 'style-combo');
+
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('a text role and ink, use Txt');
+    expect(result.output).toContain('a row layout, use Stack');
+    expect(result.output).toContain('a screen ground, use ScreenSafeAreaView or ScreenScrollView');
+  });
+
+  it('style-combo passes a style that adds a property to the shape, or a role without its ink', () => {
+    const source = [
+      'const s = StyleSheet.create({',
+      '  a: { ...typography.caption, color: colors.textSecondary, textAlign: "center" },',
+      '  b: { ...typography.caption },',
+      "  c: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },",
+      '  d: { flex: 1, backgroundColor: colors.surfacePage, padding: spacing.md },',
+      '});',
+    ].join('\n');
+
+    expect(lintClass(treeWith({ [COMPONENT]: `${source}\n` }), 'style-combo').status).toBe(0);
+  });
+
+  it('style-combo judges only a StyleSheet entry, so the shared primitives pass', () => {
+    const source = [
+      "export const A = () => <View style={{ flexDirection: 'row', alignItems: 'center' }} />;",
+      'export const B = () => <Txt role="caption" tone="secondary">Label</Txt>;',
+    ].join('\n');
+
+    expect(lintClass(treeWith({ [COMPONENT]: `${source}\n` }), 'style-combo').status).toBe(0);
+  });
+
+  it('style-combo passes a file at its baseline and refuses one above it', () => {
+    const source = [
+      'const s = StyleSheet.create({',
+      '  a: { ...typography.caption, color: colors.textSecondary },',
+      '  b: { ...typography.body, color: colors.textPrimary },',
+      '});',
+    ].join('\n');
+    const root = treeWith({ [COMPONENT]: `${source}\n` });
+
+    expect(lintClass(root, 'style-combo', { 'style-combo': { [COMPONENT]: 2 } }).status).toBe(0);
+    expect(lintClass(root, 'style-combo', { 'style-combo': { [COMPONENT]: 1 } }).status).toBe(1);
+  });
+
+  it('layout-constant passes a token, an object and a name outside the four suffixes', () => {
+    const source = [
+      'const BAR_RADIUS = layout.borderRadiusSm;',
+      'const CHART_PADDING = { top: 8, bottom: 8 };',
+      'const BAR_HEIGHT = 4;',
+    ].join('\n');
+
+    expect(lintClass(treeWith({ [COMPONENT]: `${source}\n` }), 'layout-constant').status).toBe(0);
   });
 
   it('passes a file sitting on its baseline and refuses one above it', () => {

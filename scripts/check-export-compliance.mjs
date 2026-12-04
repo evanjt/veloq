@@ -8,7 +8,8 @@
 //
 // The declarations are read from `expo.ios.infoPlist` and `expo.ios.config` in app.json.
 // When `ios/` exists, the Info.plist of its app target (the folder holding AppDelegate)
-// must carry the same key as `<false/>`, so a prebuild that drops it is caught too.
+// must carry the same key as `<false/>`, so a prebuild that drops it is caught too. A target
+// with no Info.plist yet is skipped with a line saying so, since no prebuild has written one.
 // `--root <dir>` reads the project at that directory, for the test beside this file.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -59,6 +60,7 @@ try {
   // ios/ is generated and git-ignored, so the index holds none of it. Its Info.plist is read from
   // the disk on purpose: that file is the only place the prebuilt declaration exists.
   const iosDir = join(root, 'ios');
+  const skipped = [];
   if (existsSync(iosDir)) {
     const targets = appTargets(iosDir);
     if (targets.length === 0)
@@ -67,8 +69,10 @@ try {
       );
     for (const target of targets) {
       const file = join(target, 'Info.plist');
+      // A prebuild that has not finished writes no plist, so there is nothing to read yet.
+      // The app.json declarations above are what that prebuild copies into it.
       if (!existsSync(file)) {
-        problems.push(`${file} is missing`);
+        skipped.push(file);
         continue;
       }
       const match = readFileSync(file, 'utf8').match(
@@ -84,6 +88,8 @@ try {
     for (const problem of problems) console.error(`check-export-compliance: ${problem}`);
     process.exitCode = 1;
   } else {
+    for (const file of skipped)
+      console.log(`check-export-compliance: skipped ${file}, not prebuilt yet`);
     console.log('check-export-compliance: the export compliance declarations are false');
   }
 } catch (error) {

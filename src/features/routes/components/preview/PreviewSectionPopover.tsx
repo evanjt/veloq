@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   name: {
-    ...typography.cardTitle,
+    ...typography.bodyBold,
     flex: 1,
   },
   badgeRow: {

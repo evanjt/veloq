@@ -117,7 +117,6 @@ describe('the feed card and the detail tiles', () => {
     ['training load', 'activity-card-r1-load', () => i18n.t('metrics.trainingLoad')],
     ['heart rate', 'activity-card-r1-heart-rate', () => i18n.t('activity.heartRate')],
     ['power', 'activity-card-r1-power', () => i18n.t('activity.power')],
-    ['energy', 'activity-card-r1-calories', () => i18n.t('activity.stats.energy')],
   ])('draw %s with the same glyph', (_name, testId, title) => {
     render(<ActivityCard activity={feedRide} />);
     expect(feedGlyph(testId)).toBeDefined();

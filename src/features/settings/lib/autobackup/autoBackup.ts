@@ -31,6 +31,7 @@ import { readBackupSeal, SEAL_WITHHELD } from '@/features/settings/lib/backupSea
 import { debug } from '@/shared/debug/debug';
 import type { BackupBackend, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
+import { removePlainBackups } from './backends/plainBackups';
 import { forgetOwedPackOffer } from '@/features/settings/lib/owedPackLedger';
 import { forgetBackupFolder } from './backends/folderBackend';
 import { forgetGoogleDrive } from './backends/googleDriveBackend';
@@ -601,6 +602,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       }
       if (libraryMoved()) return NOTHING_WRITTEN;
       await pruneCarrier(carrier, backupId);
+      if (sealed) await removePlainBackups(carrier);
       clearBackupFailure(carrier.id);
       stampDestination(carrier.id, Date.now());
       carriers[carrier.id] = { status: 'written' };

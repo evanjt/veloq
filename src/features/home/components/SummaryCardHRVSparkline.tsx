@@ -3,7 +3,8 @@ import { View, StyleSheet } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { chartStyles, darkColors, colors, typography, spacing } from '@/theme';
+import { chartStyles, typography, spacing } from '@/theme';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import { summarySeriesColor } from '../lib/summaryMetricColour';
 import {
   ChartCrosshair,
@@ -13,7 +14,7 @@ import {
   useChartGestures,
   type SparklinePoint,
 } from '@/shared/charts';
-import { DENSE_TEXT_SCALE, DenseText, denseExtent } from '@/shared/ui/DenseText';
+import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
 import { SPARKLINE_MIN_DAYS, type ScrubValues } from './SummaryCardSparkline';
 import { scrubDateLabel } from '../lib/scrubDateLabel';
@@ -180,14 +181,9 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
         {rhrPoints ? row('rhr', rhrPoints, formatRhr, t('units.bpm')) : null}
 
         {/* Time range label */}
-        <DenseText
-          style={[
-            styles.rangeLabel,
-            { color: isDark ? darkColors.textSecondary : colors.textSecondary },
-          ]}
-        >
+        <ChartLabel style={styles.rangeLabel}>
           {t('units.daysShort', { days: hrvData.length })}
-        </DenseText>
+        </ChartLabel>
 
         <ChartCrosshair style={crosshairStyle} topOffset={0} bottomOffset={0} />
       </View>
@@ -209,7 +205,6 @@ const styles = StyleSheet.create({
     width: LABEL_WIDTH,
   },
   rangeLabel: {
-    ...typography.caption,
     position: 'absolute',
     bottom: '100%',
     right: 2,

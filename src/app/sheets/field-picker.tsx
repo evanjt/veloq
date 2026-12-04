@@ -32,6 +32,8 @@ import { goBack } from '@/shared/app/navigation';
 
 export interface FieldPickerSheetInput {
   selectedField: DataFieldType | null;
+  /** Fields the list leaves out, so adding a tile offers only a field not yet shown. */
+  excludedFields?: readonly DataFieldType[];
 }
 
 function FieldPickerSheetContent() {
@@ -40,6 +42,7 @@ function FieldPickerSheetContent() {
   const palette = themePalette(isDark);
   const { input, resolve } = useSheetRequest<FieldPickerSheetInput, DataFieldType>();
   const selectedField = input?.selectedField ?? null;
+  const fields = ALL_DATA_FIELDS.filter((f) => !input?.excludedFields?.includes(f));
   const caloriesWeight = useCaloriesWeight();
   const isMetric = useMetricSystem();
 
@@ -57,10 +60,10 @@ function FieldPickerSheetContent() {
       />
       <FlatList
         testID="field-picker-list"
-        data={ALL_DATA_FIELDS}
+        data={fields}
         keyExtractor={(item) => item}
         style={styles.list}
-        initialNumToRender={ALL_DATA_FIELDS.length}
+        initialNumToRender={fields.length}
         {...sheetScrollProps}
         renderItem={({ item }) => {
           const isSelected = item === selectedField;

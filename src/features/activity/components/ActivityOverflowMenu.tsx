@@ -1,0 +1,97 @@
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { iconSize } from '@/theme';
+import { chromeMenuIcon, IconButton } from '@/shared/ui';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
+import { Icon } from '@/shared/ui/Icon';
+
+interface ActivityOverflowMenuProps {
+  /** The activity holds a GPS track: only then can it be a section or sit on the heatmap. */
+  hasTrack: boolean;
+  /** At least one file format can be written for the activity. */
+  canExport: boolean;
+  /** The athlete hid this activity from the heatmap. */
+  heatmapHidden: boolean;
+  onExport: () => void;
+  /** Starts the section tool on the map. Absent while it already runs. */
+  onCreateSection?: (() => void) | undefined;
+  onToggleHeatmapHidden: () => void;
+  /** Opens the activity's page on intervals.icu. Absent when there is no page to open. */
+  onOpenOnIntervals?: (() => void) | undefined;
+  /** The header's tint, so the trigger reads on the map and on the opaque header alike. */
+  tint: string;
+}
+
+/**
+ * The activity page's actions, in the native header's overflow menu: the export sheet, Create
+ * section, the heatmap choice, then the link to the activity's page on intervals.icu. A row the
+ * activity cannot use is not drawn.
+ */
+export function ActivityOverflowMenu({
+  hasTrack,
+  canExport,
+  heatmapHidden,
+  onExport,
+  onCreateSection,
+  onToggleHeatmapHidden,
+  onOpenOnIntervals,
+  tint,
+}: ActivityOverflowMenuProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  const entries: MenuPopupAction[] = [];
+  if (canExport) {
+    entries.push({
+      key: 'export',
+      label: t('export.title'),
+      ...chromeMenuIcon('share'),
+      onPress: onExport,
+    });
+  }
+  if (hasTrack && onCreateSection) {
+    entries.push({
+      key: 'create-section',
+      label: t('routes.createSection'),
+      icon: 'plus',
+      onPress: onCreateSection,
+    });
+  }
+  if (hasTrack) {
+    entries.push({
+      key: 'heatmap',
+      label: heatmapHidden
+        ? t('activityDetail.showOnHeatmap')
+        : t('activityDetail.hideFromHeatmap'),
+      icon: heatmapHidden ? 'eye' : 'eye-off',
+      onPress: onToggleHeatmapHidden,
+    });
+  }
+  if (onOpenOnIntervals) {
+    entries.push({
+      key: 'open-on-intervals',
+      label: t('activity.viewInIntervalsICU'),
+      icon: 'open-in-new',
+      onPress: onOpenOnIntervals,
+    });
+  }
+
+  if (entries.length === 0) return null;
+
+  return (
+    <MenuPopup
+      title={t('activity.moreActions')}
+      entries={entries}
+      visible={open}
+      onDismiss={() => setOpen(false)}
+    >
+      <IconButton
+        testID="activity-overflow-menu"
+        accessibilityLabel={t('activity.moreActions')}
+        onPress={() => setOpen(true)}
+      >
+        <Icon name="dots-vertical" size={iconSize.md} color={tint} />
+      </IconButton>
+    </MenuPopup>
+  );
+}

@@ -1,12 +1,14 @@
 /**
  * The feed's filter panel, pinned above the list.
  *
- * Open, it holds a two-handle bar each for the date, the distance and the
- * duration over the library's own span, the date presets as quick taps and the
- * sport chips. Collapsed, it is one row naming what is set, each chip clearing
- * its own filter and reopening its bar on a tap, with the count on the right.
- * Every filter is additive, and the panel is nothing while none is set and it is
- * shut.
+ * Open, it holds the date presets as quick taps, a two-handle bar each for the
+ * date, the distance and the duration over the library's own span, the sport
+ * chips, and under a filter a footer stating how many activities it leaves. Collapsed,
+ * it is one row naming what is set, each chip clearing its own filter and
+ * reopening its bar on a tap, with the count on the right. Every filter is
+ * additive, and the panel is nothing while none is set and it is shut. The
+ * panel has no close control of its own: the feed's filter button shows and
+ * hides it.
  */
 
 import React, { useCallback, useMemo, useState } from 'react';
@@ -63,7 +65,6 @@ interface FeedFilterPanelProps {
   /** The count of activities the filters leave. */
   matchedCount: number;
   onExpand: () => void;
-  onCollapse: () => void;
   onRange: (range: FeedRange | null) => void;
   onDistance: (range: NumericRange | null) => void;
   onDuration: (range: NumericRange | null) => void;
@@ -162,7 +163,6 @@ export function FeedFilterPanel({
   expanded,
   matchedCount,
   onExpand,
-  onCollapse,
   onRange,
   onDistance,
   onDuration,
@@ -242,7 +242,6 @@ export function FeedFilterPanel({
   );
 
   const surface = isDark ? darkColors.surface : colors.surface;
-  const ink = isDark ? darkColors.textPrimary : colors.textPrimary;
   const quiet = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   if (!expanded && chips.length === 0) return null;
@@ -279,24 +278,7 @@ export function FeedFilterPanel({
 
   return (
     <View testID="home-filter-panel" style={[styles.panel, { backgroundColor: surface }]}>
-      <View style={styles.openHead}>
-        <View style={styles.presets}>
-          <FeedRangePresets selectedRange={selectedPreset} onSelectRange={selectPreset} />
-        </View>
-        {chips.length > 0 ? (
-          <Text testID="home-filter-count" style={[styles.count, { color: quiet }]}>
-            {t('feed.activitiesCount', { count: matchedCount })}
-          </Text>
-        ) : null}
-        <IconButton
-          testID="home-filter-panel-close"
-          variant="ghost"
-          accessibilityLabel={t('feed.filter.hide')}
-          onPress={onCollapse}
-        >
-          <Icon name="chevron-up" size={iconSize.md} color={ink} />
-        </IconButton>
-      </View>
+      <FeedRangePresets selectedRange={selectedPreset} onSelectRange={selectPreset} />
       {dateBounds ? (
         <MeasureRow
           testID="home-filter-date"
@@ -334,6 +316,11 @@ export function FeedFilterPanel({
         />
       ) : null}
       <FeedFilterChips selected={filter.groups} onSelect={onToggleGroup} />
+      {chips.length > 0 ? (
+        <Text testID="home-filter-count" style={[styles.count, { color: quiet }]}>
+          {t('feed.activitiesCount', { count: matchedCount })}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -393,8 +380,6 @@ const styles = StyleSheet.create({
   },
   chipPair: { flexDirection: 'row', alignItems: 'center' },
   count: { ...typography.caption, fontVariant: ['tabular-nums'] },
-  openHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  presets: { flex: 1 },
   measure: { gap: spacing.xxs },
   measureHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   measureTitle: { ...typography.captionBold },

@@ -107,6 +107,15 @@ object SharedDocuments {
     input.use { from -> File(to).outputStream().use { from.copyTo(it) } }
   }
 
+  /** Delete this install's rows of the name in the folder. A name already gone is not an error. */
+  @TargetApi(Build.VERSION_CODES.Q)
+  fun delete(resolver: ContentResolver, name: String) {
+    var existing = find(resolver, name)
+    while (existing != null && resolver.delete(existing, null, null) > 0) {
+      existing = find(resolver, name)
+    }
+  }
+
   @TargetApi(Build.VERSION_CODES.Q)
   private fun find(resolver: ContentResolver, name: String): Uri? {
     resolver.query(

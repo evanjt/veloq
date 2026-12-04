@@ -21,7 +21,7 @@ export function groupingLayerPaint({ layer, casing }: MapPalette): GroupingLayer
 
 type LegendLabelKey =
   | 'settings.groupingLegendMostRidden'
-  | 'settings.groupingMerged'
+  | 'settings.groupingLegendMerging'
   | 'settings.groupingLegendOther'
   | 'settings.groupingLegendDropped'
   | 'settings.previewAreaLayer';
@@ -31,35 +31,25 @@ interface GroupingLegendRow {
   colour: string;
   opacity: number;
   labelKey: LegendLabelKey;
-  count?: number;
   /** The row keys a dashed box rather than a route line. */
   dashed?: boolean;
 }
 
 /**
- * One row per drawn layer; the merge count is every route that shares a group,
- * the largest included. The area's box is listed last, while one is drawn.
+ * One row per drawn layer, labelled by colour alone: the sheet holds the counts. The
+ * area's box is listed last, while one is drawn.
  */
-export function groupingLegendRows(
-  mergedCount: number,
-  palette: MapPalette,
-  hasArea = false
-): GroupingLegendRow[] {
+export function groupingLegendRows(palette: MapPalette, hasArea = false): GroupingLegendRow[] {
   const paint = groupingLayerPaint(palette);
-  const row = (
-    kind: GroupingLayerKind,
-    labelKey: LegendLabelKey,
-    count?: number
-  ): GroupingLegendRow => ({
+  const row = (kind: GroupingLayerKind, labelKey: LegendLabelKey): GroupingLegendRow => ({
     kind,
     colour: paint[kind].colour,
     opacity: paint[kind].opacity,
     labelKey,
-    ...(count === undefined ? {} : { count }),
   });
   return [
     row('largest', 'settings.groupingLegendMostRidden'),
-    row('merging', 'settings.groupingMerged', mergedCount),
+    row('merging', 'settings.groupingLegendMerging'),
     row('other', 'settings.groupingLegendOther'),
     row('dropped', 'settings.groupingLegendDropped'),
     ...(hasArea

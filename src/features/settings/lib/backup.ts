@@ -3,7 +3,7 @@
 import { RestoreRefusedError, type RestoreRefusal } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import * as FileSystem from 'expo-file-system/legacy';
-import { RecordScope, sync, settings } from 'veloqrs';
+import { RecordScope, sync, settings, type FfiArchiveImport } from 'veloqrs';
 import { getEngine, getNativeModule, isEngineReady } from '@/shared/native/engine';
 import { exportFileUri, restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { shareExistingFile, type ShareAnchor } from '@/features/settings/lib/shareFile';
@@ -325,7 +325,35 @@ export async function checkLegacyBackup(json: string): Promise<RestoreCheck> {
   return restoreCheck(await engine.checkRecordJson(JSON.stringify(record)));
 }
 
-/** Import a picked record zip through the engine's versioned restore path. */
+/** Reload what a restored record changed: the activities it names, preferences and every store. */
+async function settleRestoredRecord(result: RecordRestoreOutcome): Promise<void> {
+  requestRecordActivities(result);
+  await mirrorRestoredPreferences();
+  await reinitialiseAllStores();
+  await queryClient.invalidateQueries();
+}
+
+/**
+ * Hand a picked zip to the engine's archive import, whatever it holds: a library export restores
+ * its record and stores its rides, asking for the recovery key when it is sealed, and a zip of
+ * recordings starts the file import, which the import's progress then follows. The file is the
+ * caller's to delete.
+ */
+export async function importPickedArchive(fileUri: string): Promise<FfiArchiveImport> {
+  const engine = openEngineForImport();
+  const path = fileUri.startsWith('file://') ? fileUri.slice(7) : fileUri;
+  const imported = await openRecordFile(engine, path, {
+    withPlatformKey: (key) => engine.importArchiveWithPlatformKey(path, key),
+    withSecret: (secret) => engine.importArchive(path, secret),
+  });
+  if (imported.record) await settleRestoredRecord(imported.record);
+  return imported;
+}
+
+/**
+ * Import a picked backup through the engine's archive import: a record restores through the
+ * versioned restore path, and an exported library brings its rides back with it.
+ */
 export async function restoreRecordBackup(fileUri: string): Promise<RecordRestoreOutcome> {
   const engine = openEngineForImport();
   const info = await FileSystem.getInfoAsync(fileUri);
@@ -335,14 +363,15 @@ export async function restoreRecordBackup(fileUri: string): Promise<RecordRestor
   try {
     await FileSystem.copyAsync({ from: fileUri, to: copyUri });
     const path = copyUri.startsWith('file://') ? copyUri.slice(7) : copyUri;
-    const result = await openRecordFile(engine, path, {
-      withPlatformKey: (key) => engine.restoreRecordZipWithPlatformKey(path, key),
-      withSecret: (secret) => engine.restoreRecordZip(path, secret),
+    const imported = await openRecordFile(engine, path, {
+      withPlatformKey: (key) => engine.importArchiveWithPlatformKey(path, key),
+      withSecret: (secret) => engine.importArchive(path, secret),
     });
-    requestRecordActivities(result);
-    await mirrorRestoredPreferences();
-    await reinitialiseAllStores();
-    await queryClient.invalidateQueries();
+    // A zip of recordings is the file import's, which the engine has started on it. This path
+    // restores a record, so it answers that the file is not one.
+    if (!imported.record) throw new RestoreRefusedError('failed');
+    const result = imported.record;
+    await settleRestoredRecord(result);
     return result;
   } finally {
     await FileSystem.deleteAsync(copyUri, { idempotent: true }).catch(() => {});

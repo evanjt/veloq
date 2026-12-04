@@ -6,7 +6,7 @@
 import React, { useMemo, useState, useRef, useCallback, useEffect, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, StatusBar, Image, useWindowDimensions } from 'react-native';
-import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 
 import { LatLng } from '@/shared/geo/polyline';
 import { useMapStyleToggle } from '@/features/maps/hooks/useDrawnMapStyle';
@@ -39,6 +39,7 @@ import { HIGHLIGHT_THROTTLE_MS, REGION_SETTLE_DEBOUNCE_MS } from '@/features/map
 import { TRACK_FIT_PADDING, visibleMapInset } from '@/features/maps/lib/activityCamera';
 import { paddedFit, terrainOpeningCamera } from '@/features/maps/lib/cameraPadding';
 import { restoredCamera } from '@/features/maps/lib/settledCamera';
+import type { MapSideCover } from '@/features/maps/lib/selectionFrame';
 import { useSettleCamera } from '@/features/maps/lib/useSettleCamera';
 import type { ActivityType, ActivityStreams, RoutePoint } from '@/types';
 import { BaseMapView } from './BaseMapView';
@@ -166,8 +167,8 @@ interface ActivityMapViewProps {
   routeOverlayKind?: 'route' | 'interval' | undefined;
   /** Moves on each time a row asks the map to show its subject. */
   focusSeq?: number | undefined;
-  /** The camera that fits the subject a row asked for, flown to when `focusSeq` moves. */
-  focusCamera?: MapCameraSpec | null | undefined;
+  /** The camera that fits the subject a row asked for clear of `cover`, flown to when `focusSeq` moves. */
+  focusCameraFor?: ((cover: MapSideCover) => MapCameraSpec | null) | undefined;
   /** Section overlays for sections tab - all matched sections with activity portions */
   sectionOverlays?: SectionOverlay[] | null | undefined;
   /** Sections-tab card label per sectionId, so numbered markers match the cards */
@@ -227,7 +228,7 @@ export const ActivityMapView = memo(function ActivityMapView({
   routeOverlay,
   routeOverlayKind = 'route',
   focusSeq = 0,
-  focusCamera = null,
+  focusCameraFor,
   sectionOverlays,
   sectionRowLabels,
   activeTab,
@@ -601,17 +602,25 @@ export const ActivityMapView = memo(function ActivityMapView({
   const { top: keyTop, footprint: controlFootprint } = useMapControlColumn(height, controlCount);
   // The track is fitted to what the header, the column and the hero's overlay leave visible.
   const { width: mapWidth } = useWindowDimensions();
+  const sideCover = useMemo(
+    (): MapSideCover => ({
+      top: keyTop,
+      left: coveredLeft,
+      right: coveredRight + controlFootprint,
+    }),
+    [keyTop, coveredLeft, coveredRight, controlFootprint]
+  );
   const fitPadding = useMemo(
     () =>
       visibleMapInset({
         width: mapWidth,
         height,
-        coveredTop: keyTop,
+        coveredTop: sideCover.top,
         coveredBottom,
-        coveredLeft,
-        coveredRight: coveredRight + controlFootprint,
+        coveredLeft: sideCover.left,
+        coveredRight: sideCover.right,
       }),
-    [mapWidth, height, keyTop, coveredBottom, coveredLeft, coveredRight, controlFootprint]
+    [mapWidth, height, coveredBottom, sideCover]
   );
 
   // A sheet settle moves whichever surface is showing to the new frame.
@@ -666,6 +675,11 @@ export const ActivityMapView = memo(function ActivityMapView({
     }
   }, [terrainOn, surfaceRef]);
 
+  // A focus fit keeps the subject clear of the key and the column, as the track's own fit does.
+  const focusCamera = useMemo(
+    () => focusCameraFor?.(sideCover) ?? null,
+    [focusCameraFor, sideCover]
+  );
   // The camera of a row's request is flown to once per request. A card mounted afresh with a
   // request already made leaves the camera where it was.
   const focusCameraRef = useRef(focusCamera);
@@ -1019,12 +1033,7 @@ export const ActivityMapView = memo(function ActivityMapView({
       ) : null}
 
       {/* Fullscreen modal using BaseMapView */}
-      <FullWindowModal
-        visible={isFullscreen}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={closeFullscreen}
-      >
+      <FullscreenSurface visible={isFullscreen} onRequestClose={closeFullscreen}>
         <StatusBar barStyle={`${statusBarStyleForMap(mapStyle)}-content`} />
         <BaseMapView
           routeCoordinates={routeCoords}
@@ -1038,7 +1047,7 @@ export const ActivityMapView = memo(function ActivityMapView({
           interactiveLayers={FULLSCREEN_SECTION_MARKER_LAYER_IDS}
           onPress={handleFullscreenPress}
         />
-      </FullWindowModal>
+      </FullscreenSurface>
 
       {/* Section creation overlay */}
       {creationMode ? (

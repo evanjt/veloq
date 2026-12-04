@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatHeartRate,
   formatHrv,
+  formatLoad,
   formatPower,
   formatSpeed,
   formatSportSpeedText,
@@ -78,7 +79,7 @@ interface UseActivityStatsOptions {
   summary?: ActivitySummary | undefined;
   /**
    * The hold on the ride, when intervals.icu holds it and does not serve it. Its
-   * load and intensity factor then read as not shared, never as a zero.
+   * training load tile is then left out, never drawn as a zero or as not shared.
    */
   heldBack?: FfiActivityHeldBack | null | undefined;
 }
@@ -107,17 +108,17 @@ export function useActivityStats({
   const stats = useMemo(() => {
     const result: StatDetail[] = [];
     const held = heldBack != null;
-    const notShared = t('activity.heldBack.title');
+    const loadServed = !held && activity.trainingLoad != null && activity.trainingLoad > 0;
     const needsIntervals = t('activity.stats.needsIntervals');
 
     // One Load tile reads every fitness figure once: the day's own values, then
     // what this activity added, each figure in a row of its own kind.
     const loadFigures: ({ label: string; value: string } | null)[] = [
-      wellness?.ctl != null
-        ? { label: t('activity.stats.fitnessThatDay'), value: `${Math.round(wellness.ctl)}` }
+      wellness?.fitnessText != null
+        ? { label: t('activity.stats.fitnessThatDay'), value: wellness.fitnessText }
         : null,
-      wellness?.atl != null
-        ? { label: t('activity.stats.fatigueThatDay'), value: `${Math.round(wellness.atl)}` }
+      wellness?.fatigueText != null
+        ? { label: t('activity.stats.fatigueThatDay'), value: wellness.fatigueText }
         : null,
       wellness?.ctl != null && wellness?.atl != null
         ? { label: t('activity.stats.formTSB'), value: wellness.tsbText ?? '' }
@@ -145,9 +146,9 @@ export function useActivityStats({
         : null,
     ];
 
-    // Training Load with context. A held ride has no load to show, so its card
-    // says it is not shared rather than printing a zero.
-    if (held || (activity.trainingLoad && activity.trainingLoad > 0)) {
+    // Training Load with context. A held ride has no load to show, so it draws no
+    // tile; the notice on the ride says it is not shared.
+    if (loadServed) {
       const load = activity.trainingLoad ?? 0;
       // The intensity factor is stated, never graded: a band word or a colour
       // per band would be a judgement the data source does not make.
@@ -155,23 +156,21 @@ export function useActivityStats({
 
       result.push({
         title: t('metrics.trainingLoad'),
-        value: held ? notShared : `${Math.round(load)}`,
+        value: formatLoad(load),
         icon: METRIC_PRESENTATION.load.icon,
         context:
-          held || intensity == null
+          intensity == null
             ? undefined
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
         explanation: t(METRIC_EXPLANATION_KEYS['Training Load'] as never),
-        provenance: fromGarmin && !held ? t('activity.provenance.veloqNumbers') : undefined,
+        provenance: fromGarmin ? t('activity.provenance.veloqNumbers') : undefined,
         details: [
-          held
-            ? { label: t('activity.stats.intensityFactor'), value: notShared }
-            : intensity == null
-              ? null
-              : {
-                  label: t('activity.stats.intensityFactor'),
-                  value: formatPercent(Math.round(intensity)),
-                },
+          intensity == null
+            ? null
+            : {
+                label: t('activity.stats.intensityFactor'),
+                value: formatPercent(Math.round(intensity)),
+              },
           activity.trimp
             ? {
                 label: t('activity.stats.trimp'),
@@ -195,8 +194,7 @@ export function useActivityStats({
     // A day's form, HRV and sleep ride in the Load tile when there is a load. With
     // none, they head a tile of their own so wellness is never dropped.
     const hasForm = wellness?.ctl != null && wellness?.atl != null;
-    const loadShown = held || (activity.trainingLoad != null && activity.trainingLoad > 0);
-    if (!loadShown && (hasForm || fitnessImpact)) {
+    if (!loadServed && (hasForm || fitnessImpact)) {
       const formZone = wellness?.formZone;
       result.push({
         title: t('metrics.trainingLoad'),
@@ -296,7 +294,6 @@ export function useActivityStats({
               ? t('activity.stats.percentOfMaxHR', { percent: formatPercent(hrPercent, 0) })
               : t('activity.stats.percentOfDefaultMaxHR', {
                   percent: formatPercent(hrPercent, 0),
-                  value: maxHR,
                 }),
         explanation: t(METRIC_EXPLANATION_KEYS['Heart Rate'] as never),
         details: [

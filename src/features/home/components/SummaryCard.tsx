@@ -22,6 +22,7 @@ import {
 } from './SummaryCardSparkline';
 import { drawsRhr, hrvSparklineHeight, SummaryCardHRVSparkline } from './SummaryCardHRVSparkline';
 import { Card } from '@/shared/ui/Card';
+import { StatTile } from '@/shared/ui/StatTile';
 import { useMeasuredWidth } from '@/shared/charts';
 import { useTranslation } from 'react-i18next';
 import type { FormZone } from '@/features/fitness';
@@ -429,23 +430,20 @@ export const SummaryCard = React.memo(function SummaryCard({
                     style={[styles.metricDivider, isDark && styles.metricDividerDark]}
                   />
                 )}
-                <PressTarget
-                  accessibilityRole="button"
+                <StatTile
                   testID={`summary-card-metric-${index}`}
+                  layout="row"
+                  size="sm"
+                  label={metric.label}
+                  value={metric.value}
+                  unit={metric.unit}
+                  delta={
+                    metric.trend ? { glyph: metric.trend, tone: 'neutral', spoken: '' } : undefined
+                  }
                   accessibilityLabel={metric.accessibilityLabel}
-                  style={styles.supportingMetric}
+                  minHeight={layout.minTapTarget}
                   onPress={() => navigateTo(metric.navigationTarget)}
-                >
-                  <Text style={[styles.metricLabel, { color: labelInk }]}>{metric.label}</Text>
-                  <Text
-                    style={[styles.metricValue, { color: valueInk }]}
-                    accessibilityLabel={absentLabel(String(metric.value), t)}
-                  >
-                    {metric.value}
-                    {metric.unit ? <Text style={styles.metricUnit}> {metric.unit}</Text> : null}
-                    {metric.trend ? <Text style={styles.metricTrend}>{metric.trend}</Text> : null}
-                  </Text>
-                </PressTarget>
+                />
               </React.Fragment>
             ))}
           </View>
@@ -513,7 +511,7 @@ export function SummaryCardSkeleton({
                   />
                 )}
                 <View style={styles.supportingMetric}>
-                  <SkeletonLine text={styles.metricLabel} width={SKELETON_METRIC_WIDTH} />
+                  <SkeletonLine text={styles.metricLine} width={SKELETON_METRIC_WIDTH} />
                 </View>
               </React.Fragment>
             ))}
@@ -611,7 +609,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
   },
   heroTrend: {
-    fontSize: typography.cardTitle.fontSize,
+    fontSize: typography.bodyBold.fontSize,
     marginLeft: spacing.xxs,
   },
   heroLabel: {
@@ -630,24 +628,13 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.xxs,
   },
+  // The skeleton's stand-in for a supporting tile: its height and its value line.
   supportingMetric: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
+    justifyContent: 'center',
     minHeight: layout.minTapTarget,
   },
-  metricLabel: {
-    ...typography.caption,
-  },
-  metricValue: {
-    ...typography.captionBold,
-  },
-  metricUnit: {
-    ...typography.micro,
-  },
-  metricTrend: {
-    fontSize: typography.micro.fontSize,
-    marginLeft: spacing.xxs,
+  metricLine: {
+    ...typography.pillValue,
   },
   metricDivider: {
     ...typography.caption,

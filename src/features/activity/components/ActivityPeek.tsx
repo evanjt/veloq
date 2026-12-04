@@ -4,15 +4,13 @@
  * the activity for testing.
  */
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
 import { activities } from 'veloqrs';
 
 import { repostActivityNotification } from '@/features/insights';
 import { requestNotificationPermissionOutcome } from '@/shared/app/permissions/notifications';
 import { Button } from '@/shared/ui/Button';
-import { HeroNameRow, HeroStatsRow, heroPeekStyles } from '@/shared/ui/DetailHero';
+import { HeroDateLine, HeroNameRow, HeroPeek, HeroStatsRow } from '@/shared/ui/DetailHero';
 import { PressTarget } from '@/shared/ui/PressTarget';
-import { FitText } from '@/shared/ui/FitText';
 import { CONFIRM_HOLD_MS } from '@/shared/ui/holdDurations';
 import { chooseAction, inform } from '@/shared/ui/dialog';
 import { useTheme } from '@/shared/app';
@@ -21,7 +19,6 @@ import { formatDateTime } from '@/shared/format/format';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type { ActivityType } from '@/types';
-import { colors, darkColors } from '@/theme';
 import type { activityHeroStats } from '../lib/activityHeroStats';
 
 interface ActivityPeekProps {
@@ -52,7 +49,7 @@ export function ActivityPeek({
     />
   );
   return (
-    <View testID="activity-card-peek" style={heroPeekStyles.peek}>
+    <HeroPeek testID="activity-card-peek">
       {debugEnabled ? (
         <PressTarget
           accessibilityRole="button"
@@ -67,12 +64,9 @@ export function ActivityPeek({
         nameRow
       )}
       {startDateLocal ? (
-        <FitText
-          testID="activity-card-date-line"
-          style={[heroPeekStyles.dateLine, styles.dateLine, isDark && styles.dateLineDark]}
-        >
+        <HeroDateLine testID="activity-card-date-line">
           {formatDateTime(startDateLocal)}
-        </FitText>
+        </HeroDateLine>
       ) : null}
       <HeroStatsRow
         onSurface
@@ -98,7 +92,7 @@ export function ActivityPeek({
           onPress={() => void repostNotification(activityId, name, DEBUG_REPOST_DELAY_SECONDS)}
         />
       ) : null}
-    </View>
+    </HeroPeek>
   );
 }
 
@@ -149,12 +143,3 @@ function offerClones(activityId: string, name: string) {
     ],
   });
 }
-
-const styles = StyleSheet.create({
-  dateLine: {
-    color: colors.textSecondary,
-  },
-  dateLineDark: {
-    color: darkColors.textSecondary,
-  },
-});

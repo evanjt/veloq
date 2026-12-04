@@ -9,6 +9,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { FfiImportPhase } from 'veloqrs';
 
 import { useImportCollection } from '@/features/settings/hooks/useImportCollection';
+import { importPickedArchive } from '@/features/settings/lib/backup';
 import {
   cancelCollectionImport,
   readImportProgress,
@@ -31,6 +32,9 @@ jest.mock('expo-file-system/legacy', () => ({
     readDirectoryAsync: jest.fn(),
   },
 }));
+jest.mock('@/features/settings/lib/backup', () => ({
+  importPickedArchive: jest.fn(),
+}));
 jest.mock('@/shared/native/collectionImport', () => ({
   startCollectionImport: jest.fn(() => true),
   cancelCollectionImport: jest.fn(),
@@ -39,6 +43,7 @@ jest.mock('@/shared/native/collectionImport', () => ({
 
 const picker = DocumentPicker.getDocumentAsync as jest.Mock;
 const start = startCollectionImport as jest.Mock;
+const importArchive = importPickedArchive as jest.Mock;
 const read = readImportProgress as jest.Mock;
 const move = FileSystem.moveAsync as jest.Mock;
 const del = FileSystem.deleteAsync as jest.Mock;
@@ -70,6 +75,14 @@ beforeEach(() => {
   jest.useFakeTimers();
   start.mockReturnValue(true);
   read.mockReturnValue(running);
+  importArchive.mockResolvedValue({
+    form: 1,
+    record: undefined,
+    ridesStored: 0,
+    ridesSkipped: 0,
+    ridesRefused: 0,
+    jobStarted: true,
+  });
 });
 afterEach(() => jest.useRealTimers());
 
@@ -112,7 +125,7 @@ it('shows the counts and the failed file with its reason, then deletes the copie
   await act(async () => {
     await result.current.pickArchive();
   });
-  expect(start).toHaveBeenCalledWith('file:///cache/DocumentPicker/z9/all.zip');
+  expect(importArchive).toHaveBeenCalledWith('file:///cache/DocumentPicker/z9/all.zip');
   expect(result.current.progress?.current).toBe('c.fit');
   expect(del).not.toHaveBeenCalled();
 
@@ -170,4 +183,83 @@ it('deletes the copies when the engine refuses to start', async () => {
   expect(del).toHaveBeenCalled();
   expect(result.current.running).toBe(false);
   expect(result.current.refused).toBe(true);
+});
+
+const exportZip = {
+  canceled: false,
+  assets: [{ uri: 'file:///cache/DocumentPicker/e1/export.zip', name: 'export.zip' }],
+};
+
+it('sends an archive pick through the archive import and shows the export counts', async () => {
+  importArchive.mockResolvedValue({
+    form: 3,
+    record: { placed: 12, unplaced: 0 },
+    ridesStored: 2,
+    ridesSkipped: 1,
+    ridesRefused: 1,
+    jobStarted: false,
+  });
+  picker.mockResolvedValue(exportZip);
+  const { result } = await renderHook(() => useImportCollection());
+  await act(async () => {
+    await result.current.pickArchive();
+  });
+
+  expect(importArchive).toHaveBeenCalledWith('file:///cache/DocumentPicker/e1/export.zip');
+  expect(start).not.toHaveBeenCalled();
+  expect(result.current.running).toBe(false);
+  expect(result.current.progress).toMatchObject({
+    phase: FfiImportPhase.Done,
+    seen: 4,
+    stored: 2,
+    alreadyStored: 1,
+    failed: 1,
+  });
+  expect(result.current.recordPlaced).toBe(12);
+  expect(del).toHaveBeenCalledWith('file:///cache/DocumentPicker/e1/export.zip', {
+    idempotent: true,
+  });
+});
+
+it('reports a refused archive and deletes the copy', async () => {
+  importArchive.mockRejectedValue(new Error('This backup is sealed and needs its secret'));
+  picker.mockResolvedValue(exportZip);
+  const { result } = await renderHook(() => useImportCollection());
+  await act(async () => {
+    await result.current.pickArchive();
+  });
+
+  expect(result.current.failure).not.toBeNull();
+  expect(result.current.progress).toBeUndefined();
+  expect(result.current.running).toBe(false);
+  expect(del).toHaveBeenCalled();
+});
+
+it('follows the file job when the archive is a zip of recordings', async () => {
+  picker.mockResolvedValue(exportZip);
+  const { result } = await renderHook(() => useImportCollection());
+  await act(async () => {
+    await result.current.pickArchive();
+  });
+  expect(start).not.toHaveBeenCalled();
+  expect(result.current.running).toBe(true);
+  expect(result.current.progress?.phase).toBe(FfiImportPhase.Running);
+});
+
+it('says another import is running when the archive started no job', async () => {
+  importArchive.mockResolvedValue({
+    form: 1,
+    record: undefined,
+    ridesStored: 0,
+    ridesSkipped: 0,
+    ridesRefused: 0,
+    jobStarted: false,
+  });
+  picker.mockResolvedValue(exportZip);
+  const { result } = await renderHook(() => useImportCollection());
+  await act(async () => {
+    await result.current.pickArchive();
+  });
+  expect(result.current.refused).toBe(true);
+  expect(del).toHaveBeenCalled();
 });

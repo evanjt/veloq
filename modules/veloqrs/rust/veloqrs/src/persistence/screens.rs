@@ -1490,6 +1490,7 @@ impl super::PersistentEngine {
             // the sections list asks for one, and only the paged read fills it.
             latest_is_record: false,
             trend: None,
+            nearby_distance_meters: None,
         }
     }
 
@@ -2192,11 +2193,15 @@ where
     data.forward_line = crate::persistence::sections::ranking::direction_line(
         &data.chart_data.points,
         data.performances.forward_stats.as_ref(),
+        &all,
+        data.sport_type.as_deref(),
         false,
     );
     data.reverse_line = crate::persistence::sections::ranking::direction_line(
         &data.chart_data.points,
         data.performances.reverse_stats.as_ref(),
+        &all,
+        data.sport_type.as_deref(),
         true,
     );
     data
@@ -2768,11 +2773,15 @@ pub mod pooled {
         let (months_start, months_end) = span(&windows.months);
         let now_wall_seconds = crate::ffi_types::int_from_wire(windows.now_wall_seconds);
         let season = super::season_windows(now_wall_seconds);
-        let [week, month, three_months, six_months, year] =
+        let [week, month, three_months, six_months] =
             crate::widget_snapshot::summary_period_bounds(now_wall_seconds)
                 .map(|bounds| super::summary_comparison(conn, bounds));
         let dots = load_dots(conn, today_date, span_days);
         Ok(crate::FfiFitnessScreenData {
+            blocks: crate::persistence::screen_layout::read(
+                conn,
+                crate::persistence::screen_layout::Screen::Fitness,
+            ),
             ftp_trend: fitness::ftp_trend_with_history(conn, today, FITNESS_FTP_LOOKBACK_DAYS),
             ftp_trend_coverage: crate::persistence::wellness::pooled::coverage(
                 conn,
@@ -2815,7 +2824,6 @@ pub mod pooled {
                 month: month?,
                 three_months: three_months?,
                 six_months: six_months?,
-                year: year?,
             },
             uncounted_imports:
                 crate::persistence::fitness::curves_local::imports_outside_server_figures(conn)?,
@@ -2853,10 +2861,13 @@ pub mod pooled {
                       days: u32,
                       (set, stored): (Option<f64>, Option<f64>),
                       text: fn(f64, bool) -> String| {
-            set.or_else(|| measured(sport, days))
-                .or(stored)
-                .map(|speed| crate::FfiThresholdPace {
+            use crate::FfiThresholdPaceSource::{Curve, Set, Stored};
+            set.map(|speed| (speed, Set))
+                .or_else(|| measured(sport, days).map(|speed| (speed, Curve)))
+                .or(stored.map(|speed| (speed, Stored)))
+                .map(|(speed, source)| crate::FfiThresholdPace {
                     speed,
+                    source,
                     metric_text: text(speed, true),
                     imperial_text: text(speed, false),
                 })
@@ -4486,6 +4497,7 @@ pub mod pooled {
         let section = sections::section(conn, section_id, &names).map(|raw| {
             crate::FfiSection::from(raw)
                 .with_portions(sections_mod::section_portions(conn, section_id))
+                .with_last_date(sections_mod::section_last_date(conn, section_id))
         });
 
         let activity_ids: Vec<String> = section
@@ -4573,6 +4585,10 @@ pub mod pooled {
                 })
                 .collect(),
             pinned_version: pinned_version.map(|v| v as f64),
+            blocks: crate::persistence::screen_layout::read(
+                conn,
+                crate::persistence::screen_layout::Screen::Section,
+            ),
             section,
         }
     }
@@ -7177,6 +7193,7 @@ mod tests {
         let through_the_pool = pooled::section_detail_data(&engine.db, "auto1");
         assert_eq!(through_the_pool.activity_count, 2);
         assert_eq!(through_the_pool.activity_rows.len(), 2);
+        assert_eq!(through_the_pool.blocks.len(), 5);
         assert_eq!(
             through_the_pool.section.as_ref().map(|s| s.id.as_str()),
             Some("auto1")

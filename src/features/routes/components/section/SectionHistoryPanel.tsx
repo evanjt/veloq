@@ -3,14 +3,14 @@
  * detector recorded, each with its headline, one reason and the rides that followed it.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { FfiSectionLink } from 'veloqrs';
 import { formatDuration, formatFullDate } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app';
-import { colors, controlHeight, darkColors, layout, spacing, typography, stroke } from '@/theme';
+import { colors, darkColors, spacing, typography, stroke } from '@/theme';
 import { Button, Card, EmptyState } from '@/shared/ui';
 import type {
   SectionGeometryVersion,
@@ -20,7 +20,7 @@ import { ledgerDate, NO_EVENT_DETAILS } from '@/features/routes/lib/sectionLedge
 import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 
-export const MAX_CHIPS = 3;
+const MAX_CHIPS = 3;
 
 interface SectionHistoryPanelProps {
   isDark: boolean;
@@ -35,6 +35,8 @@ interface SectionHistoryPanelProps {
   isReverting?: boolean;
   /** Activity display names by id. Ids absent from it draw as themselves. */
   activityNames?: Record<string, string>;
+  /** Off where the screen's own header already names the history. */
+  showTitle?: boolean;
 }
 
 function SplitTarget({
@@ -52,22 +54,20 @@ function SplitTarget({
   const testID = `section-history-split-${direction}-${link.id}`;
   if (!link.available) {
     return (
-      <View testID={testID} style={[styles.chip, styles.splitTarget, isDark && styles.chipDark]}>
-        <Text style={[styles.chipText, isDark && styles.textSecondaryDark]}>
-          {link.name
-            ? `${link.name} · ${t('sectionHistory.unavailable')}`
-            : t('sectionHistory.unavailable')}
-        </Text>
-      </View>
+      <Text testID={testID} style={[styles.meta, isDark && styles.textSecondaryDark]}>
+        {link.name
+          ? `${link.name} · ${t('sectionHistory.unavailable')}`
+          : t('sectionHistory.unavailable')}
+      </Text>
     );
   }
   return (
     <Button
       testID={testID}
       label={name}
-      variant="ghost"
+      variant="secondary"
       size="sm"
-      style={[styles.chip, styles.splitTarget, isDark && styles.chipDark]}
+      style={styles.splitTarget}
       onPress={() => openDetail({ kind: 'section', id: link.id })}
     />
   );
@@ -84,19 +84,20 @@ function chipLabel(id: string, names?: Record<string, string>): string {
   return name ? name : id;
 }
 
+/** The first few activities a change was around, and a count that opens the rest in place. */
 function Chips({
   ids,
-  isDark,
   testID,
   names,
 }: {
   ids: string[];
-  isDark: boolean;
   testID: string;
   names?: Record<string, string> | undefined;
 }) {
+  const { t } = useTranslation();
   const openDetail = useOpenDetail();
-  const shown = ids.slice(0, MAX_CHIPS);
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? ids : ids.slice(0, MAX_CHIPS);
   const rest = ids.length - shown.length;
   return (
     <View style={styles.chips} testID={testID}>
@@ -112,7 +113,16 @@ function Chips({
           onPress={() => openDetail({ kind: 'activity', id })}
         />
       ))}
-      {rest > 0 && <Text style={[styles.more, isDark && styles.textSecondaryDark]}>+{rest}</Text>}
+      {rest > 0 && (
+        <Button
+          testID={`${testID}-more`}
+          label={`+${rest}`}
+          accessibilityLabel={t('sectionHistory.showMoreRides', { count: rest })}
+          variant="ghost"
+          size="sm"
+          onPress={() => setExpanded(true)}
+        />
+      )}
     </View>
   );
 }
@@ -128,6 +138,7 @@ export function SectionHistoryPanel({
   onUnpin,
   isReverting = false,
   activityNames,
+  showTitle = true,
 }: SectionHistoryPanelProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
@@ -146,25 +157,28 @@ export function SectionHistoryPanel({
     return [...parts, line].join(' · ');
   };
 
+  // Without a title the card has no header to carry the unpin control, so it leads the body.
+  const unpin =
+    pinnedVersion != null ? (
+      <Button
+        testID="section-history-unpin"
+        label={t('sectionHistory.unpin')}
+        variant="ghost"
+        size="sm"
+        icon="pin-off"
+        disabled={isReverting}
+        onPress={onUnpin}
+      />
+    ) : null;
+
   return (
     <Card
       variant="flat"
       testID="section-history-panel"
-      title={t('sectionHistory.title')}
-      titleAccessory={
-        pinnedVersion != null && (
-          <Button
-            testID="section-history-unpin"
-            label={t('sectionHistory.unpin')}
-            variant="ghost"
-            size="sm"
-            icon="pin-off"
-            disabled={isReverting}
-            onPress={onUnpin}
-          />
-        )
-      }
+      title={showTitle ? t('sectionHistory.title') : undefined}
+      titleAccessory={unpin}
     >
+      {!showTitle && unpin != null && <View style={styles.untitledActions}>{unpin}</View>}
       {versions.length > 1 && (
         <View style={styles.block}>
           <Text style={[styles.label, isDark && styles.textSecondaryDark]}>
@@ -314,7 +328,6 @@ export function SectionHistoryPanel({
                   </Text>
                   <Chips
                     ids={d.around}
-                    isDark={isDark}
                     testID={`section-history-around-${e.id}`}
                     names={activityNames}
                   />
@@ -327,9 +340,6 @@ export function SectionHistoryPanel({
     </Card>
   );
 }
-
-// A caption line inside the padding of a split target chip.
-const PILL_HEIGHT = typography.caption.lineHeight + 2 * spacing.xs;
 
 const styles = StyleSheet.create({
   block: {
@@ -378,35 +388,16 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     alignItems: 'center',
   },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    minHeight: PILL_HEIGHT,
-    borderRadius: layout.borderRadiusLg,
-    backgroundColor: colors.surfacePage,
-    maxWidth: 160,
-  },
   activityChip: {
     maxWidth: 160,
   },
-  chipDark: {
-    backgroundColor: darkColors.surfaceRaised,
-  },
   splitTarget: {
-    minHeight: controlHeight.buttonSm,
     maxWidth: '100%',
-    justifyContent: 'center',
   },
-  chipText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  more: {
-    ...typography.caption,
-    color: colors.textSecondary,
+  untitledActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: spacing.sm,
   },
   textDark: {
     color: darkColors.textPrimary,

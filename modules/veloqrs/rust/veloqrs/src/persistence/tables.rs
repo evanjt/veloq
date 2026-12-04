@@ -402,6 +402,11 @@ static TABLES: &[Table] = &[
         Record,
         "the activities the athlete hid from the heatmap, which a sync that refills the activities does not restore",
     ),
+    t(
+        "exercise_set_corrections",
+        Record,
+        "an exercise the athlete chose over the one the watch wrote, written onto the set again after every parse of its file",
+    ),
     t("route_names", Record, "names the athlete typed"),
     t(
         "route_numbers",

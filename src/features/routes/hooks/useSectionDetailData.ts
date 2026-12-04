@@ -8,6 +8,7 @@ import { attemptEngineRead } from '@/shared/native/engineError';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { decodeCoords, routes, sections } from 'veloqrs';
 import type {
+  FfiLayoutBlock,
   FfiMergeCandidate,
   Section as NativeSection,
   SectionDetailData,
@@ -37,6 +38,8 @@ export interface SectionDetailBundle {
   history: SectionDetailData['history'];
   geometryVersions: SectionDetailData['geometryVersions'];
   pinnedVersion: SectionDetailData['pinnedVersion'];
+  /** The card's blocks in the order the athlete's layout draws them, hidden ones included. */
+  blocks: FfiLayoutBlock[];
 }
 
 /** How a section that no longer has a row left the catalogue. */
@@ -66,6 +69,7 @@ function fetchSectionDetailData(sectionId: string): SectionDetailRead {
       history: result.history,
       geometryVersions: result.geometryVersions,
       pinnedVersion: result.pinnedVersion,
+      blocks: result.blocks,
     }),
     (result) => !result.section
   );

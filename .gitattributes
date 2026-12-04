@@ -1,7 +1,8 @@
-# Two style sweeps lower counts in the one baseline file, so it merges by the
+# The style ratchets lower counts in their baseline files, so those merge by the
 # lower count per key rather than as text. The driver is named in git config
 # by scripts/install-merge-drivers.mjs, which `prepare` runs.
 scripts/style-literal-baseline.json merge=ratchet-baseline
+scripts/style-combo-baseline.json merge=ratchet-baseline
 
 # Generated from the link method table and the engine's exports. A merge keeps
 # this side's text and the landing regenerates all three over the merged tree

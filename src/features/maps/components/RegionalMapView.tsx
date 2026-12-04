@@ -178,21 +178,24 @@ export function RegionalMapView({
   // The popup's tallest height. Its own height is known only once it lays out, so a fit
   // reserves the room it may take.
   const popupHeight = popupMaxHeight(mapSize.height, popupFloor, insets.top);
-  // A camera fit clears the sheet and the popup it opens, and is unset until the map is measured.
-  const fitPadding = useMemo(
-    () =>
+  // A camera fit clears the sheet, and the popup when its fit opens one. Each is unset until the
+  // map is measured. A fit that opens no popup leaves the popup's room unreserved.
+  const fitInset = useCallback(
+    (popup: number) =>
       mapSize.width > 0 && mapSize.height > 0
         ? mapTabFitInset({
             width: mapSize.width,
             height: mapSize.height,
             sheetHeight: bottomClearance,
-            popupHeight: popupHeight ?? 0,
+            popupHeight: popup,
             insetTop: insets.top,
             insetBottom: insets.bottom,
           })
         : null,
-    [mapSize, bottomClearance, popupHeight, insets.top, insets.bottom]
+    [mapSize, bottomClearance, insets.top, insets.bottom]
   );
+  const fitPadding = useMemo(() => fitInset(popupHeight ?? 0), [fitInset, popupHeight]);
+  const overviewPadding = useMemo(() => fitInset(0), [fitInset]);
   // The map fills its tab, so the notice joins the screen's bottom pills above the sheet.
   const { onTerrainUnavailable, terrainNotice } = useTerrainFallback(
     () => setIs3DMode(false),
@@ -236,7 +239,7 @@ export function RegionalMapView({
 
   // Camera, bounds, and pre-computed activity centers
   const { activityCenters, mapCenter, currentZoomRef, currentCenterRef, markUserInteracted } =
-    useRegionalMapCamera({ activities, surfaceRef, cameraRestored });
+    useRegionalMapCamera({ activities, surfaceRef, cameraRestored, overviewPadding });
 
   const clusterOverlayRef = useRef<ClusterCountOverlayRef>(null);
   const bearingAnim = useRef(new Animated.Value(0)).current;
@@ -350,6 +353,7 @@ export function RegionalMapView({
     toggleRoutes,
     resetOrientation,
     handleFitAll,
+    compassShown,
   } = useMapHandlers({
     activities,
     selected,
@@ -373,6 +377,7 @@ export function RegionalMapView({
     heatmapShown: heatmapEnabled && showHeatmap,
     lookUpUnderPoint,
     fitPadding,
+    overviewPadding,
   });
 
   // The selected activity's line, fetched by the page from the engine. Every
@@ -692,6 +697,7 @@ export function RegionalMapView({
         routeCount={routeCount}
         activityCount={activities.length}
         bearingAnim={bearingAnim}
+        compassShown={compassShown}
         onToggle3D={toggle3D}
         onResetOrientation={resetOrientation}
         onGetLocation={handleGetLocation}

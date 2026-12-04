@@ -13,7 +13,7 @@ import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 
-import { SettingsNavRow } from '@/features/settings/components/SettingsNavRow';
+import { NavRow } from '@/shared/ui/NavRow';
 
 const mockDimensions = jest.fn();
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -38,11 +38,11 @@ function direction(node: ReactTestInstance | null): string {
 function renderAt(fontScale: number) {
   mockDimensions.mockReturnValue({ width: 360, height: 800, scale: 3, fontScale });
   return render(
-    <SettingsNavRow icon="cog" title={TITLE} subtitle={SUBTITLE} onPress={jest.fn()} testID="nav" />
+    <NavRow icon="cog" title={TITLE} subtitle={SUBTITLE} onPress={jest.fn()} testID="nav" />
   );
 }
 
-describe('SettingsNavRow at large text', () => {
+describe('NavRow at large text', () => {
   it('wraps the title and puts the value under it', () => {
     const { getByText } = renderAt(2);
     const title = getByText(TITLE);
@@ -75,7 +75,7 @@ describe('SettingsNavRow at large text', () => {
   it('wraps a title with no value at large text', () => {
     mockDimensions.mockReturnValue({ width: 360, height: 800, scale: 3, fontScale: 2 });
     const { getByText } = render(
-      <SettingsNavRow icon="cog" title={TITLE} onPress={jest.fn()} testID="nav" />
+      <NavRow icon="cog" title={TITLE} onPress={jest.fn()} testID="nav" />
     );
     expect(getByText(TITLE).props.numberOfLines).toBeUndefined();
   });

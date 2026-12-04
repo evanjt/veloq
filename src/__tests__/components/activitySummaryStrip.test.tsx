@@ -10,12 +10,13 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
 
 import { ActivitySummaryStrip } from '@/features/activity/components/ActivitySummaryStrip';
 import { activityHeroStats } from '@/features/activity/lib/activityHeroStats';
 import { initialiseI18n, i18n } from '@/i18n';
 import { formatDateTime, formatDuration } from '@/shared/format/format';
+import { HeroStatsRow } from '@/shared/ui';
 
 import { activityRecord } from '../__shared__/activityRecord';
 
@@ -68,6 +69,25 @@ describe('the activity screen without a map', () => {
     await render(<ActivitySummaryStrip activity={poolSwim} isMetric isDark={false} />);
     expect(screen.queryByTestId('activity-summary-elevation')).toBeNull();
     expect(screen.getByTestId('activity-summary-duration')).toBeTruthy();
+  });
+});
+
+describe('the hero stat line', () => {
+  vaultIt('draws two stats and one divider for an activity with no distance', async () => {
+    const strength = activityRecord({ ...indoorRide, id: 'gym-1', distance: 0 });
+    await render(
+      <HeroStatsRow
+        onSurface
+        testID="stats"
+        stats={activityHeroStats(strength, true, i18n.t.bind(i18n))}
+      />
+    );
+
+    const row = screen.getByTestId('stats');
+    expect(within(row).getAllByText('·', { includeHiddenElements: true })).toHaveLength(1);
+    expect(row.props.accessibilityLabel).toBe(
+      `Duration: ${formatDuration(3600)}, Elevation gain: 120 m`
+    );
   });
 });
 

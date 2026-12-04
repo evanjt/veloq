@@ -9,7 +9,7 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 
-import { RangeCoverage } from 'veloqrs';
+import { FfiThresholdPaceSource, RangeCoverage } from 'veloqrs';
 
 import { initialiseI18n } from '@/i18n';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
@@ -19,7 +19,12 @@ jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides())
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 
 /** Text that differs from what the formatter would print, so only the engine's can match. */
-const ENGINE_PACE = { speed: 4.2, metricText: '4:01', imperialText: '6:27' };
+const ENGINE_PACE = {
+  speed: 4.2,
+  source: FfiThresholdPaceSource.Curve,
+  metricText: '4:01',
+  imperialText: '6:27',
+};
 
 function renderRunning(props: {
   thresholdPace?: typeof ENGINE_PACE | undefined;
@@ -32,19 +37,11 @@ function renderRunning(props: {
       powerZones={undefined}
       hrZones={undefined}
       periodCoverage={RangeCoverage.Loaded}
-      dominantZone={null}
-      zonesExpanded={false}
-      onZonesToggle={jest.fn()}
       eftpTrend={undefined}
       eftpCoverage={RangeCoverage.Loaded}
-      ftpTrend={null}
-      trendsExpanded
-      onTrendsToggle={jest.fn()}
       thresholdPace={props.thresholdPace}
       runLthr={props.runLthr}
       decouplingSource={null}
-      efficiencyExpanded={false}
-      onEfficiencyToggle={jest.fn()}
     />
   );
 }
@@ -89,7 +86,7 @@ describe('the running threshold section', () => {
     expect(tree.queryByText('4:01/km')).toBeNull();
   });
 
-  vaultIt('drops the header pace while open, so the tile prints it once', async () => {
+  vaultIt('prints the pace once, in the tile, with no header figure', async () => {
     useUnitPreference.setState({ unitPreference: 'metric' });
     const tree = await renderRunning({ thresholdPace: ENGINE_PACE });
 
@@ -106,4 +103,23 @@ describe('the running threshold section', () => {
     expect(tree.getByText('Critical speed')).toBeTruthy();
     expect(tree.getByText('LTHR')).toBeTruthy();
   });
+
+  it('names a pace the athlete set a threshold pace, not a critical speed', async () => {
+    const tree = await renderRunning({
+      thresholdPace: { ...ENGINE_PACE, source: FfiThresholdPaceSource.Set },
+    });
+
+    expect(tree.getByText('Threshold pace')).toBeTruthy();
+    expect(tree.queryByText('Critical speed')).toBeNull();
+  });
+
+  it.each([FfiThresholdPaceSource.Curve, FfiThresholdPaceSource.Stored])(
+    'names a measured pace a critical speed (%s)',
+    async (source) => {
+      const tree = await renderRunning({ thresholdPace: { ...ENGINE_PACE, source } });
+
+      expect(tree.getByText('Critical speed')).toBeTruthy();
+      expect(tree.queryByText('Threshold pace')).toBeNull();
+    }
+  );
 });

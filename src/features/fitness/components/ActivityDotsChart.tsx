@@ -50,8 +50,6 @@ interface DotData {
   x: number;
   date: string;
   activities: DayActivity[];
-  fitness: number;
-  fatigue: number;
 }
 
 export const ActivityDotsChart = React.memo(function ActivityDotsChart({
@@ -101,16 +99,12 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
     const sorted = sortByDateId(data);
 
     return sorted.map((day, idx) => {
-      const fitness = Math.round(day.ctl ?? 0);
-      const fatigue = Math.round(day.atl ?? 0);
       const dayActivities = activitiesByDate.get(day.id) || [];
 
       return {
         x: idx,
         date: day.id,
         activities: dayActivities,
-        fitness,
-        fatigue,
       };
     });
   }, [data, activitiesByDate]);

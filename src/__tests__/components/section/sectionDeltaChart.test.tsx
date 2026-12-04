@@ -7,8 +7,9 @@
  */
 
 import React from 'react';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { Path } from '@shopify/react-native-skia';
+import { Gesture } from 'react-native-gesture-handler';
 
 import { SectionDeltaChart } from '@/features/routes/components/section/SectionDeltaChart';
 import { SectionDeltaSummaryChart } from '@/features/routes/components/section/SectionDeltaSummaryChart';
@@ -16,6 +17,7 @@ import { PerformanceChartPanel } from '@/features/routes/components/section/Perf
 import type { PerformanceDataPoint } from '@/types';
 import { light as lightHaptic } from '@/shared/ui/haptics';
 import { SelectButton } from '@/shared/ui';
+import { ChartCard } from '@/shared/ui/ChartCard';
 import { layoutViews } from '../../__shared__/layoutViews';
 import {
   capturePans,
@@ -28,7 +30,7 @@ import {
 } from '../../__shared__/chartScrub';
 import { SCRUB_SLOP } from '@/shared/charts/scrubPanDecision';
 import { chartStroke } from '@/shared/charts';
-import { colourTokens } from '@/theme';
+import { colourTokens, PERFORMANCE_PLOT_HEIGHT } from '@/theme';
 import type {
   FfiDirectionDeltas,
   FfiLapDelta,
@@ -36,7 +38,8 @@ import type {
   FfiSectionLapCurves,
   FfiSplitSummary,
 } from 'veloqrs';
-import type { SectionDeltaLine } from '@/features/routes/lib/deltaLayout';
+import { layoutDelta, type SectionDeltaLine } from '@/features/routes/lib/deltaLayout';
+import { chooseView, shownView, viewOffered } from '../../__shared__/performanceViewMenu';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
@@ -369,16 +372,16 @@ describe('PerformanceChartPanel delta plot', () => {
       )
     );
 
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
     expect(tree.getByTestId('section-delta-chart')).toBeTruthy();
-    expect(tree.getByTestId('chart-plot-delta').props.accessibilityState.selected).toBe(true);
+    expect(shownView(tree)).toBe('delta');
   });
 
   it('with no attempt chosen, offers delta from the typical attempt and hands the map its medians', async () => {
     const onDeltaLineChange = jest.fn();
     const tree = await render(panel(curvesWith(TYPICAL), { onDeltaLineChange }));
 
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
 
     expect(tree.getByTestId('section-delta-summary-chart')).toBeTruthy();
     expect(tree.queryByTestId('section-delta-chart')).toBeNull();
@@ -397,7 +400,7 @@ describe('PerformanceChartPanel delta plot', () => {
       panel(curvesWith(TYPICAL), { onDeltaLineChange, highlightedActivityId: 'older' })
     );
 
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
 
     expect(tree.getByTestId('section-delta-chart')).toBeTruthy();
     expect(tree.queryByTestId('section-delta-summary-chart')).toBeNull();
@@ -408,7 +411,7 @@ describe('PerformanceChartPanel delta plot', () => {
     const onDeltaLineChange = jest.fn();
     const tree = await render(panel(curvesWith(undefined), { onDeltaLineChange }));
 
-    expect(tree.getByTestId('chart-plot-delta')).toBeTruthy();
+    expect(viewOffered(tree, 'delta')).toBe(true);
     expect(onDeltaLineChange.mock.calls.every(([line]) => line === null)).toBe(true);
   });
 
@@ -417,13 +420,13 @@ describe('PerformanceChartPanel delta plot', () => {
     const tree = await render(
       panel(curvesWith(undefined), { onDeltaLineChange, highlightedActivityId: 'older' })
     );
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
     expect(tree.getByTestId('section-delta-chart')).toBeTruthy();
 
     await tree.rerender(panel(curvesWith(undefined), { onDeltaLineChange }));
 
     expect(tree.getByTestId('section-delta-chart')).toBeTruthy();
-    expect(tree.getByTestId('chart-plot-delta').props.accessibilityState.selected).toBe(true);
+    expect(shownView(tree)).toBe('delta');
   });
 
   it('offers the references the engine gave and re-measures the attempt against the one chosen', async () => {
@@ -435,9 +438,11 @@ describe('PerformanceChartPanel delta plot', () => {
     const curves = curvesWith(TYPICAL);
     curves.forward = { ...curves.forward!, previousRecord: previous };
     const tree = await render(panel(curves, { onDeltaLineChange, highlightedActivityId: 'older' }));
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
 
-    const compare = tree.UNSAFE_getByType(SelectButton);
+    const compare = tree
+      .UNSAFE_getAllByType(SelectButton)
+      .find((b) => b.props.testID === 'delta-compare')!;
     expect(compare.props.options.map((o: { value: string }) => o.value)).toEqual(['0', '2']);
     await act(async () => {
       compare.props.onChange('2');
@@ -455,7 +460,7 @@ describe('PerformanceChartPanel delta plot', () => {
   vaultIt('offers no delta option when curves is absent', async () => {
     const tree = await render(panel(undefined));
 
-    expect(tree.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(tree, 'delta')).toBe(false);
   });
 
   vaultIt('offers no delta option for a direction without curves', async () => {
@@ -468,7 +473,7 @@ describe('PerformanceChartPanel delta plot', () => {
       })
     );
 
-    expect(tree.queryByTestId('chart-plot-delta')).toBeNull();
+    expect(viewOffered(tree, 'delta')).toBe(false);
   });
 });
 
@@ -497,6 +502,19 @@ describe('SectionDeltaSummaryChart', () => {
     pans = capturePans();
   });
   afterEach(() => jest.restoreAllMocks());
+
+  vaultIt(
+    'draws through the chart card under its block id, embedded in the panel card',
+    async () => {
+      const tree = await render(summaryChart());
+
+      const card = tree.UNSAFE_getByType(ChartCard);
+      expect(card.props.blockId).toBe('section-delta-summary-chart');
+      expect(card.props.embedded).toBe(true);
+      expect(card.props.title).toBeUndefined();
+      expect(tree.getByTestId('section-delta-summary-chart')).toBeTruthy();
+    }
+  );
 
   async function scrubAt(_tree: Awaited<ReturnType<typeof render>>, metres: number) {
     await scrub(scrubPan(pans), xAtMetres(metres));
@@ -659,5 +677,105 @@ describe('SectionDeltaChart scrub', () => {
 
     expect(mgr.fail).toHaveBeenCalled();
     expect(tree.queryByTestId('section-delta-scrub')).toBeNull();
+  });
+});
+
+describe('SectionDeltaChart lap tap', () => {
+  const FRAME = {
+    width: 400,
+    height: PERFORMANCE_PLOT_HEIGHT,
+    padding: { left: 4, right: 8, top: 12, bottom: 12 },
+  };
+  const plot = layoutDelta(direction(LAPS), GRID_STEP_M, SECTION_LENGTH_M, FRAME, 'newest');
+
+  /** Every tap gesture built, so a test can end one at chart-local pixels. */
+  function captureTaps() {
+    const built: ReturnType<typeof Gesture.Tap>[] = [];
+    const real = Gesture.Tap.bind(Gesture);
+    jest.spyOn(Gesture, 'Tap').mockImplementation(() => {
+      const gesture = real();
+      built.push(gesture);
+      return gesture;
+    });
+    return built;
+  }
+  const endTap = async (taps: ReturnType<typeof captureTaps>, x: number, y: number) => {
+    const handlers = (
+      taps[taps.length - 1] as unknown as { handlers: { onEnd: (e: object) => void } }
+    ).handlers;
+    await act(async () => {
+      handlers.onEnd({ x, y });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('chooses the attempt whose muted line is tapped', async () => {
+    const taps = captureTaps();
+    const onSelectLap = jest.fn();
+    const tree = await render(chart({ onSelectLap }));
+    await layoutViews(tree, 400, 300);
+
+    await endTap(taps, plot.xForDistance(300), plot.yForSecs(6));
+
+    expect(onSelectLap).toHaveBeenCalledWith('older');
+  });
+
+  it('chooses nothing for a tap away from every muted line, or on the drawn attempt', async () => {
+    const taps = captureTaps();
+    const onSelectLap = jest.fn();
+    const tree = await render(chart({ onSelectLap }));
+    await layoutViews(tree, 400, 300);
+
+    await endTap(taps, plot.xForDistance(300), plot.yForSecs(-12));
+    await endTap(taps, plot.xForDistance(300), plot.yForSecs(-6));
+
+    expect(onSelectLap).not.toHaveBeenCalled();
+  });
+});
+
+describe('PerformanceChartPanel lap tap', () => {
+  const PANEL_LAPS = [
+    lap('act-0', 0, LEVEL),
+    lap('act-1', 1, [0, 1, 2, 3, 4, 5, 6, 7, 8]),
+    lap('act-2', 2, [0, -1, -2, -3, -4, -5, -6, -7, -8]),
+  ];
+  const FRAME = {
+    width: 400,
+    height: PERFORMANCE_PLOT_HEIGHT,
+    padding: { left: 4, right: 8, top: 12, bottom: 12 },
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('selects the tapped attempt, which the card follows and the drawn line becomes', async () => {
+    const taps: ReturnType<typeof Gesture.Tap>[] = [];
+    const real = Gesture.Tap.bind(Gesture);
+    jest.spyOn(Gesture, 'Tap').mockImplementation(() => {
+      const gesture = real();
+      taps.push(gesture);
+      return gesture;
+    });
+    const onActivitySelect = jest.fn();
+    const curves = {
+      gridStepM: GRID_STEP_M,
+      splitStepM: 100,
+      sectionLengthM: SECTION_LENGTH_M,
+      forward: direction(PANEL_LAPS),
+    };
+    const tree = await render(panel(curves, { onActivitySelect, highlightedActivityId: 'act-2' }));
+    await chooseView(tree, 'delta');
+    await layoutViews(tree, 400, 300);
+    const plot = layoutDelta(direction(PANEL_LAPS), GRID_STEP_M, SECTION_LENGTH_M, FRAME, 'act-2');
+
+    const handlers = (
+      taps[taps.length - 1] as unknown as { handlers: { onEnd: (e: object) => void } }
+    ).handlers;
+    await act(async () => {
+      handlers.onEnd({ x: plot.xForDistance(300), y: plot.yForSecs(6) });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onActivitySelect).toHaveBeenCalledTimes(1);
+    expect(onActivitySelect.mock.calls[0]![0]).toBe('act-1');
   });
 });

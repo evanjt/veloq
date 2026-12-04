@@ -97,7 +97,8 @@ function SubjectMap({
           previewVersion={params.previewVersion}
         />
       );
-    case 'activity': {
+    case 'activity':
+    case 'activity-zones': {
       // Loaded when first drawn, since the activity feature reads this one's barrel.
       const { ActivityDetailMap } =
         // eslint-disable-next-line @typescript-eslint/no-require-imports

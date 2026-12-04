@@ -125,6 +125,7 @@ describe('the map control columns draw one button', () => {
           isDark={false}
           is3DMode
           can3D
+          compassShown={false}
           showActivities
           showHeatmap={false}
           showSections={false}

@@ -21,7 +21,7 @@ import { initialiseI18n, changeLanguage } from '@/i18n';
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('veloqrs', () =>
   require('../../__shared__/veloqrsStub').withOverrides({
-    remote: { listLinkedDevices: jest.fn() },
+    remote: { linkedDevicesScreen: jest.fn() },
   })
 );
 jest.mock('@/features/settings/lib/remoteLinkSession', () => ({
@@ -57,20 +57,23 @@ beforeAll(async () => {
 beforeEach(async () => {
   await changeLanguage('en-GB');
   jest.clearAllMocks();
-  mockRemote.listLinkedDevices.mockReturnValue([DESKTOP, TABLET]);
+  mockRemote.linkedDevicesScreen.mockReturnValue({
+    browsers: [DESKTOP, TABLET].map((device) => ({ device, writes: [], connections: [] })),
+    refusedToday: 0,
+  });
   useRemoteLinkStatus.setState({ connected: 1, linked: 2, rooms: 2 });
 });
 
 describe('RemoteLinkSheet', () => {
-  vaultIt('names each linked browser with its connection, and the time one connected', () => {
+  vaultIt('names each linked browser with its connection, and whether it is connected now', () => {
     const tree = render(<RemoteLinkSheet />);
     expect(tree.getByText('Firefox on Linux')).toBeTruthy();
     expect(tree.getByText('Chrome on Android')).toBeTruthy();
     expect(tree.getByTestId('linked-browser-7').props.accessibilityLabel).toContain(
-      'Connected since'
+      'Connected now'
     );
     expect(tree.getByTestId('linked-browser-9').props.accessibilityLabel).toContain(
-      'Not connected'
+      'Not connected yet'
     );
   });
 

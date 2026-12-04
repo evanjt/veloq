@@ -10,6 +10,7 @@
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import {
   activityCardA11yLabel,
+  activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
 } from '@/features/activity/lib/activityCardA11yLabel';
 import type { FeedCard } from '@/types';
@@ -91,18 +92,43 @@ describe('activityCardA11yLabel', () => {
     expect(label).toContain('142 bpm');
   });
 
-  it('says each secondary stat with the unit its formatter draws, once', () => {
+  it('says each secondary stat the card draws with the unit its formatter draws, once', () => {
     const full = { ...activity, calories: 812, trainingLoad: 96 } as FeedCard;
-    expect(activitySecondaryStatLabels(full, true, t)).toEqual([
+    expect(activitySecondaryStatLabels(full, t)).toEqual([
       'Training load: 96',
       'Heart rate: 142 bpm',
       'Power: 230 W',
+    ]);
+  });
+
+  it('never speaks the calories or temperature the feed card does not draw', () => {
+    const full = {
+      ...activity,
+      calories: 812,
+      hasWeather: true,
+      averageWeatherTemp: 21,
+    } as FeedCard;
+    const label = activityCardA11yLabel({ activity: full, isMetric: true }, t);
+    expect(label).not.toContain('Calories');
+    expect(label).not.toContain('kcal');
+    expect(label).not.toContain('Temperature');
+  });
+
+  it('says calories and temperature through the energy and weather labels', () => {
+    const full = {
+      ...activity,
+      calories: 812,
+      hasWeather: true,
+      averageWeatherTemp: 21,
+    } as FeedCard;
+    expect(activityEnergyAndWeatherLabels(full, true, t)).toEqual([
       'Calories: 812 kcal',
+      'Temperature: 21°C',
     ]);
   });
 
   it('gives no stat label for a stat the card does not draw', () => {
     const { avgHr: _hr, avgPower: _power, ...bare } = activity;
-    expect(activitySecondaryStatLabels(bare, true, t)).toEqual([]);
+    expect(activitySecondaryStatLabels(bare, t)).toEqual([]);
   });
 });

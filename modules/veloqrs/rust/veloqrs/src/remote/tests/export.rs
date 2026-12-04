@@ -422,3 +422,48 @@ fn a_digest_that_could_not_be_read_fails_the_export_and_deletes_the_file() {
         0
     );
 }
+
+fn held_sealing() -> crate::persistence::seal::Sealing {
+    crate::persistence::seal::Sealing::new(
+        b"a held secret",
+        &mut crate::persistence::seal::OsRandom,
+    )
+    .expect("a data key")
+}
+
+#[test]
+fn a_sealed_export_with_no_held_key_is_refused() {
+    use crate::persistence::library_export::LibraryExportForm;
+    let refused = sealing_for(LibraryExportForm::Encrypted, None).unwrap_err();
+    assert!(refused.contains("recovery key"), "{refused}");
+}
+
+#[test]
+fn a_sealed_export_takes_the_held_key_and_a_decrypted_one_takes_none() {
+    use crate::persistence::library_export::LibraryExportForm;
+    let held = held_sealing();
+    let sealed = sealing_for(LibraryExportForm::Encrypted, Some(held.clone())).unwrap();
+    assert_eq!(
+        sealed.map(|sealing| sealing.key_id.to_vec()),
+        Some(held.key_id.to_vec())
+    );
+    assert!(
+        sealing_for(LibraryExportForm::Decrypted, Some(held))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        sealing_for(LibraryExportForm::Decrypted, None)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn the_held_key_is_replaced_and_cleared() {
+    let first = held_sealing();
+    hold_seal(Some(first.clone()));
+    assert_eq!(held_key_id(), Some(first.key_id.to_vec()));
+    hold_seal(None);
+    assert_eq!(held_key_id(), None);
+}

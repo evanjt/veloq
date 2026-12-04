@@ -26,8 +26,11 @@ interface InsightListCardProps {
   onPress: (insight: Insight) => void;
 }
 
-/** Every row is this tall, whatever it holds: one line of the sentence and its padding. */
-const ROW_HEIGHT = spacing.xl + spacing.xs;
+/**
+ * Every row is this tall, whatever it holds. The whole row is the target, so it
+ * is the platform's tap-target minimum, which also holds the sentence's one line.
+ */
+const ROW_HEIGHT = layout.minTapTarget;
 
 /**
  * One insight in the list, as one row: the category icon, the sentence on one

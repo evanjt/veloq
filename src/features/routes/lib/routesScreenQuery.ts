@@ -36,6 +36,13 @@ export function hidesBeyondDefault(hidden: SectionHideFlags): boolean {
   );
 }
 
+/** How many kinds the flags show or hide differently from the default, the filters the athlete set. */
+export function changedFromDefault(hidden: SectionHideFlags): number {
+  return (Object.keys(DEFAULT_SECTION_HIDE_FLAGS) as (keyof SectionHideFlags)[]).filter(
+    (kind) => hidden[kind] !== DEFAULT_SECTION_HIDE_FLAGS[kind]
+  ).length;
+}
+
 export function groupSortFor(option: RoutesSortOption): FfiGroupSort {
   switch (option) {
     case 'nearby':

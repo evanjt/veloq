@@ -405,8 +405,14 @@ export function formatHeartRate(bpm: number): string {
 }
 
 export function formatPower(watts: number): string {
-  if (!Number.isFinite(watts) || watts < 0) return ABSENT;
-  return `${Math.round(watts)} ${measureUnit('watts')}`;
+  const parts = powerParts(watts);
+  return parts.unit ? `${parts.value} ${parts.unit}` : parts.value;
+}
+
+/** A power as its figure and its unit apart, for a stat that sets the unit on its own; an invalid one is the absent mark with no unit. */
+export function powerParts(watts: number): { value: string; unit: string | undefined } {
+  if (!Number.isFinite(watts) || watts < 0) return { value: ABSENT, unit: undefined };
+  return { value: String(Math.round(watts)), unit: measureUnit('watts') };
 }
 
 /** A whole, non-negative bound for a range, so an invalid one reads 0. */
@@ -876,12 +882,14 @@ export function formatFullDateWithWeekday(date: Date | string): string {
 }
 
 /**
- * A training load as a bare number. intervals.icu computes it from power, heart
- * rate or pace depending on the activity, so it carries no method suffix.
+ * A training load as a whole number, grouped in the app locale. intervals.icu
+ * computes it from power, heart rate or pace depending on the activity, so it
+ * carries no method suffix. Every load the app prints, one activity's or a
+ * period's total, goes through here.
  */
 export function formatLoad(load: number): string {
   if (!Number.isFinite(load) || load < 0) return ABSENT;
-  return `${Math.round(load)}`;
+  return formatDecimal(load, 0);
 }
 
 /**

@@ -2,7 +2,6 @@ import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from 'react';
 import {
   View,
-  ScrollView,
   StyleSheet,
   Text,
   Keyboard,
@@ -16,7 +15,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import {
-  FILTER_CHIP,
   DEFAULT_MAP_PERIOD,
   filterSheetBodyTakesDrag,
   filterSheetFootCover,
@@ -26,6 +24,9 @@ import {
   filterSheetStops,
   getPeriodStart,
   MapEmptyState,
+  mapDistanceBandOf,
+  mapDistanceOptions,
+  mapDistanceValue,
   MapNameSearch,
   type MapPeriod,
   PERIOD_OPTIONS,
@@ -58,18 +59,15 @@ import { MapDistanceBand } from 'veloqrs';
 import {
   colors,
   colorWithOpacity,
-  controlHeight,
   darkColors,
   ink,
   layers,
   layout,
-  slopToMinTapTarget,
   spacing,
   typography,
   opacity,
   SHEET_CORNER_RADIUS,
 } from '@/theme';
-import { ToggleButton } from '@/shared/ui/Button';
 import { SportChipRow } from '@/shared/ui/SportChipRow';
 import {
   groupTypesByCategory,
@@ -96,57 +94,6 @@ const MAX_SEARCH_RESULTS = 5;
  * sheet over the map's background, and the map with its WebView a frame later.
  */
 const MAP_STAGE = 1;
-
-// Distance thresholds in meters (metric) and labels for both systems
-function getDistanceOptions(
-  isMetric: boolean,
-  anyLabel: string
-): { key: MapDistanceBand; label: string }[] {
-  return isMetric
-    ? [
-        { key: MapDistanceBand.All, label: anyLabel },
-        { key: MapDistanceBand.XShort, label: '<5km' },
-        { key: MapDistanceBand.Short, label: '5–10km' },
-        { key: MapDistanceBand.Medium, label: '10–50km' },
-        { key: MapDistanceBand.Long, label: '50km+' },
-      ]
-    : [
-        { key: MapDistanceBand.All, label: anyLabel },
-        { key: MapDistanceBand.XShort, label: '<3mi' },
-        { key: MapDistanceBand.Short, label: '3–6mi' },
-        { key: MapDistanceBand.Medium, label: '6–30mi' },
-        { key: MapDistanceBand.Long, label: '30mi+' },
-      ];
-}
-
-/** One row of single-choice filter chips, the chosen one filled. */
-function FilterChipRow<K extends string | number>({
-  options,
-  selected,
-  onSelect,
-}: {
-  options: { key: K; label: string }[];
-  selected: K;
-  onSelect: (key: K) => void;
-}) {
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.chipRow}
-    >
-      {options.map(({ key, label }) => (
-        <ToggleButton
-          key={key}
-          label={label}
-          selected={selected === key}
-          onPress={() => onSelect(key)}
-          accent={FILTER_CHIP}
-        />
-      ))}
-    </ScrollView>
-  );
-}
 
 function MapScreenContent() {
   useTabFirstFrame('/map');
@@ -379,18 +326,14 @@ function MapScreenContent() {
 
   const results = resultsOpen ? displayActivities.slice(0, MAX_SEARCH_RESULTS) : [];
 
-  // The filters narrowing the matches, named as their chips draw them.
-  const periodFilterNames = PERIOD_OPTIONS.filter(
-    ({ id }) => id === period && id !== DEFAULT_MAP_PERIOD
-  ).map(({ labelKey }) => t(labelKey as never));
-  const distanceFilterNames = getDistanceOptions(isMetric, '')
-    .filter(({ key }) => key === distanceFilter && key !== MapDistanceBand.All)
+  // The distance band chosen, named as its list draws it.
+  const distanceOptions = mapDistanceOptions(isMetric, t);
+  const distanceFilterNames = distanceOptions
+    .filter(
+      ({ value }) =>
+        distanceFilter !== MapDistanceBand.All && value === mapDistanceValue(distanceFilter)
+    )
     .map(({ label }) => label);
-  const activeFilterNames = [
-    ...periodFilterNames,
-    ...distanceFilterNames,
-    ...selectedCategories.map((category) => t(SPORT_FAMILY_LABELS[category])),
-  ];
   // The lowered sheet shows the sport chips and the period, so it names the distance and the
   // typed name it hides.
   const typedNeedle = nameNeedle.trim();
@@ -626,21 +569,26 @@ function MapScreenContent() {
                 accessibilityElementsHidden={!sheetExpanded}
                 importantForAccessibility={sheetExpanded ? 'auto' : 'no-hide-descendants'}
               >
-                <MapNameSearch
-                  needle={nameNeedle}
-                  onChangeNeedle={changeNeedle}
-                  results={results}
-                  total={displayActivities.length}
-                  filters={activeFilterNames}
-                  onChoose={chooseResult}
-                />
-
-                {/* Distance chips */}
-                <FilterChipRow
-                  options={getDistanceOptions(isMetric, t('mapScreen.distanceAny'))}
-                  selected={distanceFilter}
-                  onSelect={setDistanceFilter}
-                />
+                {/* The name search with the distance on the field's line */}
+                <View style={styles.searchControls}>
+                  <MapNameSearch
+                    needle={nameNeedle}
+                    onChangeNeedle={changeNeedle}
+                    results={results}
+                    onChoose={chooseResult}
+                    fieldAccessory={
+                      <View style={styles.distanceSelect}>
+                        <SelectButton
+                          testID="map-distance-select"
+                          accessibilityLabel={t('mapScreen.distanceFilter')}
+                          options={distanceOptions}
+                          value={mapDistanceValue(distanceFilter)}
+                          onChange={(value) => setDistanceFilter(mapDistanceBandOf(value))}
+                        />
+                      </View>
+                    }
+                  />
+                </View>
               </View>
             </Animated.ScrollView>
           </GestureDetector>
@@ -757,13 +705,6 @@ const styles = StyleSheet.create({
   infoBarDark: {
     backgroundColor: colorWithOpacity(darkColors.surfaceInput, 0.92),
   },
-  // A horizontal scroller clips its children, so the row is as tall as the
-  // chips' tap targets or the slop above and below would take no touch.
-  chipRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingVertical: Math.max(spacing.xs, slopToMinTapTarget(controlHeight.chip).top),
-  },
   filterControls: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -776,6 +717,15 @@ const styles = StyleSheet.create({
   },
   periodSelect: {
     flexShrink: 0,
+  },
+  // The row keeps a gap to the foot line under it.
+  searchControls: {
+    paddingBottom: spacing.md,
+  },
+  // A fixed share of the field's line, so a longer band does not narrow the field. The button's
+  // own style lands inside its menu's anchor, so this wrapper holds the share.
+  distanceSelect: {
+    flex: 2,
   },
   infoRow: {
     flexDirection: 'row',

@@ -159,8 +159,15 @@ export function createBackupKeyOwner(deps: {
   /** Asks for the recovery key at a restore. Absent, a restore that needs one is refused. */
   askRecoveryKey?: AskRecoveryKey | undefined;
   now: () => Date;
+  /**
+   * Told the key a linked browser's sealed export seals under after every
+   * change of the entry: the held key once its recovery key is saved, null
+   * until then and after removal, so that export is refused rather than
+   * written open.
+   */
+  holdForLinkExport?: ((seal: FfiSeal | null) => void) | undefined;
 }) {
-  const { engine, vault, platform, authenticate, askRecoveryKey, now } = deps;
+  const { engine, vault, platform, authenticate, askRecoveryKey, now, holdForLinkExport } = deps;
   /** Recovery keys that opened a backup in this session, by key id, never written anywhere. */
   const opened = new Map<string, string>();
 
@@ -182,6 +189,7 @@ export function createBackupKeyOwner(deps: {
 
   async function writeEntry(entry: Entry): Promise<void> {
     await vault.write(JSON.stringify(entry));
+    holdForLinkExport?.(entry.savedOn === null ? null : deserialise(entry.seal));
     for (const listener of listeners) listener();
   }
 
@@ -310,6 +318,7 @@ export function createBackupKeyOwner(deps: {
   async function removeBackupKey(): Promise<void> {
     opened.clear();
     await vault.remove();
+    holdForLinkExport?.(null);
     for (const listener of listeners) listener();
   }
 
@@ -393,6 +402,7 @@ export const backupKey = createBackupKeyOwner({
   authenticate: () => authenticator(),
   askRecoveryKey,
   now: () => new Date(),
+  holdForLinkExport: (seal) => engine.holdLinkExportSeal(seal),
 });
 
 /**
@@ -403,6 +413,13 @@ export const backupKey = createBackupKeyOwner({
  */
 export function installBackupKey(): void {
   setRecoveryKeyAuthenticator(deviceAuthenticator);
+  // The entry may already be saved from an earlier session, which no write announces.
+  // Nothing is held until this lands, so a read that fails leaves that export refused.
+  void backupKey
+    .sealForRun()
+    .then((seal) => engine.holdLinkExportSeal(seal ?? null))
+    // empty-on-error: a failed read holds no key, which refuses the sealed export.
+    .catch(() => undefined);
   setBackupSealSource(async () => {
     await backupKey.upgradeExistingBackup({ carrierOn: true });
     return (await backupKey.sealForRun()) ?? SEAL_WITHHELD;

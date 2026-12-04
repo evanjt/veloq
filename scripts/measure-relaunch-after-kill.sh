@@ -139,7 +139,7 @@ signin() {
     return 0
   fi
   if [ "$(echo "$xml" | count_id login-apikey-input)" -eq 0 ]; then
-    tap_id login-apikey-section
+    tap_id login-other-ways-button
     sleep 1
   fi
   tap_id login-apikey-input

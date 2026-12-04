@@ -819,6 +819,7 @@ fn a_set_threshold_pace_outranks_the_curve_and_the_stored_speed() {
     for days in SPANS {
         let pace = threshold_run(&read, days).expect("a pace");
         assert_eq!(pace.speed, 4.0);
+        assert_eq!(pace.source, crate::FfiThresholdPaceSource::Set);
         assert_eq!(pace.metric_text, "4:10");
         assert_eq!(pace.imperial_text, "6:42");
     }
@@ -833,10 +834,12 @@ fn a_curve_names_its_own_span_and_the_other_spans_use_the_stored_speed() {
 
     let measured = threshold_run(&read, 30).expect("a pace");
     assert_eq!(measured.speed, 3.5);
+    assert_eq!(measured.source, crate::FfiThresholdPaceSource::Curve);
     assert_eq!(measured.metric_text, "4:46");
     assert_eq!(measured.imperial_text, "7:40");
     let stored = threshold_run(&read, 90).expect("a pace");
     assert_eq!(stored.speed, 3.8);
+    assert_eq!(stored.source, crate::FfiThresholdPaceSource::Stored);
     assert_eq!(stored.metric_text, "4:23");
 }
 
@@ -874,4 +877,57 @@ fn with_no_setting_curve_or_stored_speed_there_is_no_threshold_pace() {
             .iter()
             .all(|span| span.run.is_none() && span.swim.is_none())
     );
+}
+
+#[test]
+fn the_fitness_screen_read_carries_the_stored_block_layout() {
+    use crate::persistence::screen_layout::{Screen, encode};
+    let engine = library();
+    let choose = |id: &str, shown: bool| crate::FfiLayoutChoice {
+        id: id.to_string(),
+        shown,
+    };
+
+    let default_ids = |engine: &PersistentEngine| -> Vec<String> {
+        fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows())
+            .unwrap()
+            .blocks
+            .into_iter()
+            .map(|b| b.id)
+            .collect()
+    };
+    let before = default_ids(&engine);
+    assert_eq!(before.len(), Screen::Fitness.registry().len());
+
+    let stored = encode(
+        Screen::Fitness,
+        &[
+            choose("season", true),
+            choose("gone", true),
+            choose("chart", false),
+            choose("wellness", false),
+        ],
+    );
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(Screen::Fitness.settings_key().to_string(), stored)],
+    )
+    .unwrap();
+
+    let read = fitness_screen_data(engine.cold_connection(), TODAY, &SPANS, &windows()).unwrap();
+
+    let at = |id: &str| read.blocks.iter().position(|b| b.id == id).unwrap();
+    assert!(at("season") < at("chart"), "the stored order is kept");
+    assert!(read.blocks.iter().all(|b| b.id != "gone"));
+    let chart = read.blocks.iter().find(|b| b.id == "chart").unwrap();
+    assert!(chart.anchor && chart.shown, "the anchor stays shown");
+    assert!(
+        !read
+            .blocks
+            .iter()
+            .find(|b| b.id == "wellness")
+            .unwrap()
+            .shown
+    );
+    assert_eq!(read.blocks.len(), before.len());
 }

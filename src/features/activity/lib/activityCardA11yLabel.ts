@@ -40,14 +40,10 @@ export interface ActivityCardSpeech {
 }
 
 /**
- * The secondary stats the card draws, each with its name. The formatters carry
- * the unit, so it is not added again.
+ * The secondary stats the feed card draws, each with its name: load, heart rate
+ * and power. The formatters carry the unit, so it is not added again.
  */
-export function activitySecondaryStatLabels(
-  activity: FeedCard,
-  isMetric: boolean,
-  t: TFunction
-): string[] {
+export function activitySecondaryStatLabels(activity: FeedCard, t: TFunction): string[] {
   const labels: string[] = [];
   if (activity.trainingLoad) {
     labels.push(`${t('metrics.trainingLoad')}: ${formatLoad(activity.trainingLoad)}`);
@@ -58,6 +54,19 @@ export function activitySecondaryStatLabels(
   if (activity.avgPower) {
     labels.push(`${t('activity.power')}: ${formatPower(activity.avgPower)}`);
   }
+  return labels;
+}
+
+/**
+ * The calories and temperature the strength card draws beside its stats. The
+ * feed card draws neither, so it does not speak them.
+ */
+export function activityEnergyAndWeatherLabels(
+  activity: FeedCard,
+  isMetric: boolean,
+  t: TFunction
+): string[] {
+  const labels: string[] = [];
   if (activity.calories) {
     labels.push(`${t('activity.calories')}: ${formatCalories(activity.calories)}`);
   }
@@ -88,7 +97,7 @@ export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction):
     distance,
     spokenDuration(activity.movingTime),
     elevation,
-    ...activitySecondaryStatLabels(activity, isMetric, t),
+    ...activitySecondaryStatLabels(activity, t),
     prCount > 0 && t('a11y.prs', { n: prCount }),
     faster > 0 && t('a11y.faster', { n: faster }),
     slower > 0 && t('a11y.slower', { n: slower }),

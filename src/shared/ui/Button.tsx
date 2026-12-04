@@ -333,9 +333,22 @@ export interface ChipAccent {
   ink: string;
 }
 
+/**
+ * A map-key swatch for a chip that keys a drawn line: one bar, or three short bars for a dashed
+ * line, in the line's own colour. Filled while the layer is drawn and hollow once it is hidden.
+ */
+export interface ChipLineKey {
+  color: string;
+  drawn: boolean;
+  dashed?: boolean;
+}
+
+const DASH_KEYS = ['a', 'b', 'c'];
+
 export interface ToggleButtonProps {
   label: string;
-  onPress: () => void;
+  /** Absent for a chip that is only a key entry: it then reads as text and takes no press. */
+  onPress?: (() => void) | undefined;
   /** Drawn in the label's ink at the size's icon rung, as on `Button`. */
   icon?: ButtonGlyph;
   selected?: boolean;
@@ -353,6 +366,12 @@ export interface ToggleButtonProps {
    * that has to be read on its own is not a chip mark.
    */
   mark?: string;
+  /**
+   * A leading line swatch for a chip that keys a layer on a map. The chip is then a switch whose
+   * state is the layer being drawn rather than a selection, so it stays unselected, its label
+   * takes the body ink while drawn, and it dims once hidden.
+   */
+  lineKey?: ChipLineKey;
   /** A number after the label, drawn smaller in the label's ink, such as how many items the option holds. */
   count?: number;
   /**
@@ -396,6 +415,7 @@ export function ToggleButton({
   size = 'sm',
   accent,
   mark,
+  lineKey,
   count,
   outlined = false,
   strongLabel = false,
@@ -406,21 +426,30 @@ export function ToggleButton({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const selectedPaint = selectedChipPaint(isDark);
-  const idleInk = strongLabel ? palette.textPrimary : palette.textSecondary;
+  const idleInk = strongLabel || lineKey?.drawn ? palette.textPrimary : palette.textSecondary;
   const labelInk = selected ? (accent?.ink ?? selectedPaint.ink) : idleInk;
-  const handlePress = selected
+  const handlePress =
+    onPress === undefined
+      ? undefined
+      : selected
+        ? onPress
+        : () => {
+            haptics.selection();
+            onPress();
+          };
+  const keyRole = lineKey ? (onPress ? 'switch' : 'text') : 'button';
+  const keyState = lineKey
     ? onPress
-    : () => {
-        haptics.selection();
-        onPress();
-      };
+      ? { checked: lineKey.drawn, disabled }
+      : { disabled }
+    : { selected, disabled };
 
   return (
     <PressTarget
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole={keyRole}
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ selected, disabled }}
+      accessibilityState={keyState}
       hitSlop={CHIP_SLOP[size]}
       disabled={disabled}
       fade={false}
@@ -435,12 +464,47 @@ export function ToggleButton({
             : outlined
               ? palette.controlBoundary
               : 'transparent',
-          opacity: disabled ? opacity.disabled : pressedOpacity(pressed),
+          opacity: disabled
+            ? opacity.disabled
+            : lineKey && !lineKey.drawn
+              ? opacity.dim
+              : pressedOpacity(pressed),
         },
         style,
       ]}
     >
       <View style={styles.row}>
+        {lineKey ? (
+          <View
+            testID={testID ? `${testID}-key` : undefined}
+            style={
+              lineKey.dashed
+                ? styles.chipKeyDashed
+                : [
+                    styles.chipKeyBar,
+                    {
+                      borderColor: lineKey.color,
+                      backgroundColor: lineKey.drawn ? lineKey.color : 'transparent',
+                    },
+                  ]
+            }
+          >
+            {lineKey.dashed
+              ? DASH_KEYS.map((k) => (
+                  <View
+                    key={k}
+                    style={[
+                      styles.chipKeyDash,
+                      {
+                        borderColor: lineKey.color,
+                        backgroundColor: lineKey.drawn ? lineKey.color : 'transparent',
+                      },
+                    ]}
+                  />
+                ))
+              : null}
+          </View>
+        ) : null}
         {mark !== undefined ? (
           <View
             testID={testID ? `${testID}-mark` : undefined}
@@ -634,5 +698,23 @@ const styles = StyleSheet.create({
   },
   chipCount: {
     ...typography.caption,
+  },
+  chipKeyBar: {
+    width: spacing.md - spacing.xxs,
+    height: spacing.xs,
+    borderRadius: layout.borderRadiusFull,
+    borderWidth: stroke.one,
+  },
+  chipKeyDashed: {
+    width: spacing.md - spacing.xxs,
+    height: spacing.xs,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  chipKeyDash: {
+    width: spacing.xs,
+    height: spacing.xs,
+    borderRadius: layout.borderRadiusFull,
+    borderWidth: stroke.one,
   },
 });

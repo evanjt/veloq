@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ActivityMapView,
   focusFitInset,
+  type MapSideCover,
   lngLatFromLatLngPoint,
   resolveTerrain3D,
   selectionCameraSpec,
@@ -140,15 +141,20 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
     () => selectedIntervalLine ?? routeOverlayLine(detail, activeTab),
     [selectedIntervalLine, detail, activeTab]
   );
-  const focusCamera = useMemo(() => {
-    if (!selection) return null;
+  // The map knows what its key and control column cover, so it hands that cover to the fit.
+  const focusCameraFor = useMemo(() => {
+    if (!selection) return undefined;
     const points = selectionPoints(selection, coordinates, sectionOverlays ?? []);
     const lngLat = points.flatMap((p): LngLat[] => {
       const point = lngLatFromLatLngPoint(p);
       return point ? [point] : [];
     });
-    const inset = focusFitInset(Platform.OS, Platform.Version, sheetWindow);
-    return selectionCameraSpec({ kind: selection.kind, id: selection.id }, lngLat, inset);
+    return (cover: MapSideCover) =>
+      selectionCameraSpec(
+        { kind: selection.kind, id: selection.id },
+        lngLat,
+        focusFitInset(Platform.OS, Platform.Version, sheetWindow, cover)
+      );
   }, [selection, coordinates, sectionOverlays, sheetWindow]);
   const visibleSectionOverlays =
     isRouteMatchingOn && (activeTab === 'sections' || activeTab === 'charts')
@@ -265,7 +271,7 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
             routeOverlay={routeOverlay}
             routeOverlayKind={selectedIntervalLine ? 'interval' : 'route'}
             focusSeq={focusSeq}
-            focusCamera={focusCamera}
+            focusCameraFor={focusCameraFor}
             sectionOverlays={visibleSectionOverlays}
             sectionRowLabels={rowLabels}
             activeTab={activeTab}

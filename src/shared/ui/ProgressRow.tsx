@@ -21,6 +21,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
+import { Spinner } from './Spinner';
 import { layout, spacing, stroke, themePalette, typography } from '@/theme';
 
 /**
@@ -111,12 +112,21 @@ interface ProgressRowProps {
   children?: React.ReactNode;
   /** A control at the trailing edge, such as Cancel. */
   action?: React.ReactNode;
+  /**
+   * Work with no total to count against: a spinner read as a progress bar with
+   * no position replaces the bar, `counts` draws whatever the run can say, and
+   * nothing is announced because there is no quarter to reach.
+   */
+  indeterminate?: boolean;
   /** Off where something else on screen already speaks this progress. */
   announce?: boolean;
   labelStyle?: StyleProp<TextStyle>;
   detailStyle?: StyleProp<TextStyle>;
+  /** On the bar, or on the spinner in the indeterminate form. */
   barTestID?: string | undefined;
+  fillTestID?: string | undefined;
   countsTestID?: string | undefined;
+  labelTestID?: string | undefined;
 }
 
 export function ProgressRow({
@@ -127,22 +137,40 @@ export function ProgressRow({
   children,
   action,
   announce = true,
+  indeterminate = false,
   labelStyle,
   detailStyle,
   barTestID,
+  fillTestID,
   countsTestID,
+  labelTestID,
 }: ProgressRowProps) {
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
-  useMilestoneAnnouncement(label, done, total, announce);
-  const known = total > 0;
+  useMilestoneAnnouncement(label, done, total, announce && !indeterminate);
+  const known = indeterminate ? false : total > 0;
+  const showCounts = indeterminate || known;
 
   return (
     <View style={styles.row}>
+      {indeterminate ? <Spinner label={label} progress testID={barTestID} /> : null}
       <View style={styles.labels}>
-        <Text style={labelStyle ?? [styles.label, { color: palette.textPrimary }]}>{label}</Text>
-        {known ? <ProgressBar done={done} total={total} label={label} testID={barTestID} /> : null}
-        {known && counts !== undefined ? (
+        <Text
+          testID={labelTestID}
+          style={labelStyle ?? [styles.label, { color: palette.textPrimary }]}
+        >
+          {label}
+        </Text>
+        {known ? (
+          <ProgressBar
+            done={done}
+            total={total}
+            label={label}
+            testID={barTestID}
+            fillTestID={fillTestID}
+          />
+        ) : null}
+        {showCounts && counts !== undefined ? (
           <Text
             testID={countsTestID}
             style={detailStyle ?? [styles.detail, { color: palette.textSecondary }]}

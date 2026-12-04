@@ -1711,10 +1711,13 @@ pub(crate) mod pooled {
         }
     }
 
-    /// Distinct sport types, or the error the read failed with.
+    /// Distinct sport types, the one with the most activities first and a tie
+    /// by name, or the error the read failed with.
     pub(crate) fn try_available_sport_types(conn: &Connection) -> SqlResult<Vec<String>> {
-        let mut stmt =
-            conn.prepare("SELECT DISTINCT sport_type FROM activity_metrics ORDER BY sport_type")?;
+        let mut stmt = conn.prepare(
+            "SELECT sport_type FROM activity_metrics
+             GROUP BY sport_type ORDER BY COUNT(*) DESC, sport_type",
+        )?;
         let rows = stmt.query_map([], |row| row.get(0))?;
         rows.collect()
     }
@@ -2899,6 +2902,28 @@ mod tests {
         let mut engine = PersistentEngine::in_memory().unwrap();
         engine.set_activity_metrics(metrics).unwrap();
         engine
+    }
+
+    /// Scenario: a library holds more runs than rides and one hike.
+    ///
+    /// Expected behaviour: the sport menu lists the sport with the most
+    /// activities first, and sports with the same count by name.
+    #[test]
+    fn the_sports_are_listed_by_activity_count() {
+        let engine = engine_with(vec![
+            metric("r1", "Ride", None),
+            metric("u1", "Run", None),
+            metric("u2", "Run", None),
+            metric("u3", "Run", None),
+            metric("r2", "Ride", None),
+            metric("h1", "Hike", None),
+            metric("w1", "Walk", None),
+        ]);
+
+        assert_eq!(
+            super::pooled::try_available_sport_types(&engine.db).unwrap(),
+            vec!["Run", "Ride", "Hike", "Walk"]
+        );
     }
 
     /// 15 March 2026, noon UTC.

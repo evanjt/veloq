@@ -16,6 +16,7 @@ export function PowerZonesChart({ powerZones, ftp }: PowerZonesChartProps) {
 
   return (
     <ZoneTimeCard
+      blockId="power-zones"
       title={t('activity.timeInPowerZones')}
       headerLabel={ftp ? t('activity.ftp', { value: formatPower(ftp) }) : undefined}
       zoneTotalLabel={(duration) => t('activity.powerZoneTotal', { duration })}

@@ -58,14 +58,14 @@ tags:
 - runFlow:
     file: helpers/dismiss-keyboard.yaml
 
-# The panel stays open over the list, so shut it before the feed scrolls.
+# Scrolling leaves the panel open, so shut it with the header button before the feed scrolls.
 - runFlow:
     when:
       visible:
-        id: "home-filter-panel-close"
+        id: "home-filter-run"
     commands:
       - tapOn:
-          id: "home-filter-panel-close"
+          id: "home-filter-button"
 
 # Scroll feed to see multiple cards
 - swipe:

@@ -22,47 +22,33 @@ interface MapNameSearchProps {
   onChangeNeedle: (text: string) => void;
   /** Matches to offer under the field. Empty hides the list. */
   results: ActivityBoundsItem[];
-  /** Every match the filters let through, of which `results` is the head. */
-  total: number;
-  /** The names of the active filters that narrowed the matches, as their chips draw them. */
-  filters: string[];
   onChoose: (activityId: string) => void;
+  /** A control on the field's line, after it, such as a filter the matches answer to. */
+  fieldAccessory?: React.ReactNode;
 }
 
 /**
  * The shared search field over the map and the matches it finds, one tap each.
- * A count line says how many of the matches are listed and which filters
- * narrowed them, and each row carries sport, distance and date so two rides of
- * one name can be told apart.
+ * Each row carries sport, distance and date so two rides of one name can be
+ * told apart. The count and the filters are the sheet's own lines, so the
+ * matches carry neither. The matches span the full width, over the field and
+ * its accessory alike.
  */
 export function MapNameSearch({
   needle,
   onChangeNeedle,
   results,
-  total,
-  filters,
   onChoose,
+  fieldAccessory,
 }: MapNameSearchProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
 
-  const shownOfTotal = t('mapScreen.searchCount', { shown: results.length, total });
-  const filteredBy =
-    filters.length > 0 ? t('mapScreen.searchFilteredBy', { filters: filters.join(', ') }) : null;
-  const countLine = filteredBy ? [shownOfTotal, filteredBy].join(' · ') : shownOfTotal;
-
   return (
     <View>
       {results.length > 0 && (
         <View style={[styles.results, isDark && styles.surfaceDark]} testID="map-search-results">
-          <Text
-            testID="map-search-count"
-            style={[styles.count, isDark && styles.secondaryDark]}
-            accessibilityRole="text"
-          >
-            {countLine}
-          </Text>
           {results.map((a) => {
             const date = formatShortDateWithYear(wallClockSecondsToLocalDate(a.date));
             const distance = formatDistance(a.distance, isMetric);
@@ -98,12 +84,17 @@ export function MapNameSearch({
           })}
         </View>
       )}
-      <SearchBar
-        value={needle}
-        onChangeText={onChangeNeedle}
-        placeholder={t('feed.searchPlaceholder')}
-        testID="map-search-input"
-      />
+      <View style={styles.fieldRow}>
+        <View style={styles.field}>
+          <SearchBar
+            value={needle}
+            onChangeText={onChangeNeedle}
+            placeholder={t('feed.searchPlaceholder')}
+            testID="map-search-input"
+          />
+        </View>
+        {fieldAccessory}
+      </View>
     </View>
   );
 }
@@ -115,16 +106,19 @@ const styles = StyleSheet.create({
   textOnDark: {
     color: colors.textOnFill,
   },
+  fieldRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  // The field keeps its share whatever the accessory reads, so a choice there does not move it.
+  field: {
+    flex: 3,
+  },
   results: {
     marginBottom: spacing.sm,
     borderRadius: layout.borderRadiusMd,
     backgroundColor: colors.fillNeutral,
-  },
-  count: {
-    ...typography.bodyCompact,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    color: colors.textSecondary,
   },
   resultName: {
     ...typography.bodySmall,

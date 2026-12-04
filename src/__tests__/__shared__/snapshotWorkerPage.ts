@@ -94,7 +94,11 @@ export function bootWorkerPage(
 ): WorkerPage {
   const listeners: Record<string, Handler[]> = {};
   // Longitude and latitude on a flat ground: 512 px a tile at zoom 12 is 4096 tiles round.
-  const camera = makePerspectiveMap({ pitch: 0, unit: (512 * 4096) / 360 }).map;
+  const {
+    queryTerrainElevation: _flatTerrain,
+    getFreeCameraOptions: _flatEye,
+    ...camera
+  } = makePerspectiveMap({ pitch: 0, unit: (512 * 4096) / 360 }).map;
   const map = {
     ...camera,
     on: (name: string, handler: Handler) => {

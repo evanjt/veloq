@@ -8,7 +8,7 @@ import { RangeCoverage } from 'veloqrs';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { useTranslation } from 'react-i18next';
 import { typography, spacing, chartStyles, themedStyles, type Palette } from '@/theme';
-import { formatMonth, formatShortDate } from '@/shared/format/format';
+import { formatMonth, formatPower, formatShortDate } from '@/shared/format/format';
 import { spokenVerdict } from '@/shared/format/spoken';
 import { glyphMove, verdictRung, type TrendGlyph } from '@/shared/format/trend';
 import {
@@ -117,25 +117,25 @@ export function FTPTrendChart({
   const arrow = direction === 'up' ? '▲ ' : direction === 'down' ? '▼ ' : '';
   // The triangle is read as "black up-pointing triangle", so the badge is
   // named with the judgement it draws instead.
-  const changeLabel = `${spokenVerdict(verdict, direction)}, ${Math.abs(ftpChange)} ${t('units.watts')}`;
+  const changeText = formatPower(Math.abs(ftpChange));
+  const changeLabel = `${spokenVerdict(verdict, direction)}, ${changeText}`;
   const yScale = useMemo(() => niceScale([minFTP, maxFTP], Y_INTERVALS), [minFTP, maxFTP]);
   const yDomain = yScale.domain;
   const yTicks = useMemo(() => {
-    const watts = t('units.watts');
     const top = yScale.ticks.length - 1;
     // The unit is printed once, on the top label.
     return yScale.ticks.map((value, i) => ({
       value,
-      label: i === top ? `${value} ${watts}` : String(value),
+      label: i === top ? formatPower(value) : String(value),
     }));
-  }, [yScale, t]);
+  }, [yScale]);
   const reading = useMemo(() => {
     const watts = t('units.watts');
     const series: SummarySeries = {
       name: t('stats.estimatedFtp'),
       unit: watts,
       points: chartData.map((d) => ({ label: formatShortDate(d.date), key: d.date, value: d.y })),
-      format: (v) => `${Math.round(v)} ${watts}`,
+      format: formatPower,
     };
     return {
       summary: seriesSummary(series, t),
@@ -143,13 +143,9 @@ export function FTPTrendChart({
     };
   }, [chartData, t]);
 
-  const formatWatts = useCallback(
-    (value: number) => `${Math.round(value)} ${t('units.watts')}`,
-    [t]
-  );
   const describePoint = useCallback(
-    (d: FtpPoint) => `${formatShortDate(d.date)}, ${formatWatts(d.y)}`,
-    [formatWatts]
+    (d: FtpPoint) => `${formatShortDate(d.date)}, ${formatPower(d.y)}`,
+    []
   );
   const {
     gesture,
@@ -186,22 +182,20 @@ export function FTPTrendChart({
   if (!data || data.length === 0) {
     const notDownloaded = coverage === RangeCoverage.NotFetched;
     return (
-      <View style={[styles.container, { height }]}>
-        <View style={styles.emptyState}>
-          {notDownloaded ? (
-            <EmptyState
-              variant="inline"
-              testID="ftp-trend-not-downloaded"
-              title={t('stats.rangeNotDownloaded')}
-            />
-          ) : (
-            <EmptyState
-              variant="inline"
-              title={t('stats.noFtpData')}
-              description={t('stats.completePowerActivities')}
-            />
-          )}
-        </View>
+      <View style={styles.container}>
+        {notDownloaded ? (
+          <EmptyState
+            variant="chart"
+            testID="ftp-trend-not-downloaded"
+            title={t('stats.rangeNotDownloaded')}
+          />
+        ) : (
+          <EmptyState
+            variant="chart"
+            title={t('stats.noFtpData')}
+            description={t('stats.completePowerActivities')}
+          />
+        )}
       </View>
     );
   }
@@ -218,11 +212,11 @@ export function FTPTrendChart({
           </Text>
           <View style={styles.ftpRow}>
             <Text testID="ftp-trend-value" style={styles.ftpValue}>
-              {shown ? formatWatts(shown.y) : null}
+              {shown ? formatPower(shown.y) : null}
             </Text>
             <Badge
               tone={verdictTone(rung)}
-              text={`${arrow}${Math.abs(ftpChange)} ${t('units.watts')}`}
+              text={`${arrow}${changeText}`}
               label={changeLabel}
               isDark={isDark}
             />
@@ -288,7 +282,7 @@ export function FTPTrendChart({
                   ]}
                   pointerEvents="none"
                 >
-                  {formatWatts(latestFTP)}
+                  {formatPower(latestFTP)}
                 </Text>
               ) : null}
 
@@ -358,10 +352,5 @@ const makeStyles = (palette: Palette) =>
       right: spacing.xs,
       flexDirection: 'row',
       justifyContent: 'space-between',
-    },
-    emptyState: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
   });

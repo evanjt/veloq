@@ -15,6 +15,7 @@ import { RoutePerformanceSection } from '@/features/routes/components/performanc
 import { PerformanceChartPanel } from '@/features/routes/components/section';
 import { colors, darkColors } from '@/theme';
 import { layoutViews } from '../__shared__/layoutViews';
+import { viewOffered } from '../__shared__/performanceViewMenu';
 
 const mockRoute = {
   isDark: false,
@@ -108,7 +109,7 @@ it('draws the panel with its card on this activity', async () => {
   expect(card.getByText('Tidal flats mine')).toBeTruthy();
   expect(card.getByTestId('selected-attempt-this-activity')).toBeTruthy();
   expect(card.queryByText('sections.attemptOpen')).toBeNull();
-  expect(view.queryByTestId('chart-plot-scatter')).toBeNull();
+  expect(viewOffered(view, 'scatter')).toBe(false);
   expect(view.getByTestId('scatter-legend')).toBeTruthy();
 });
 

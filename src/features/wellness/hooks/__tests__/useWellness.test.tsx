@@ -45,6 +45,8 @@ function stored(...days: WellnessDay[]): WellnessDays {
     formZone: days.map(() => undefined),
     formText: days.map(() => undefined),
     tsbText: days.map(() => undefined),
+    fitnessText: days.map(() => undefined),
+    fatigueText: days.map(() => undefined),
     formAsPercent: false,
     formZoneEdges: [-30, -10, 5, 25],
   };
@@ -191,6 +193,8 @@ describe('toWellnessData', () => {
         'sportInfo',
         'stress',
         'tsbText',
+        'fitnessText',
+        'fatigueText',
         'weight',
       ].sort()
     );

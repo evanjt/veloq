@@ -242,16 +242,67 @@ describe('BackgroundJobsActivityBar', () => {
     );
   });
 
-  vaultIt('says a waiting download is waiting when it has no count or time to show', async () => {
-    mockUseBackgroundJobs.mockReturnValue([
-      job('elevationBackfill', { state: 'waiting', remaining: null, resumesAt: null }),
-    ]);
+  vaultIt(
+    'says a waiting download is waiting once when it has no count or time to show',
+    async () => {
+      mockUseBackgroundJobs.mockReturnValue([
+        job('elevationBackfill', { state: 'waiting', remaining: null, resumesAt: null }),
+      ]);
+      const tree = await render(<BackgroundJobsActivityBar />);
+
+      expect(tree.queryAllByText('Waiting to resume')).toHaveLength(1);
+      expect(tree.queryByTestId('background-job-elevationBackfill-detail')).toBeNull();
+    }
+  );
+
+  vaultIt("says a running job's state once when it has no count or phase to show", async () => {
+    mockUseBackgroundJobs.mockReturnValue([job('detection', { state: 'running' })]);
     const tree = await render(<BackgroundJobsActivityBar />);
 
-    expect(tree.getByTestId('background-job-elevationBackfill-detail').props.children).toBe(
-      'Waiting to resume'
-    );
+    expect(tree.queryAllByText('Running')).toHaveLength(1);
+    expect(tree.queryByTestId('background-job-detection-detail')).toBeNull();
   });
+
+  vaultIt("says a finished job's state once", async () => {
+    mockUseBackgroundJobs.mockReturnValue([
+      job('elevationBackfill', { state: 'complete', lastRun: finishedRun }),
+    ]);
+    const tree = await render(<BackgroundJobsActivityBar />);
+    await fireEvent.press(tree.getByTestId('background-jobs-activity-toggle'));
+
+    expect(tree.queryAllByText('Finished')).toHaveLength(1);
+    expect(tree.queryByTestId('background-job-elevationBackfill-detail')).toBeNull();
+  });
+
+  vaultIt("says a stopped job's state once", async () => {
+    mockUseBackgroundJobs.mockReturnValue([
+      job('detection', { state: 'failed', lastRun: { ...finishedRun, outcome: 'failed' } }),
+    ]);
+    const tree = await render(<BackgroundJobsActivityBar />);
+    await fireEvent.press(tree.getByTestId('background-jobs-activity-toggle'));
+
+    expect(tree.queryAllByText('Stopped early')).toHaveLength(1);
+    expect(tree.queryByTestId('background-job-detection-detail')).toBeNull();
+  });
+
+  vaultIt(
+    'says a paused download is paused, not finished, and still names what it owes',
+    async () => {
+      mockUseBackgroundJobs.mockReturnValue([
+        job('elevationBackfill', { state: 'paused', remaining: 4 }),
+      ]);
+      const tree = await render(<BackgroundJobsActivityBar />);
+
+      expect(tree.getByTestId('background-job-elevationBackfill-status')).toHaveTextContent(
+        'Paused until the app is next opened.'
+      );
+      expect(tree.queryAllByText('Finished')).toHaveLength(0);
+      expect(tree.queryAllByText('Paused until the app is next opened.')).toHaveLength(1);
+      expect(tree.getByTestId('background-job-elevationBackfill-detail')).toHaveTextContent(
+        '4 still to fetch'
+      );
+    }
+  );
 
   vaultIt('says when a waiting download resumes in every locale', async () => {
     await changeLanguage('de-DE');

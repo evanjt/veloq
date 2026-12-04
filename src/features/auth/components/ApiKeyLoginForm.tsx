@@ -4,8 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
-import { Button, TextField, TextLink } from '@/shared/ui';
+import { Button, InlineNotice, TextField, TextLink, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 interface ApiKeyLoginFormProps {
@@ -15,6 +14,8 @@ interface ApiKeyLoginFormProps {
   onOpenDeveloperSettings: () => void;
   /** The key a rejected session left behind, or null for a first sign-in. */
   prefillApiKey?: string | null;
+  /** A refusal of this key, shown beside the field it concerns. */
+  error?: string | null;
 }
 
 export const ApiKeyLoginForm = React.memo(function ApiKeyLoginForm({
@@ -23,23 +24,20 @@ export const ApiKeyLoginForm = React.memo(function ApiKeyLoginForm({
   disabled,
   onOpenDeveloperSettings,
   prefillApiKey = null,
+  error = null,
 }: ApiKeyLoginFormProps) {
   const { t } = useTranslation();
   const { isDark, colors: themeColors } = useTheme();
 
   const [apiKey, setApiKey] = useState('');
-  const [expanded, setExpanded] = useState(false);
 
-  // The prefill arrives a keychain read after the first paint, and the section
-  // is shut until then, so seeding it also has to open the section or the key
-  // sits behind a tap nobody knows to make. Once only: a second pass would
-  // type over whatever the athlete has since pasted.
+  // The prefill arrives a keychain read after the first paint. Once only: a
+  // second pass would type over whatever the athlete has since pasted.
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current || !prefillApiKey) return;
     seeded.current = true;
     setApiKey(prefillApiKey);
-    setExpanded(true);
   }, [prefillApiKey]);
 
   const handleSubmit = useCallback(() => {
@@ -53,15 +51,11 @@ export const ApiKeyLoginForm = React.memo(function ApiKeyLoginForm({
   }, [apiKey, handleSubmit]);
 
   return (
-    <CollapsibleSection
-      testID="login-apikey-section"
-      title={t('login.useApiKey')}
-      expanded={expanded}
-      onToggle={setExpanded}
-      icon="key-variant"
-      style={styles.apiKeySection}
-    >
+    <View testID="login-apikey-section" style={styles.apiKeySection}>
       <View style={styles.apiKeyContent}>
+        <Txt role="bodyBold" style={styles.formTitle}>
+          {t('login.useApiKey')}
+        </Txt>
         <Text style={[styles.apiKeyDescription, isDark && styles.textDark]}>
           {t('login.apiKeyDescription')}
         </Text>
@@ -91,6 +85,16 @@ export const ApiKeyLoginForm = React.memo(function ApiKeyLoginForm({
           editable={!(isLoading || disabled)}
         />
 
+        {error ? (
+          <InlineNotice
+            testID="login-apikey-error"
+            tone="error"
+            icon="alert-circle-outline"
+            title={error}
+            style={styles.error}
+          />
+        ) : null}
+
         <Button
           testID="login-apikey-button"
           label={isLoading ? t('login.connecting') : t('login.apiKeyConnect')}
@@ -101,19 +105,13 @@ export const ApiKeyLoginForm = React.memo(function ApiKeyLoginForm({
         />
 
         <View style={styles.localModeNote}>
-          <Icon name="shield-check" size={iconSize.sm} color={themeColors.textSecondary} />
-          <Text style={[styles.localModeText, isDark && styles.textSecondary]}>
-            {t('login.localModeNote')}
-          </Text>
-        </View>
-        <View style={styles.localModeNote}>
           <Icon name="bell-off-outline" size={iconSize.sm} color={themeColors.textSecondary} />
           <Text style={[styles.localModeText, isDark && styles.textSecondary]}>
             {t('login.apiKeyNoNotifications')}
           </Text>
         </View>
       </View>
-    </CollapsibleSection>
+    </View>
   );
 });
 
@@ -122,8 +120,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   apiKeyContent: {
-    paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
+  },
+  formTitle: {
+    marginBottom: spacing.xs,
+  },
+  error: {
+    marginBottom: spacing.md,
   },
   apiKeyDescription: {
     ...typography.bodySmall,
@@ -145,6 +148,7 @@ const styles = StyleSheet.create({
   },
   localModeText: {
     ...typography.caption,
+    flexShrink: 1,
     color: colors.textSecondary,
   },
   textDark: {

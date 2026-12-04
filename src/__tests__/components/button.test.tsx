@@ -16,7 +16,16 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { Button, ToggleButton, ToggleButtonRow, paint } from '@/shared/ui/Button';
-import { colors, darkColors, iconSize, layout, spacing, stroke, typography } from '@/theme';
+import {
+  colors,
+  darkColors,
+  iconSize,
+  layout,
+  opacity,
+  spacing,
+  stroke,
+  typography,
+} from '@/theme';
 import { MIN_TAP_TARGET } from '@/theme/spacing';
 
 jest.mock('@/shared/ui/haptics', () => ({
@@ -697,5 +706,82 @@ describe('ghost button under Button Shapes', () => {
     const style = styleOf(getByTestId('b'));
     expect(style.borderColor).toBe('transparent');
     expect(style.borderWidth).toBe(stroke.one);
+  });
+});
+
+describe('ToggleButton line key', () => {
+  it('draws a solid key as one bar, filled in the line colour while drawn and hollow once hidden', async () => {
+    const drawn = await render(
+      <ToggleButton
+        label="Current"
+        lineKey={{ color: '#112233', drawn: true }}
+        onPress={() => {}}
+        testID="k"
+      />
+    );
+    const filled = styleOf(drawn.getByTestId('k-key'));
+    expect(filled.backgroundColor).toBe('#112233');
+    expect(filled.borderColor).toBe('#112233');
+    drawn.unmount();
+
+    const hidden = await render(
+      <ToggleButton
+        label="Current"
+        lineKey={{ color: '#112233', drawn: false }}
+        onPress={() => {}}
+        testID="k"
+      />
+    );
+    const hollow = styleOf(hidden.getByTestId('k-key'));
+    expect(hollow.backgroundColor).toBe('transparent');
+    expect(hollow.borderColor).toBe('#112233');
+  });
+
+  it('draws a dashed key as three bars, so it reads apart from a solid one', async () => {
+    const { getByTestId, queryByTestId } = await render(
+      <ToggleButton
+        label="Removed"
+        lineKey={{ color: '#112233', drawn: true, dashed: true }}
+        onPress={() => {}}
+        testID="k"
+      />
+    );
+    expect(getByTestId('k-key').props.children).toHaveLength(3);
+    expect(queryByTestId('k-mark')).toBeNull();
+  });
+
+  it('reports a drawn layer as a checked switch and dims it when hidden', async () => {
+    const onPress = jest.fn();
+    const { getByTestId, rerender } = await render(
+      <ToggleButton
+        label="Current"
+        lineKey={{ color: '#112233', drawn: true }}
+        onPress={onPress}
+        testID="k"
+      />
+    );
+    expect(getByTestId('k').props.accessibilityRole).toBe('switch');
+    expect(getByTestId('k').props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(getByTestId('k'));
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    await rerender(
+      <ToggleButton
+        label="Current"
+        lineKey={{ color: '#112233', drawn: false }}
+        onPress={onPress}
+        testID="k"
+      />
+    );
+    expect(getByTestId('k').props.accessibilityState).toMatchObject({ checked: false });
+    expect(styleOf(getByTestId('k')).opacity).toBe(opacity.dim);
+  });
+
+  it('is a plain text entry with no press when it only keys a line', async () => {
+    const { getByTestId } = await render(
+      <ToggleButton label="Area" lineKey={{ color: '#112233', drawn: true }} testID="k" />
+    );
+    expect(getByTestId('k').props.accessibilityRole).toBe('text');
+    expect(getByTestId('k').props.accessibilityState?.checked).toBeUndefined();
   });
 });

@@ -18,9 +18,9 @@ tags:
       id: "login-screen"
     timeout: 30000
 
-# Now on login screen, expand API key section
+# Now on login screen, open the other ways to reach the API key form
 - tapOn:
-    id: "login-apikey-section"
+    id: "login-other-ways-button"
 
 - extendedWaitUntil:
     visible:
@@ -59,10 +59,10 @@ tags:
 - tapOn:
     id: "login-apikey-button"
 
-# Wait for error to appear (network-dependent: real API call to intervals.icu)
+# Wait for error to appear beside the key field (network-dependent: real API call to intervals.icu)
 - extendedWaitUntil:
     visible:
-      id: "login-error-text"
+      id: "login-apikey-error"
     timeout: 25000
 
 - takeScreenshot: "screenshots/auth-api-key-error"

@@ -20,14 +20,8 @@ import {
   typography,
 } from '@/theme';
 
-import {
-  Button,
-  composeAccessibilityLabel,
-  ProgressBar,
-  StatTile,
-  PressTarget,
-  Dot,
-} from '@/shared/ui';
+import { Button, composeAccessibilityLabel, ProgressBar, Row, StatTile } from '@/shared/ui';
+import { ChartKey } from '@/shared/charts';
 import { ABSENT } from '@/shared/format/absent';
 
 /** Segment names are keys, never literals: this is the only chart on the screen
@@ -40,6 +34,9 @@ function StorageBreakdownBar({
   athleteFilesSize,
   freeStorage,
   isDark,
+  mapCacheAtLeast,
+  showClearCache,
+  onClearMapCache,
 }: {
   routesSize: number;
   basemapTiles: BasemapTileSizes | null;
@@ -48,6 +45,10 @@ function StorageBreakdownBar({
   athleteFilesSize: number;
   freeStorage: number | null;
   isDark: boolean;
+  /** True while a store has not answered, so the sum is a floor. */
+  mapCacheAtLeast: boolean;
+  showClearCache: boolean;
+  onClearMapCache: () => void;
 }) {
   const { t } = useTranslation();
   const segments = useMemo(() => {
@@ -66,6 +67,17 @@ function StorageBreakdownBar({
   const totalCacheBytes = segments.reduce((sum, s) => sum + s.bytes, 0);
 
   if (totalCacheBytes === 0) return null;
+
+  // The used figure is a floor while a store has not answered, the same as the
+  // map cache total was before the total row went.
+  const usedText = formatFileSize(totalCacheBytes);
+  const usedAndFree =
+    freeStorage === null
+      ? ''
+      : t('settings.storageUsedAndFree', {
+          used: mapCacheAtLeast ? t('settings.sizeAtLeast', { size: usedText }) : usedText,
+          free: formatFileSize(freeStorage),
+        });
 
   // The bar segment and its key dot read the one step, so the two stay in step.
   const ramp = sequentialRamp[isDark ? 'dark' : 'light'];
@@ -90,19 +102,27 @@ function StorageBreakdownBar({
           );
         })}
       </View>
-      <View style={styles.storageLegend}>
-        {segments.map((seg) => (
-          <View key={seg.labelKey} style={styles.storageLegendItem}>
-            <Dot testID="storage-legend-dot" color={stepColour(seg.step)} />
-            <Text
-              testID="storage-legend-label"
-              style={[styles.storageLegendText, isDark && styles.textSecondary]}
-            >
-              {t(seg.labelKey)} {formatFileSize(seg.bytes)}
-            </Text>
-          </View>
-        ))}
-      </View>
+      <ChartKey
+        isDark={isDark}
+        style={styles.storageLegend}
+        entries={segments.map((seg) => ({
+          kind: 'dot' as const,
+          color: stepColour(seg.step),
+          label: [t(seg.labelKey), ' ', formatFileSize(seg.bytes)],
+          markTestID: 'storage-legend-dot',
+          labelTestID: 'storage-legend-label',
+        }))}
+      />
+      {showClearCache ? (
+        <View style={styles.clearCache}>
+          <Button
+            label={t('settings.clearCache')}
+            onPress={onClearMapCache}
+            variant="ghost"
+            size="sm"
+          />
+        </View>
+      ) : null}
       {freeStorage !== null && (
         <>
           <View style={styles.deviceUsageBar}>
@@ -110,10 +130,7 @@ function StorageBreakdownBar({
               testID="storage-device-usage"
               done={totalCacheBytes}
               total={totalCacheBytes + freeStorage}
-              label={t('settings.storageUsedAndFree', {
-                used: formatFileSize(totalCacheBytes),
-                free: formatFileSize(freeStorage),
-              })}
+              label={usedAndFree}
             />
           </View>
           <Text
@@ -123,10 +140,7 @@ function StorageBreakdownBar({
               isDark && styles.textSecondary,
             ]}
           >
-            {t('settings.storageUsedAndFree', {
-              used: formatFileSize(totalCacheBytes),
-              free: formatFileSize(freeStorage),
-            })}
+            {usedAndFree}
           </Text>
         </>
       )}
@@ -174,7 +188,7 @@ export function StorageStatsPanel({
   onBudgetApplied,
 }: StorageStatsPanelProps) {
   const { t } = useTranslation();
-  const total = mapCacheTotal({
+  const mapCache = mapCacheTotal({
     terrainBytes: terrainCacheSize,
     heatmapBytes: heatmapCacheSize,
     tiles: basemapTiles,
@@ -270,90 +284,38 @@ export function StorageStatsPanel({
         </Text>
       </View>
 
-      <View style={[styles.infoRow, isDark && styles.infoRowDark]}>
-        <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
-          {t('settings.database')}
-        </Text>
-        <Text style={[styles.infoValue, isDark && styles.textLight]}>
-          {formatFileSize(routesSize)}
-        </Text>
-      </View>
-
-      {/* Everything the map draws from, which is previews, heatmap and tiles. */}
-      <View style={[styles.infoRow, isDark && styles.infoRowDark]}>
-        <Text
-          testID="settings-map-cache-label"
-          style={[styles.infoLabel, isDark && styles.textSecondary]}
-        >
-          {t('settings.mapCache')}
-        </Text>
-        <View style={styles.infoValueRow}>
-          <Text
-            testID="settings-map-cache-value"
-            style={[styles.infoValue, isDark && styles.textLight]}
-          >
-            {total.bytes > 0
-              ? total.complete
-                ? formatFileSize(total.bytes)
-                : t('settings.sizeAtLeast', {
-                    size: formatFileSize(total.bytes),
-                  })
-              : ABSENT}
-          </Text>
-          {total.bytes > 0 && (
-            <Button
-              label={t('settings.clearCache')}
-              onPress={onClearMapCache}
-              variant="ghost"
-              size="sm"
-            />
-          )}
-        </View>
-      </View>
-
       {/* The one storage control the athlete has: how much of the device the
-          tiles may hold, what raising it buys, and what it costs. */}
-      <View style={[styles.infoRow, styles.budgetRow, isDark && styles.infoRowDark]}>
-        <View style={styles.budgetHeader}>
+          tiles may hold, what raising it buys, and what the store holds of it. */}
+      <View style={[styles.budgetBlock, isDark && styles.infoRowDark]}>
+        <Row
+          testID="settings-tile-cache-limit"
+          behaviour="navigate"
+          onPress={chooseBudget}
+          value={formatFileSize(budgetBytes)}
+          accessibilityLabel={composeAccessibilityLabel(
+            t('settings.tileCacheLimit'),
+            formatFileSize(budgetBytes)
+          )}
+        >
           <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
             {t('settings.tileCacheLimit')}
           </Text>
-          <PressTarget
-            testID="settings-tile-cache-limit"
-            onPress={chooseBudget}
-            style={styles.infoValueRow}
-            accessibilityRole="button"
-            accessibilityLabel={composeAccessibilityLabel(
-              t('settings.tileCacheLimit'),
-              formatFileSize(budgetBytes)
-            )}
+        </Row>
+        <View style={styles.budgetDetail}>
+          <Text
+            testID="settings-tile-cache-subtitle"
+            style={[styles.budgetHint, isDark && styles.textSecondary]}
           >
-            <Text
-              style={[
-                styles.infoValue,
-                styles.statLabelClickable,
-                isDark && { color: darkColors.actionLink },
-              ]}
-            >
-              {formatFileSize(budgetBytes)}
-            </Text>
-          </PressTarget>
-        </View>
-        <Text
-          testID="settings-tile-cache-subtitle"
-          style={[styles.budgetHint, isDark && styles.textSecondary]}
-        >
-          {t('settings.tileCacheLimitHint')}
-        </Text>
-        {budgetBytes > 0 ? (
-          <ProgressBar
-            done={usedBytes}
-            total={budgetBytes}
-            label={t('settings.tileCacheLimit')}
-            fillTestID="settings-tile-cache-fill"
-          />
-        ) : null}
-        <View style={styles.budgetFooter}>
+            {t('settings.tileCacheLimitHint')}
+          </Text>
+          {budgetBytes > 0 ? (
+            <ProgressBar
+              done={usedBytes}
+              total={budgetBytes}
+              label={t('settings.tileCacheLimit')}
+              fillTestID="settings-tile-cache-fill"
+            />
+          ) : null}
           <Text testID="settings-tile-cache-used" style={footerText}>
             {basemapTiles
               ? t('settings.tileCacheUsedOfBudget', {
@@ -365,13 +327,6 @@ export function StorageStatsPanel({
                   budget: formatFileSize(budgetBytes),
                 })}
           </Text>
-          {freeStorage !== null && (
-            <Text testID="settings-tile-cache-free" style={footerText}>
-              {t('settings.tileCacheFree', {
-                size: formatFileSize(freeStorage),
-              })}
-            </Text>
-          )}
         </View>
       </View>
 
@@ -384,6 +339,9 @@ export function StorageStatsPanel({
         athleteFilesSize={athleteFilesSize}
         freeStorage={freeStorage}
         isDark={isDark}
+        mapCacheAtLeast={!mapCache.complete}
+        showClearCache={mapCache.bytes > 0}
+        onClearMapCache={onClearMapCache}
       />
     </>
   );
@@ -401,11 +359,6 @@ const styles = StyleSheet.create({
   statDivider: {
     width: 1,
   },
-  statLabelClickable: {
-    fontSize: typography.caption.fontSize,
-    color: colors.actionLink,
-    marginTop: spacing.xxs,
-  },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -418,25 +371,20 @@ const styles = StyleSheet.create({
   infoRowDark: {
     borderTopColor: darkColors.border,
   },
-  // The budget row is the only one that stacks: a label and its value, then
-  // what raising it buys, then what it holds against what it may.
-  budgetRow: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: spacing.xs,
+  // The limit is a row of its own, and what raising it buys and what the store
+  // holds against it sit under the row, at the label's inset.
+  budgetBlock: {
+    borderTopWidth: stroke.one,
+    borderTopColor: colors.border,
+    paddingBottom: spacing.sm,
   },
-  budgetHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  budgetDetail: {
+    paddingHorizontal: spacing.md,
+    gap: spacing.xs,
   },
   budgetHint: {
     ...typography.caption,
     color: colors.textSecondary,
-  },
-  budgetFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
   },
   budgetFooterText: {
     ...typography.caption,
@@ -448,11 +396,6 @@ const styles = StyleSheet.create({
   infoValue: {
     ...typography.bodySmallBold,
     color: colors.textPrimary,
-  },
-  infoValueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   textLight: {
     color: colors.textOnFill,
@@ -480,18 +423,14 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   storageLegend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
     marginTop: spacing.xs,
-  },
-  storageLegendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   storageLegendText: {
     fontSize: typography.label.fontSize,
     color: colors.textSecondary,
+  },
+  clearCache: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.xs,
   },
 });

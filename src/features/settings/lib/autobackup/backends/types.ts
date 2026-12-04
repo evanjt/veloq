@@ -80,6 +80,13 @@ export interface BackupBackend {
   prune?(writtenId: string): Promise<void>;
 
   /**
+   * Delete the record file `backupId` and anything kept only for it. Only the
+   * removal of plain zips left by an older build uses it, so a carrier that
+   * cannot delete leaves it out.
+   */
+  deleteBackup?(backupId: string): Promise<void>;
+
+  /**
    * Download a backup file to a local path.
    */
   download(backupId: string, destPath: string): Promise<void>;

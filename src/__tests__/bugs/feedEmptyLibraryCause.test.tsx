@@ -72,6 +72,7 @@ jest.mock('@/features/activity/hooks', () => ({
   }),
 }));
 jest.mock('@/features/insights', () => ({ useInsights: () => ({ insights: [] }) }));
+jest.mock('@/features/home/components/SupportCard', () => ({ SupportCard: () => null }));
 jest.mock('@/features/home', () => ({
   ...jest.requireActual('@/features/settings/stores/summaryCardPreferences'),
   feedEmptyState: jest.requireActual('@/features/home/lib/feedEmptyState').feedEmptyState,
@@ -82,7 +83,7 @@ jest.mock('@/features/home', () => ({
   useSummaryCardData: () => ({ showSparkline: false, refetch: jest.fn() }),
   useStartupData: () => ({ data: undefined, refresh: jest.fn() }),
   SummaryCard: () => null,
-  SupportCard: () => null,
+  FeedOffers: jest.requireActual('@/features/home/components/FeedOffers').FeedOffers,
 }));
 jest.mock('@/features/recording', () => ({
   RecordFAB: () => null,

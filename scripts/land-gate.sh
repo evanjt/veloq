@@ -3,12 +3,12 @@
 # tree, and a job runs it before reporting DONE, so a build that passes here
 # lands unless a build landed in between changed what it touches.
 #
-# It judges the tree, not behaviour: the type check, the lint, formatting, the
-# land set of guards and the Rust test tree. A guard that names paths runs only
-# when the landing touches one of them, so a landing outside those paths does not
-# wait for it. A job runs the suites its change reaches and CI runs every suite,
-# so no suite runs here, except the vault tests the change reaches, which only this gate would run. A full suite on every landing held each one for about
-# fifteen minutes, and landings queue behind each other.
+# It judges whether the merged tree builds and keeps stored data safe: the type check, the
+# data-safety guards and, when the landing touches Rust, `cargo check` of the engine, plus the
+# migration checksum test when it touches a migration, the schema or the checksum golden. A guard
+# that names paths runs only when the landing touches one of them. Lint, format, the other guards and
+# every suite, the vault included, run in the pre-commit hook and in CI on push. Running them here
+# held each landing for seven to ten minutes, and landings queue behind each other.
 #
 # The generated link files and bindings follow from the merged tree, so at a
 # landing they are regenerated and committed over the batch, and the commit
@@ -19,7 +19,7 @@
 #        scripts/land-gate.sh --list-lanes [BASE]
 # `--list-guards` prints the guards a landing on BASE runs and exits, before anything is built.
 # `--list-lanes [BASE]` prints the lanes it runs, one per line, selected by the paths the landing touches,
-# and the Rust command the rust lane runs, the same way.
+# and the command the rust-check lane runs, the same way.
 # VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds; past it the gate refuses. Each other
 # Node step runs bounded the same way, from its own default in seconds, and VELOQ_STEP_TIMEOUT
 # replaces every one of those bounds.
@@ -83,7 +83,7 @@ fi
 if [ "${1:-}" = --list-guards ]; then
   VELOQ_MERGE_BASE="${2:-$base}"
   export VELOQ_MERGE_BASE
-  exec node scripts/run-guards.mjs --set land --planned
+  exec node scripts/run-guards.mjs --set data --planned
 fi
 
 if [ -n "$base" ]; then
@@ -93,7 +93,7 @@ else
 fi
 # A changed set above this size means the base is not the start of the change (a squashed main shares
 # no usable history with a branch cut from an older head), so the gate refuses rather than plan lanes
-# over thousands of unrelated files or hand a list too long for execve to jest.
+# over thousands of unrelated files.
 max_changed=${LAND_GATE_MAX_CHANGED:-1500}
 count=$(printf '%s\n' "$changed" | grep -c . || true)
 if [ "$count" -gt "$max_changed" ]; then
@@ -103,89 +103,29 @@ if [ "$count" -gt "$max_changed" ]; then
 fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
-# The Rust lane runs the command CI's lint job runs, so a lint it denies is refused here.
-RUST_COMMAND='cargo clippy -p veloqrs --all-targets --all-features -- -D warnings'
+# Two branches that pass alone can break together, and that is what the gate is here to catch: a
+# merged tree that no longer builds for the next job and the next device build, or that loses
+# stored data. Lint and format never break a build.
+RUST_COMMAND='cargo check -p veloqrs'
 RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
+# A conflicting merge can resolve the checksum golden wrongly, or edit a shipped migration, and
+# `cargo check` judges neither, so the checksum test runs when a landing touches the migrations,
+# the schema or the golden itself.
+MIGRATION_PATHS='^modules/veloqrs/rust/veloqrs/(src/migrations/|src/persistence/schema\.rs$|tests/fixtures/migration_checksums\.txt$)'
+MIGRATION_FILTER='test(/migration_checksums::/)'
+MIGRATION_COMMAND="cargo nextest run -p veloqrs --features synthetic --test migration -E '$MIGRATION_FILTER'"
 
-# The lanes a landing runs. The first three always run; each of the others runs when the landing
-# touches the paths CI's matching job reads.
-ANDROID_PATHS='^modules/[^/]+/android/'
-TRACEMATCH_PATHS='^modules/veloqrs/rust/tracematch'
-# The commands tracematch's own CI runs to judge a detector change: the synthetic suite, and the
-# public-corpus golden in a release build.
-TRACEMATCH_SYNTHETIC_COMMAND='cargo test --features synthetic'
-TRACEMATCH_GOLDEN_COMMAND='cargo test --release --features public-corpus --test geolife_bitwise'
-IOS_PATHS='^(app\.json|app\.config\.js|ios/|src/plugins/)|/ios/'
-# Vault tests run only under VELOQ_VAULT=1 or `--features vault`, and nothing else on the landing path
-# sets either, so a landing that broke one stayed red until the nightly coverage run. The lanes run
-# the vault tests the landing reaches and no others: the Jest tests related to the changed app files,
-# and the Rust tests in the changed modules and test binaries.
-VAULT_JS_FILES=$(printf '%s\n' "$changed" | grep -E '^(src|modules/[^/]+/src)/.*\.(ts|tsx|js|jsx)$' | grep -v '/generated/' || true)
-VAULT_JS_FILES=$(for f in $VAULT_JS_FILES; do if [ -f "$f" ]; then echo "$f"; fi; done)
-# A locale bundle is JSON, which no Jest module imports, so a landing that changes one alone reaches
-# no test. The completeness suite judges every bundle against the reference, so it runs whenever one
-# changes.
-TRANSLATIONS_TEST=src/__tests__/i18n/translations.test.ts
-if touches '^src/i18n/locales/' && [ -f "$TRANSLATIONS_TEST" ]; then
-  VAULT_JS_FILES=$(printf '%s\n%s\n' "$VAULT_JS_FILES" "$TRANSLATIONS_TEST" | grep . | sort -u)
-fi
-# The engine crate sets `autotests = false`, so a file under `tests/` is a binary only when a
-# `[[test]]` stanza names it. A changed file with no target contributes nothing: nextest refuses a
-# `binary()` name it does not list. A target at `tests/D/main.rs` owns every file under `tests/D/`.
-vault_rust_targets() {
-  awk '
-    /^\[\[test\]\]/ { name = ""; next }
-    /^name[ \t]*=/ { split($0, a, "\""); name = a[2]; next }
-    /^path[ \t]*=/ && name != "" {
-      split($0, a, "\""); path = a[2]
-      sub(/main\.rs$/, "", path)
-      print path "\t" name
-    }
-  ' modules/veloqrs/rust/veloqrs/Cargo.toml 2>/dev/null || true
-}
-vault_rust_filter() {
-  targets=$(vault_rust_targets)
-  {
-    printf '%s\n' "$changed" | sed -n -E \
-      -e 's#^modules/veloqrs/rust/veloqrs/src/([^/.]+)(/.*|\.rs)$#test(/\1::/)#p'
-    printf '%s\n' "$changed" | sed -n -E 's#^modules/veloqrs/rust/veloqrs/(tests/.*\.rs)$#\1#p' |
-      while read -r file; do
-        [ -f "modules/veloqrs/rust/veloqrs/$file" ] || continue
-        printf '%s\n' "$targets" | while IFS="$(printf '\t')" read -r target name; do
-          case $target in
-            */) case $file in "$target"*) echo "binary($name)" ;; esac ;;
-            *) [ "$file" = "$target" ] && echo "binary($name)" ;;
-          esac
-        done
-      done
-  } | grep -v -E '^test\(/(lib|main)::/\)$' | sort -u | paste -sd'|' - | sed 's#|# | #g'
-}
-VAULT_RUST_FILTER=$(vault_rust_filter)
-VAULT_JEST_COMMAND='VELOQ_VAULT=1 jest --findRelatedTests'
 planned_lanes() {
   echo types
   echo guards
-  echo format
-  if touches "$RUST_PATHS"; then echo rust; echo nextest; fi
-  if touches "$ANDROID_PATHS"; then echo android-jvm; fi
-  if touches "$TRACEMATCH_PATHS"; then echo tracematch-hash-order; echo tracematch-tests; fi
-  if touches "$IOS_PATHS"; then echo ios-project; fi
-  if [ -n "$VAULT_JS_FILES" ]; then echo vault-jest; fi
-  if [ -n "$VAULT_RUST_FILTER" ]; then echo vault-rust; fi
+  if touches "$RUST_PATHS"; then echo rust-check; fi
+  if touches "$MIGRATION_PATHS"; then echo migration-checksums; fi
 }
 
 if [ "${1:-}" = --list-lanes ]; then
   planned_lanes
-  if touches "$RUST_PATHS"; then printf 'rust: %s\n' "$RUST_COMMAND"; fi
-  if touches "$TRACEMATCH_PATHS"; then
-    printf 'tracematch-tests: %s\n' "$TRACEMATCH_SYNTHETIC_COMMAND" "$TRACEMATCH_GOLDEN_COMMAND"
-  fi
-  if [ -n "$VAULT_JS_FILES" ]; then
-    printf 'vault-jest: %s %s\n' "$VAULT_JEST_COMMAND" "$(printf '%s' "$VAULT_JS_FILES" | paste -sd' ' -)"
-  fi
-  if [ -n "$VAULT_RUST_FILTER" ]; then
-    printf 'vault-rust: cargo nextest run -p veloqrs --features synthetic,vault --profile ci -E %s\n' "'$VAULT_RUST_FILTER'"
-  fi
+  if touches "$RUST_PATHS"; then printf 'rust-check: %s\n' "$RUST_COMMAND"; fi
+  if touches "$MIGRATION_PATHS"; then printf 'migration-checksums: %s\n' "$MIGRATION_COMMAND"; fi
   exit 0
 fi
 
@@ -249,89 +189,29 @@ lane() {
   echo "$name $!" >>"$logs/.pids"
 }
 
-types() { step 'the type check' 900 npx tsc -b && npm run --silent lint; }
+types() { step 'the type check' 900 npx tsc -b; }
 # The guards read the index. A job's work is on disk until the job commits it, so a job stages
 # that work for its guard run and restores the index after. A landing's work is already committed.
 guards() {
   if [ -n "$landing" ]; then
-    GUARD_WORKERS=${GUARD_WORKERS:-12} node scripts/run-guards.mjs --set land
+    GUARD_WORKERS=${GUARD_WORKERS:-12} node scripts/run-guards.mjs --set data
   else
-    GUARD_WORKERS=${GUARD_WORKERS:-12} scripts/stage-job-work.sh node scripts/run-guards.mjs --set land
+    GUARD_WORKERS=${GUARD_WORKERS:-12} scripts/stage-job-work.sh node scripts/run-guards.mjs --set data
   fi
 }
-format() {
-  if [ -n "$landing" ]; then scripts/check-merge-format.sh; else npm run --silent format:check; fi
-}
-rust() {
-  rs=$(printf '%s\n' "$changed" | grep -E '^modules/veloqrs/rust/veloqrs/.*\.rs$' || true)
-  for file in $rs; do
-    if [ -f "$file" ]; then rustfmt --check --edition 2024 "$file"; fi
-  done
+rust_check() {
   cd modules/veloqrs/rust
   $RUST_COMMAND
 }
-
-# The Rust suites as CI's `ci` profile runs them, so a test that hangs or a target that executes
-# nothing fails here as it does there. A tree without cargo-nextest refuses, since skipping the
-# lane would pass what CI refuses.
-nextest() {
-  if ! cargo nextest --version >/dev/null 2>&1; then
-    echo "gate: cargo-nextest is not installed, so the Rust suites cannot run as CI runs them (cargo install cargo-nextest --locked)" >&2
-    return 1
-  fi
-  step 'the empty test binary check' 900 node scripts/lint-empty-test-binaries.js -p veloqrs --features synthetic
+migration_checksums() {
   cd modules/veloqrs/rust
-  cargo nextest run -p veloqrs --features synthetic --profile ci
-}
-vault_jest() {
-  # shellcheck disable=SC2086
-  VELOQ_VAULT=1 npx jest --config config/jest.config.js --selectProjects app dom vault \
-    --passWithNoTests --findRelatedTests $VAULT_JS_FILES
-}
-vault_rust() {
-  cd modules/veloqrs/rust
-  cargo nextest run -p veloqrs --features synthetic,vault --profile ci -E "$VAULT_RUST_FILTER"
-}
-android_jvm() { ./scripts/check-android-jvm.sh; }
-tracematch_hash_order() {
-  cd modules/veloqrs/rust/tracematch
-  cargo clippy -- -D clippy::iter_over_hash_type
-}
-ios_project() { step 'the iOS project check' 300 node scripts/check-ios-project.mjs; }
-# The detector's own tests. Moving the pointer lands a detector change, and only these tests read
-# the committed golden, so the lane runs them as tracematch's CI does. The corpus is the gitignored
-# geolife/ directory of the tracematch tree, or of the main checkout when this tree has none, or
-# LAB_GEOLIFE_DIR. Without one the lane refuses, since skipping it would pass what CI refuses.
-tracematch_tests() {
-  tm=$PWD/modules/veloqrs/rust/tracematch
-  corpus=${LAB_GEOLIFE_DIR:-}
-  if [ -z "$corpus" ]; then
-    main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
-    for dir in "$tm" "$main/modules/veloqrs/rust/tracematch"; do
-      if [ -d "$dir/geolife/Geolife Trajectories 1.3/Data" ]; then
-        corpus="$dir/geolife/Geolife Trajectories 1.3/Data"
-        break
-      fi
-    done
-  fi
-  if [ -z "$corpus" ]; then
-    echo "gate: no GeoLife corpus, so the golden cannot run (scripts/fetch_geolife.sh in the tracematch tree, or set LAB_GEOLIFE_DIR)" >&2
-    return 1
-  fi
-  cd "$tm"
-  $TRACEMATCH_SYNTHETIC_COMMAND
-  LAB_GEOLIFE_DIR=$corpus $TRACEMATCH_GOLDEN_COMMAND
+  cargo nextest run -p veloqrs --features synthetic --test migration -E "$MIGRATION_FILTER"
 }
 
 for name in $(planned_lanes); do
   case $name in
-    nextest) lane nextest nextest ;;
-    android-jvm) lane android-jvm android_jvm ;;
-    tracematch-hash-order) lane tracematch-hash-order tracematch_hash_order ;;
-    tracematch-tests) lane tracematch-tests tracematch_tests ;;
-    ios-project) lane ios-project ios_project ;;
-    vault-jest) lane vault-jest vault_jest ;;
-    vault-rust) lane vault-rust vault_rust ;;
+    rust-check) lane rust-check rust_check ;;
+    migration-checksums) lane migration-checksums migration_checksums ;;
     *) lane "$name" "$name" ;;
   esac
 done

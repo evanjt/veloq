@@ -51,6 +51,7 @@ import {
 } from '../tableOrder';
 import { useTableLabels } from '../tableLabels';
 import {
+  Badge,
   Button,
   LinkButton,
   Card,
@@ -701,7 +702,7 @@ export function Tiles({ data }: { data: Wellness }) {
   );
 }
 
-/** The latest day's form with the zone it falls in, for the overview's right rail. */
+/** The latest day's form as a tile, its zone as a badge and the day under it, for the rail. */
 export function FormNow({ data, wider }: { data: Wellness } & Widen) {
   const { t } = useTranslation();
   const at = data.form.findLastIndex((value) => value !== null);
@@ -716,12 +717,14 @@ export function FormNow({ data, wider }: { data: Wellness } & Widen) {
     );
   }
   return (
-    <dl id="form-now">
-      <dt>{t('connectPage.facts.form')}</dt>
-      <dd>{formText(data.form[at] ?? null, data.formAsPercent)}</dd>
-      <dt>{t(`formZones.${zone}`)}</dt>
-      <dd>{data.days[at]?.date}</dd>
-    </dl>
+    <div id="form-now">
+      <StatTile
+        label={t('connectPage.facts.form')}
+        value={formText(data.form[at] ?? null, data.formAsPercent)}
+        badge={<Badge swatch={FORM_ZONE_COLOURS[zone]}>{t(`formZones.${zone}`)}</Badge>}
+        note={data.days[at]?.date}
+      />
+    </div>
   );
 }
 
@@ -1018,7 +1021,7 @@ function Comparisons({ data }: { data: Screen }) {
     ...measures.flatMap((title, m): Column<ComparisonRow>[] =>
       [0, 1].map((before) => ({
         key: `${m}-${before}`,
-        header: before ? `${title} (${t('connectPage.fitness.previous')})` : title,
+        header: before ? t('connectPage.fitness.previousOf', { measure: title }) : title,
         numeric: true,
         defaultHidden: m === 0,
         cell: (row) => row.cells[m * 2 + before],
@@ -1034,11 +1037,80 @@ function Comparisons({ data }: { data: Screen }) {
       labels={labels}
       columns={columns}
       rows={[
-        comparisonRow('week', t('connectPage.facts.thisWeek'), data.comparisons.week),
-        comparisonRow('year', t('connectPage.fitness.yearToDate'), data.seasonYear),
+        comparisonRow('week', t('connectPage.fitness.weekVsPrevious'), data.comparisons.week),
+        comparisonRow('year', t('connectPage.fitness.yearVsPrevious'), data.seasonYear),
       ]}
       rowKey={(row) => row.id}
     />
+  );
+}
+
+/** One period's time, distance and load, each against the same measure of its comparison. */
+function CompactComparison({
+  label,
+  vs,
+  data,
+}: {
+  label: string;
+  /** What the period is compared with, such as "vs 7 days earlier". */
+  vs: string;
+  data: Comparison;
+}) {
+  const { t } = useTranslation();
+  const now = data.currentStats;
+  const before = data.previousStats;
+  return (
+    <div>
+      <p data-kit="stat-label">{label}</p>
+      <StatStrip label={label}>
+        <StatTile
+          label={t('connectPage.facts.time')}
+          value={clock(now.totalDuration)}
+          delta={{
+            change: now.totalDuration - before.totalDuration,
+            label: vs,
+            size: clock,
+          }}
+        />
+        <StatTile
+          label={t('connectPage.facts.distance')}
+          value={km(now.totalDistance)}
+          delta={{
+            change: now.totalDistance - before.totalDistance,
+            label: vs,
+            size: km,
+          }}
+        />
+        <StatTile
+          label={t('connectPage.fitness.colLoad')}
+          value={String(Math.round(now.totalTss))}
+          delta={{
+            change: now.totalTss - before.totalTss,
+            label: vs,
+            size: (load) => String(Math.round(load)),
+          }}
+        />
+      </StatStrip>
+    </div>
+  );
+}
+
+/** The week and the season as compact rows for the overview's right rail. */
+function CompactComparisons({ data }: { data: Screen }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <CompactComparison
+        label={t('connectPage.facts.thisWeek')}
+        vs={t('connectPage.fitness.vsLastWeek')}
+        data={data.comparisons.week}
+      />
+      <CompactComparison
+        label={t('connectPage.fitness.yearToDate')}
+        vs={t('connectPage.fitness.vsSamePointLastYear')}
+        data={data.seasonYear}
+      />
+    </>
   );
 }
 
@@ -1225,7 +1297,7 @@ export function FitnessPane({
               slot="screen"
               part="comparisons"
               panels={panels}
-              draw={(data) => <Comparisons data={data} />}
+              draw={(data) => <CompactComparisons data={data} />}
             />
           )}
         </aside>

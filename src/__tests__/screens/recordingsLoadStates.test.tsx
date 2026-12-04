@@ -28,6 +28,7 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => ({ id: 'rec-tempo' }),
   router: { back: jest.fn(), canGoBack: () => true, replace: jest.fn() },
+  Stack: { Screen: () => null },
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -40,6 +41,7 @@ jest.mock('@/shared/ui', () => {
   const { Pressable, Text, View } = require('react-native');
   return {
     Card: jest.requireActual('@/shared/ui/Card').Card,
+    StatTile: jest.requireActual('@/shared/ui/StatTile').StatTile,
     ScreenSafeAreaView: jest.requireActual('@/shared/ui/ScreenSafeAreaView').ScreenSafeAreaView,
     useBottomClearance: () => 0,
     useScrollEndInset: () => 0,
@@ -195,7 +197,7 @@ describe('one recording', () => {
     renderDetail();
     fireEvent.press(await screen.findByTestId('recording-detail-read-failure-retry'));
 
-    await screen.findByText('Delete');
+    await screen.findByTestId('recording-detail-date');
     expect(screen.queryByTestId('recording-detail-read-failure')).toBeNull();
     expect(mockGetVisible).toHaveBeenCalledTimes(2);
   });
@@ -215,7 +217,7 @@ describe('one recording', () => {
     mockGetVisible.mockResolvedValue(TEMPO);
 
     renderDetail();
-    await screen.findByText('Delete');
+    await screen.findByTestId('recording-detail-date');
 
     expect(takesTopInset()).toBe(false);
   });

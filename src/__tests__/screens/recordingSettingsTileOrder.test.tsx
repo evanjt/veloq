@@ -177,20 +177,6 @@ describe('recording settings tile order', () => {
     });
   });
 
-  it("stores a toggled field on a runner's layout, not the ride default", async () => {
-    useRecordingPreferences.setState({
-      dataFields: {},
-      recordedActivityTypes: ['Run'],
-    });
-    const view = await render(<RecordingDataFieldsScreen />);
-    void fireEvent.press(view.getByTestId('settings-field-gps-cadence'));
-    const runLayout = ['pace', 'distance', 'heartrate', 'movingTime', 'cadence'];
-    await waitFor(() =>
-      expect(useRecordingPreferences.getState().dataFields.gps).toEqual(runLayout)
-    );
-    expect(await storedFields('gps')).toEqual(runLayout);
-  });
-
   it("stores an edited tile on a runner's layout, not the ride default", async () => {
     useRecordingPreferences.setState({
       dataFields: {},
@@ -206,27 +192,87 @@ describe('recording settings tile order', () => {
     expect(await storedFields('gps')).toEqual(runLayout);
   });
 
-  it('stops adding fields at the cap and says how many are chosen', async () => {
+  it('lists each field once, with no second chip grid', async () => {
     useRecordingPreferences.setState({
-      dataFields: {
-        gps: ['speed', 'distance', 'heartrate', 'power', 'cadence', 'timer'],
-      },
+      dataFields: { gps: ['pace', 'distance', 'heartrate', 'movingTime'] },
+      recordedActivityTypes: ['Run'],
     });
     const view = await render(<RecordingDataFieldsScreen />);
-    expect(view.getByTestId('settings-field-count-gps')).toBeTruthy();
-    expect(view.getByTestId('settings-field-gps-calories').props.accessibilityState.disabled).toBe(
-      true
+    expect(view.getAllByText('recording.fields.pace')).toHaveLength(1);
+    expect(view.queryByTestId('settings-field-gps-pace')).toBeNull();
+  });
+
+  it("removes a field from a runner's layout and stores it", async () => {
+    useRecordingPreferences.setState({ dataFields: {}, recordedActivityTypes: ['Run'] });
+    const view = await render(<RecordingDataFieldsScreen />);
+    void fireEvent.press(view.getByTestId('settings-tile-remove-gps-1'));
+    const layout = ['pace', 'heartrate', 'movingTime'];
+    await waitFor(() => expect(useRecordingPreferences.getState().dataFields.gps).toEqual(layout));
+    expect(await storedFields('gps')).toEqual(layout);
+  });
+
+  it('offers no removal on the last field of a mode', async () => {
+    useRecordingPreferences.setState({ dataFields: { gps: ['speed'] } });
+    const view = await render(<RecordingDataFieldsScreen />);
+    expect(view.queryByTestId('settings-tile-remove-gps-0')).toBeNull();
+  });
+
+  it('offers the picker only fields not already shown', async () => {
+    useRecordingPreferences.setState({ dataFields: {}, recordedActivityTypes: ['Run'] });
+    const view = await render(<RecordingDataFieldsScreen />);
+    void fireEvent.press(view.getByTestId('settings-add-gps'));
+    mockParams.request = mockPush.mock.calls.at(-1)[0].params.request;
+    const sheet = await renderHook(() => useSheetRequest<FieldPickerSheetInput, string>());
+    expect(sheet.result.current.input?.excludedFields).toEqual([
+      'pace',
+      'distance',
+      'heartrate',
+      'movingTime',
+    ]);
+    await sheet.unmount();
+  });
+
+  it("adds a picked field to a runner's layout and stores it", async () => {
+    useRecordingPreferences.setState({ dataFields: {}, recordedActivityTypes: ['Run'] });
+    const view = await render(<RecordingDataFieldsScreen />);
+    void fireEvent.press(view.getByTestId('settings-add-gps'));
+    await answerSheet(mockPush, mockParams, 'cadence');
+    const layout = ['pace', 'distance', 'heartrate', 'movingTime', 'cadence'];
+    await waitFor(() => expect(useRecordingPreferences.getState().dataFields.gps).toEqual(layout));
+    expect(await storedFields('gps')).toEqual(layout);
+  });
+
+  it('adds nothing when the picker is dismissed', async () => {
+    const view = await render(<RecordingDataFieldsScreen />);
+    void fireEvent.press(view.getByTestId('settings-add-gps'));
+    await answerSheet(mockPush, mockParams, null);
+    await act(async () => {});
+    expect(useRecordingPreferences.getState().dataFields.gps).toHaveLength(4);
+    expect(await storedFields('gps')).toBeUndefined();
+  });
+
+  it('names the sport on the count line when one is recorded', async () => {
+    useRecordingPreferences.setState({ dataFields: {}, recordedActivityTypes: ['Run'] });
+    const view = await render(<RecordingDataFieldsScreen />);
+    expect(view.getByTestId('settings-field-count-gps')).toHaveTextContent(
+      'recording.fieldsSelectedFor'
     );
-    expect(view.getByTestId('settings-field-gps-speed').props.accessibilityState.disabled).toBe(
-      false
+    expect(view.getByTestId('settings-field-count-indoor')).toHaveTextContent(
+      'recording.fieldsSelected'
     );
-    void fireEvent.press(view.getByTestId('settings-field-gps-calories'));
-    expect(useRecordingPreferences.getState().dataFields.gps).not.toContain('calories');
-    void fireEvent.press(view.getByTestId('settings-field-gps-timer'));
-    await waitFor(() =>
-      expect(
-        view.getByTestId('settings-field-gps-calories').props.accessibilityState.disabled
-      ).toBe(false)
+    expect(view.getByTestId('settings-field-count-indoor')).not.toHaveTextContent(
+      'recording.fieldsSelectedFor'
     );
+  });
+
+  it('at the cap hides Add and says why adding stops', async () => {
+    useRecordingPreferences.setState({
+      dataFields: { gps: ['speed', 'distance', 'heartrate', 'power', 'cadence', 'timer'] },
+    });
+    const view = await render(<RecordingDataFieldsScreen />);
+    expect(view.queryByTestId('settings-add-gps')).toBeNull();
+    expect(view.getByTestId('settings-cap-gps')).toBeTruthy();
+    expect(view.getByTestId('settings-add-indoor')).toBeTruthy();
+    expect(view.queryByTestId('settings-cap-indoor')).toBeNull();
   });
 });

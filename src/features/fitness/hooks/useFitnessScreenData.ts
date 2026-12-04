@@ -79,6 +79,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
   });
 
   const {
+    blocks,
     eftpTrend,
     eftpCoverage,
     eftpChanges,
@@ -95,6 +96,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
   } = useFitnessScreenRead([runCurveFetchedAt, swimCurveFetchedAt]);
 
   return {
+    blocks,
     wellness,
     wellnessCoverage,
     wellnessHeld,
@@ -109,7 +111,6 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     eftpChanges,
     // The pace the engine chose for the span the curve pages are on.
     thresholdPace: thresholdPaces.get(curveDays ?? days)?.run ?? undefined,
-    swimThresholdPace: thresholdPaces.get(curveDays ?? days)?.swim ?? undefined,
     librarySport,
     fitnessDays,
     fatigueDays,

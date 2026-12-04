@@ -1,5 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
-import { fitness, RangeCoverage, type FitnessScreenData, type SpanThresholdPaces } from 'veloqrs';
+import {
+  fitness,
+  RangeCoverage,
+  type FfiLayoutBlock,
+  type FitnessScreenData,
+  type SpanThresholdPaces,
+} from 'veloqrs';
 
 import type { DecouplingSource } from '@/features/activity';
 import type { DayActivity } from '@/features/activity/light';
@@ -47,12 +53,16 @@ interface FitnessParts {
 
 /** What the fitness tab paints with that stays fixed while it is mounted. */
 interface FitnessScreenRead extends FitnessParts {
+  /** The tab's cards in the athlete's order, hidden ones included. Empty without a read. */
+  blocks: readonly FfiLayoutBlock[];
   /** The calendar's, the weekly card's and the year comparison's part, handed to each. */
   training: TrainingCardsRead;
 }
 
 /** Every span the range picker offers, so a tap between them reads nothing. */
 const SPAN_DAYS = SPAN_PERIODS.map((period) => PERIOD_DAYS[period]);
+
+const NO_BLOCKS: readonly FfiLayoutBlock[] = [];
 
 const NO_FITNESS_PARTS: FitnessParts = {
   eftpTrend: undefined,
@@ -169,6 +179,7 @@ export function useFitnessScreenRead(
       // overlay the plot draws without, and the stored speeds are a fallback
       // the screen has no failure row for.
       ...(read ? fitnessPartsView(read) : NO_FITNESS_PARTS),
+      blocks: read?.blocks ?? NO_BLOCKS,
       training: {
         // The calendar draws the span the read answers, so a widened window
         // grows it on the read that follows.

@@ -1,3 +1,6 @@
+import { formatPower } from '@/shared/format/format';
+import { formatSigned } from '@/shared/format/number';
+
 /** One activity that moved the athlete's accepted eFTP. */
 export interface EftpChange {
   /** The activity's local day, `YYYY-MM-DD`, which is what the plot keys on. */
@@ -15,7 +18,6 @@ export function eftpChangesOn(changes: EftpChange[], date: string | undefined): 
 }
 
 /** `eFTP 367 W (+20)`, the same for a fall with its sign. */
-export function formatEftpChange(change: EftpChange, wattsUnit: string): string {
-  const sign = change.delta > 0 ? '+' : '';
-  return `eFTP ${Math.round(change.eftp)} ${wattsUnit} (${sign}${Math.round(change.delta)})`;
+export function formatEftpChange(change: EftpChange): string {
+  return `eFTP ${formatPower(change.eftp)} (${formatSigned(change.delta, 0)})`;
 }

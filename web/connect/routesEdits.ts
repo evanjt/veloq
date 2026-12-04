@@ -22,7 +22,15 @@ export type Edit =
   | { kind: 'setReference'; id: string; activityId: string; was: string | null }
   | { kind: 'resetReference'; id: string; was: string | null }
   | { kind: 'heatmap'; activityId: string; hidden: boolean }
-  | { kind: 'heatmapMany'; activityIds: string[]; hidden: boolean };
+  | { kind: 'heatmapMany'; activityIds: string[]; hidden: boolean }
+  | {
+      kind: 'correctSets';
+      activityId: string;
+      setOrders: number[];
+      category: number;
+      name: number | null;
+    }
+  | { kind: 'revertSets'; activityId: string; setOrders: number[] };
 
 export type Call = { method: keyof Methods; params: object };
 
@@ -73,6 +81,21 @@ export function callOf(edit: Edit): Call {
         method: 'heatmap.setHiddenMany',
         params: { activityIds: edit.activityIds, hidden: edit.hidden },
       };
+    case 'correctSets':
+      return {
+        method: 'strength.correctSets',
+        params: {
+          activityId: edit.activityId,
+          setOrders: edit.setOrders,
+          category: edit.category,
+          name: edit.name,
+        },
+      };
+    case 'revertSets':
+      return {
+        method: 'strength.revertSets',
+        params: { activityId: edit.activityId, setOrders: edit.setOrders },
+      };
     case 'heatmap':
     default:
       return {
@@ -93,6 +116,17 @@ const ROUTE_READS = [
   'geo.routeLatest',
   'activity.detail',
   'insights.data',
+] as const;
+
+/** The reads that show a strength session's sets: its exercise sets, the activity, the exercise, the muscle, the picker's last-done and the screen. */
+const STRENGTH_READS = [
+  'activity.exerciseSets',
+  'activity.detail',
+  'strength.screen',
+  'strength.exercise',
+  'strength.muscle',
+  'strength.lastTime',
+  'strength.picker',
 ] as const;
 
 /** The reads that carry a section: its list row, detail, history, lines, and the activities and insights that name it. */
@@ -124,6 +158,9 @@ export function invalidatesOf(edit: Edit): Matcher {
     case 'heatmap':
     case 'heatmapMany':
       return ['activity.detail'];
+    case 'correctSets':
+    case 'revertSets':
+      return STRENGTH_READS;
     case 'renameRoute':
     case 'routePass':
     case 'setReference':
@@ -294,6 +331,11 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
         notice: edit.enabled ? 'connectPage.undo.sectionsShown' : 'connectPage.undo.sectionsHidden',
         reverse: { ...edit, enabled: !edit.enabled },
       };
+    case 'correctSets':
+      return {
+        notice: 'connectPage.undo.exercise',
+        reverse: { kind: 'revertSets', activityId: edit.activityId, setOrders: edit.setOrders },
+      };
     default:
       return null;
   }
@@ -373,6 +415,14 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
   'strength.liveEdit': {
     safe: 'undo',
     reason: 'the session in progress is edited again from its own screen',
+  },
+  'strength.correctSets': {
+    safe: 'undo',
+    reason: 'strength.revertSets puts the sets back to the exercise the watch wrote',
+  },
+  'strength.revertSets': {
+    safe: 'confirm',
+    reason: 'the exercise chosen for the sets is dropped and the watch exercise returns',
   },
   'import.begin': {
     safe: 'confirm',

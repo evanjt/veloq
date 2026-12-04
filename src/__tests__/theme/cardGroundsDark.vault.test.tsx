@@ -11,7 +11,6 @@ import React from 'react';
 import { render } from '@testing-library/react-native';
 
 import NamedCorridorsScreen from '@/app/named-corridors';
-import SectionRetiredScreen from '@/app/section-retired';
 import { StrengthBalanceView } from '@/features/strength/components/StrengthBalanceView';
 import { ExplanationCard } from '@/shared/ui/ExplanationCard';
 import { ActivityCardSkeleton } from '@/shared/ui/Shimmer';
@@ -109,17 +108,7 @@ const PAIR: StrengthBalancePair = {
 
 const SUBJECTS: [string, () => React.ReactElement][] = [
   ['the names you gave', () => <NamedCorridorsScreen />],
-  ['the retired sections', () => <SectionRetiredScreen />],
-  [
-    'the strength balance',
-    () => (
-      <StrengthBalanceView
-        visibleBalancePairs={[PAIR]}
-        featuredBalancePair={PAIR}
-        periodLabel="4 weeks"
-      />
-    ),
-  ],
+  ['the strength balance', () => <StrengthBalanceView visibleBalancePairs={[PAIR]} />],
   [
     'an explanation',
     () => <ExplanationCard title="How it works" rows={[{ key: 'a', text: 'A line.' }]} />,

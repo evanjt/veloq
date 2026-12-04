@@ -1,6 +1,6 @@
 {
   "src/features/activity/components/ActivityChartsSection.tsx": "full-screen takeover: the chart holds a landscape lock",
-  "src/features/insights/components/InsightDebugPanel.tsx": "developer panel, opened only under __DEV__",
+  "src/app/recordings/[id].tsx": "full-screen takeover: the map fills the screen",
   "src/features/maps/components/ActivityMapView.tsx": "full-screen takeover: the map fills the screen",
   "src/features/routes/components/RouteMapView.tsx": "full-screen takeover: the map fills the screen",
   "src/features/routes/components/SectionMapView.tsx": "full-screen takeover: the map fills the screen",

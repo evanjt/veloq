@@ -19,11 +19,14 @@ fn test_record_zip_restore_without_tokio_context() {
     with_persistent_engine(|engine| engine.set_setting("units", "kilometres").unwrap());
 
     let restored = futures::executor::block_on(
-        VeloqEngine.restore_record_zip(path.to_string_lossy().into_owned(), None),
+        VeloqEngine.import_archive(path.to_string_lossy().into_owned(), None),
     );
     crate::objects::sync::clear_test_credentials();
 
-    let result = restored.expect("restore record ZIP");
+    let result = restored
+        .expect("restore record ZIP")
+        .record
+        .expect("a record is restored");
     assert_eq!((result.placed, result.unplaced), (1, 0));
     let stored = with_persistent_engine(|engine| engine.get_setting("units").unwrap()).unwrap();
     assert_eq!(stored.as_deref(), Some("miles"));

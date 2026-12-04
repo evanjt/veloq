@@ -58,7 +58,6 @@ describe('the parts of the recording screen the clock does not touch', () => {
       isLocked: false,
       textPrimary: '#000',
       textSecondary: '#666',
-      border: '#ccc',
       onOpenTypePicker,
       onLock,
     };
@@ -83,7 +82,6 @@ describe('the parts of the recording screen the clock does not touch', () => {
       isLocked: false,
       textPrimary: '#000',
       textSecondary: '#666',
-      border: '#ccc',
       onOpenTypePicker: jest.fn(),
       onLock: jest.fn(),
     };

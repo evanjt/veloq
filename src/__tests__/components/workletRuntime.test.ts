@@ -14,6 +14,7 @@ import { join } from 'node:path';
 
 import { BACK_SWIPE_EDGE_WIDTH, startsInBackSwipeEdge } from '@/shared/ui/backSwipeEdge';
 import { PAGER_ACTIVATION_OFFSET } from '@/shared/ui/pagerPanDecision';
+import { SCRUB_LEAD } from '@/shared/charts/scrubPanDecision';
 
 const root = join(__dirname, '..', '..', '..');
 
@@ -149,7 +150,7 @@ describe('worklets on the UI runtime', () => {
       'scrubPanDecision_scrubPanDecisionTs1'
     );
     expect(code).toBeDefined();
-    const decide = onUiRuntime<[object], string>(code!, { startsInBackSwipeEdge });
+    const decide = onUiRuntime<[object], string>(code!, { startsInBackSwipeEdge, SCRUB_LEAD });
     const pan = { startX: 200, screenWidth: 400, isRTL: false, slop: 8 };
     expect(decide({ ...pan, translationX: 9, translationY: 2 })).toBe('activate');
     expect(decide({ ...pan, translationX: 2, translationY: 9 })).toBe('fail');

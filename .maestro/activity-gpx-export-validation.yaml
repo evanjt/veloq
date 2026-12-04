@@ -31,19 +31,14 @@ tags:
       id: "activity-detail-screen"
     timeout: 15000
 
-# The export button lives below the charts. Swipe up several times to surface
-# it. FlatList/ScrollView inside a SwipeableTabs doesn't respond to
-# scrollUntilVisible reliably in Maestro 2.x.
-- repeat:
-    times: 6
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 20%
-          duration: 400
+# Export is a row in the header menu, which opens the export sheet.
+- tapOn:
+    id: "activity-overflow-menu"
+
+- tapOn: "Export"
 
 - tapOn:
-    id: "activity-export-gpx"
+    id: "export-sheet-gpx"
 
 # Android share sheet will pop up. We don't need to interact, the file is
 # already written to app cache. Dismiss so the flow can complete cleanly.

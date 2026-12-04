@@ -7,7 +7,7 @@
  * place, and are hidden rather than torn down.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -27,6 +27,10 @@ interface PreviewSheetProps {
   children: React.ReactNode;
   /** Bottom padding, so the last row clears the tab bar and the home indicator. */
   bottomInset: number;
+  /** Opens raised, so a first visit with nothing to decide on shows the controls. */
+  initiallyExpanded?: boolean;
+  /** Collapses the sheet the first time this turns true, such as when the first result arrives. */
+  collapseWhen?: boolean;
   /** The handle's accessibility label; the section preview's by default. */
   handleLabel?: string;
   /** The handle's testID, so a flow can name it; derived from `testID` when absent. */
@@ -38,6 +42,8 @@ export function PreviewSheet({
   summary,
   children,
   bottomInset,
+  initiallyExpanded = false,
+  collapseWhen = false,
   handleLabel,
   handleTestID,
   testID,
@@ -45,7 +51,13 @@ export function PreviewSheet({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { height: windowHeight } = useWindowDimensions();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  const collapsed = useRef(collapseWhen);
+  useEffect(() => {
+    if (!collapseWhen || collapsed.current) return;
+    collapsed.current = true;
+    setExpanded(false);
+  }, [collapseWhen]);
 
   // The head is the handle and the summary. Lowered the sheet is the head and its padding,
   // raised it adds the body, a fixed height so the slider card inside fills it.

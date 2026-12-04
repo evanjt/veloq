@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { AppState, Linking, Platform, StyleSheet, type ViewStyle } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as Location from 'expo-location';
 import { SafeAreaInsetsContext, SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
@@ -547,7 +547,8 @@ describe("today's planned workout", () => {
     });
     await render(<RecordScreen />);
 
-    const line = await screen.findByTestId('record-gps-warning');
+    await screen.findByTestId('record-gps-warning-dismiss');
+    const line = screen.getByTestId('record-gps-status');
     const inner = StyleSheet.flatten(line.props.style) as ViewStyle;
     let ancestor = line.parent;
     while (
@@ -561,6 +562,46 @@ describe("today's planned workout", () => {
 
     expect(outer.borderRadius).toBe(inner.borderRadius);
     expect(outer.overflow).toBe('hidden');
+  });
+});
+
+describe('the panel under the map', () => {
+  const STRAP = { id: 'strap-1', name: 'Chest strap', kinds: ['heartRate' as const] };
+  const METER = { id: 'meter-1', name: 'Crank meter', kinds: ['power' as const] };
+
+  vaultIt(
+    'keeps the planned workouts and the sensors in one scroll region above Start',
+    async () => {
+      mockEvents = [
+        planned,
+        plannedEvent({ id: 79, day: '2026-01-02', name: 'Easy 60 min', sport: 'Ride' }),
+        plannedEvent({ id: 80, day: '2026-01-02', name: 'Strides', sport: 'Run' }),
+      ];
+      useSensorStore.setState({ knownSensors: [STRAP, METER] });
+      await render(<RecordScreen />);
+
+      const region = screen.getByTestId('record-panel-scroll');
+      for (const id of ['record-event-77', 'record-event-79', 'record-event-80']) {
+        expect(within(region).getByTestId(id)).toBeTruthy();
+      }
+      expect(within(region).getByTestId('entry-sensor-strap-1')).toBeTruthy();
+      expect(within(region).getByTestId('entry-sensor-meter-1')).toBeTruthy();
+      expect(within(region).queryByTestId('record-start')).toBeNull();
+      expect(precedes('record-panel-scroll', 'record-start')).toBe(true);
+    }
+  );
+
+  vaultIt('caps the panel so the map keeps the rest of the screen', async () => {
+    mockEvents = [planned];
+    await render(<RecordScreen />);
+
+    let node = screen.getByTestId('record-start').parent;
+    let maxHeight: unknown;
+    while (node && maxHeight === undefined) {
+      maxHeight = StyleSheet.flatten(node.props.style)?.maxHeight;
+      node = node.parent;
+    }
+    expect(maxHeight).toBeDefined();
   });
 });
 
@@ -748,7 +789,7 @@ describe('the paired sensors and the fix before Start', () => {
     await render(<RecordScreen />);
 
     expect(screen.getByTestId('entry-sensor-strap-1')).toBeTruthy();
-    expect(screen.queryByTestId('record-gps-accuracy')).toBeNull();
+    expect(screen.queryByTestId('record-gps-status')).toBeNull();
   });
 
   vaultIt('gives the fix state with its accuracy in metres', async () => {
@@ -761,7 +802,7 @@ describe('the paired sensors and the fix before Start', () => {
     await render(<RecordScreen />);
 
     await waitFor(() =>
-      expect(screen.getByTestId('record-gps-accuracy')).toHaveTextContent('GPS ready · 6 m')
+      expect(screen.getByTestId('record-gps-status')).toHaveTextContent('GPS ready · 6 m')
     );
   });
 
@@ -769,6 +810,34 @@ describe('the paired sensors and the fix before Start', () => {
     await render(<RecordScreen />);
     await act(async () => {});
 
-    expect(screen.getByTestId('record-gps-accuracy')).toHaveTextContent('Hunting for GPS…');
+    expect(screen.getByTestId('record-gps-status')).toHaveTextContent('Hunting for GPS…');
   });
+
+  vaultIt('names the GPS state once while the fix is being sought', async () => {
+    await render(<RecordScreen />);
+    await act(async () => {});
+
+    expect(screen.getAllByText('Hunting for GPS…')).toHaveLength(1);
+  });
+
+  vaultIt(
+    'shows a denied location once, and once still after the warning is dismissed',
+    async () => {
+      (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValueOnce({
+        status: 'denied',
+      });
+      (Location.requestForegroundPermissionsAsync as jest.Mock).mockResolvedValueOnce({
+        status: 'denied',
+      });
+      await render(<RecordScreen />);
+
+      await screen.findByTestId('record-gps-warning-dismiss');
+      expect(screen.getAllByText('Location denied')).toHaveLength(1);
+
+      await fireEvent.press(screen.getByTestId('record-gps-warning-dismiss'));
+
+      expect(screen.queryByTestId('record-gps-warning-dismiss')).toBeNull();
+      expect(screen.getAllByText('Location denied')).toHaveLength(1);
+    }
+  );
 });

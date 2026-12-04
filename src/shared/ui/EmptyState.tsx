@@ -9,6 +9,8 @@
  * - `inline` sits inside a card or under a chart's title. It draws no disc, so
  *   the card keeps its density: the title at `bodySmall` 600, the hint at
  *   `caption`, and a small secondary button when there is an action.
+ * - `chart` stands in for a chart's plot: the inline form, centred in the one
+ *   height every chart's empty shares, so no chart sizes its own.
  *
  * Both discs are the neutral fill, and the icon on them is the muted icon.
  *
@@ -25,6 +27,9 @@ import { Button } from './Button';
 import { StatusLine, type StatusTone } from './StatusLine';
 import { useTheme } from '@/shared/app';
 import { iconSize, layout, spacing, themePalette, typography } from '@/theme';
+
+/** The height a chart's empty holds in place of its plot, the same on every chart. */
+export const CHART_EMPTY_HEIGHT = 160;
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -48,10 +53,15 @@ interface EmptyStateCommon {
 }
 
 type EmptyStateProps = EmptyStateCommon &
-  ({ variant?: 'screen' | 'compact'; icon: IconName } | { variant: 'inline'; icon?: never });
+  (
+    | { variant?: 'screen' | 'compact'; icon: IconName }
+    | { variant: 'inline'; icon?: never }
+    | { variant: 'chart'; icon?: never }
+  );
 
 export function EmptyState(props: EmptyStateProps) {
   if (props.variant === 'inline') return <InlineEmptyState {...props} />;
+  if (props.variant === 'chart') return <InlineEmptyState {...props} chart />;
   return <DiscEmptyState {...props} />;
 }
 
@@ -64,7 +74,8 @@ function InlineEmptyState({
   actionLoading = false,
   tone = 'info',
   testID = 'empty-state',
-}: EmptyStateCommon) {
+  chart = false,
+}: EmptyStateCommon & { chart?: boolean }) {
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
 
@@ -72,7 +83,7 @@ function InlineEmptyState({
     <StatusLine
       tone={tone}
       message={[title, description]}
-      style={styles.inlineContainer}
+      style={[styles.inlineContainer, chart && styles.chartContainer]}
       testID={testID}
     >
       <Text style={[styles.inlineTitle, { color: palette.textPrimary }]} testID={`${testID}-title`}>
@@ -221,6 +232,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: INLINE_SPACING,
     gap: INLINE_SPACING,
+  },
+  chartContainer: {
+    minHeight: CHART_EMPTY_HEIGHT,
   },
   inlineTitle: {
     ...typography.bodySmallBold,

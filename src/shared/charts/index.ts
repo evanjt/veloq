@@ -52,6 +52,8 @@ export {
   drawChartDot,
 } from './ChartMarks';
 export type { ChartMarkKeyKind } from './ChartMarks';
+export { ChartKey } from './ChartKey';
+export type { ChartKeyEntry, ChartKeyMark } from './ChartKey';
 export {
   BAR_GAP,
   BAR_MAX_WIDTH,

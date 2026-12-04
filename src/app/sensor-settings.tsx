@@ -8,7 +8,7 @@ import type { TFunction } from 'i18next';
 import { Card, EmptyState, ScreenSafeAreaView, ScreenScrollView, signalColor } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Button, ToggleButton } from '@/shared/ui/Button';
-import { ListSectionHeader } from '@/shared/ui/ListSectionHeader';
+import { SectionTitle } from '@/shared/ui/SectionTitle';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 import { useTheme } from '@/shared/app';
 import { useForeground } from '@/shared/app/useRetryTriggers';
@@ -224,9 +224,11 @@ function SensorSettingsScreenContent() {
   );
   const sourceOf = (kind: SensorMetric) =>
     displayedSensorSource(kind, knownSensors, activeSources[kind]);
-  const sharedMetric = (['heartRate', 'power', 'cadence'] as const).some(
-    (kind) => [...pairedMetrics.values()].filter((kinds) => kinds.includes(kind)).length > 1
-  );
+  // A metric two or more paired sensors supply is a choice of source. One that
+  // a single sensor supplies has nothing to choose between, so it is a label.
+  const isChoice = (kind: SensorMetric) =>
+    [...pairedMetrics.values()].filter((kinds) => kinds.includes(kind)).length > 1;
+  const sharedMetric = (['heartRate', 'power', 'cadence'] as const).some(isChoice);
   const discoverable = nearestFirst(discovered.filter((d) => !pairedIds.has(d.id)));
   const readableName = (sensor: { id: string; name: string; kinds: SensorKind[] }) =>
     isUnnamed(sensor)
@@ -266,22 +268,24 @@ function SensorSettingsScreenContent() {
       : null);
   useAnnounceOnAppear(notice ? `${notice.title}. ${notice.description}` : null);
 
-  const renderKinds = (kinds: SensorKind[], color: string) => (
-    <View style={styles.kindRow}>
-      {kinds.map((kind) => (
-        <View key={kind} style={styles.kindItem}>
-          <Icon name={KIND_ICONS[kind]} size={iconSize.sm} color={color} />
-          <Text style={[styles.kindLabel, { color }]}>{t(`sensors.kinds.${kind}`)}</Text>
-        </View>
-      ))}
+  const kindItem = (kind: SensorKind, color: string) => (
+    <View key={kind} style={styles.kindItem}>
+      <Icon name={KIND_ICONS[kind]} size={iconSize.sm} color={color} />
+      <Text style={[styles.kindLabel, { color }]}>{t(`sensors.kinds.${kind}`)}</Text>
     </View>
   );
 
-  // Each metric is recorded from one sensor. A filled chip is the sensor it is
-  // recorded from, and tapping an unfilled one makes that sensor the source.
+  const renderKinds = (kinds: SensorKind[], color: string) => (
+    <View style={styles.kindRow}>{kinds.map((kind) => kindItem(kind, color))}</View>
+  );
+
+  // Each metric a choice is made for is recorded from one sensor. A filled chip
+  // is the sensor it is recorded from, and tapping an unfilled one makes that
+  // sensor the source. A metric only this sensor supplies is a plain label.
   const renderSources = (sensor: KnownSensor) => (
     <View style={styles.kindRow}>
       {(pairedMetrics.get(sensor.id) ?? []).map((kind) => {
+        if (!isChoice(kind)) return kindItem(kind, textSecondary);
         const isSource = sourceOf(kind) === sensor.id;
         return (
           <ToggleButton
@@ -306,9 +310,9 @@ function SensorSettingsScreenContent() {
       <ScreenScrollView contentContainerStyle={styles.scrollContent}>
         {/* Paired sensors */}
         <View style={styles.section}>
-          <ListSectionHeader inset={false}>
+          <SectionTitle level="group" inset={false}>
             {t('sensors.paired', 'Paired sensors')}
-          </ListSectionHeader>
+          </SectionTitle>
           {sharedMetric ? (
             <Text style={[styles.sourceHint, { color: textSecondary }]}>
               {t('sensors.chooseSourceHint')}
@@ -384,9 +388,9 @@ function SensorSettingsScreenContent() {
 
         {/* Scan */}
         <View style={styles.section}>
-          <ListSectionHeader inset={false}>
+          <SectionTitle level="group" inset={false}>
             {t('sensors.addSensor', 'Add a sensor')}
-          </ListSectionHeader>
+          </SectionTitle>
 
           {!bleAvailable ? (
             <EmptyState

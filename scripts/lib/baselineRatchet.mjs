@@ -9,7 +9,7 @@
 //
 // `run-guards.mjs` names the set it runs through `VELOQ_GUARD_SET`, and this is the only reader.
 
-const LAND_SETS = new Set(['land']);
+const LAND_SETS = new Set(['land', 'data']);
 
 export function atLandGate(env = process.env) {
   return LAND_SETS.has(env.VELOQ_GUARD_SET ?? '');

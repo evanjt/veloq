@@ -93,8 +93,8 @@ describe('map popup glyphs', () => {
     );
     expect(runGlyphs()).toHaveLength(0);
     expect(
-      screen.getByTestId(`glyph-${ACTIVITY_COUNT_GLYPH}`, { includeHiddenElements: true })
-    ).toBeTruthy();
+      screen.queryByTestId(`glyph-${ACTIVITY_COUNT_GLYPH}`, { includeHiddenElements: true })
+    ).toBeNull();
   });
 
   it('draw no running figure on a ride-only route', async () => {

@@ -142,7 +142,9 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
         </Text>
       ) : null}
 
-      <SectionTitle style={styles.heading}>{t('strength.recorder.previousSessions')}</SectionTitle>
+      <SectionTitle level="group" inset={false} style={styles.heading}>
+        {t('strength.recorder.previousSessions')}
+      </SectionTitle>
       {data.groups.length === 0 ? (
         <Text style={[styles.caption, { color: palette.textSecondary }]}>
           {t('strength.recorder.noHistory')}
@@ -161,7 +163,9 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
 
       {data.workouts.length > 0 ? (
         <>
-          <SectionTitle style={styles.heading}>{t('strength.recorder.savedWorkouts')}</SectionTitle>
+          <SectionTitle level="group" inset={false} style={styles.heading}>
+            {t('strength.recorder.savedWorkouts')}
+          </SectionTitle>
           {data.workouts.map((workout, index) => (
             <Card
               key={workout.id}
@@ -189,7 +193,7 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
 
       {data.removed.length > 0 ? (
         <>
-          <SectionTitle style={styles.heading}>
+          <SectionTitle level="group" inset={false} style={styles.heading}>
             {t('strength.recorder.removedWorkouts')}
           </SectionTitle>
           {data.removed.map((workout, index) => (

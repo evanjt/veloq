@@ -83,7 +83,6 @@ const ROUTES = [
   'map-settings',
   'named-corridors',
   'notification-settings',
-  'section-retired',
   'summary-card-settings',
 ];
 

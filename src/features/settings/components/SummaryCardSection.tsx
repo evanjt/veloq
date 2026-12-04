@@ -16,18 +16,16 @@ import { useSummaryCardData, SummaryCard } from '@/features/home';
 import {
   colors,
   darkColors,
-  iconSize,
   layout,
   type Palette,
   spacing,
   themedStyles,
   typography,
   stroke,
-  themePalette,
 } from '@/theme';
-import { Row, SwitchRow, ToggleButtonRow } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { SwitchRow, ToggleButtonRow } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
+import { SubsectionHeader } from './SubsectionHeader';
 import { settingsStyles } from './settingsStyles';
 
 const HERO_LABEL_KEYS = {
@@ -38,7 +36,6 @@ const HERO_LABEL_KEYS = {
 
 export function SummaryCardSection() {
   const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const styles = themedStyles(makeStyles, isDark);
   const { t } = useTranslation();
   const { summaryCard, setSummaryCardPreferences } = useDashboardPreferences();
@@ -109,12 +106,7 @@ export function SummaryCardSection() {
 
         {/* Supporting Metrics */}
         <RowDivider />
-        <Row>
-          <Icon name="tune-variant" size={iconSize.md} color={palette.actionPrimary} />
-          <Text style={[styles.actionText, isDark && settingsStyles.textLight]}>
-            {t('settings.supportingMetrics')}
-          </Text>
-        </Row>
+        <SubsectionHeader icon="tune-variant" label={t('settings.supportingMetrics')} />
 
         <View style={styles.summaryCardContainer}>
           <Text style={styles.summaryCardHint}>{t('settings.maxMetricsHint')}</Text>
@@ -185,11 +177,6 @@ const makeStyles = (palette: Palette) =>
       ...typography.bodySmallBold,
       marginTop: spacing.sm,
       marginBottom: spacing.sm,
-      color: colors.textPrimary,
-    },
-    actionText: {
-      ...typography.body,
-      flex: 1,
       color: colors.textPrimary,
     },
     summaryCardHint: {

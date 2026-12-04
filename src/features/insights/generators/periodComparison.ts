@@ -23,7 +23,7 @@ import {
   type TrendMetric,
   type TrendVerdict,
 } from '@/shared/format/trend';
-import { formatPercent, formatSignedPercent, formatSignedPercentage } from '@/shared/format';
+import { formatSignedPercent } from '@/shared/format';
 
 /** A week against the week before it. */
 const WEEK_OVER_WEEK_DAYS = 14;
@@ -111,15 +111,16 @@ export function generatePeriodComparisonInsights(
 
   const useTss = weekOverWeek.metric === 'tss';
   const ratio = weekOverWeek.ratio;
-  const percent = Math.round(Math.abs(ratio) * 100);
+  // The change is printed once, and the title and the change row both carry it.
+  const change = formatSignedPercent(ratio);
   const { metric, trend } = comparisonTrend(weekOverWeek);
   const icon = trendIcon(metric, trend.direction);
   const iconTone = verdictRung(trend.verdict);
 
   const body = useTss
     ? t('insights.loadBody', {
-        currentTss: Math.round(cur.totalTss),
-        previousTss: Math.round(prev.totalTss),
+        currentTss: formatLoad(cur.totalTss),
+        previousTss: formatLoad(prev.totalTss),
         currentDuration: formatDurationHuman(cur.totalDuration),
         previousDuration: formatDurationHuman(prev.totalDuration),
       })
@@ -132,8 +133,7 @@ export function generatePeriodComparisonInsights(
   // one other week is a claim about however many rides made the two.
   const periodConfidence = confidenceFrom('period_comparison', cur.count + prev.count);
 
-  const upKey = useTss ? 'insights.weeklyLoadUp' : 'insights.weeklyVolumeUp';
-  const downKey = useTss ? 'insights.weeklyLoadDown' : 'insights.weeklyVolumeDown';
+  const titleKey = useTss ? 'insights.weeklyLoadChange' : 'insights.weeklyVolumeChange';
 
   const comparisonMethodology: InsightMethodology = {
     description: t('insights.methodology.periodComparison'),
@@ -150,7 +150,7 @@ export function generatePeriodComparisonInsights(
   };
   const weekOverWeekChange: DataPoint = {
     label: t('insights.data.change'),
-    value: formatSignedPercent(ratio),
+    value: change,
     context: 'neutral',
   };
   const samePointLastWeek: DataPoint = {
@@ -200,56 +200,29 @@ export function generatePeriodComparisonInsights(
     comparisonKind: 'self' as const,
   };
 
-  const insights: Insight[] = [];
-  if (ratio > INSIGHTS_CONFIG.thresholds.volumeChangePct) {
-    insights.push(
-      makeInsight({
-        id: 'period_comparison-volume',
-        category: 'period_comparison',
-        priority: 2,
-        icon,
-        iconTone,
-        title: t(upKey, { percent: formatSignedPercentage(percent, 0) }),
-        subtitle: caption,
-        line,
-        body,
-        // A comparison is a picture of a fitness window, so it opens that
-        // window. It used to open the Insights tab, which is where the sheet
-        // was opened from, so the tap read as doing nothing.
-        navigationTarget: weeksTarget(chronicWeeks, WEEK_OVER_WEEK_DAYS),
-        timestamp: now,
-        confidence: periodConfidence,
-        methodology: comparisonMethodology,
-        supportingData: comparisonSupportingData,
-        meta: periodMeta,
-      })
-    );
-  } else if (ratio < -INSIGHTS_CONFIG.thresholds.volumeChangePct) {
-    insights.push(
-      makeInsight({
-        id: 'period_comparison-volume',
-        category: 'period_comparison',
-        priority: 2,
-        icon,
-        iconTone,
-        title: t(downKey, { percent: formatPercent(percent, 0) }),
-        subtitle: caption,
-        line,
-        body,
-        // A comparison is a picture of a fitness window, so it opens that
-        // window. It used to open the Insights tab, which is where the sheet
-        // was opened from, so the tap read as doing nothing.
-        navigationTarget: weeksTarget(chronicWeeks, WEEK_OVER_WEEK_DAYS),
-        timestamp: now,
-        confidence: periodConfidence,
-        methodology: comparisonMethodology,
-        supportingData: comparisonSupportingData,
-        meta: periodMeta,
-      })
-    );
-  }
-
-  return insights;
+  if (Math.abs(ratio) <= INSIGHTS_CONFIG.thresholds.volumeChangePct) return [];
+  return [
+    makeInsight({
+      id: 'period_comparison-volume',
+      category: 'period_comparison',
+      priority: 2,
+      icon,
+      iconTone,
+      title: t(titleKey, { percent: change }),
+      subtitle: caption,
+      line,
+      body,
+      // A comparison is a picture of a fitness window, so it opens that
+      // window. It used to open the Insights tab, which is where the sheet
+      // was opened from, so the tap read as doing nothing.
+      navigationTarget: weeksTarget(chronicWeeks, WEEK_OVER_WEEK_DAYS),
+      timestamp: now,
+      confidence: periodConfidence,
+      methodology: comparisonMethodology,
+      supportingData: comparisonSupportingData,
+      meta: periodMeta,
+    }),
+  ];
 }
 
 function generateLastWeekVsAverageInsight(
@@ -267,16 +240,16 @@ function generateLastWeekVsAverageInsight(
   const percent = Math.round(Math.abs(ratio) * 100);
   if (percent < Math.round(INSIGHTS_CONFIG.thresholds.volumeChangePct * 100)) return [];
 
-  const direction = ratio > 0 ? t('insights.weeklyLoad.above') : t('insights.weeklyLoad.below');
   const { metric, trend } = comparisonTrend(comparison);
   const lastWeek: DataPoint = {
     label: t('insights.data.lastWeek'),
     value: displayValue(comparison.current, useTss),
     unit: useTss ? undefined : 'min',
   };
+  const change = formatSignedPercent(ratio);
   const chronicChange: DataPoint = {
     label: t('insights.data.change'),
-    value: formatSignedPercent(ratio),
+    value: change,
     context: 'neutral',
   };
   const fourWeekAverage: DataPoint = {
@@ -292,7 +265,7 @@ function generateLastWeekVsAverageInsight(
       priority: 2,
       icon: trendIcon(metric, trend.direction),
       iconTone: verdictRung(trend.verdict),
-      title: t('insights.weeklyLoad.title', { percent: formatPercent(percent, 0), direction }),
+      title: t('insights.weeklyLoad.title', { percent: change }),
       subtitle: t('insights.caption.lastWeekAgainstAverage', {
         current: captionValue(comparison.current, useTss),
         previous: captionValue(comparison.previous, useTss),

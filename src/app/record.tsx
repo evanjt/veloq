@@ -76,6 +76,7 @@ import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { NameText } from '@/shared/ui/NameText';
+import { SectionTitle } from '@/shared/ui/SectionTitle';
 
 const NO_TRACK: [number, number][] = [];
 
@@ -94,7 +95,8 @@ const NO_TRACK: [number, number][] = [];
  *
  * The panel under the map holds what the ride will start with: the GPS fix and
  * its accuracy, and each paired sensor, which this screen connects on arrival
- * and the recording screen takes over on Start.
+ * and the recording screen takes over on Start. The workouts and sensors scroll
+ * above Start, so a long list takes the panel's height and not the map's.
  */
 function RecordScreenContent() {
   const { t } = useTranslation();
@@ -287,31 +289,13 @@ function RecordScreenContent() {
               onOpenRoutePicker={openRoutePicker}
               style={styles.map}
             />
-            <View style={styles.gpsStatusWrap} pointerEvents="none">
-              <GpsStatusPill state={gps.state} testID="record-gps-status" />
-            </View>
           </>
         ) : (
-          <SportSurface
-            sport={sport}
-            mode={mode}
-            surface={surface}
-            textPrimary={textPrimary}
-            textSecondary={textSecondary}
-          />
+          <SportSurface sport={sport} mode={mode} surface={surface} textSecondary={textSecondary} />
         )}
 
-        {/* Warnings: one line each, only when true, each dismissable */}
+        {/* Notices over the map: one line each, only when true */}
         <View style={styles.warnings}>
-          {showGpsWarning ? (
-            <GpsWarningLine
-              state={gps.state}
-              onTurnOnServices={gps.turnOnServices}
-              onUpgradePrecision={gps.upgradePrecision}
-              onDismiss={() => setGpsWarningDismissed(true)}
-              surface={surface}
-            />
-          ) : null}
           {/* Android 13+ drops the foreground-service notification without the
               permission. The notice asks on arrival once the location question
               is behind the athlete, and never by Start: a dialog raised by the
@@ -332,51 +316,68 @@ function RecordScreenContent() {
           },
         ]}
       >
-        {/* What the ride starts with: the fix */}
-        {mode === 'gps' ? <GpsAccuracyLine state={gps.state} accuracy={gps.accuracy} /> : null}
+        {/* The GPS state, once: the fix with its accuracy, or the warning in its place */}
+        {mode === 'gps' ? (
+          <GpsStatusLine
+            state={gps.state}
+            accuracy={gps.accuracy}
+            warning={showGpsWarning}
+            onTurnOnServices={gps.turnOnServices}
+            onUpgradePrecision={gps.upgradePrecision}
+            onDismiss={() => setGpsWarningDismissed(true)}
+            surface={surface}
+          />
+        ) : null}
 
-        {/* Today's planned workout - only when something is planned */}
-        {todayEvents.map((event) => (
-          <PressTarget
-            key={event.id}
-            testID={`record-event-${event.id}`}
-            style={[styles.eventCard, { borderColor: border }]}
-            onPress={() => start(toActivityType(event.sport), event.id)}
-            accessibilityRole="button"
-          >
-            <Icon
-              name={getActivityIcon(toActivityType(event.sport))}
-              size={iconSize.lg}
-              color={sportMarkColour(toActivityType(event.sport), isDark)}
-              style={styles.eventIcon}
-            />
-            <View style={styles.eventDetails}>
-              <NameText style={[styles.eventName, { color: textPrimary }]}>{event.name}</NameText>
-              {event.movingTime != null && (
-                <Text style={[styles.eventMeta, { color: textSecondary }]}>
-                  {formatDuration(event.movingTime)}
-                </Text>
-              )}
-            </View>
-            <Text
-              style={[
-                styles.followLabel,
-                { color: isDark ? darkColors.actionLink : colors.actionLink },
-              ]}
+        <ScrollView
+          testID="record-panel-scroll"
+          style={styles.panelScroll}
+          contentContainerStyle={styles.panelScrollContent}
+        >
+          {/* Today's planned workout - only when something is planned */}
+          {todayEvents.map((event) => (
+            <PressTarget
+              key={event.id}
+              testID={`record-event-${event.id}`}
+              style={[styles.eventCard, { borderColor: border }]}
+              onPress={() => start(toActivityType(event.sport), event.id)}
+              accessibilityRole="button"
             >
-              {t('recording.followWorkout')}
-            </Text>
-          </PressTarget>
-        ))}
+              <Icon
+                name={getActivityIcon(toActivityType(event.sport))}
+                size={iconSize.lg}
+                color={sportMarkColour(toActivityType(event.sport), isDark)}
+                style={styles.eventIcon}
+              />
+              <View style={styles.eventDetails}>
+                <NameText style={[styles.eventName, { color: textPrimary }]}>{event.name}</NameText>
+                {event.movingTime != null && (
+                  <Text style={[styles.eventMeta, { color: textSecondary }]}>
+                    {formatDuration(event.movingTime)}
+                  </Text>
+                )}
+              </View>
+              <Text
+                style={[
+                  styles.followLabel,
+                  { color: isDark ? darkColors.actionLink : colors.actionLink },
+                ]}
+              >
+                {t('recording.followWorkout')}
+              </Text>
+            </PressTarget>
+          ))}
 
-        {/* The paired sensors, or the way to add one */}
-        <SessionSensorList />
+          {/* The paired sensors, or the way to add one */}
+          <SessionSensorList />
+        </ScrollView>
 
         {/* The sport: recent ones as chips, the full list behind More */}
         <ScrollView
           testID="record-sport-row"
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={styles.chipScroll}
           contentContainerStyle={styles.chipRow}
         >
           {chips.map((type) => {
@@ -421,13 +422,11 @@ function SportSurface({
   sport,
   mode,
   surface,
-  textPrimary,
   textSecondary,
 }: {
   sport: ActivityType;
   mode: 'indoor' | 'manual';
   surface: string;
-  textPrimary: string;
   textSecondary: string;
 }) {
   const { t } = useTranslation();
@@ -442,9 +441,9 @@ function SportSurface({
         size={iconSize.xxl}
         color={sportMarkColour(sport, isDark)}
       />
-      <Text style={[styles.sportSurfaceTitle, { color: textPrimary }]}>
+      <SectionTitle style={styles.sportSurfaceTitle}>
         {t(`activityTypes.${sport}` as never, sport) as string}
-      </Text>
+      </SectionTitle>
       <Text style={[styles.sportSurfaceCaption, { color: textSecondary }]}>
         {mode === 'indoor' ? t('recording.entryIndoorCaption') : t('recording.entryManualCaption')}
       </Text>
@@ -479,42 +478,26 @@ function useGpsStateLabel(state: EntryGpsState): string {
   }[state];
 }
 
-/** The GPS state as one word over the map, beside the ring it describes. */
-function GpsStatusPill({ state, testID }: { state: EntryGpsState; testID?: string }) {
-  const { isDark } = useTheme();
-  const { icon, level } = GPS_STATUS[state];
-  const label = useGpsStateLabel(state);
-  return (
-    <SignalStatus testID={testID} variant="chip" level={level} icon={icon} label={label}>
-      {state === 'checking' && <Spinner inControl color={signalColor(level, isDark)} />}
-    </SignalStatus>
-  );
-}
-
-/** The fix state with its accuracy in the athlete's units, once a fix has one. */
-function GpsAccuracyLine({ state, accuracy }: { state: EntryGpsState; accuracy: number | null }) {
-  const isMetric = useMetricSystem();
-  const { icon, level } = GPS_STATUS[state];
-  const stateLabel = useGpsStateLabel(state);
-  const label =
-    accuracy == null ? stateLabel : `${stateLabel} · ${formatElevation(accuracy, isMetric)}`;
-  return <SignalStatus testID="record-gps-accuracy" level={level} icon={icon} label={label} />;
-}
-
 /**
- * A weak fix, an approximate grant, a denied location or the device's location
- * switch off, as one dismissable line. The switch has its own action: Android
- * turns it on from here, and iOS has no way in to it, so the line names where
- * it is and offers no button, since the app's settings page does not hold it.
+ * The GPS state, once, in the panel: the fix with its accuracy in the athlete's
+ * units, or while the state warrants one, the warning in its place. Dismissing
+ * the warning returns the line to the fix. The device's location switch has its
+ * own action: Android turns it on from here, and iOS has no way in to it, so the
+ * line names where it is and offers no button, since the app's settings page
+ * does not hold it.
  */
-function GpsWarningLine({
+function GpsStatusLine({
   state,
+  accuracy,
+  warning,
   onTurnOnServices,
   onUpgradePrecision,
   onDismiss,
   surface,
 }: {
   state: EntryGpsState;
+  accuracy: number | null;
+  warning: boolean;
   onTurnOnServices: () => Promise<void>;
   onUpgradePrecision: () => void;
   onDismiss: () => void;
@@ -522,8 +505,21 @@ function GpsWarningLine({
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const isMetric = useMetricSystem();
   const { icon, level } = GPS_STATUS[state];
+  const stateLabel = useGpsStateLabel(state);
   const tint = signalColor(level, isDark);
+
+  if (!warning) {
+    const label =
+      accuracy == null ? stateLabel : `${stateLabel} · ${formatElevation(accuracy, isMetric)}`;
+    return (
+      <SignalStatus testID="record-gps-status" level={level} icon={icon} label={label}>
+        {state === 'checking' && <Spinner inControl color={tint} />}
+      </SignalStatus>
+    );
+  }
+
   const canTurnOn = canTurnOnLocationServices();
   const label =
     state === 'servicesOff'
@@ -537,7 +533,7 @@ function GpsWarningLine({
     <View style={[styles.warningLine, { backgroundColor: surface }]}>
       <View style={styles.warningBody}>
         <SignalStatus
-          testID="record-gps-warning"
+          testID="record-gps-status"
           variant="line"
           level={level}
           icon={icon}
@@ -589,11 +585,6 @@ const styles = StyleSheet.create({
   map: {
     flex: 1,
   },
-  gpsStatusWrap: {
-    position: 'absolute',
-    bottom: spacing.md,
-    left: spacing.md,
-  },
   warnings: {
     position: 'absolute',
     top: spacing.sm,
@@ -618,7 +609,6 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
   },
   sportSurfaceTitle: {
-    ...typography.sectionTitle,
     marginTop: spacing.md,
   },
   sportSurfaceCaption: {
@@ -630,6 +620,15 @@ const styles = StyleSheet.create({
     borderTopWidth: stroke.hairline,
     paddingTop: spacing.md,
     paddingHorizontal: spacing.md,
+    gap: spacing.md,
+    // The panel takes at most half the screen, so the map keeps the rest.
+    maxHeight: '50%',
+  },
+  panelScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  panelScrollContent: {
     gap: spacing.md,
   },
   eventCard: {
@@ -659,11 +658,16 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     marginLeft: spacing.sm,
   },
+  chipScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   chipRow: {
     alignItems: 'center',
     gap: spacing.sm,
   },
   startButton: {
+    flexShrink: 0,
     minHeight: layout.minTapTarget + spacing.md,
   },
 });

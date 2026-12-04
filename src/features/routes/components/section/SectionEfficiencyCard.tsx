@@ -9,7 +9,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { Badge, Card, ChangeChip } from '@/shared/ui';
+import { Badge, ChangeChip, ChartCard } from '@/shared/ui';
 import {
   lanesSummary,
   Sparkline,
@@ -94,12 +94,11 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
   const verdict = VERDICTS[trend.direction];
 
   return (
-    <Card
-      variant="flat"
-      testID="section-efficiency-card"
+    <ChartCard
+      blockId="section-efficiency-card"
       accessibilityRole="summary"
       title={t('sections.aerobicEfficiency')}
-      titleAccessory={
+      accessory={
         <Badge
           testID="section-efficiency-experimental"
           tone="neutral"
@@ -163,7 +162,7 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
           quantity: t('insights.efficiencyTrend.quantity'),
         })}
       </Text>
-    </Card>
+    </ChartCard>
   );
 }
 

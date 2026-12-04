@@ -1,11 +1,5 @@
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import {
-  View,
-  ScrollView,
-  StyleSheet,
-  Text as RNText,
-  type ScrollViewInstance,
-} from 'react-native';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { View, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +7,7 @@ import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
 import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
-import { formatRelativeDateTime, formatTemperature, formatPrGap } from '@/shared/format/format';
+import { formatRelativeDateTime, formatPrGap } from '@/shared/format/format';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import {
   colors,
@@ -49,6 +43,8 @@ import {
   composeAccessibilityLabel,
   useLargeText,
   PressTarget,
+  HeroStatsRow,
+  Divider,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Badge, BADGE_HEIGHT } from '@/shared/ui/Badge';
@@ -277,16 +273,6 @@ export const ActivityCard = React.memo(
       [showsRouteChip, showsSectionChip, syncFailed, openActivity, retrySync, handleLongPress, t]
     );
 
-    const scrollRef = useRef<ScrollViewInstance>(null);
-    const hasFlashed = useRef(false);
-
-    const handleContentSizeChange = useCallback((_contentWidth: number, _contentHeight: number) => {
-      if (!hasFlashed.current && scrollRef.current) {
-        hasFlashed.current = true;
-        setTimeout(() => scrollRef.current?.flashScrollIndicators(), 400);
-      }
-    }, []);
-
     const { getStyleForActivity } = useMapPreferences();
     // A body with no sport falls back to Other in every helper, as it always has.
     const sport = toActivityType(activity.sportType);
@@ -314,16 +300,10 @@ export const ActivityCard = React.memo(
       shadow: 'transparent',
     };
 
-    // Shared secondary stats row used by both compact and full card
+    // Shared secondary stats row used by both compact and full card. It does not
+    // scroll: a sideways pan here would take a diagonal swipe in the feed.
     const secondaryStatsRow = (textColor: string) => (
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        onContentSizeChange={handleContentSizeChange}
-        testID={`activity-card-${activity.id}-secondary-stats`}
-        style={styles.secondaryScroll}
-      >
+      <View testID={`activity-card-${activity.id}-secondary-stats`} style={styles.secondaryRow}>
         {/* A second touch area for the card's own press. The card's label speaks
             these stats, so a screen reader never reaches this. */}
         <PressTarget
@@ -379,34 +359,8 @@ export const ActivityCard = React.memo(
               </FitText>
             </View>
           ) : null}
-          {!!activity.calories && (
-            <View style={styles.secondaryStat}>
-              <Icon
-                name={METRIC_PRESENTATION.energy.icon}
-                size={iconSize.sm}
-                color={isDark ? darkColors.successText : colors.successText}
-              />
-              <FitText
-                testID={`activity-card-${activity.id}-calories`}
-                style={[styles.secondaryStatValue, { color: textColor }]}
-              >
-                {METRIC_PRESENTATION.energy.format(activity.calories)}
-              </FitText>
-            </View>
-          )}
-          {activity.hasWeather && activity.averageWeatherTemp != null ? (
-            <View style={styles.secondaryStat}>
-              <Icon name="weather-partly-cloudy" size={iconSize.sm} color={colors.actionLink} />
-              <FitText
-                testID={`activity-card-${activity.id}-temperature`}
-                style={[styles.secondaryStatValue, { color: textColor }]}
-              >
-                {formatTemperature(activity.averageWeatherTemp, isMetric)}
-              </FitText>
-            </View>
-          ) : null}
         </PressTarget>
-      </ScrollView>
+      </View>
     );
 
     const sectionCounts = {
@@ -455,6 +409,13 @@ export const ActivityCard = React.memo(
     }
 
     const stats = cardPrimaryStats(activity, isMetric);
+    // The card speaks its own stats, so the labels here are never read.
+    const primaryStatEntries = [stats.distance, stats.duration, stats.elevation].map((text) =>
+      text != null ? { text, label: text } : null
+    );
+    const primaryStatTestIDs = ['distance', 'duration', 'elevation'].map(
+      (name) => `activity-card-${activity.id}-${name}`
+    );
     const syncFailureChip = syncFailed ? (
       <ActivitySyncFailureChip
         activityId={activity.id}
@@ -510,43 +471,21 @@ export const ActivityCard = React.memo(
 
                 {/* Primary stats */}
                 <View style={styles.compactPrimaryRow}>
-                  <View style={styles.primaryStats}>
-                    {stats.distance != null && (
-                      <>
-                        <RNText
-                          testID={`activity-card-${activity.id}-distance`}
-                          style={[styles.compactStatValue, { color: compactTextColor }]}
-                        >
-                          {stats.distance}
-                        </RNText>
-                        <RNText style={[styles.statDot, { color: compactDotColor }]}>·</RNText>
-                      </>
-                    )}
-                    <RNText
-                      testID={`activity-card-${activity.id}-duration`}
-                      style={[styles.compactStatValue, { color: compactTextColor }]}
-                    >
-                      {stats.duration}
-                    </RNText>
-                    {stats.elevation != null && (
-                      <>
-                        <RNText style={[styles.statDot, { color: compactDotColor }]}>·</RNText>
-                        <RNText
-                          testID={`activity-card-${activity.id}-elevation`}
-                          style={[styles.compactStatValue, { color: compactTextColor }]}
-                        >
-                          {stats.elevation}
-                        </RNText>
-                      </>
-                    )}
-                  </View>
+                  <HeroStatsRow
+                    spokenByParent
+                    stats={primaryStatEntries}
+                    statTestIDs={primaryStatTestIDs}
+                    style={styles.primaryStats}
+                    statStyle={[styles.compactStatValue, { color: compactTextColor }]}
+                    dividerStyle={[styles.statDot, { color: compactDotColor }]}
+                  />
                 </View>
 
                 {/* Skyline bar or divider */}
                 {activity.skylineChartBytes ? (
                   <SkylineBar skylineBytes={activity.skylineChartBytes} isDark={isDark} />
                 ) : (
-                  <View style={[styles.dividerLine, { backgroundColor: compactDividerColor }]} />
+                  <Divider style={[styles.dividerLine, { backgroundColor: compactDividerColor }]} />
                 )}
 
                 {/* Secondary stats */}
@@ -564,7 +503,6 @@ export const ActivityCard = React.memo(
     // the map and the stats below it, on the card's own surface, and the card
     // grows with them. Below the cap both ride the full-bleed map over its scrims.
     const textTheme = largeText ? surfaceText : theme;
-    const StatValue = largeText ? FitText : RNText;
 
     const cardLabel = activityCardA11yLabel(
       {
@@ -658,49 +596,18 @@ export const ActivityCard = React.memo(
           onPress={handlePress}
           style={[styles.primaryRow, largeText && styles.flowPrimaryRow]}
         >
-          <View
+          <HeroStatsRow
+            spokenByParent
+            fit={largeText}
+            stats={primaryStatEntries}
+            statTestIDs={primaryStatTestIDs}
             style={[styles.primaryStats, largeText && styles.flowPrimaryStats]}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
-          >
-            {stats.distance != null && (
-              <>
-                <StatValue
-                  testID={`activity-card-${activity.id}-distance`}
-                  style={[
-                    styles.primaryStatValue,
-                    { color: textTheme.text, textShadowColor: textTheme.shadow },
-                  ]}
-                >
-                  {stats.distance}
-                </StatValue>
-                <RNText style={[styles.statDot, { color: textTheme.dot }]}>·</RNText>
-              </>
-            )}
-            <StatValue
-              testID={`activity-card-${activity.id}-duration`}
-              style={[
-                styles.primaryStatValue,
-                { color: textTheme.text, textShadowColor: textTheme.shadow },
-              ]}
-            >
-              {stats.duration}
-            </StatValue>
-            {stats.elevation != null && (
-              <>
-                <RNText style={[styles.statDot, { color: textTheme.dot }]}>·</RNText>
-                <StatValue
-                  testID={`activity-card-${activity.id}-elevation`}
-                  style={[
-                    styles.primaryStatValue,
-                    { color: textTheme.text, textShadowColor: textTheme.shadow },
-                  ]}
-                >
-                  {stats.elevation}
-                </StatValue>
-              </>
-            )}
-          </View>
+            statStyle={[
+              styles.primaryStatValue,
+              { color: textTheme.text, textShadowColor: textTheme.shadow },
+            ]}
+            dividerStyle={[styles.statDot, { color: textTheme.dot }]}
+          />
           {/* Right column: section trend indicators + PR counts. */}
           {showsSectionChip ? (
             <View style={[styles.rightColumn, largeText && styles.flowRightColumn]}>
@@ -760,7 +667,7 @@ export const ActivityCard = React.memo(
         {activity.skylineChartBytes ? (
           <SkylineBar skylineBytes={activity.skylineChartBytes} isDark={isDark} />
         ) : (
-          <View style={[styles.dividerLine, { backgroundColor: textTheme.divider }]} />
+          <Divider style={[styles.dividerLine, { backgroundColor: textTheme.divider }]} />
         )}
         {secondaryStatsRow(textTheme.secondaryText)}
       </>
@@ -1009,22 +916,22 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   primaryStats: {
-    flexDirection: 'row',
     alignItems: 'baseline',
+    marginTop: 0,
+    flexWrap: 'nowrap',
   },
   primaryStatValue: {
     ...typography.bodyBold,
     ...mapTextShadow,
   },
   statDot: {
-    ...typography.cardTitle,
+    ...typography.body,
     marginHorizontal: spacing.xsPlus,
   },
   dividerLine: {
-    height: 1,
     marginHorizontal: spacing.smPlus,
   },
-  secondaryScroll: {
+  secondaryRow: {
     // The record button floats over the feed's bottom right; the row ends short of it.
     marginRight: layout.recordFabSize + spacing.xl,
     paddingTop: spacing.xxs,
@@ -1035,11 +942,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.smPlus,
     gap: spacing.smPlus,
+    minHeight: layout.minTapTarget,
   },
   secondaryStat: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    // Lets a value shrink to its share of the row, where it would otherwise overflow.
+    flexShrink: 1,
   },
   secondaryStatValue: {
     ...typography.captionBold,

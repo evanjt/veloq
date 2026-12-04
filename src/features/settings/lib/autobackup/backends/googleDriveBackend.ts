@@ -413,6 +413,19 @@ export const googleDriveBackend: BackupBackend = {
     }
   },
 
+  async deleteBackup(backupId: string): Promise<void> {
+    const operation = 'Delete backup';
+    const token = await accessToken(operation);
+    const id = fileIds.get(backupId);
+    if (!id) return;
+    const res = await request(operation, `${DRIVE}/files/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok && res.status !== 404) throw driveFailure(operation, res.status, res.body);
+    fileIds.delete(backupId);
+  },
+
   async download(backupId: string, destPath: string): Promise<void> {
     await fetchContent('Download backup', backupId, destPath);
   },

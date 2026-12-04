@@ -130,6 +130,13 @@ const mockDetail = {
   hasOriginalBounds: false,
   missingTimeStreamIds: [],
   activityCount: 1,
+  blocks: [
+    { id: 'performance', shown: true, anchor: true },
+    { id: 'calendar', shown: true, anchor: false },
+    { id: 'laps', shown: true, anchor: false },
+    { id: 'history', shown: true, anchor: false },
+    { id: 'export', shown: true, anchor: false },
+  ],
 };
 
 const mockUseSectionLedger = jest.fn((..._args: unknown[]) => ({

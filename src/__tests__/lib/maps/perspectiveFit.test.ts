@@ -1,4 +1,6 @@
 import { visibleInsetScript } from '@/features/maps/lib/htmlBuilders/shared';
+import { buildSetCameraScript } from '@/features/maps/lib/htmlBuilders/mapSurface';
+import { selectionCameraSpec } from '@/features/maps/lib/selectionFrame';
 
 import { makePerspectiveMap, HEIGHT, WIDTH } from '../../__shared__/perspectiveMap';
 import type { Inset, Pt } from '../../__shared__/perspectiveMap';
@@ -107,6 +109,16 @@ describe('fit at the map pitch', () => {
     expectInsideInset(spanOf(map, route));
   });
 
+  it('keeps the camera above terrain that rises behind the view', () => {
+    const elevation = (point: Pt) => (point[1] > 1100 ? 1000 : 0);
+    const route = line(northSouth[0], northSouth[1], 200);
+    const { map } = makePerspectiveMap({ pitch: 60, elevation });
+    loadPage(map)._veloqFitInset(route, INSET, 0);
+    const eye = map.getFreeCameraOptions().position;
+    expect(eye.toAltitude()).toBeGreaterThan(map.queryTerrainElevation(eye.toLngLat()));
+    expectInsideInset(spanOf(map, route));
+  });
+
   vaultIt('turns to the requested bearing and fits the route at it', () => {
     const route = line([0, 0], [1000, 0], 100);
     const { map } = makePerspectiveMap({ pitch: 60 });
@@ -120,5 +132,34 @@ describe('fit at the map pitch', () => {
     const { map } = makePerspectiveMap({ pitch: 60 });
     loadPage(map)._veloqFitInset(route, INSET, 0, { maxZoom: 13 });
     expect(map.state.zoom).toBeLessThanOrEqual(13 + 1e-9);
+  });
+});
+
+describe('focus fit of a selection at the map pitch', () => {
+  // A track that runs east, then turns north for the range a row picks: the range's bounds box is
+  // far wider and taller on screen than the line once the view is tilted.
+  const track: Pt[] = [...line([-600, 0], [0, 0], 30), ...line([0, 0], [600, 600], 80)];
+  const picked = { kind: 'interval' as const, id: 'climb', range: { start: 30, end: 109 } };
+
+  function focus(pitch: number) {
+    const { map } = makePerspectiveMap({ pitch });
+    const page = loadPage(map) as FitPage & { _veloqPadCamera: boolean };
+    page._veloqPadCamera = true;
+    const camera = selectionCameraSpec(picked, track, INSET);
+    if (!camera) throw new Error('no camera');
+    new Function('window', buildSetCameraScript(camera, 0))(page);
+    return spanOf(map, track.slice(30, 110));
+  }
+
+  it('fills the frame less the inset with the picked range in 3D, not its bounds corners', () => {
+    const span = focus(60);
+    expectInsideInset(span);
+    expect(reachesInset(span)).toBe(true);
+  });
+
+  vaultIt('fits the same range flat as the bounds fit does', () => {
+    const span = focus(0);
+    expectInsideInset(span);
+    expect(reachesInset(span)).toBe(true);
   });
 });

@@ -17,6 +17,7 @@ import { present } from 'veloqrs/src/delegates/optional';
 import type { Activity, WellnessData } from '@/types';
 import { PACE_SNAPSHOT_WINDOW_DAYS, TIME_RANGES } from '@/shared/app/constants';
 import { PERIOD_DAYS } from '@/shared/app/period';
+import { addLocalDays } from '@/shared/time/localDay';
 import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 
 /**
@@ -27,6 +28,10 @@ import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 const CURVE_WINDOWS = [
   ...new Set([...TIME_RANGES.map((range) => PERIOD_DAYS[range.id]), PACE_SNAPSHOT_WINDOW_DAYS]),
 ];
+
+/** How far back the earlier run critical-speed snapshot sits, and how much slower it is. */
+const DEMO_PREVIOUS_PACE_DAYS_BACK = 21;
+const DEMO_PACE_GAIN_MS = 0.15;
 
 type DemoCurves = typeof import('@/shared/demo/fitness/curves');
 
@@ -157,23 +162,42 @@ function seedCurves(curves: DemoCurves): void {
   const power = JSON.stringify({
     list: [{ secs: curves.demoPowerCurve.secs, values: curves.demoPowerCurve.watts }],
   });
-  const pace = JSON.stringify({
-    list: [
-      {
-        end_date_local: curves.demoPaceCurve.endDate,
-        distance: curves.demoPaceCurve.distances,
-        values: curves.demoPaceCurve.times,
-        paceModels: [
-          {
-            type: 'CS',
-            criticalSpeed: curves.demoPaceCurve.criticalSpeed,
-            dPrime: curves.demoPaceCurve.dPrime,
-            r2: curves.demoPaceCurve.r2,
-          },
-        ],
-      },
-    ],
-  });
+  const paceBody = (endDate: string | undefined, criticalSpeed: number | undefined) =>
+    JSON.stringify({
+      list: [
+        {
+          end_date_local: endDate,
+          distance: curves.demoPaceCurve.distances,
+          values: curves.demoPaceCurve.times,
+          paceModels: [
+            {
+              type: 'CS',
+              criticalSpeed,
+              dPrime: curves.demoPaceCurve.dPrime,
+              r2: curves.demoPaceCurve.r2,
+            },
+          ],
+        },
+      ],
+    });
+  const pace = paceBody(curves.demoPaceCurve.endDate, curves.demoPaceCurve.criticalSpeed);
+
+  // The engine keeps one critical-speed snapshot per stored 42-day run curve,
+  // keyed by its end date, and the pace trend compares the latest with an
+  // earlier one. The earlier curve goes in first so the current one is what the
+  // window then holds.
+  const { formatDateId, getDemoReferenceDate } =
+    require('@/data/demo/random') as typeof import('@/data/demo/random');
+  activities.setCurveBody(
+    'pace',
+    'Run',
+    PACE_SNAPSHOT_WINDOW_DAYS,
+    false,
+    paceBody(
+      formatDateId(addLocalDays(getDemoReferenceDate(), -DEMO_PREVIOUS_PACE_DAYS_BACK)),
+      (curves.demoPaceCurve.criticalSpeed ?? 0) - DEMO_PACE_GAIN_MS
+    )
+  );
 
   for (const days of CURVE_WINDOWS) {
     for (const sport of ['Ride', 'VirtualRide']) {

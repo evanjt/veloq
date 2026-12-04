@@ -22,8 +22,8 @@ import { colors, colourTokens, darkColors, layout, stroke } from '@/theme';
 import {
   HeroDateLineSkeleton,
   HeroNameRowSkeleton,
+  HeroPeek,
   HeroStatsRowSkeleton,
-  heroPeekStyles,
 } from './DetailHero';
 import { MapSheetHandleBar } from './MapSheetHandle';
 import { SkeletonGroup } from './Shimmer';
@@ -42,7 +42,7 @@ const LOADING_KEYS = {
 
 function PeekBlocks({ animated }: { animated: boolean }) {
   return (
-    <View testID="map-detail-skeleton-peek" style={heroPeekStyles.peek}>
+    <HeroPeek testID="map-detail-skeleton-peek">
       <HeroNameRowSkeleton testID="map-detail-skeleton-name" animated={animated} />
       <HeroDateLineSkeleton testID="map-detail-skeleton-date" animated={animated} />
       <HeroStatsRowSkeleton
@@ -50,7 +50,7 @@ function PeekBlocks({ animated }: { animated: boolean }) {
         testIDPrefix="map-detail-skeleton-stat-"
         animated={animated}
       />
-    </View>
+    </HeroPeek>
   );
 }
 

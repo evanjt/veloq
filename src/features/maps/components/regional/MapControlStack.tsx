@@ -1,7 +1,9 @@
 /**
  * Control column for RegionalMapView: 3D, compass, locate and one layers
- * control. The layer toggles and fit-all sit in the menu the layers control
- * opens, so the column stays four controls tall however much the map holds.
+ * control. The 3D button is drawn only when there are activities to tilt, and
+ * the compass only while the map is turned or tilted. The layer toggles and
+ * fit-all sit in the menu the layers control opens, so the column never holds
+ * more than four controls however much the map holds.
  *
  * Each control is a `MapControlButton`, drawn at the map button's size and
  * lifted to the platform tap minimum through hit slop.
@@ -30,8 +32,6 @@ import { SECTION_LINE_DASH } from '../../lib/mapLineWidths';
 import { FIT_GLYPH, LOCATE_GLYPH } from '@/features/maps/lib/mapGlyphs';
 import { MAP_CONTROL_COLUMN_GAP } from '../../lib/filterSheet';
 
-/** Controls above the layers control, which the menu lines up beside. */
-const CONTROLS_ABOVE_LAYERS = 3;
 /** Steps in the key's recency strip, newest to a year old. */
 const RECENCY_STEPS = 6;
 /** Colours a section or route key runs through, enough to read as one per line. */
@@ -86,7 +86,7 @@ interface MapControlStackProps {
   isDark: boolean;
   /** Whether 3D mode is enabled */
   is3DMode: boolean;
-  /** Whether 3D can be enabled (has route data) */
+  /** Whether 3D can be enabled (has activities to tilt); the button is not drawn otherwise */
   can3D: boolean;
   /** Whether activities are visible */
   showActivities: boolean;
@@ -106,6 +106,8 @@ interface MapControlStackProps {
   routeCount: number;
   /** Number of activities (for showing activities toggle) */
   activityCount: number;
+  /** Whether the map is turned or tilted, so the compass has something to show */
+  compassShown: boolean;
   /** Animated bearing value for compass */
   bearingAnim: Animated.Value;
   /** Callback to toggle 3D mode */
@@ -146,6 +148,7 @@ export function MapControlStack({
   sectionCount,
   routeCount,
   activityCount,
+  compassShown,
   bearingAnim,
   onToggle3D,
   onResetOrientation,
@@ -168,6 +171,9 @@ export function MapControlStack({
   const routesToggle = routeCount > 0 ? onToggleRoutes : undefined;
   const hasLayers = hasActivities || !!sectionsToggle || !!onToggleHeatmap || !!routesToggle;
   const layers = useLayersMenu(hasLayers);
+  // The buttons the column draws above the layers control: 3D when there is something to tilt,
+  // the compass while the map is off north, and locate. The menu lines up beside them.
+  const buttonsAbove = Number(can3D) + Number(compassShown) + 1;
   const menuOpen = layers.open;
   const recencyEnds = [t('maps.keyRecent'), t('maps.keyYearOrMore')] as const;
   const heatEnds = [t('maps.keyFewerPasses'), t('maps.keyMorePasses')] as const;
@@ -289,23 +295,26 @@ export function MapControlStack({
   return (
     <>
       <View style={[styles.controlStack, { top }]}>
-        <ColumnButton
-          testID="map-toggle-3d"
-          active={show3D}
-          disabled={!can3D}
-          onPress={closing(onToggle3D)}
-          accessibilityLabel={show3D ? t('maps.disable3D') : t('maps.enable3D')}
-        >
-          <MapControlButton.Glyph name="terrain" />
-        </ColumnButton>
+        {can3D ? (
+          <ColumnButton
+            testID="map-toggle-3d"
+            active={show3D}
+            onPress={closing(onToggle3D)}
+            accessibilityLabel={show3D ? t('maps.disable3D') : t('maps.enable3D')}
+          >
+            <MapControlButton.Glyph name="terrain" />
+          </ColumnButton>
+        ) : null}
 
-        <ColumnButton
-          testID="map-compass"
-          onPress={closing(onResetOrientation)}
-          accessibilityLabel={t('maps.resetOrientation')}
-        >
-          <MapControlButton.Compass rotation={bearingAnim} />
-        </ColumnButton>
+        {compassShown ? (
+          <ColumnButton
+            testID="map-compass"
+            onPress={closing(onResetOrientation)}
+            accessibilityLabel={t('maps.resetOrientation')}
+          >
+            <MapControlButton.Compass rotation={bearingAnim} />
+          </ColumnButton>
+        ) : null}
 
         <ColumnButton
           testID="map-location"
@@ -334,7 +343,7 @@ export function MapControlStack({
           actions={actions}
           isDark={isDark}
           onClose={layers.close}
-          {...layersMenuPlacement(top, CONTROLS_ABOVE_LAYERS, spacing.md)}
+          {...layersMenuPlacement(top, buttonsAbove, spacing.md)}
         />
       ) : null}
     </>

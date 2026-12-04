@@ -170,8 +170,10 @@ describe('selection frame', () => {
   describe('fit', () => {
     const window = { width: 400, height: 800, topInset: 40, bottomInset: 20 };
 
+    const uncovered = { top: 0, left: 0, right: 0 };
+
     it('uses the Peek inset whichever stop the sheet is at as the pick is made', () => {
-      const atPeek = focusFitInset('android', 35, window);
+      const atPeek = focusFitInset('android', 35, window, uncovered);
       const half = visibleMapInset({
         ...window,
         coveredBottom: mapSheetCoveredHeight('android', 35, window, MAP_SHEET_HALF_STOP),
@@ -184,12 +186,47 @@ describe('selection frame', () => {
       expect(peek.bottom).toBeLessThan(half.bottom);
     });
 
+    it('keeps the key above and the control column beside the subject', () => {
+      const cover = { top: 120, left: 30, right: 56 };
+      expect(focusFitInset('android', 35, window, cover)).toEqual(
+        visibleMapInset({
+          ...window,
+          coveredTop: 120,
+          coveredLeft: 30,
+          coveredRight: 56,
+          coveredBottom: mapSheetCoveredHeight('android', 35, window, MAP_SHEET_PEEK_STOP),
+        })
+      );
+    });
+
     it('is a padded fit of the frame to that inset', () => {
-      const inset = focusFitInset('android', 35, window);
+      const inset = focusFitInset('android', 35, window, uncovered);
       expect(
         selectionCameraSpec({ kind: 'section', id: 'a', range: { start: 1, end: 3 } }, track, inset)
-      ).toEqual(paddedFit({ sw: [6.92, 46.21], ne: [6.96, 46.23] }, inset));
+      ).toEqual({
+        ...paddedFit({ sw: [6.92, 46.21], ne: [6.96, 46.23] }, inset),
+        fitPoints: track.slice(1, 4),
+      });
       expect(selectionCameraSpec({ kind: 'route', id: 'a' }, [], inset)).toBeNull();
+    });
+
+    vaultIt('sends at most 200 finite points, ends kept, and none for a two-point range', () => {
+      const inset = focusFitInset('android', 35, window, uncovered);
+      const long: [number, number][] = Array.from({ length: 1001 }, (_, i) => [i, i]);
+      long[500] = [NaN, NaN];
+      const spec = selectionCameraSpec({ kind: 'route', id: 'a' }, long, inset);
+      expect(spec?.fitPoints).toHaveLength(200);
+      expect(spec?.fitPoints?.[0]).toEqual([0, 0]);
+      expect(spec?.fitPoints?.[199]).toEqual([1000, 1000]);
+      expect(spec?.fitPoints?.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))).toBe(
+        true
+      );
+      const pair = selectionCameraSpec(
+        { kind: 'interval', id: 'a', range: { start: 1, end: 2 } },
+        track,
+        inset
+      );
+      expect(pair?.fitPoints).toBeUndefined();
     });
   });
 });

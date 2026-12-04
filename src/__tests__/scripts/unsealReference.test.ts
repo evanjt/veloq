@@ -96,4 +96,42 @@ describe('reference unsealer', () => {
       packs: JSON.parse(fixtureText('pack-v1/manifest.json')),
     });
   });
+
+  it('opens a record with a recovery key typed in groups and lower case', () => {
+    const sealer = `
+import importlib.util, json, struct, base64, sys
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+spec = importlib.util.spec_from_file_location('u', sys.argv[1]); u = importlib.util.module_from_spec(spec); spec.loader.exec_module(u)
+b = lambda x: base64.b64encode(x).decode()
+dek, key_id, salt = bytes(range(32)), bytes(range(8)), bytes(range(16))
+kdf = {'alg': 'argon2id', 'version': 19, 'm_kib': 64, 't': 1, 'p': 1, 'salt': b(salt)}
+kek = u.secret_kek('ABCDEFGHIJKLMNOPQRSTUVWXYZ', {'kdf': kdf, 'salt': salt})
+nonce = bytes(12)
+wrapped = AESGCM(kek).encrypt(nonce, dek, key_id + b'recovery')
+header = json.dumps({'kind': 'record', 'kdf': kdf, 'cipher': 'aes-256-gcm', 'key_id': b(key_id),
+  'wraps': [{'by': 'recovery', 'nonce': b(nonce), 'wrapped': b(wrapped)}],
+  'payload': {'nonce': b(nonce), 'encoding': 'record-zip'}}).encode()
+prefix = u.MAGIC + struct.pack('<H', 1) + struct.pack('<I', len(header)) + header
+sys.stdout.buffer.write(prefix + AESGCM(dek).encrypt(nonce, b'record bytes', prefix))
+`;
+    const made = spawnSync('python3', ['-I', '-c', sealer, SCRIPT], { maxBuffer: 1 << 20 });
+    expect(made.stderr.toString()).toBe('');
+    const path = join(scratch, 'normalised.sealed');
+    writeFileSync(path, made.stdout);
+    const run = unseal(path, ['--secret', 'abcdefghi-jklmnopq rstuvwxyz']);
+    expect(run.stderr.toString()).toBe('');
+    expect(run.stdout.toString()).toBe('record bytes');
+  });
+
+  it('prints the data key a record opens to, which then opens the pack of the same library', () => {
+    const run = unseal(
+      join(FIXTURES, 'v1/archive.sealed'),
+      ['--secret', fixtureText('v1/secret.txt')],
+      ['--dek-out', join(scratch, 'record.dek')]
+    );
+    expect(run.status).toBe(0);
+    expect(readFileSync(join(scratch, 'record.dek'), 'utf8').trim()).toBe(
+      fixtureText('v1/dek.hex')
+    );
+  });
 });

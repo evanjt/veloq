@@ -15,7 +15,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 
 import BestEffortsScreen from '@/app/best-efforts';
-import { BestEffortRow } from '@/features/fitness/components/BestEffortRow';
+import { ValueRow } from '@/shared/ui/ValueRow';
 import { ClimbingBestRows } from '@/features/fitness/components/ClimbingBestRows';
 import type { ClimbBest } from '@/features/stats';
 
@@ -77,10 +77,10 @@ function expectNoFixedWidth(row: ReactTestInstance) {
   expect(widths).toEqual([]);
 }
 
-describe('BestEffortRow', () => {
+describe('ValueRow', () => {
   vaultIt('sizes its columns from content and keeps the value whole', async () => {
     await render(
-      <BestEffortRow
+      <ValueRow
         testID="row"
         label="Ironman"
         value="1:32:45"
@@ -102,7 +102,7 @@ describe('BestEffortRow', () => {
   it('opens its activity from the whole row and states its date', async () => {
     const push = jest.spyOn(require('expo-router').router, 'push').mockImplementation(() => {});
     await render(
-      <BestEffortRow
+      <ValueRow
         testID="row"
         label="5K"
         value="4:10 /km"

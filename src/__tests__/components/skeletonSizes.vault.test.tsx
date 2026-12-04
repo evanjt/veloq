@@ -16,7 +16,7 @@ import {
   ROW_MARGIN_HORIZONTAL,
   ROW_PREVIEW_HEIGHT,
   ROW_PREVIEW_WIDTH,
-} from '@/features/routes/lib/rowLayout';
+} from '@/shared/ui/trackRowLayout';
 import { CARD_HEIGHT, CARD_MARGIN } from '@/features/activity/lib/cardLayout';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));

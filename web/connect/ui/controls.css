@@ -297,3 +297,11 @@ a[data-kit='button'] {
 [data-kit='external-link'] svg {
   margin-inline-start: var(--space-xs);
 }
+
+/* A swatch is the colour of a category the tones do not name, beside the badge's own text. */
+[data-kit='badge'] [data-part='swatch'] {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+}

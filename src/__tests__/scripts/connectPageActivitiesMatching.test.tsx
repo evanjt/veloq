@@ -20,7 +20,11 @@ jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
-      options && 'names' in options ? `${key}:${String(options.names)}` : key,
+      options && 'names' in options
+        ? `${key}:${String(options.names)}`
+        : options && 'action' in options
+          ? `${key}:${String(options.action)}`
+          : key,
     i18n: { language: 'en-GB' },
   }),
 }));
@@ -154,7 +158,10 @@ describe('select all on a paged feed', () => {
     });
     await settle();
     await act(async () => {
-      buttonNamed(root, 'connectPage.table.actionOnMatching').props.onClick();
+      buttonNamed(
+        root,
+        'connectPage.table.actionOnMatching:connectPage.routes.exportGpx'
+      ).props.onClick();
     });
     await settle();
     expect(exportedIds(stand).sort()).toEqual(ROWS.map((row) => row.id).sort());

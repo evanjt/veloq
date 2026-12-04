@@ -1,7 +1,7 @@
 import React, { useImperativeHandle, useState } from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { chartStyles, colors, darkColors, spacing } from '@/theme';
-import { DenseText } from '@/shared/ui/DenseText';
+import { spacing } from '@/theme';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import { formatDuration } from '@/shared/format/format';
 import { formatDecimal } from '@/shared/format';
 
@@ -10,7 +10,6 @@ interface ChartXAxisLabelProps {
   maxX: number;
   /** Distance unit label (`km` or `mi`). Empty string for time mode. */
   xUnit: string;
-  isDark: boolean;
   /** Where the row sits: its height and the gutter it leaves before the plot. */
   style?: StyleProp<ViewStyle>;
 }
@@ -39,7 +38,7 @@ function withUnit(value: string, unit: string): string {
  */
 export const ChartXAxisLabel = React.memo(
   React.forwardRef<ChartXAxisLabelHandle, ChartXAxisLabelProps>(function ChartXAxisLabel(
-    { xAxisMode, maxX, xUnit, isDark, style },
+    { xAxisMode, maxX, xUnit, style },
     ref
   ) {
     const [scrub, setScrub] = useState<number | null>(null);
@@ -56,20 +55,13 @@ export const ChartXAxisLabel = React.memo(
 
     return (
       <View style={[styles.xAxis, style]} pointerEvents="none">
-        <DenseText style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>
-          {isTime ? '0:00' : '0'}
-        </DenseText>
+        <ChartLabel>{isTime ? '0:00' : '0'}</ChartLabel>
         {scrubLabel !== null ? (
-          <DenseText
-            testID="chart-x-axis-scrub"
-            style={[chartStyles.chartLabel, styles.xScrub, isDark && styles.xScrubDark]}
-          >
+          <ChartLabel strong testID="chart-x-axis-scrub">
             {scrubLabel}
-          </DenseText>
+          </ChartLabel>
         ) : null}
-        <DenseText style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>
-          {maxLabel}
-        </DenseText>
+        <ChartLabel>{maxLabel}</ChartLabel>
       </View>
     );
   })
@@ -81,11 +73,5 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-end',
     paddingHorizontal: spacing.xs,
-  },
-  xScrub: {
-    color: colors.textPrimary,
-  },
-  xScrubDark: {
-    color: darkColors.textPrimary,
   },
 });

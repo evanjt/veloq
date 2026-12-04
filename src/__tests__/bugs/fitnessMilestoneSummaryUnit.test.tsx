@@ -3,7 +3,8 @@
  * ("per km", "per 100m") in every locale, so values carrying an imperial unit
  * read "from 8:56 /mi to 8:30 /mi" followed by "per km".
  *
- * Expected behaviour: the summary names the unit of the data points it quotes,
+ * Expected behaviour: the summary quotes no pace and so names no pace unit of
+ * its own; the values appear with the unit of the data points they belong to,
  * and a yard swim pace still opens the swim sheet.
  */
 
@@ -35,8 +36,13 @@ function paceInsight(unit: string, previous: string, current: string): Insight {
   } as unknown as Insight;
 }
 
-async function summary(insight: Insight): Promise<string> {
+async function sheet(insight: Insight): Promise<string> {
   return textOf((await render(<FitnessMilestoneContent insight={insight} />)).toJSON()).join(' ');
+}
+
+async function summary(insight: Insight): Promise<string> {
+  const view = await render(<FitnessMilestoneContent insight={insight} />);
+  return textOf(view.getByTestId('sheet-context').props.children).join(' ');
 }
 
 const LOCALES: Parameters<typeof initialiseI18n>[0][] = [
@@ -64,26 +70,30 @@ describe('the pace milestone summary', () => {
     await changeLanguage('en-AU');
   });
 
-  it.each(LOCALES)('quotes a per mile unit and no kilometre unit in %s', async (locale) => {
+  it.each(LOCALES)('quotes no pace and no kilometre unit in %s', async (locale) => {
     await initialiseI18n(locale);
-    const text = await summary(paceInsight('/mi', '8:56', '8:30'));
+    const insight = paceInsight('/mi', '8:56', '8:30');
+    const text = await summary(insight);
 
-    expect(text).toMatch(/8:56[^.]*\/mi[^.]*8:30[^.]*\/mi/);
+    expect(text).not.toMatch(/8:56|8:30|\/mi/);
     expect(text).not.toMatch(/\bkm\b|公里|キロ|1km/);
+    expect(await sheet(insight)).toMatch(/8:56\s+\/mi/);
   });
 
-  it.each(LOCALES)('quotes a per 100 yard unit and no metre unit in %s', async (locale) => {
+  it.each(LOCALES)('quotes no pace and no metre unit in %s for a yard swim', async (locale) => {
     await initialiseI18n(locale);
-    const text = await summary(paceInsight('/100yd', '1:52', '1:48'));
+    const insight = paceInsight('/100yd', '1:52', '1:48');
+    const text = await summary(insight);
 
-    expect(text).toMatch(/1:52[^.]*\/100yd[^.]*1:48[^.]*\/100yd/);
+    expect(text).not.toMatch(/1:52|1:48|\/100yd/);
     expect(text).not.toMatch(/100m|100米/);
+    expect(await sheet(insight)).toMatch(/1:52\s+\/100yd/);
   });
 
-  it('keeps the metric units for a metric athlete', async () => {
+  it('opens the swim sheet for a yard pace and the run sheet for a mile pace', async () => {
     await initialiseI18n('en-AU');
 
-    expect(await summary(paceInsight('/km', '8:56', '8:30'))).toMatch(/8:30[^.]*\/km/);
-    expect(await summary(paceInsight('/100m', '1:52', '1:48'))).toMatch(/1:48[^.]*\/100m/);
+    expect(await sheet(paceInsight('/100yd', '1:52', '1:48'))).toMatch(/critical swim speed/i);
+    expect(await sheet(paceInsight('/mi', '8:56', '8:30'))).not.toMatch(/swim/i);
   });
 });

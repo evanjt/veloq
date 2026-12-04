@@ -44,3 +44,54 @@ describe('PreviewSheet', () => {
     expect(tree.queryByTestId('controls')).toBeNull();
   });
 });
+
+describe('PreviewSheet opening state', () => {
+  function renderOpen(props: { initiallyExpanded?: boolean; collapseWhen?: boolean }) {
+    return render(
+      <PreviewSheet
+        summary={<Text testID="summary">diff</Text>}
+        bottomInset={0}
+        testID="sheet"
+        {...props}
+      >
+        <Text testID="controls">sliders</Text>
+      </PreviewSheet>
+    );
+  }
+
+  it('shows the controls on the first render when it starts expanded', async () => {
+    const tree = await renderOpen({ initiallyExpanded: true });
+    expect(tree.getByTestId('controls')).toBeTruthy();
+  });
+
+  it('collapses once when collapseWhen turns true, and stays as the athlete leaves it', async () => {
+    const tree = await renderOpen({ initiallyExpanded: true, collapseWhen: false });
+    await tree.rerender(
+      <PreviewSheet
+        summary={<Text>diff</Text>}
+        bottomInset={0}
+        testID="sheet"
+        initiallyExpanded
+        collapseWhen
+      >
+        <Text testID="controls">sliders</Text>
+      </PreviewSheet>
+    );
+    expect(tree.queryByTestId('controls')).toBeNull();
+
+    await fireEvent.press(tree.getByTestId('sheet-handle'));
+    expect(tree.getByTestId('controls')).toBeTruthy();
+    await tree.rerender(
+      <PreviewSheet
+        summary={<Text>diff</Text>}
+        bottomInset={0}
+        testID="sheet"
+        initiallyExpanded
+        collapseWhen
+      >
+        <Text testID="controls">sliders</Text>
+      </PreviewSheet>
+    );
+    expect(tree.getByTestId('controls')).toBeTruthy();
+  });
+});

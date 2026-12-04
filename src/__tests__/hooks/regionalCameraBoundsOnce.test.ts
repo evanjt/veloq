@@ -44,12 +44,19 @@ const PLUS_ONE = [...BERN, activity('a3', 46.96, 7.46)];
 const surface = { fitBounds: jest.fn(), setCamera: jest.fn() };
 const commands = () => surface.fitBounds.mock.calls.length + surface.setCamera.mock.calls.length;
 
+const OVERVIEW = { top: 120, right: 40, bottom: 200, left: 40 };
+
 function render(initial: ActivityBoundsItem[], cameraRestored = false) {
   return renderHook(
     ({ activities }: { activities: ActivityBoundsItem[] }) => {
       const surfaceRef = useRef(surface);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return useRegionalMapCamera({ activities, surfaceRef, cameraRestored } as any);
+      return useRegionalMapCamera({
+        activities,
+        surfaceRef,
+        cameraRestored,
+        overviewPadding: OVERVIEW,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
     },
     { initialProps: { activities: initial } }
   );
@@ -132,6 +139,43 @@ describe('the regional map opening camera', () => {
       });
       await act(() => result.current.markUserInteracted());
       expect(commands()).toBe(1);
+    });
+
+    vaultIt('fits the opening cluster with the overview padding the page gives', async () => {
+      const { result } = await render(BERN);
+      await act(() => result.current.markUserInteracted());
+      expect(surface.fitBounds).toHaveBeenCalledWith(
+        expect.objectContaining({ sw: expect.any(Array), ne: expect.any(Array) }),
+        OVERVIEW,
+        expect.any(Number)
+      );
+    });
+
+    vaultIt('waits for the map to be measured before it fits the opening cluster', async () => {
+      const { result, rerender } = renderHook(
+        ({ overviewPadding }: { overviewPadding: typeof OVERVIEW | null }) => {
+          const surfaceRef = useRef(surface);
+          return useRegionalMapCamera({
+            activities: BERN,
+            surfaceRef,
+            cameraRestored: false,
+            overviewPadding,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          } as any);
+        },
+        { initialProps: { overviewPadding: null as typeof OVERVIEW | null } }
+      );
+
+      await act(() => result.current.markUserInteracted());
+      expect(commands()).toBe(0);
+
+      await act(() => rerender({ overviewPadding: OVERVIEW }));
+      expect(commands()).toBe(1);
+      expect(surface.fitBounds).toHaveBeenCalledWith(
+        expect.any(Object),
+        OVERVIEW,
+        expect.any(Number)
+      );
     });
 
     it('jumps with one setCamera and no fit for world-spanning data', async () => {

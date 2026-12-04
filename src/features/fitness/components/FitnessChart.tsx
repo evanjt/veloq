@@ -1,32 +1,37 @@
-import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { useTheme } from '@/shared/app';
-import { Text } from 'react-native-paper';
-import { RangeCoverage } from 'veloqrs';
+import React, {
+  useMemo,
+  useRef,
+  useCallback,
+  useState,
+  useEffect,
+} from "react";
+import { View, StyleSheet } from "react-native";
+import { useTheme } from "@/shared/app";
+import { Text } from "react-native-paper";
+import { RangeCoverage } from "veloqrs";
 
-import { useLargeText } from '@/shared/ui/useLargeText';
-import { useTranslation } from 'react-i18next';
-import { GestureDetector } from 'react-native-gesture-handler';
-import { SharedValue, useSharedValue } from 'react-native-reanimated';
+import { useLargeText } from "@/shared/ui/useLargeText";
+import { useTranslation } from "react-i18next";
+import { GestureDetector } from "react-native-gesture-handler";
+import { SharedValue, useSharedValue } from "react-native-reanimated";
 import {
   colors,
   typography,
   spacing,
-  layout,
   chartStyles,
-  opacity,
   slopToMinTapTarget,
   themedStyles,
   type Palette,
-} from '@/theme';
-import { sortByDateId } from '@/shared/activity/activityUtils';
-import { formatShortDate } from '@/shared/format/format';
-import { formatLocalDate } from '@/shared/time/localDay';
-import { ChartErrorBoundary, EmptyState, PressTarget } from '@/shared/ui';
-import { useSource } from '@/shared/app/source/useSource';
+} from "@/theme";
+import { sortByDateId } from "@/shared/activity/activityUtils";
+import { formatShortDate } from "@/shared/format/format";
+import { formatLocalDate } from "@/shared/time/localDay";
+import { ChartErrorBoundary, ChartReadout, EmptyState } from "@/shared/ui";
+import { useSource } from "@/shared/app/source/useSource";
 import {
   ChartCanvas,
   ChartCrosshair,
+  ChartKey,
   chartStroke,
   CurveArea,
   ChartSurface,
@@ -37,19 +42,22 @@ import {
   ScrubDot,
   seriesTable,
   TRIANGLE_SIZE,
-  TriangleKey,
   TriangleMark,
   useChartColors,
   useChartGestures,
   YAxisLabels,
   type SummarySeries,
-} from '@/shared/charts';
-import type { WellnessData } from '@/types';
-import { displayedDay, headerDay } from '../lib/pinnedDay';
-import { formZoneColor, formZoneLabel, type FormZone } from '../lib';
-import { eftpChangesOn, formatEftpChange, type EftpChange } from '../lib/eftpChanges';
-import { ABSENT, absentLabel } from '@/shared/format/absent';
-import { formatSigned } from '@/shared/format';
+} from "@/shared/charts";
+import type { WellnessData } from "@/types";
+import { displayedDay, headerDay } from "../lib/pinnedDay";
+import { formZoneColor, formZoneLabel, type FormZone } from "../lib";
+import {
+  eftpChangesOn,
+  formatEftpChange,
+  type EftpChange,
+} from "../lib/eftpChanges";
+import { ABSENT } from "@/shared/format/absent";
+import { formatDecimal, formatSigned } from "@/shared/format";
 
 interface FitnessChartProps {
   data: WellnessData[];
@@ -79,6 +87,9 @@ interface ChartDataPoint {
   date: string;
   fitness: number;
   fatigue: number;
+  /** The day's fitness and fatigue as the engine prints them, null on a day missing the load. */
+  fitnessText: string | null;
+  fatigueText: string | null;
   /** The zone the engine judged the day's form to be in, null on a day it states none. */
   formZone: FormZone | null;
   /** The day's form as the engine prints it, null on a day it states none. */
@@ -88,7 +99,10 @@ interface ChartDataPoint {
 }
 
 // The bottom tick label centres on the floor; the card's date axis runs under its last lane.
-const CHART_PADDING = { top: 8, bottom: typography.caption.lineHeight / 2 } as const;
+const CHART_PADDING = {
+  top: 8,
+  bottom: typography.caption.lineHeight / 2,
+} as const;
 const SERIES = {
   fitness: (d: ChartDataPoint) => d.fitness,
   fatigue: (d: ChartDataPoint) => d.fatigue,
@@ -101,7 +115,10 @@ const MARKER_INSET = TRIANGLE_SIZE / 2 + chartStroke.ring;
 const Y_INTERVALS = 3;
 
 /** The chart indices of the days that carry a marker, in chart order. */
-function markerIndicesOf(chartData: { date: string }[], markers: EftpChange[]): number[] {
+function markerIndicesOf(
+  chartData: { date: string }[],
+  markers: EftpChange[],
+): number[] {
   if (markers.length === 0) return [];
   const dates = new Set(markers.map((m) => m.date));
   const indices: number[] = [];
@@ -125,7 +142,7 @@ export const FitnessChart = React.memo(function FitnessChart({
   onAxisWidth,
 }: FitnessChartProps) {
   const { t } = useTranslation();
-  const fromGarmin = useSource()?.id === 'garmin';
+  const fromGarmin = useSource()?.id === "garmin";
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
   const largeText = useLargeText();
@@ -144,7 +161,7 @@ export const FitnessChart = React.memo(function FitnessChart({
 
   const externalSelectedIdx = useSharedValue(-1);
 
-  const toggleLine = useCallback((line: 'fitness' | 'fatigue') => {
+  const toggleLine = useCallback((line: "fitness" | "fatigue") => {
     setVisibleLines((prev) => ({ ...prev, [line]: !prev[line] }));
   }, []);
 
@@ -162,8 +179,8 @@ export const FitnessChart = React.memo(function FitnessChart({
     let maxF = 0;
 
     sorted.forEach((day, idx) => {
-      const fitness = Math.round(day.ctl ?? 0);
-      const fatigue = Math.round(day.atl ?? 0);
+      const fitness = day.ctl ?? 0;
+      const fatigue = day.atl ?? 0;
       maxF = Math.max(maxF, fitness, fatigue);
 
       points.push({
@@ -171,6 +188,8 @@ export const FitnessChart = React.memo(function FitnessChart({
         date: day.id,
         fitness,
         fatigue,
+        fitnessText: day.fitnessText ?? null,
+        fatigueText: day.fatigueText ?? null,
         formZone: day.formZone ?? null,
         formText: day.formText ?? null,
         rampRate: day.rampRate ?? null,
@@ -186,27 +205,43 @@ export const FitnessChart = React.memo(function FitnessChart({
   // What a screen reader hears and the Show data sheet lists: the lines drawn, day by day.
   const reading = useMemo<ChartReadingSource>(() => {
     const build = () => {
-      const title = t('fitnessScreen.fitnessAndFatigue');
-      const lane = (key: 'fitness' | 'fatigue', name: string): SummarySeries => ({
-        name,
-        points: chartData.map((d) => ({
-          label: formatShortDate(d.date),
-          key: d.date,
-          value: d[key],
-        })),
-        format: (v) => String(Math.round(v)),
-      });
+      const title = t("fitnessScreen.fitnessAndFatigue");
+      const lane = (
+        key: "fitness" | "fatigue",
+        name: string,
+      ): SummarySeries => {
+        const textKey = key === "fitness" ? "fitnessText" : "fatigueText";
+        const textOf = new Map(chartData.map((d) => [d[key], d[textKey]]));
+        return {
+          name,
+          points: chartData.map((d) => ({
+            label: formatShortDate(d.date),
+            key: d.date,
+            value: d[key],
+          })),
+          // A day prints the engine's text; a mean or a range over days has none of its own.
+          format: (v) => textOf.get(v) ?? formatDecimal(v, 0),
+        };
+      };
       const lanes = [
-        ...(visibleLines.fitness ? [lane('fitness', t('metrics.fitness'))] : []),
-        ...(visibleLines.fatigue ? [lane('fatigue', t('metrics.fatigue'))] : []),
+        ...(visibleLines.fitness
+          ? [lane("fitness", t("metrics.fitness"))]
+          : []),
+        ...(visibleLines.fatigue
+          ? [lane("fatigue", t("metrics.fatigue"))]
+          : []),
       ];
       return {
         summary: lanesSummary(title, lanes, t),
-        table: seriesTable(title, t('charts.column.date'), lanes),
+        table: seriesTable(title, t("charts.column.date"), lanes),
       };
     };
-    const shown = (['fitness', 'fatigue'] as const).filter((key) => visibleLines[key]);
-    const hasRows = chartData.some((d) => shown.some((key) => Number.isFinite(d[key])));
+    const shown = (["fitness", "fatigue"] as const).filter(
+      (key) => visibleLines[key],
+    );
+    const hasRows = chartData.some((d) =>
+      shown.some((key) => Number.isFinite(d[key])),
+    );
     return { hasRows, read: build };
   }, [chartData, visibleLines, t]);
 
@@ -228,26 +263,32 @@ export const FitnessChart = React.memo(function FitnessChart({
       const form = point.formText;
       return [
         formatShortDate(point.date),
-        `${t('metrics.fitness')} ${point.fitness}`,
-        `${t('metrics.fatigue')} ${point.fatigue}`,
+        `${t("metrics.fitness")} ${point.fitnessText ?? ABSENT}`,
+        `${t("metrics.fatigue")} ${point.fatigueText ?? ABSENT}`,
         form === null
-          ? t('systemSurfaces.spoken.noReading', { label: t('metrics.form') })
-          : `${t('metrics.form')} ${form}`,
-      ].join(', ');
+          ? t("systemSurfaces.spoken.noReading", { label: t("metrics.form") })
+          : `${t("metrics.form")} ${form}`,
+      ].join(", ");
     },
-    [t]
+    [t],
   );
 
-  const { gesture, isActive, crosshairStyle, syncBounds, syncXCoords, accessibilityProps } =
-    useChartGestures<ChartDataPoint>({
-      data: chartData,
-      accessibilityLabel: t('fitnessScreen.fitnessAndFatigue'),
-      onSelect: handleSelect,
-      onInteractionChange: handleInteractionChange,
-      sharedSelectedIdx,
-      externalSelectedIdx,
-      describePoint,
-    });
+  const {
+    gesture,
+    isActive,
+    crosshairStyle,
+    syncBounds,
+    syncXCoords,
+    accessibilityProps,
+  } = useChartGestures<ChartDataPoint>({
+    data: chartData,
+    accessibilityLabel: t("fitnessScreen.fitnessAndFatigue"),
+    onSelect: handleSelect,
+    onInteractionChange: handleInteractionChange,
+    sharedSelectedIdx,
+    externalSelectedIdx,
+    describePoint,
+  });
 
   // Sync with external selectedDate (from other chart)
   React.useEffect(() => {
@@ -271,13 +312,15 @@ export const FitnessChart = React.memo(function FitnessChart({
           <EmptyState
             variant="inline"
             testID="fitness-chart-not-downloaded"
-            title={t('stats.rangeNotDownloaded')}
+            title={t("stats.rangeNotDownloaded")}
           />
         ) : (
           <EmptyState
             variant="inline"
-            title={t('fitness.noData')}
-            description={t(fromGarmin ? 'fitness.noDataCauseGarmin' : 'fitness.noDataCause')}
+            title={t("fitness.noData")}
+            description={t(
+              fromGarmin ? "fitness.noDataCauseGarmin" : "fitness.noDataCause",
+            )}
           />
         )}
       </View>
@@ -300,13 +343,15 @@ export const FitnessChart = React.memo(function FitnessChart({
   });
   const formZone = displayData?.formZone ?? null;
   const formText = displayData?.formText ?? ABSENT;
-  const fitnessText = displayData ? String(Math.round(displayData.fitness)) : ABSENT;
-  const fatigueText = displayData ? String(Math.round(displayData.fatigue)) : ABSENT;
+  const fitnessText = displayData?.fitnessText ?? ABSENT;
+  const fatigueText = displayData?.fatigueText ?? ABSENT;
   const rampRate = displayData?.rampRate ?? null;
   const yScale = niceScale([0, maxFitness * 1.1], Y_INTERVALS);
   const yDomain = yScale.domain;
   const yTicks = yScale.ticks.map((value) => ({ value, label: String(value) }));
-  const markerChanges = tooltipData ? eftpChangesOn(markers, tooltipData.date) : [];
+  const markerChanges = tooltipData
+    ? eftpChangesOn(markers, tooltipData.date)
+    : [];
   const markerIndices = markerIndicesOf(chartData, markers);
   // The day the scrub, a step or the sibling chart pinned, which each line marks with a dot.
   const scrubIndex = tooltipData ? chartData.indexOf(tooltipData) : -1;
@@ -317,110 +362,85 @@ export const FitnessChart = React.memo(function FitnessChart({
         {/* Header with values */}
         <View style={[styles.header, largeText && styles.headerStacked]}>
           <View style={styles.dateContainer}>
-            <Text testID="fitness-chart-day" style={[styles.dateText, isDark && styles.textLight]}>
-              {header.isToday ? t('time.today') : formatShortDate(header.date)}
+            <Text
+              testID="fitness-chart-day"
+              style={[styles.dateText, isDark && styles.textLight]}
+            >
+              {header.isToday ? t("time.today") : formatShortDate(header.date)}
             </Text>
             {/* The eFTP key shows only on a day the plot marks, naming the change. */}
             {markerChanges.length > 0 && (
-              <View style={[styles.keyedLabel, styles.markerRow]} testID="fitness-legend-eftp">
-                <View style={styles.markKey}>
-                  <TriangleKey color={chartColors.ftp} />
-                </View>
-                <Text testID="fitness-eftp-change" style={styles.markerText}>
-                  {markerChanges.map((c) => formatEftpChange(c, t('units.watts'))).join(', ')}
-                </Text>
-              </View>
+              <ChartKey
+                isDark={isDark}
+                testID="fitness-legend-eftp"
+                style={styles.markerRow}
+                entries={[
+                  {
+                    kind: "triangle",
+                    color: chartColors.ftp,
+                    label: markerChanges
+                      .map((c) => formatEftpChange(c))
+                      .join(", "),
+                    labelTestID: "fitness-eftp-change",
+                  },
+                ]}
+              />
             )}
           </View>
-          <View style={[styles.valuesRow, largeText && styles.valuesWrapped]}>
-            {/* Each line's readout is its legend entry and the switch that shows or hides it. */}
-            <PressTarget
-              accessibilityRole="switch"
-              accessibilityLabel={t('fitness.fitnessCTL')}
-              accessibilityState={{ checked: visibleLines.fitness }}
-              style={[styles.readoutSwitch, !visibleLines.fitness && styles.lineHidden]}
-              onPress={() => toggleLine('fitness')}
-              hitSlop={READOUT_SLOP}
-            >
-              <View style={styles.keyedLabel}>
-                <View
-                  testID="fitness-ctl-key"
-                  style={[styles.keyDot, { backgroundColor: chartColors.fitness }]}
-                />
-                <Text style={[styles.valueLabel, !visibleLines.fitness && styles.labelHidden]}>
-                  {t('metrics.fitness')}
-                </Text>
-              </View>
-              <Text
-                testID="fitness-ctl-value"
-                style={styles.valueNumber}
-                accessibilityLabel={absentLabel(fitnessText, t)}
-              >
-                {fitnessText}
-              </Text>
-            </PressTarget>
-            <PressTarget
-              accessibilityRole="switch"
-              accessibilityLabel={t('fitness.fatigueATL')}
-              accessibilityState={{ checked: visibleLines.fatigue }}
-              style={[styles.readoutSwitch, !visibleLines.fatigue && styles.lineHidden]}
-              onPress={() => toggleLine('fatigue')}
-              hitSlop={READOUT_SLOP}
-            >
-              <View style={styles.keyedLabel}>
-                <View
-                  testID="fitness-atl-key"
-                  style={[styles.keyDot, { backgroundColor: chartColors.fatigue }]}
-                />
-                <Text style={[styles.valueLabel, !visibleLines.fatigue && styles.labelHidden]}>
-                  {t('metrics.fatigue')}
-                </Text>
-              </View>
-              <Text
-                testID="fitness-atl-value"
-                style={styles.valueNumber}
-                accessibilityLabel={absentLabel(fatigueText, t)}
-              >
-                {fatigueText}
-              </Text>
-            </PressTarget>
-            <View style={styles.valueItem}>
-              <View style={styles.keyedLabel}>
-                {formZone ? (
-                  <View
-                    testID="fitness-form-key"
-                    style={[styles.keyDot, { backgroundColor: formZoneColor(formZone, isDark) }]}
-                  />
-                ) : null}
-                <Text style={styles.valueLabel}>{t('metrics.form')}</Text>
-              </View>
-              <View style={styles.inlineValue}>
-                <Text
-                  testID="fitness-form-value"
-                  style={styles.valueNumber}
-                  accessibilityLabel={absentLabel(formText, t)}
-                >
-                  {formText}
-                </Text>
-                {formZone ? (
-                  <Text testID="fitness-form-zone" style={[styles.unitText, styles.inlineCaption]}>
-                    {formZoneLabel(formZone)}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-            {rampRate != null && (
-              <View style={styles.valueItem}>
-                <Text style={styles.valueLabel}>{t('fitnessScreen.rampRate')}</Text>
-                <View style={styles.inlineValue}>
-                  <Text testID="fitness-ramp-value" style={styles.valueNumber}>
-                    {formatSigned(rampRate, 1)}
-                  </Text>
-                  <Text style={styles.unitText}>{t('fitnessScreen.perWeek')}</Text>
-                </View>
-              </View>
-            )}
-          </View>
+          <ChartReadout
+            flush
+            items={[
+              {
+                key: "fitness",
+                label: t("metrics.fitness"),
+                value: fitnessText,
+                keyColor: chartColors.fitness,
+                keyTestID: "fitness-ctl-key",
+                testID: "fitness-ctl",
+                switchName: t("fitness.fitnessCTL"),
+                checked: visibleLines.fitness,
+                onPress: () => toggleLine("fitness"),
+                hitSlop: READOUT_SLOP,
+                minHeight: READOUT_ITEM_HEIGHT,
+              },
+              {
+                key: "fatigue",
+                label: t("metrics.fatigue"),
+                value: fatigueText,
+                keyColor: chartColors.fatigue,
+                keyTestID: "fitness-atl-key",
+                testID: "fitness-atl",
+                switchName: t("fitness.fatigueATL"),
+                checked: visibleLines.fatigue,
+                onPress: () => toggleLine("fatigue"),
+                hitSlop: READOUT_SLOP,
+                minHeight: READOUT_ITEM_HEIGHT,
+              },
+              {
+                key: "form",
+                label: t("metrics.form"),
+                value: formText,
+                keyColor: formZone
+                  ? formZoneColor(formZone, isDark)
+                  : undefined,
+                keyTestID: "fitness-form-key",
+                caption: formZone ? formZoneLabel(formZone) : undefined,
+                captionTestID: "fitness-form-zone",
+                testID: "fitness-form",
+              },
+              ...(rampRate != null
+                ? [
+                    {
+                      key: "ramp",
+                      label: t("fitnessScreen.rampRate"),
+                      value: formatSigned(rampRate, 1),
+                      unit: t("fitnessScreen.perWeek"),
+                      testID: "fitness-ramp",
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </View>
 
         {/* Chart */}
@@ -467,12 +487,18 @@ export const FitnessChart = React.memo(function FitnessChart({
                               color={chartColors.fitness}
                               isDark={isDark}
                             />
-                            <CurveLine points={points.fitness} color={chartColors.fitness} />
+                            <CurveLine
+                              points={points.fitness}
+                              color={chartColors.fitness}
+                            />
                           </>
                         ) : null}
                         {visibleLines.fatigue ? (
                           <>
-                            <CurveLine points={points.fatigue} color={chartColors.fatigue} />
+                            <CurveLine
+                              points={points.fatigue}
+                              color={chartColors.fatigue}
+                            />
                           </>
                         ) : null}
                         {markerIndices.map((idx) => (
@@ -484,10 +510,16 @@ export const FitnessChart = React.memo(function FitnessChart({
                           />
                         ))}
                         {visibleLines.fitness ? (
-                          <ScrubDot at={points.fitness[scrubIndex]} color={chartColors.fitness} />
+                          <ScrubDot
+                            at={points.fitness[scrubIndex]}
+                            color={chartColors.fitness}
+                          />
                         ) : null}
                         {visibleLines.fatigue ? (
-                          <ScrubDot at={points.fatigue[scrubIndex]} color={chartColors.fatigue} />
+                          <ScrubDot
+                            at={points.fatigue[scrubIndex]}
+                            color={chartColors.fatigue}
+                          />
                         ) : null}
                       </>
                     );
@@ -507,28 +539,29 @@ export const FitnessChart = React.memo(function FitnessChart({
 
 // The two readout switches sit side by side a gap apart, so the slop lifts only
 // their height, a label line over a value line, and each keeps its own width.
-const READOUT_ITEM_HEIGHT = typography.caption.lineHeight + typography.metricValue.lineHeight;
+const READOUT_ITEM_HEIGHT =
+  typography.caption.lineHeight + typography.metricValue.lineHeight;
 const READOUT_SLOP = slopToMinTapTarget(READOUT_ITEM_HEIGHT);
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     container: {},
     placeholder: {
-      justifyContent: 'center',
+      justifyContent: "center",
     },
     textLight: {
       color: colors.textOnFill,
     },
     header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
       marginBottom: spacing.sm,
     },
     // Past the dense text size the day sits over the readout rather than beside it.
     headerStacked: {
-      flexDirection: 'column',
-      alignItems: 'flex-start',
+      flexDirection: "column",
+      alignItems: "flex-start",
       gap: spacing.xs,
     },
     dateContainer: {
@@ -538,71 +571,17 @@ const makeStyles = (palette: Palette) =>
       ...typography.bodySmallBold,
       color: colors.textPrimary,
     },
-    markerText: {
-      ...typography.caption,
-      color: palette.textPrimary,
-    },
     // A label keyed to its series by a dot in the series colour, never by its own colour.
     keyedLabel: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
     },
     markerRow: {
       marginTop: spacing.xxs,
     },
-    keyDot: {
-      width: spacing.xsPlus,
-      height: spacing.xsPlus,
-      borderRadius: layout.borderRadiusFull,
-      marginRight: spacing.xs,
-    },
-    valuesRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
-    },
-    valuesWrapped: {
-      flexWrap: 'wrap',
-      rowGap: spacing.xs,
-    },
-    markKey: {
-      marginRight: spacing.xs,
-    },
-    valueItem: {
-      alignItems: 'center',
-    },
-    readoutSwitch: {
-      alignItems: 'center',
-      minHeight: READOUT_ITEM_HEIGHT,
-    },
-    valueLabel: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
-    unitText: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
-    // A number with its unit or its zone name beside it on one baseline.
-    inlineValue: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-    },
-    inlineCaption: {
-      marginLeft: spacing.xxs,
-    },
-    // A readout that changes on every scrub step, so each digit keeps one width.
-    valueNumber: {
-      ...typography.metricValue,
-      color: palette.textPrimary,
-    },
     plotRow: {
       flex: 1,
-      flexDirection: 'row',
-    },
-    lineHidden: {
-      opacity: opacity.dim,
-    },
-    labelHidden: {
-      textDecorationLine: 'line-through',
+      flexDirection: "row",
     },
   });

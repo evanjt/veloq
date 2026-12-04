@@ -211,4 +211,13 @@ describe('the section effort timeline', () => {
       dayLabel(START + 4 * DAY)
     );
   });
+
+  vaultIt('draws its heading through the chart card, once', async () => {
+    const t = await render(<SectionPerformanceTimeline records={records} bests={bests} />);
+
+    expect(t.getByTestId('section-performance-timeline-header-title').props.children).toBe(
+      'All efforts (3)'
+    );
+    expect(t.getAllByText('All efforts (3)')).toHaveLength(1);
+  });
 });

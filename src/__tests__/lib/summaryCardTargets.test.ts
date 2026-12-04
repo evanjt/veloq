@@ -85,9 +85,9 @@ describe('the fitness parser', () => {
     expect(fitnessEntryFromParams({ chart: ['week', 'hrv'] }).chart).toBe('week');
   });
 
-  vaultIt('opens the sport-agnostic cards with no section and no sport switch', () => {
+  vaultIt('opens the sport-agnostic cards with no sport switch', () => {
     for (const chart of ['hrv', 'rhr', 'weight', 'week', 'calendar'] as const) {
-      expect(FITNESS_CHART_PLACEMENT[chart]).toMatchObject({ section: null, sport: null });
+      expect(FITNESS_CHART_PLACEMENT[chart]).toMatchObject({ sport: null });
     }
   });
 
@@ -102,19 +102,16 @@ describe('the fitness parser', () => {
     expect(fitnessChartAnchor('css')).toBe('chart');
   });
 
-  vaultIt('switch to the sport a fitness chart needs and open its section when it has one', () => {
+  vaultIt('switch to the sport a fitness chart needs', () => {
     expect(FITNESS_CHART_PLACEMENT.ftp).toEqual({
-      section: 'trends',
       sport: 'Cycling',
       place: 'trends',
     });
     expect(FITNESS_CHART_PLACEMENT.css).toEqual({
-      section: null,
       sport: 'Swimming',
       place: 'performance',
     });
     expect(FITNESS_CHART_PLACEMENT.fitness).toEqual({
-      section: null,
       sport: null,
       place: 'fitness',
     });

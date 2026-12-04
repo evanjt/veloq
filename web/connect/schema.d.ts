@@ -1696,6 +1696,20 @@ export type FfiDirectionLine = {
    */
   bestIsRecord: boolean;
   /**
+   * The direction's record time over every included traversal, whatever the
+   * range. `None` when the direction holds no record.
+   * Unit: second.
+   */
+  recordTimeSecs: number | null;
+  /**
+   * The activity holding that record.
+   */
+  recordActivityId: string | null;
+  /**
+   * The record as pace text, for a sport read as a pace.
+   */
+  recordPaceText: FfiPaceText | null;
+  /**
    * The best as pace text, for a sport read as a pace.
    */
   bestPaceText: FfiPaceText | null;
@@ -1998,6 +2012,10 @@ export type FfiExerciseSet = {
    * Unit: epoch_second.
    */
   startTime: number | null;
+  /**
+   * The label the watch wrote, when the athlete changed this set's exercise.
+   */
+  recordedDisplayName: string | null;
 };
 
 /**
@@ -2292,6 +2310,11 @@ export type FfiFitnessScreenData = {
    * Unit: count.
    */
   uncountedImports: number;
+  /**
+   * The tab's cards in the order the athlete's layout draws them, hidden
+   * ones included. Each page draws the cards that belong to it, in this order.
+   */
+  blocks: FfiLayoutBlock[];
 };
 
 /**
@@ -2623,6 +2646,13 @@ export type FfiGroupWithPolyline = {
    * Unit: second.
    */
   bestTime: number | null;
+  /**
+   * Great-circle distance from the athlete's position to the centre of the
+   * route's bounds, the figure the Nearby order sorts by. `None` without a
+   * position or without bounds.
+   * Unit: metre.
+   */
+  nearbyDistanceMeters: number | null;
 };
 
 /**
@@ -3159,6 +3189,24 @@ export type FfiLapDeltaMissing = {
 export type FfiLapDeltaMissingReason = 'noTimeStream' | 'misalignedTimeStream' | 'notProjectable';
 
 /**
+ * One block of a screen, in the order the athlete's layout draws it.
+ */
+export type FfiLayoutBlock = {
+  /**
+   * The block's id, one of the screen's registry.
+   */
+  id: string;
+  /**
+   * Whether the screen draws it. A hidden block still lists, so an editor can show it again.
+   */
+  shown: boolean;
+  /**
+   * An anchor is always shown and its toggle is not offered.
+   */
+  anchor: boolean;
+};
+
+/**
  * What a method that reads one activity is asked.
  */
 export type FfiLinkActivityAsk = {
@@ -3357,6 +3405,27 @@ export type FfiLinkClient = {
   userAgent: string | null;
   tool: string | null;
   toolVersion: string | null;
+};
+
+/**
+ * What `strength.correctSets` is asked: the sets of one watch-recorded session
+ * to take one exercise, the name absent for an exercise with none.
+ */
+export type FfiLinkCorrectSetsAsk = {
+  activityId: string;
+  /**
+   * The `set_order` of each set to change.
+   * Unit: identifier.
+   */
+  setOrders: number[];
+  /**
+   * Unit: identifier.
+   */
+  category: number;
+  /**
+   * Unit: identifier.
+   */
+  name: number | null;
 };
 
 /**
@@ -3589,7 +3658,8 @@ export type FfiLinkExerciseSummary = {
 };
 
 /**
- * What `export.begin` is asked: which rides the library export carries.
+ * What `export.begin` is asked: which rides the library export carries and
+ * in which form.
  */
 export type FfiLinkExportBeginAsk = {
   /**
@@ -3599,9 +3669,9 @@ export type FfiLinkExportBeginAsk = {
    */
   since: number | null;
   /**
-   * Read and ignored: a kept original is always written when one is held.
+   * Which archive to write.
    */
-  originals: boolean;
+  form: FfiLinkExportForm;
 };
 
 /**
@@ -3622,6 +3692,11 @@ export type FfiLinkExportBytes = {
    */
   length: number;
 };
+
+/**
+ * Which archive `export.begin` writes.
+ */
+export type FfiLinkExportForm = 'encrypted' | 'decrypted';
 
 /**
  * What `export.read` is asked: a range of the finished archive.
@@ -4653,6 +4728,19 @@ export type FfiLinkRestoreWorkoutAsk = {
    * Unit: epoch_second.
    */
   lastUsedAt: number | null;
+};
+
+/**
+ * What `strength.revertSets` is asked: the sets of one watch-recorded session
+ * to put back to the exercise the watch wrote.
+ */
+export type FfiLinkRevertSetsAsk = {
+  activityId: string;
+  /**
+   * The `set_order` of each set to put back.
+   * Unit: identifier.
+   */
+  setOrders: number[];
 };
 
 /**
@@ -7633,6 +7721,12 @@ export type FfiSection = {
    */
   visitCount: number;
   /**
+   * Start of the newest included, complete traversal; None when it has none
+   * or the read did not date it.
+   * Unit: epoch_second.
+   */
+  lastDate: number | null;
+  /**
    * Unit: ratio.
    */
   confidence: number | null;
@@ -8035,6 +8129,11 @@ export type FfiSectionDetailData = {
    * Unit: identifier.
    */
   pinnedVersion: number | null;
+  /**
+   * The section card's blocks in the order the athlete's layout draws them,
+   * hidden ones included.
+   */
+  blocks: FfiLayoutBlock[];
 };
 
 /**
@@ -8775,6 +8874,13 @@ export type FfiSectionWithPolyline = {
    * Unit: code.
    */
   trend: number | null;
+  /**
+   * Great-circle distance from the athlete's position to the centre of the
+   * section's bounds, the figure the Nearby order sorts by. `None` without
+   * a position or without bounds.
+   * Unit: metre.
+   */
+  nearbyDistanceMeters: number | null;
 };
 
 /**
@@ -9377,10 +9483,6 @@ export type FfiSummaryComparisons = {
    * This calendar month and the five before it, to now.
    */
   sixMonths: FfiSummaryComparison;
-  /**
-   * The calendar year to now.
-   */
-  year: FfiSummaryComparison;
 };
 
 /**
@@ -9530,6 +9632,7 @@ export type FfiThresholdPace = {
    * Unit: metre_per_second.
    */
   speed: number;
+  source: FfiThresholdPaceSource;
   /**
    * Per kilometre for running, per 100 m for swimming, with no unit.
    */
@@ -9539,6 +9642,11 @@ export type FfiThresholdPace = {
    */
   imperialText: string;
 };
+
+/**
+ * Where a threshold pace came from.
+ */
+export type FfiThresholdPaceSource = 'set' | 'curve' | 'stored';
 
 /**
  * Where a threshold figure shown on the thresholds screen came from.
@@ -9890,6 +9998,16 @@ export type FfiWellnessDays = {
    * missing a load.
    */
   tsbText: (string | null)[];
+  /**
+   * Beside `days`, each day's fitness as printed: the whole figure `form`
+   * is taken from. Absent on a day with no fitness.
+   */
+  fitnessText: (string | null)[];
+  /**
+   * Beside `days`, each day's fatigue as printed, rounded as fitness is.
+   * Absent on a day with no fatigue.
+   */
+  fatigueText: (string | null)[];
   /**
    * Whether `form` is a percentage of fitness rather than absolute TSB,
    * from the athlete's `icu_form_as_percent`.
@@ -10432,6 +10550,8 @@ export type Methods = {
   'strength.deleteWorkout': { params: FfiLinkWorkoutAsk; result: FfiLinkWriteDone };
   'strength.restoreWorkout': { params: FfiLinkRestoreWorkoutAsk; result: FfiLinkWriteDone };
   'strength.liveEdit': { params: FfiLinkLiveEditAsk; result: FfiLiveStrengthOutcome };
+  'strength.correctSets': { params: FfiLinkCorrectSetsAsk; result: FfiExerciseSession };
+  'strength.revertSets': { params: FfiLinkRevertSetsAsk; result: FfiExerciseSession };
   'import.begin': { params: FfiLinkImportBeginAsk; result: FfiLinkImportBegun };
   'import.commit': { params: FfiLinkImportRef; result: FfiLinkImportCommitted };
   'import.cancel': { params: FfiLinkImportRef; result: FfiLinkWriteDone };

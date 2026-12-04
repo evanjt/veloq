@@ -312,6 +312,19 @@ export const webdavBackend: BackupBackend = {
     return filename;
   },
 
+  async deleteBackup(backupId: string): Promise<void> {
+    const operation = 'Delete backup';
+    const config = requireConfig(operation);
+    const headers = authHeaders(config.username, config.password);
+    const fileUrl = joinUrl(config.url, REMOTE_DIR, backupId);
+    // The sidecar goes first: a zip with no sidecar still lists by its name, so
+    // a failed second delete leaves the zip to be removed on the next run.
+    for (const url of [`${fileUrl}.meta.json`, fileUrl]) {
+      const res = await request(operation, url, { method: 'DELETE', headers });
+      if (!res.ok && res.status !== 404) throw transferFailure(operation, res.status);
+    }
+  },
+
   async download(backupId: string, destPath: string): Promise<void> {
     await downloadNamed('Download backup', backupId, destPath);
   },

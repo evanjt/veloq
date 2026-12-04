@@ -1,0 +1,83 @@
+name: Vault
+
+# The vault suites, on every push to main. A vault test runs only under VELOQ_VAULT=1 or
+# `--features vault`, and no other job on the push sets either. The land gate judges only that the
+# merged tree builds and keeps stored data safe, so this is where a landing that breaks a vault test
+# turns red. Pull requests do not run it: the vault runs on demand and before a release, and on main.
+on:
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A push to main runs to the end, so every landed sha has its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  jest:
+    name: Jest vault (${{ matrix.shard }}/2)
+    runs-on: ubuntu-24.04
+    # The whole app, dom, tooling and vault projects with the vault on, which is the Jest job's
+    # load and the vault suites besides, so the cap is the Jest job's with room over it.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # The count in `--shard` below is the length of this list.
+        shard: [1, 2]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+
+      - name: Run the vault tests
+        run: npx jest --config config/jest.config.js --selectProjects app dom tooling vault --shard=${{ matrix.shard }}/2
+        env:
+          JEST_WORKERS: 2
+          VELOQ_VAULT: 1
+
+  rust:
+    name: Rust vault (partition ${{ matrix.partition }}/3)
+    runs-on: ubuntu-24.04
+    # The Rust Tests job with the vault feature on, which un-ignores the vault tests, split the same
+    # way and capped the same way.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The count in `--partition` below is the length of this list.
+        partition: [1, 2, 3]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
+
+      # Only leg 1 saves it on main, so the three legs do not write the same key in a race.
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: modules/veloqrs/rust
+          key: vault
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
+          cache-on-failure: true
+
+      - name: Install nextest
+        uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+        with:
+          tool: nextest
+
+      - name: Run the vault tests
+        working-directory: modules/veloqrs/rust
+        run: cargo nextest run -p veloqrs --features synthetic,vault --profile ci --partition hash:${{ matrix.partition }}/3

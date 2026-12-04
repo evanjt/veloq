@@ -4,7 +4,7 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { Button, Stepper, PressTarget } from '@/shared/ui';
+import { Button, EmptyState, Stepper, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { readFeedCards } from '@/features/activity/light';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
@@ -347,11 +347,19 @@ export function SyncDebugSection() {
             />
           </>
         ) : !engineStatsRead.ok ? (
-          <Text style={[styles.emptyText, { color: mutedColor }]}>
-            {`Could not read engine stats: ${engineErrorText(engineStatsRead.error)}`}
-          </Text>
+          <EmptyState
+            variant="inline"
+            tone="error"
+            testID="sync-debug-engine-unread"
+            title={i18n.t(engineErrorKey(engineStatsRead.error, 'engine.failure.database'))}
+            description={engineErrorText(engineStatsRead.error)}
+          />
         ) : (
-          <Text style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Text>
+          <EmptyState
+            variant="inline"
+            testID="sync-debug-engine-closed"
+            title={i18n.t('engine.failure.notOpen')}
+          />
         )}
       </Section>
 
@@ -488,9 +496,6 @@ const styles = StyleSheet.create({
   },
   textLight: {
     color: darkColors.textPrimary,
-  },
-  emptyText: {
-    ...typography.bodyCompact,
   },
   trafficLight: {
     flexDirection: 'row',

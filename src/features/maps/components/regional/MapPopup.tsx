@@ -143,6 +143,7 @@ export const MapPopup = memo(function MapPopup({
           </IconButton>
         </View>
 
+        {/* A glyph-fact row, not a stat block: the glyph names the fact and the value is a phrase that names itself, so there is no label-value pair for StatTile. */}
         <View testID="map-popup-stats" style={styles.stats}>
           {stats.map((stat) => (
             <View key={stat.key} style={styles.stat}>

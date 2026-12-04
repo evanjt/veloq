@@ -38,6 +38,7 @@ export function HRZonesChart({ hrZones, maxHR, maxHrSource }: HRZonesChartProps)
 
   return (
     <ZoneTimeCard
+      blockId="hr-zones"
       title={t('activity.timeInHRZones')}
       headerLabel={headerLabel}
       notes={notes}

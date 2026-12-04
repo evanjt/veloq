@@ -18,8 +18,8 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { Keyboard, StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { getEngine } from '@/shared/native/engine';
@@ -79,6 +79,7 @@ jest.mock('@/features/activity/hooks', () => ({
   }),
 }));
 jest.mock('@/features/insights', () => ({ useInsights: () => ({ insights: [] }) }));
+jest.mock('@/features/home/components/SupportCard', () => ({ SupportCard: () => null }));
 jest.mock('@/features/home', () => ({
   ...jest.requireActual('@/features/settings/stores/summaryCardPreferences'),
   feedEmptyState: jest.requireActual('@/features/home/lib/feedEmptyState').feedEmptyState,
@@ -89,7 +90,7 @@ jest.mock('@/features/home', () => ({
   useSummaryCardData: () => ({ showSparkline: false, refetch: jest.fn() }),
   useStartupData: () => ({ data: undefined, refresh: jest.fn() }),
   SummaryCard: () => null,
-  SupportCard: () => null,
+  FeedOffers: jest.requireActual('@/features/home/components/FeedOffers').FeedOffers,
 }));
 jest.mock('@/features/settings/components/StreamConsentCard', () => ({
   StreamConsentCard: () => {
@@ -206,23 +207,32 @@ describe.each([1, 2])('feed head cards at font scale %s', (fontScale) => {
     expect(screen.getByTestId('home-filter-panel')).toBeTruthy();
   });
 
-  vaultIt('collapses the open panel to chips once the list is dragged', async () => {
+  vaultIt('leaves the open panel open when the list is dragged or the keyboard hides', async () => {
+    const keyboardHideListeners = jest.spyOn(Keyboard, 'addListener');
     await renderFeed(fontScale);
     await fireEvent.press(screen.getByTestId('home-filter-button'));
     await fireEvent.press(screen.getByTestId('home-filter-run'));
-    expect(screen.getByTestId('home-filter-run')).toBeTruthy();
 
     await fireEvent(screen.getByTestId('home-activity-list'), 'scrollBeginDrag');
 
-    expect(screen.queryByTestId('home-filter-run')).toBeNull();
-    expect(screen.getByTestId('home-filter-chip-sport-run')).toBeTruthy();
+    expect(screen.getByTestId('home-filter-run')).toBeTruthy();
+    expect(screen.queryByTestId('home-filter-chip-sport-run')).toBeNull();
+
+    // A drag dismisses the keyboard when one is up, and the platform reports that
+    // as a hide, so the hide must not close the panel either.
+    await act(() => {
+      keyboardHideListeners.mock.calls
+        .filter(([name]) => name === 'keyboardDidHide')
+        .forEach(([, listener]) => listener(null as never));
+    });
+    expect(screen.getByTestId('home-filter-run')).toBeTruthy();
   });
 
   vaultIt('clears one filter from its chip and drops the panel once none is left', async () => {
     await renderFeed(fontScale);
     await fireEvent.press(screen.getByTestId('home-filter-button'));
     await fireEvent.press(screen.getByTestId('home-filter-run'));
-    await fireEvent.press(screen.getByTestId('home-filter-panel-close'));
+    await fireEvent.press(screen.getByTestId('home-filter-button'));
 
     await fireEvent.press(screen.getByTestId('home-filter-chip-sport-run-clear'));
 

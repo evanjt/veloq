@@ -1,16 +1,9 @@
-import type { ModalProps } from 'react-native';
 import { OrientationLock } from 'expo-screen-orientation';
 
 import { mapSheetPanelWidth } from '@/shared/app/screenHeaders';
+import type { FullscreenOrientation } from '@/shared/ui/FullscreenSurface';
 
-export interface FullscreenPlotOrientation {
-  /** The orientations the full-screen modal's own controller accepts. */
-  supportedOrientations: NonNullable<ModalProps['supportedOrientations']>;
-  /** The lock requested while the plot is open, or null to request none. */
-  lockOnOpen: OrientationLock | null;
-  /** The lock requested when the plot closes or unmounts, or null to request none. */
-  lockOnClose: OrientationLock | null;
-}
+export type FullscreenPlotOrientation = FullscreenOrientation;
 
 /**
  * The orientation a compact window runs in everywhere but the full-screen plot, as the launch

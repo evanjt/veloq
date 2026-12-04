@@ -9,6 +9,7 @@ import type { LiveStrengthEdit, FfiLiveStrengthExercise, FfiWeightUnit } from 'v
 import { useTheme } from '@/shared/app';
 import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
@@ -191,9 +192,11 @@ export function StrengthExerciseCard({
         </View>
 
         {exercise.sets.length === 0 ? (
-          <Text style={[styles.empty, { color: palette.textSecondary }]}>
-            {t('strength.recorder.noSets')}
-          </Text>
+          <EmptyState
+            variant="inline"
+            testID={`${id}-empty`}
+            title={t('strength.recorder.noSets')}
+          />
         ) : null}
         {exercise.sets.map((set, setIndex) => (
           <StrengthSetRow
@@ -248,7 +251,6 @@ const styles = StyleSheet.create({
   },
   title: { flex: 1 },
   name: { ...typography.bodyCompactBold },
-  empty: { ...typography.caption, paddingHorizontal: spacing.sm },
   rest: {
     flexDirection: 'row',
     alignItems: 'center',

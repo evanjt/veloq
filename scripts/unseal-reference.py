@@ -49,7 +49,9 @@ m_kib, t and p, 32-byte output, no secret key and no associated data) over the s
 text: its bytes are its UTF-8 encoding in Unicode normal form C, with nothing
 trimmed or case-folded, so a composed and a decomposed spelling of one
 passphrase open the same backup. Text that is not valid UTF-8 is used as given.
-A recovery key is hashed exactly as typed or printed, hyphens included.
+A recovery key is tried as given and then as normalised text: whitespace and
+hyphens removed and letters upper-cased, which is the form a library hashes a
+recovery key in, so the grouped form it prints opens the backup.
 
 The KEK of a `platform` wrap is HKDF-SHA256 (RFC 5869) over the 32-byte key the
 operating system keeps for the athlete, with an empty salt and the info
@@ -101,10 +103,11 @@ and never changes what version 1 means.
 Usage
 -----
     unseal-reference.py FILE (--secret TEXT | --dek-hex HEX | --platform-key-hex HEX)
-                        [--out PATH] [--extract DIR]
+                        [--out PATH] [--extract DIR] [--dek-out PATH]
 
 `--secret` tries every wrap that is not `platform`. The plaintext goes to
-`--out`, or to standard output; `--extract` also unpacks a pack's zip into DIR.
+`--out`, or to standard output; `--extract` also unpacks a pack's zip into DIR. `--dek-out` writes the data key
+as hex, which opens the packs and manifest of the same library with `--dek-hex`.
 """
 
 import argparse
@@ -230,12 +233,29 @@ def unwrap(parsed, kek, roles):
     raise SealError("the key opens no wrap")
 
 
+def normalise_recovery_key(text):
+    return "".join(c for c in text if not c.isspace() and c != "-").upper()
+
+
+def open_with_secret(parsed, secret):
+    tried = [secret]
+    normalised = normalise_recovery_key(secret)
+    if normalised != secret:
+        tried.append(normalised)
+    for text in tried:
+        # Normal form C is applied here so the spec's rule has one place.
+        try:
+            return unwrap(parsed, secret_kek(normalize("NFC", text), parsed), {"secret", "recovery"})
+        except SealError:
+            continue
+    raise SealError("the key opens no wrap")
+
+
 def open_sealed(data, secret=None, dek=None, platform_key=None):
     """Return (kind, plaintext, dek)."""
     parsed = parse(data)
     if dek is None and secret is not None:
-        # Normal form C is applied here so the spec's rule has one place.
-        dek = unwrap(parsed, secret_kek(normalize("NFC", secret), parsed), {"secret", "recovery"})
+        dek = open_with_secret(parsed, secret)
     elif dek is None and platform_key is not None:
         dek = unwrap(parsed, platform_kek(platform_key, parsed), {"platform"})
     if dek is None:
@@ -266,9 +286,10 @@ def main(argv):
     key.add_argument("--platform-key-hex")
     parser.add_argument("--out")
     parser.add_argument("--extract")
+    parser.add_argument("--dek-out")
     args = parser.parse_args(argv)
     try:
-        kind, plaintext, _ = open_sealed(
+        kind, plaintext, dek = open_sealed(
             Path(args.file).read_bytes(),
             secret=args.secret,
             dek=bytes.fromhex(args.dek_hex) if args.dek_hex else None,
@@ -276,6 +297,8 @@ def main(argv):
         )
         if args.extract:
             extract_zip(plaintext, args.extract)
+        if args.dek_out:
+            Path(args.dek_out).write_text(dek.hex() + "\n")
     except SealError as error:
         print(f"unseal-reference: {error}", file=sys.stderr)
         return 1

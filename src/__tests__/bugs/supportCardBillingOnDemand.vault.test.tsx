@@ -63,7 +63,7 @@ beforeEach(() => {
 
 describe('the support card and the billing connection', () => {
   it('opens no billing connection on a launch where it does not show', async () => {
-    const { toJSON } = await render(<SupportCard />);
+    const { toJSON } = await render(<SupportCard holdsAsk />);
 
     expect(toJSON()).toBeNull();
     expect(mockUseIAP).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe('the support card and the billing connection', () => {
   it('opens one once the store says the card should show', async () => {
     mockShouldShow = true;
 
-    const { getByTestId, UNSAFE_getByType } = await render(<SupportCard />);
+    const { getByTestId, UNSAFE_getByType } = await render(<SupportCard holdsAsk />);
 
     expect(getByTestId('support-card')).toBeTruthy();
     expect(UNSAFE_getByType(Card).props.variant).toBe('raised');

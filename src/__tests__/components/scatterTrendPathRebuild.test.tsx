@@ -13,7 +13,6 @@ import { Circle, Skia } from '@shopify/react-native-skia';
 
 import { SectionScatterChart } from '@/features/routes/components/section/SectionScatterChart';
 import type { PerformanceDataPoint } from '@/types';
-import { DirectionSwitch } from '@/shared/ui';
 import { colors, directionPair } from '@/theme';
 import { layoutViews } from '../__shared__/layoutViews';
 
@@ -91,12 +90,6 @@ describe('section scatter trend paths', () => {
     await tree.rerender(chart({ highlightedActivityId: 'act-0', selectedDirection: 'forward' }));
 
     expect(rendered.filter((dot) => dot.color === directionPair.light.reverse)).toHaveLength(0);
-  });
-
-  vaultIt('draws no direction switch of its own, the panel holding the one', async () => {
-    const tree = await render(chart());
-
-    expect(tree.UNSAFE_queryAllByType(DirectionSwitch)).toHaveLength(0);
   });
 
   // Built from the box the chart is given rather than from the canvas's own

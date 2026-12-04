@@ -1,13 +1,10 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { useTheme, useMetricSystem } from '@/shared/app';
-import { Text } from 'react-native-paper';
+import { useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { CurveChart, useChartColors, type PlacedLabel } from '@/shared/charts';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
-import { colors, typography, spacing, themedStyles, type Palette } from '@/theme';
 import { CurveEmptyState } from './CurveEmptyState';
-import { ErrorState } from '@/shared/ui';
+import { ChartReadout, ErrorState } from '@/shared/ui';
 import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
 import {
   CURVE_PLOT_HEIGHT,
@@ -71,8 +68,6 @@ export function SwimPaceCurveChart({
   plotHeight = CURVE_PLOT_HEIGHT,
 }: SwimPaceCurveChartProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const styles = themedStyles(makeStyles, isDark);
   const chartColors = useChartColors();
   const isMetric = useMetricSystem();
   const formatPaceAxis = useCallback(
@@ -188,7 +183,6 @@ export function SwimPaceCurveChart({
           coverage={coverage}
           bodyStatus={bodyStatus}
           onRetry={retryBody}
-          plotHeight={plotHeight}
           testIDPrefix="swim-pace-curve"
           emptyTitle={t('stats.noSwimPaceData')}
         />
@@ -202,42 +196,29 @@ export function SwimPaceCurveChart({
   return (
     <View style={styles.container}>
       {/* The scrubbed point, or the longest effort at rest; the section names the curve. */}
-      <View style={styles.valuesRow}>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('activity.distance')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {formatDistance(displayData.distance, true)}
-          </Text>
-        </View>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('stats.time')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {formatTime(displayData.time)}
-          </Text>
-        </View>
-        <View style={styles.valueItem}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.valueLabel}>
-            {t('metrics.pace')}
-          </Text>
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[styles.valueNumber, isDark && styles.textLight]}
-          >
-            {curvePaceText(displayData.paceText, isMetric)}
-            {swimPaceUnitLabel(isMetric)}
-          </Text>
-        </View>
-      </View>
+      <ChartReadout
+        testID="swim-pace-curve-readout"
+        items={[
+          {
+            key: 'distance',
+            label: t('activity.distance'),
+            value: formatDistance(displayData.distance, true),
+            testID: 'swim-pace-curve-distance',
+          },
+          {
+            key: 'time',
+            label: t('stats.time'),
+            value: formatTime(displayData.time),
+            testID: 'swim-pace-curve-time',
+          },
+          {
+            key: 'pace',
+            label: t('metrics.pace'),
+            value: `${curvePaceText(displayData.paceText, isMetric)}${swimPaceUnitLabel(isMetric)}`,
+            testID: 'swim-pace-curve-pace',
+          },
+        ]}
+      />
 
       <CurveChart
         data={chartData}
@@ -265,25 +246,6 @@ export function SwimPaceCurveChart({
   );
 }
 
-const makeStyles = (palette: Palette) =>
-  StyleSheet.create({
-    container: {},
-    textLight: { color: colors.textOnFill },
-    valuesRow: {
-      flexDirection: 'row',
-      alignSelf: 'flex-end',
-      gap: spacing.md,
-      marginBottom: spacing.sm,
-    },
-    valueItem: {
-      alignItems: 'flex-end',
-    },
-    valueLabel: {
-      fontSize: typography.pillLabel.fontSize,
-      color: palette.textSecondary,
-      marginBottom: spacing.xxs,
-    },
-    valueNumber: {
-      ...typography.pillValue,
-    },
-  });
+const styles = StyleSheet.create({
+  container: {},
+});

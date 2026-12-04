@@ -93,7 +93,7 @@ describe('on iOS with no tips from the store', () => {
   });
 
   it('the support card offers no outside link and no empty tip panel', async () => {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
     await openCardPanel();
 
     expect(screen.getByTestId('support-card')).toBeTruthy();
@@ -121,7 +121,7 @@ describe('on iOS with tips from the store', () => {
   });
 
   vaultIt('the support card offers the store tips', async () => {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
     await fireEvent.press(screen.getByTestId('support-card-tip-toggle'));
 
     expect(screen.getByTestId('support-card-tip-buttons')).toBeTruthy();
@@ -145,7 +145,7 @@ describe('on Android with no tips from the store', () => {
   });
 
   it('the support card falls back to the outside link', async () => {
-    await render(<SupportCard />);
+    await render(<SupportCard holdsAsk />);
     await fireEvent.press(screen.getByTestId('support-card-tip-toggle'));
     await fireEvent.press(screen.getByTestId('support-card-sponsor-button'));
 

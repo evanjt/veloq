@@ -125,6 +125,7 @@ jest.mock('@/features/activity/hooks/useActivities', () => ({
 }));
 
 jest.mock('@/features/insights', () => ({ useInsights: () => ({ insights: [] }) }));
+jest.mock('@/features/home/components/SupportCard', () => ({ SupportCard: () => null }));
 jest.mock('@/features/home', () => ({
   ...jest.requireActual('@/features/settings/stores/summaryCardPreferences'),
   feedEmptyState: jest.requireActual('@/features/home/lib/feedEmptyState').feedEmptyState,
@@ -135,7 +136,7 @@ jest.mock('@/features/home', () => ({
   useSummaryCardData: () => ({ showSparkline: false, refetch: mockSummaryRefetch }),
   useStartupData: () => ({ data: mockStartupData, refresh: mockRefreshStartupData }),
   SummaryCard: () => null,
-  SupportCard: () => null,
+  FeedOffers: jest.requireActual('@/features/home/components/FeedOffers').FeedOffers,
   FeedFirstSyncStandby: () => {
     const { View } = require('react-native');
     return require('react').createElement(View, { testID: 'feed-first-sync-standby' });

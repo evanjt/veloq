@@ -44,13 +44,10 @@ describe('the app manifest', () => {
     });
   });
 
-  /// The only associated domain is the passkey relying party, veloq.fit, which
-  /// Veloq serves its own association file on. `applinks:` stays out: it
-  /// claims links in a domain Veloq does not control, as `applinks:intervals.icu`
-  /// did, and nothing in the app handles an https link.
-  vaultIt('associates veloq.fit for passkeys and no other domain', () => {
-    expect((appJson.expo.ios as Record<string, unknown>).associatedDomains).toEqual([
-      'webcredentials:veloq.fit',
-    ]);
+  /// Passkeys are out of the app, so it claims no domain. An Associated Domains
+  /// entry needs a matching entitlement in every provisioning profile, and the
+  /// iOS release signing check refuses a profile that lacks one.
+  vaultIt('declares no associated domain', () => {
+    expect((appJson.expo.ios as Record<string, unknown>).associatedDomains).toBeUndefined();
   });
 });

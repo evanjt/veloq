@@ -25,6 +25,16 @@ export interface DetailPeekInput {
 const PEEK_SEPARATOR = ' · ';
 
 /**
+ * The keys that word a route's or a section's count, wherever it is drawn: a route's attempts
+ * are activities, a section's are traversals. One owner, so a route page never says both.
+ */
+export function attemptCountKeys(subject: 'route' | 'section') {
+  return subject === 'route'
+    ? ({ count: 'maps.activitiesCount', summary: 'sections.activitiesSummary' } as const)
+    : ({ count: 'sections.traversalsCount', summary: 'sections.traversalsSummary' } as const);
+}
+
+/**
  * The line under a card's name: what the attempts are narrowed to, when the sport or the range
  * narrows them, then the span from the first to the last attempt, joined by middle dots. Empty
  * while nothing is known.
@@ -45,8 +55,7 @@ export function detailPeekStats(input: DetailPeekInput, t: TFunction, isMetric =
   const stats: HeroStat[] = [{ text: distance, label: `${t('activity.distance')}: ${distance}` }];
   if (input.elevation) stats.push(elevationStat(input.elevation, t, isMetric));
   if (input.scope.count != null) {
-    const countKey = input.kind === 'section' ? 'sections.traversalsCount' : 'maps.activitiesCount';
-    const visits = t(countKey, { count: input.scope.count });
+    const visits = t(attemptCountKeys(input.kind).count, { count: input.scope.count });
     stats.push({ text: visits, label: visits });
   }
   return stats;

@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { render, renderHook } from '@testing-library/react-native';
+import { fireEvent, render, renderHook } from '@testing-library/react-native';
 
 import { InsightfulStats } from '@/features/activity/components/stats/InsightfulStats';
 import { HRZonesChart } from '@/features/activity/components/HRZonesChart';
@@ -53,6 +53,7 @@ describe('InsightfulStats', () => {
       fatigueDays: 7,
     };
     const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
+    fireEvent.press(card.getByTestId('activity-all-figures'));
     expect(card.getByText('metrics.trainingLoad')).toBeTruthy();
     expect(card.queryByText('activity.stats.fitnessImpact')).toBeNull();
     const { result } = await renderHook(() =>
@@ -71,27 +72,35 @@ describe('InsightfulStats', () => {
   });
   it('reads Fahrenheit and mph for an imperial athlete', async () => {
     mockIsMetric = false;
-    const { getByText, queryByText } = await render(<InsightfulStats activity={ride} />);
+    const { getByText, queryByText, getByTestId } = await render(
+      <InsightfulStats activity={ride} />
+    );
+    fireEvent.press(getByTestId('activity-all-figures'));
     expect(getByText('86°F')).toBeTruthy();
     expect(getByText(/activity\.stats\.windSpeed:\{"speed":"11\.2 mph"\}/)).toBeTruthy();
     expect(queryByText('30°C')).toBeNull();
   });
 
   it('reads Celsius and km/h for a metric athlete', async () => {
-    const { getByText } = await render(<InsightfulStats activity={ride} />);
+    const { getByText, getByTestId } = await render(<InsightfulStats activity={ride} />);
+    fireEvent.press(getByTestId('activity-all-figures'));
     expect(getByText('30°C')).toBeTruthy();
     expect(getByText(/activity\.stats\.windSpeed:\{"speed":"18\.0 km\/h"\}/)).toBeTruthy();
   });
 
   it('divides the heart rate by the 185 the screen read resolved', async () => {
-    const { getByText } = await render(
+    const { getByText, getByTestId } = await render(
       <InsightfulStats activity={ride} maxHR={185} maxHrSource={FfiMaxHrSource.SportSettings} />
     );
+    fireEvent.press(getByTestId('activity-all-figures'));
     expect(getByText('activity.stats.percentOfMaxHR:{"percent":"81%"}')).toBeTruthy();
   });
 
   vaultIt('leaves the percent of max HR out until the screen read answers', async () => {
-    const { getByText, queryByText } = await render(<InsightfulStats activity={ride} />);
+    const { getByText, queryByText, getByTestId } = await render(
+      <InsightfulStats activity={ride} />
+    );
+    fireEvent.press(getByTestId('activity-all-figures'));
     expect(getByText('activity.heartRate')).toBeTruthy();
     expect(queryByText(/percentOf/)).toBeNull();
   });
@@ -118,7 +127,7 @@ describe('the heart rate card over a default max HR', () => {
 
   it('names the default and grades nothing against it', async () => {
     const card = await heartRateCard(190, FfiMaxHrSource.Default);
-    expect(card.context).toBe('activity.stats.percentOfDefaultMaxHR:{"percent":"89%","value":190}');
+    expect(card.context).toBe('activity.stats.percentOfDefaultMaxHR:{"percent":"89%"}');
     expect(card.stream).toBe('heartrate');
     expect(card.details).toContainEqual({
       label: 'activity.stats.percentOfDefaultMaxHRLabel:{"value":190}',
@@ -138,6 +147,7 @@ describe('HRZonesChart', () => {
     const card = await render(
       <InsightfulStats activity={ride} maxHR={185} maxHrSource={FfiMaxHrSource.SportSettings} />
     );
+    fireEvent.press(card.getByTestId('activity-all-figures'));
     expect(card.getByText('activity.stats.percentOfMaxHR:{"percent":"81%"}')).toBeTruthy();
   });
 

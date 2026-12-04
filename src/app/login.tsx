@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   Card,
+  CollapsibleSection,
   InlineNotice,
   ScreenSafeAreaView,
   ScreenScrollView,
@@ -20,6 +21,7 @@ import {
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { openExternal } from '@/shared/app/openExternal';
+import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { setPostEntryRoute } from '@/shared/app/postEntryRoute';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
@@ -55,8 +57,14 @@ function LoginScreenContent() {
   const queryClient = useQueryClient();
   const resetSyncDateRange = useSyncDateRange((state) => state.reset);
   const [showRestore, setShowRestore] = useState(false);
+  const [startWithGarmin] = useState(() => takeLoginEntrySection() === 'garmin');
+  const [otherWaysOpen, setOtherWaysOpen] = useState(startWithGarmin);
 
+  // A card-level error (OAuth, demo, a failed start) sits at the top of the card.
+  // A refused key or Garmin key sits beside its own field instead.
   const [error, setError] = useState<string | null>(null);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  const [garminError, setGarminError] = useState<string | null>(null);
 
   // The notice sits at the top of the card and the connect button far below
   // it, so a refusal lands out of sight unless the screen scrolls back to it.
@@ -69,6 +77,15 @@ function LoginScreenContent() {
   // The two do not stack either: whichever arrived last is the one on screen.
   const [sessionNotice, dismissSessionNotice] = useSessionExpiryNotice();
   const prefillApiKey = useApiKeyPrefill(sessionNotice);
+
+  // The key a rejected session left behind sits behind the row, so the row opens
+  // for it. Taken while rendering, once per key, so a collapse stays collapsed.
+  const [openedForKey, setOpenedForKey] = useState<string | null>(null);
+  if (prefillApiKey && prefillApiKey !== openedForKey) {
+    setOpenedForKey(prefillApiKey);
+    setOtherWaysOpen(true);
+  }
+
   const reportError = useCallback(
     (message: string | null) => {
       if (message) dismissSessionNotice();
@@ -76,15 +93,31 @@ function LoginScreenContent() {
     },
     [dismissSessionNotice]
   );
+  const reportApiKeyError = useCallback(
+    (message: string | null) => {
+      if (message) dismissSessionNotice();
+      setApiKeyError(message);
+    },
+    [dismissSessionNotice]
+  );
+  const reportGarminError = useCallback(
+    (message: string | null) => {
+      if (message) dismissSessionNotice();
+      setGarminError(message);
+    },
+    [dismissSessionNotice]
+  );
 
   const { handleApiKeyLogin, isApiKeyLoading, queuedMessage, discardQueuedKey } = useApiKeyLogin({
-    setError: reportError,
+    setError: reportApiKeyError,
   });
   const { handleOAuthLogin, isLoading } = useOAuthLogin({
     setError: reportError,
     discardQueuedKey,
   });
-  const { handleGarminLogin, isGarminLoading } = useGarminLogin({ setError: reportError });
+  const { handleGarminLogin, isGarminLoading } = useGarminLogin({
+    setError: reportGarminError,
+  });
 
   const handleTryDemo = async () => {
     // Warn before destroying a real account's cached data. Engine holds at
@@ -163,7 +196,7 @@ function LoginScreenContent() {
           <Text style={[styles.subtitle, isDark && styles.textDark]}>{t('login.subtitle')}</Text>
         </View>
 
-        {/* Main Login Section */}
+        {/* Sign in: OAuth and demo above the fold, the other ways behind one row */}
         <View style={styles.frame}>
           <Card variant="flat">
             {sessionNotice ? <SessionExpiredNotice notice={sessionNotice} /> : null}
@@ -197,10 +230,17 @@ function LoginScreenContent() {
               />
             ) : null}
 
-            {/* OAuth Login */}
             <OAuthLoginForm onLogin={handleOAuthLogin} isLoading={isLoading} />
+            <Button
+              testID="login-create-account-button"
+              label={t('login.createAccount')}
+              variant="ghost"
+              size="sm"
+              onPress={handleCreateAccount}
+              icon="open-in-new"
+              style={styles.createAccountButton}
+            />
 
-            {/* Divider */}
             <Stack row gap="md" style={styles.orRow}>
               <Divider style={styles.orRule} />
               <Txt role="bodySmall" tone="secondary">
@@ -209,7 +249,6 @@ function LoginScreenContent() {
               <Divider style={styles.orRule} />
             </Stack>
 
-            {/* Demo Button */}
             <Button
               testID="login-demo-button"
               label={t('login.tryDemo', { defaultValue: 'Try demo' })}
@@ -222,120 +261,110 @@ function LoginScreenContent() {
               {t('login.demoCaption')}
             </Text>
 
-            {/* Files only: a library with no account behind it */}
-            <Button
-              testID="login-files-button"
-              label={t('filesSource.importButton')}
-              variant="secondary"
-              onPress={() => handleFilesEntry('/import-collection')}
-              disabled={isLoading || isApiKeyLoading}
-              icon="file-import-outline"
-              style={styles.filesButton}
-            />
-            <ExperimentalOnly feature="remoteLink">
+            {/* Files, restore, the API key and Garmin: each enters a different way in */}
+            <CollapsibleSection
+              testID="login-other-ways-button"
+              title={t('login.otherWays', { defaultValue: 'Other ways to sign in' })}
+              expanded={otherWaysOpen}
+              onToggle={setOtherWaysOpen}
+              icon="dots-horizontal"
+              style={styles.otherWays}
+            >
               <Button
-                testID="login-link-browser-button"
-                label={t('filesSource.linkBrowserButton')}
+                testID="login-files-button"
+                label={t('filesSource.importButton')}
+                variant="secondary"
+                onPress={() => handleFilesEntry('/import-collection')}
+                disabled={isLoading || isApiKeyLoading}
+                icon="file-import-outline"
+              />
+              <ExperimentalOnly feature="remoteLink">
+                <Button
+                  testID="login-link-browser-button"
+                  label={t('filesSource.linkBrowserButton')}
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => handleFilesEntry('/linked-devices')}
+                  disabled={isLoading || isApiKeyLoading}
+                  icon="laptop"
+                  style={styles.restoreButton}
+                />
+              </ExperimentalOnly>
+              <Text style={[styles.demoCaption, isDark && styles.textDark]}>
+                {t('filesSource.caption')}
+              </Text>
+
+              {/* Restore comes before the sign-in forms, as the athlete reads down the list */}
+              <Button
+                testID="login-restore-button"
+                label={t('backup.restoreFromBackup', { defaultValue: 'Restore from backup' })}
                 variant="ghost"
                 size="sm"
-                onPress={() => handleFilesEntry('/linked-devices')}
+                onPress={() => setShowRestore((shown) => !shown)}
                 disabled={isLoading || isApiKeyLoading}
-                icon="laptop"
                 style={styles.restoreButton}
+                icon="database-import-outline"
               />
-            </ExperimentalOnly>
-            <Text style={[styles.demoCaption, isDark && styles.textDark]}>
-              {t('filesSource.caption')}
-            </Text>
+              {showRestore ? (
+                <View style={styles.restoreChooser}>
+                  <RestoreChooser />
+                </View>
+              ) : null}
 
-            {/* Restore from Backup */}
-            <Button
-              testID="login-restore-button"
-              label={t('backup.restoreFromBackup', { defaultValue: 'Restore from backup' })}
-              variant="ghost"
-              size="sm"
-              onPress={() => setShowRestore((shown) => !shown)}
-              disabled={isLoading || isApiKeyLoading}
-              style={styles.restoreButton}
-              icon="database-import-outline"
-            />
-            {showRestore ? (
-              <View style={styles.restoreChooser}>
-                <RestoreChooser />
-              </View>
-            ) : null}
-
-            {/* API Key Login */}
-            <ApiKeyLoginForm
-              onLogin={handleApiKeyLogin}
-              isLoading={isApiKeyLoading}
-              disabled={isLoading}
-              onOpenDeveloperSettings={handleOpenDeveloperSettings}
-              prefillApiKey={prefillApiKey}
-            />
-
-            {/* Garmin key only, while Garmin is switched on as experimental */}
-            <ExperimentalOnly feature="garminUpdate">
-              <GarminLoginForm
-                onLogin={handleGarminLogin}
-                isLoading={isGarminLoading}
-                disabled={isLoading || isApiKeyLoading}
-                onOpenKeyPage={handleOpenGarminKeyPage}
+              <ApiKeyLoginForm
+                onLogin={handleApiKeyLogin}
+                isLoading={isApiKeyLoading}
+                disabled={isLoading}
+                onOpenDeveloperSettings={handleOpenDeveloperSettings}
+                prefillApiKey={prefillApiKey}
+                error={apiKeyError}
               />
-            </ExperimentalOnly>
+
+              {/* Garmin key only, while Garmin is switched on as experimental */}
+              <ExperimentalOnly feature="garminUpdate">
+                <GarminLoginForm
+                  onLogin={handleGarminLogin}
+                  isLoading={isGarminLoading}
+                  disabled={isLoading || isApiKeyLoading}
+                  onOpenKeyPage={handleOpenGarminKeyPage}
+                  startOpen={startWithGarmin}
+                  error={garminError}
+                />
+              </ExperimentalOnly>
+            </CollapsibleSection>
           </Card>
         </View>
 
-        {/* New User Section */}
-        <View style={styles.frame}>
-          <Card variant="flat">
-            <Text style={[styles.newUserTitle, isDark && styles.textLight]}>
-              {t('login.noAccount')}
-            </Text>
-            <Text style={[styles.newUserText, isDark && styles.textDark]}>
-              {t('login.createAccountHint')}
-            </Text>
-            <Button
-              label={t('login.createAccount')}
-              variant="ghost"
-              onPress={handleCreateAccount}
-              icon="open-in-new"
-              style={styles.createAccountButton}
-            />
-          </Card>
-        </View>
-
-        {/* Disclaimer Footer */}
+        {/* Footer: the disclaimer, then the privacy and terms links on one line */}
         <View style={styles.disclaimerContainer}>
           <Text style={[styles.disclaimerText, isDark && styles.textSecondary]}>
             {t('login.disclaimer')}
           </Text>
-
-          <TextLink
-            label={t('about.veloqPrivacy')}
-            onPress={handleOpenVeloqPrivacy}
-            icon="shield-lock"
-            style={styles.veloqPrivacyLink}
-          />
-
-          <Text style={[styles.intervalsLabel, isDark && styles.textSecondary]}>
-            intervals.icu:
-          </Text>
           <View style={styles.linksRow}>
             <TextLink
-              label={t('login.privacyPolicy')}
-              onPress={handleOpenIntervalsPrivacy}
+              label={t('about.veloqPrivacy')}
+              onPress={handleOpenVeloqPrivacy}
               size="caption"
             />
-            <TextSeparator
-              mark="bar"
-              style={[styles.linkSeparator, isDark && styles.textSecondary]}
-            />
-            <TextLink
-              label={t('login.termsOfService')}
-              onPress={handleOpenIntervalsTerms}
-              size="caption"
-            />
+            <View style={styles.intervalsLinks}>
+              <Text style={[styles.intervalsLabel, isDark && styles.textSecondary]}>
+                intervals.icu:
+              </Text>
+              <TextLink
+                label={t('login.privacyPolicy')}
+                onPress={handleOpenIntervalsPrivacy}
+                size="caption"
+              />
+              <TextSeparator
+                mark="bar"
+                style={[styles.linkSeparator, isDark && styles.textSecondary]}
+              />
+              <TextLink
+                label={t('login.termsOfService')}
+                onPress={handleOpenIntervalsTerms}
+                size="caption"
+              />
+            </View>
           </View>
         </View>
 
@@ -364,9 +393,6 @@ const styles = StyleSheet.create({
   title: {
     marginBottom: spacing.xs,
   },
-  textLight: {
-    color: darkColors.textPrimary,
-  },
   textDark: {
     color: darkColors.textSecondary,
   },
@@ -384,7 +410,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   orRow: {
-    marginVertical: spacing.lg,
+    marginVertical: spacing.md,
   },
   orRule: {
     flex: 1,
@@ -395,7 +421,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
   },
-  filesButton: {
+  otherWays: {
     marginTop: spacing.md,
   },
   restoreButton: {
@@ -404,19 +430,8 @@ const styles = StyleSheet.create({
   restoreChooser: {
     marginTop: spacing.md,
   },
-  newUserTitle: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-    marginBottom: spacing.xs,
-  },
-  newUserText: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-    marginBottom: spacing.sm,
-  },
   createAccountButton: {
-    alignSelf: 'flex-start',
-    marginLeft: -spacing.sm,
+    alignSelf: 'center',
   },
   disclaimerContainer: {
     alignItems: 'center',
@@ -430,17 +445,22 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginBottom: spacing.sm,
   },
-  veloqPrivacyLink: {
-    marginBottom: spacing.md,
-  },
   intervalsLabel: {
-    fontSize: typography.label.fontSize,
+    ...typography.caption,
     color: colors.textSecondary,
-    marginBottom: spacing.xs,
   },
   linksRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'center',
+    columnGap: spacing.md,
+  },
+  intervalsLinks: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.sm,
   },
   linkSeparator: {

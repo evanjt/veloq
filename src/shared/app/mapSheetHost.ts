@@ -21,12 +21,17 @@ import { create } from 'zustand';
 export type MapSheetKind = 'route' | 'section' | 'activity';
 
 /**
- * What a card in a host's sheet shows: a detail subject, or a section's history, its laps or its
- * calendar, or a route's calendar, which open from the subject's card and so stay inside the
+ * What a card in a host's sheet shows: a detail subject, or an activity's zones, a section's
+ * history, its laps or its calendar, or a route's calendar, which open from the subject's card and so stay inside the
  * sheet too.
  */
 export type MapSheetCardKind =
-  MapSheetKind | 'section-history' | 'section-laps' | 'section-calendar' | 'route-calendar';
+  | MapSheetKind
+  | 'activity-zones'
+  | 'section-history'
+  | 'section-laps'
+  | 'section-calendar'
+  | 'route-calendar';
 
 /** What a card was opened with beyond its id, such as the activity a section was opened from. */
 export type MapSheetCardParams = Readonly<Record<string, string | undefined>>;

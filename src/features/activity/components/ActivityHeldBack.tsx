@@ -1,8 +1,8 @@
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { FfiActivityHeldBack } from 'veloqrs';
-import { EmptyState } from '@/shared/ui';
+import { Button, InlineNotice } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { useExperimental } from '@/features/settings/light';
 import { spacing } from '@/theme';
@@ -13,29 +13,43 @@ interface Props {
 }
 
 /**
- * The opened ride's empty state for an activity intervals.icu holds but does not
- * serve to apps. A Garmin import also offers the Garmin connector, which fills it
- * from the original, while Garmin's experimental switch is on.
+ * The opened ride's one-row notice for an activity intervals.icu holds but does not
+ * serve to apps. The explanation sits behind the row. A Garmin import also offers the
+ * Garmin connector on the row, which fills the ride from the original, while Garmin's
+ * experimental switch is on.
  */
 export function ActivityHeldBackNotice({ activityId, heldBack }: Props) {
   const { t } = useTranslation();
   const garminOn = useExperimental('garminUpdate');
   const fromGarmin = garminOn && (heldBack.source?.toUpperCase().startsWith('GARMIN') ?? false);
+  const [expanded, setExpanded] = useState(false);
   return (
-    <View style={styles.notice}>
-      <EmptyState
-        variant="compact"
-        icon="cloud-off-outline"
-        title={t('activity.heldBack.title')}
-        description={
-          fromGarmin ? t('activity.heldBack.detailGarmin') : t('activity.heldBack.detail')
-        }
-        actionLabel={fromGarmin ? t('activity.heldBack.connectGarmin') : undefined}
-        onAction={fromGarmin ? () => navigateTo('/garmin-connector') : undefined}
-        actionTestID={`activity-${activityId}-held-back-connect-garmin`}
-        testID={`activity-${activityId}-held-back`}
-      />
-    </View>
+    <InlineNotice
+      tone="neutral"
+      icon="cloud-off-outline"
+      title={t('activity.heldBack.title')}
+      detail={
+        expanded
+          ? fromGarmin
+            ? t('activity.heldBack.detailGarmin')
+            : t('activity.heldBack.detail')
+          : undefined
+      }
+      action={
+        fromGarmin ? (
+          <Button
+            label={t('activity.heldBack.connectGarmin')}
+            variant="secondary"
+            size="sm"
+            onPress={() => navigateTo('/garmin-connector')}
+            testID={`activity-${activityId}-held-back-connect-garmin`}
+          />
+        ) : undefined
+      }
+      onPress={() => setExpanded((open) => !open)}
+      style={styles.notice}
+      testID={`activity-${activityId}-held-back`}
+    />
   );
 }
 

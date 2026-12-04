@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 
 import { initialiseI18n, changeLanguage } from '@/i18n';
 import { SectionsListHeader } from '@/features/routes/components/SectionsListHeader';
@@ -9,8 +9,8 @@ import type { ElevationBackfillState } from '@/features/routes/hooks/useElevatio
  * Scenario: the elevation download holds the detector flip, and the only place
  * it has ever reported itself is three taps into Settings.
  *
- * Expected behaviour: the sections page carries the progress, beside the
- * paused chip that says the detection is waiting on it. The row is there for
+ * Expected behaviour: the sections page carries the progress, behind the
+ * hold that says the detection is waiting on it. The row is there for
  * the duration of the migration and goes when nothing is owed.
  */
 
@@ -25,11 +25,17 @@ const BASE = {
   onSearchChange: jest.fn(),
   displaySectionCount: 12,
   unacceptedAutoCount: 0,
+  acceptedAutoCount: 0,
   acceptAllResult: null,
-  isScanning: false,
-  detectionHold: null,
   onAcceptAll: jest.fn(),
-  onRescan: jest.fn(),
+  sportOptions: [],
+  sportType: undefined,
+  sort: null,
+  customCount: 0,
+  removedCount: 0,
+  hiddenFilters: { custom: false, auto: false, disabled: true, unaccepted: false },
+  onFilterPress: jest.fn(),
+  detectionHold: null,
 };
 
 function backfill(over: Partial<ElevationBackfillState> = {}): ElevationBackfillState {
@@ -63,14 +69,14 @@ describe('SectionsListHeader elevation progress', () => {
       backfill({ phase: 'fetching', isRunning: true, completed: 40, total: 312 })
     );
 
-    expect(tree.getByTestId('elevation-backfill-row')).toBeTruthy();
+    expect(tree.getByTestId('sections-status')).toBeTruthy();
     expect(tree.getByText('40 of 312 activities')).toBeTruthy();
   });
 
   it('counts what is still owed at rest', async () => {
     const tree = await renderHeader(backfill({ remaining: 7 }));
 
-    expect(tree.getByTestId('elevation-backfill-row')).toBeTruthy();
+    expect(tree.getByTestId('sections-status')).toBeTruthy();
     expect(tree.getByText('7 activity tracks still need elevation.')).toBeTruthy();
   });
 
@@ -82,18 +88,18 @@ describe('SectionsListHeader elevation progress', () => {
 
   it('says nothing once the queue is empty', async () => {
     expect(
-      (await renderHeader(backfill({ remaining: 0 }))).queryByTestId('elevation-backfill-row')
+      (await renderHeader(backfill({ remaining: 0 }))).queryByTestId('sections-status')
     ).toBeNull();
     expect(
       (await renderHeader(backfill({ phase: 'complete', remaining: 0 }))).queryByTestId(
-        'elevation-backfill-row'
+        'sections-status'
       )
     ).toBeNull();
   });
 
   it('says nothing when the engine could not answer, rather than reading as finished', async () => {
     expect(
-      (await renderHeader(backfill({ remaining: null }))).queryByTestId('elevation-backfill-row')
+      (await renderHeader(backfill({ remaining: null }))).queryByTestId('sections-status')
     ).toBeNull();
   });
 
@@ -103,7 +109,7 @@ describe('SectionsListHeader elevation progress', () => {
     expect(tree.getByText('9 activity tracks still need elevation.')).toBeTruthy();
   });
 
-  it('carries the count beside the paused chip, since one explains the other', async () => {
+  it('carries the count behind the hold, since one explains the other', async () => {
     const tree = await render(
       <SectionsListHeader
         {...BASE}
@@ -112,13 +118,14 @@ describe('SectionsListHeader elevation progress', () => {
       />
     );
 
-    expect(tree.getByTestId('detection-paused')).toBeTruthy();
-    expect(tree.getByTestId('elevation-backfill-row')).toBeTruthy();
+    expect(tree.getByText("Detection's paused while elevation comes down")).toBeTruthy();
+    await fireEvent.press(tree.getByTestId('sections-status'));
+    expect(tree.getByText('2 of 5 activities')).toBeTruthy();
   });
 
   it('draws no row when the caller passes no backfill state at all', async () => {
     expect(
-      await (await render(<SectionsListHeader {...BASE} />)).queryByTestId('elevation-backfill-row')
+      await (await render(<SectionsListHeader {...BASE} />)).queryByTestId('sections-status')
     ).toBeNull();
   });
 });

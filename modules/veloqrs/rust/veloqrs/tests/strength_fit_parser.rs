@@ -53,6 +53,7 @@ fn store_and_read_back_exercise_sets() {
             weight_kg: Some(60.0),
             duration_secs: None,
             start_time: Some(1_700_000_000),
+            corrected_from: None,
         },
         // Rest
         FitExerciseSet {
@@ -64,6 +65,7 @@ fn store_and_read_back_exercise_sets() {
             weight_kg: None,
             duration_secs: Some(60.0),
             start_time: Some(1_700_000_060),
+            corrected_from: None,
         },
         // Squat, 8 reps at 100kg
         FitExerciseSet {
@@ -75,6 +77,7 @@ fn store_and_read_back_exercise_sets() {
             weight_kg: Some(100.0),
             duration_secs: None,
             start_time: Some(1_700_000_120),
+            corrected_from: None,
         },
     ];
 

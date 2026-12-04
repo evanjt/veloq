@@ -98,13 +98,17 @@ function htmlProblems(path, text) {
   }
   for (const name of ['script-src', 'style-src', 'font-src']) {
     const sources = directive(content, name) ?? directive(content, 'default-src');
-    const allowed = name === 'style-src' ? ["'self'", "'unsafe-inline'"] : ["'self'"];
-    if (!sources || sources.some((source) => !allowed.includes(source))) {
+    if (!sources || sources.some((source) => !allows(name, source))) {
       problems.push(`${path}: ${name} allows more than 'self'`);
     }
   }
   problems.push(...policyProblems(path, content));
   return problems;
+}
+
+/** Whether a directive may name a source: `'none'` names nothing, so it is always within the page. */
+function allows(name, source) {
+  return source === "'none'" || (ALLOWED_SOURCES[name] ?? ["'self'"]).includes(source);
 }
 
 /** Each directive's sources against what it may name; the fallback is `default-src`. */
@@ -113,9 +117,8 @@ function policyProblems(path, policy) {
   for (const piece of policy.split(';')) {
     const [name, ...sources] = piece.trim().split(/\s+/);
     if (!name) continue;
-    const allowed = ALLOWED_SOURCES[name] ?? ["'self'"];
     for (const source of sources) {
-      if (source !== "'none'" && !allowed.includes(source)) {
+      if (!allows(name, source)) {
         problems.push(`${path}: ${name} allows ${source}, which the page does not need`);
       }
     }

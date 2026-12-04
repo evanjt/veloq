@@ -28,8 +28,10 @@ describe('library export keeps home', () => {
 
   it('warns on the export pane that tracks are untrimmed and home is included', () => {
     const note = (
-      resolvedLocale('en-GB') as unknown as { connectPage: { export: { note: string } } }
-    ).connectPage.export.note;
+      resolvedLocale('en-GB') as unknown as {
+        connectPage: { export: { decryptedWarning: string } };
+      }
+    ).connectPage.export.decryptedWarning;
     expect(note).toMatch(/untrimmed/i);
     expect(note).toMatch(/home/i);
   });

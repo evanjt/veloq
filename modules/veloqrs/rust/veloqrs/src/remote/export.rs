@@ -26,7 +26,10 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use crate::persistence::export::BulkExportProgress;
-use crate::persistence::library_export::{LibraryExportOptions, LibraryExportResult};
+use crate::persistence::library_export::{
+    LibraryExportForm, LibraryExportOptions, LibraryExportResult,
+};
+use crate::persistence::seal::Sealing;
 
 use super::import::{FREE_SPACE_MARGIN, MAX_BYTES, digest_of, files_root, hex};
 
@@ -383,9 +386,41 @@ fn hashed_on_own_thread(handle: crate::persistence::LibraryExportHandle, part: P
     Box::new(move || receive.try_recv().ok())
 }
 
+/// The backup key the phone holds for a linked browser's sealed export, set
+/// from the key reader the app installs and cleared while the recovery key is
+/// not saved.
+static HELD_SEAL: Mutex<Option<Sealing>> = Mutex::new(None);
+
+/// Hold `sealing` for sealed exports, or clear it with `None`.
+pub fn hold_seal(sealing: Option<Sealing>) {
+    *HELD_SEAL.lock_recover() = sealing;
+}
+
+fn held_seal() -> Option<Sealing> {
+    HELD_SEAL.lock_recover().clone()
+}
+
+#[cfg(test)]
+fn held_key_id() -> Option<Vec<u8>> {
+    held_seal().map(|sealing| sealing.key_id.to_vec())
+}
+
+/// The key an export of `form` seals under: the held one for a sealed export,
+/// refused when none is held so nothing unsealed leaves in its place, and none
+/// for a decrypted one.
+fn sealing_for(form: LibraryExportForm, held: Option<Sealing>) -> Result<Option<Sealing>, String> {
+    match form {
+        LibraryExportForm::Decrypted => Ok(None),
+        LibraryExportForm::Encrypted => held.map(Some).ok_or_else(|| {
+            "The recovery key is not saved, so a sealed export cannot be made".to_owned()
+        }),
+    }
+}
+
 /// `export.begin` for `device`: the library writer starts on its own thread
 /// and its own connection, and takes no engine lock.
 pub fn begin(device: &str, options: LibraryExportOptions) -> Result<String, String> {
+    let sealing = sealing_for(options.form, held_seal())?;
     let (_, db_path) = crate::persistence::read_pool::binding().ok_or("engine not initialised")?;
     let root = files_root()?;
     let probe_root = root.clone();
@@ -395,7 +430,7 @@ pub fn begin(device: &str, options: LibraryExportOptions) -> Result<String, Stri
             let handle = crate::persistence::export::library_export_background(
                 db_path,
                 options,
-                None,
+                sealing,
                 &dest.to_string_lossy(),
                 progress,
             );

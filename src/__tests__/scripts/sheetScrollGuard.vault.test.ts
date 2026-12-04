@@ -120,4 +120,45 @@ describe('the sheet scroll guard', () => {
   it('leaves a scroll view outside any sheet alone', () => {
     expect(runGuard(treeWith({ 'src/app/kiln/index.tsx': BARE })).status).toBe(0);
   });
+
+  it('refuses a bare scroll view two components below a sheet route', () => {
+    const run = runGuard(
+      treeWith({
+        'src/app/kiln/[id]/sheet.tsx': DELEGATES,
+        'src/features/pottery/GlazeCard.tsx': `export function GlazeCard() { return <GlazeBody />; }\n`,
+        'src/features/pottery/GlazeBody.tsx': BARE,
+      })
+    );
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('src/features/pottery/GlazeBody.tsx');
+  });
+
+  it('follows a component cycle without looping', () => {
+    const run = runGuard(
+      treeWith({
+        'src/app/kiln/[id]/sheet.tsx': DELEGATES,
+        'src/features/pottery/GlazeCard.tsx': `export function GlazeCard() { return <GlazeBody />; }\n`,
+        'src/features/pottery/GlazeBody.tsx': `export function GlazeBody() { return <GlazeCard />; }\n`,
+      })
+    );
+    expect(run.status).toBe(0);
+  });
+
+  it('refuses a page scroll hook called above the pager that provides it', () => {
+    const run = runGuard(
+      treeWith({
+        'src/app/sheets/kiln.tsx': `export default function Kiln() {
+  const pageScroll = usePagerPageScrollProps();
+  return (
+    <SwipeableTabs tabs={tabs}>
+      <ScrollView {...pageScroll}>{rows}</ScrollView>
+    </SwipeableTabs>
+  );
+}
+`,
+      })
+    );
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('src/app/sheets/kiln.tsx');
+  });
 });

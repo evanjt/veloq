@@ -2,6 +2,9 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
+import { DENSE_TEXT_SCALE } from './DenseText';
+import { FIT_MIN_FONT_SCALE } from './FitText';
+
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, layout, spacing, typography, stroke } from '@/theme';
 
@@ -20,10 +23,14 @@ export interface DataTableProps {
   columnWeights?: number[] | undefined;
 }
 
+/** A header wraps at word edges to this many lines, then shrinks rather than break a word. */
+const HEADER_LINES = 2;
+
 /**
  * A read-only table of values, every column after the first right-aligned in tabular figures.
  * A screen reader reads each row as one element, every cell after its column's header, so a row
- * makes sense heard alone.
+ * makes sense heard alone. Columns cannot reflow, so text stops growing at the dense cap: a cell
+ * stays whole on one line and shrinks to fit, and a header takes two lines before it shrinks.
  */
 export function DataTable({ columns, rows, rowTestIDPrefix, columnWeights }: DataTableProps) {
   const { isDark } = useTheme();
@@ -38,6 +45,10 @@ export function DataTable({ columns, rows, rowTestIDPrefix, columnWeights }: Dat
         {columns.map((column, i) => (
           <Text
             key={column}
+            numberOfLines={HEADER_LINES}
+            adjustsFontSizeToFit
+            minimumFontScale={FIT_MIN_FONT_SCALE}
+            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
             style={[styles.header, weight(i), i > 0 && styles.numeric, { color: textSecondary }]}
           >
             {column}
@@ -57,6 +68,10 @@ export function DataTable({ columns, rows, rowTestIDPrefix, columnWeights }: Dat
           {row.cells.map((cell, i) => (
             <Text
               key={i}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={FIT_MIN_FONT_SCALE}
+              maxFontSizeMultiplier={DENSE_TEXT_SCALE}
               style={[styles.cell, weight(i), i > 0 && styles.numeric, { color: textPrimary }]}
             >
               {cell}

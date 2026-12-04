@@ -1,12 +1,11 @@
 import React, { useMemo } from 'react';
-import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { formatDuration, safeGetTime } from '@/shared/format/format';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-import { spacing, opacity, ink, layout, colorWithOpacity, themePalette } from '@/theme';
-import { ChartErrorBoundary } from '@/shared/ui';
+import { opacity, ink, colorWithOpacity, themePalette } from '@/theme';
+import { ChartCard, ChartErrorBoundary } from '@/shared/ui';
 import type { SectionPerformanceRecord } from '@/features/routes';
 import {
   directionEfforts,
@@ -70,30 +69,22 @@ export const SectionPerformanceTimeline = React.memo(function SectionPerformance
     ? colorWithOpacity(ink.white, opacity.dim)
     : colorWithOpacity(ink.black, opacity.tint3);
 
+  const title = t('insights.sectionPrSheet.allEfforts', { n: sorted.length });
+
   return (
     <ChartErrorBoundary height={CHART_HEIGHT}>
-      <View style={[styles.chartCard, isDark && styles.chartCardDark]}>
+      <ChartCard blockId="section-performance-timeline" title={title}>
         <InsightSeriesChart
+          titled={false}
           samples={samples}
-          title={t('insights.sectionPrSheet.allEfforts', { n: sorted.length })}
+          title={title}
           color={lineColor}
           formatValue={formatTime}
           invert
           pointColor={dotColor}
           marker={marker}
         />
-      </View>
+      </ChartCard>
     </ChartErrorBoundary>
   );
-});
-
-const styles = StyleSheet.create({
-  chartCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
-  },
-  chartCardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
 });

@@ -6,13 +6,14 @@ import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 import { type PrimarySport } from '@/features/fitness';
 import { languageLabel } from '@/shared/app/LanguageStore';
+import { navigateTo } from '@/shared/app/navigation';
 import { type ThemePreference } from '@/shared/app/ThemeProvider';
 import {
   type UnitPreference,
   type IntervalsUnitPreferences,
   getIntervalsUnitSystem,
 } from '@/shared/app/UnitPreferenceStore';
-import { LanguageList, ToggleButtonRow } from '@/shared/ui';
+import { NavRow, ToggleButtonRow } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 
@@ -28,7 +29,6 @@ interface DisplaySettingsProps {
   primarySport: PrimarySport;
   onSportChange: (value: string) => void;
   language: LanguageChoice;
-  onLanguageChange: (value: string) => void;
 }
 
 function DisplaySettingsComponent({
@@ -40,15 +40,12 @@ function DisplaySettingsComponent({
   primarySport,
   onSportChange,
   language,
-  onLanguageChange,
 }: DisplaySettingsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
 
-  const currentLanguageLabel = languageLabel(language).label;
-
-  const displayContent = (
-    <>
+  return (
+    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
       {/* Appearance */}
       <View style={styles.subsectionHeader}>
         <Icon
@@ -108,83 +105,55 @@ function DisplaySettingsComponent({
           ]}
         />
       </View>
-      <Text style={[styles.subsectionHint, isDark && settingsStyles.textSecondary]}>
-        {unitPreference === 'auto'
-          ? intervalsUnitPreference
+      {unitPreference === 'auto' ? (
+        <Text style={[styles.subsectionHint, isDark && settingsStyles.textSecondary]}>
+          {intervalsUnitPreference
             ? t('settings.unitsAutoHintWithIntervals', {
                 setting:
                   getIntervalsUnitSystem(intervalsUnitPreference) === 'metric'
                     ? t('settings.unitsMetric')
                     : t('settings.unitsImperial'),
               })
-            : t('settings.unitsAutoHint')
-          : unitPreference === 'metric'
-            ? t('settings.unitsMetricHint')
-            : t('settings.unitsImperialHint')}
-      </Text>
+            : t('settings.unitsAutoHint')}
+        </Text>
+      ) : null}
 
       <RowDivider inset="edge" />
 
-      {/* Language */}
-      <View style={[styles.subsectionHeader, styles.languageHeader]}>
+      {/* Primary sport */}
+      <View style={styles.subsectionHeader}>
         <Icon
-          name="translate"
+          name="run"
           size={iconSize.md}
           color={isDark ? darkColors.textSecondary : colors.textSecondary}
         />
         <Text style={[styles.subsectionLabel, isDark && settingsStyles.textSecondary]}>
-          {t('settings.language')}
+          {t('settings.primarySport')}
         </Text>
-        <Text
-          style={[
-            styles.subsectionHint,
-            isDark && settingsStyles.textSecondary,
-            { flex: 0, marginTop: 0, marginBottom: 0 },
+      </View>
+      <View style={styles.themePickerContainer}>
+        <ToggleButtonRow
+          value={primarySport}
+          onValueChange={onSportChange}
+          options={[
+            { value: 'Cycling', label: t('filters.cycling') },
+            { value: 'Running', label: t('filters.running') },
+            { value: 'Swimming', label: t('filters.swimming') },
           ]}
-        >
-          {currentLanguageLabel}
-        </Text>
+        />
       </View>
-      <LanguageList language={language} onSelect={onLanguageChange} />
-    </>
-  );
 
-  return (
-    <>
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
-        {displayContent}
+      <RowDivider inset="edge" />
 
-        <RowDivider inset="edge" />
-        <View style={styles.subsectionHeader}>
-          <Icon
-            name="run"
-            size={iconSize.md}
-            color={isDark ? darkColors.textSecondary : colors.textSecondary}
-          />
-          <Text style={[styles.subsectionLabel, isDark && settingsStyles.textSecondary]}>
-            {t('settings.primarySport')}
-          </Text>
-        </View>
-        <View style={styles.themePickerContainer}>
-          <ToggleButtonRow
-            value={primarySport}
-            onValueChange={onSportChange}
-            options={[
-              { value: 'Cycling', label: t('filters.cycling') },
-              { value: 'Running', label: t('filters.running') },
-              { value: 'Swimming', label: t('filters.swimming') },
-            ]}
-          />
-        </View>
-        <Text style={[styles.embeddedHint, isDark && settingsStyles.textSecondary]}>
-          {primarySport === 'Cycling'
-            ? t('settings.primarySportHintCycling')
-            : primarySport === 'Running'
-              ? t('settings.primarySportHintRunning')
-              : t('settings.primarySportHintSwimming')}
-        </Text>
-      </View>
-    </>
+      {/* Language: the list is its own sheet, so the row names the language in use. */}
+      <NavRow
+        icon="translate"
+        title={t('settings.language')}
+        subtitle={languageLabel(language).label}
+        onPress={() => navigateTo('/sheets/language')}
+        testID="settings-language-row"
+      />
+    </View>
   );
 }
 
@@ -204,9 +173,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     gap: spacing.xs,
   },
-  languageHeader: {
-    paddingBottom: spacing.xs,
-  },
   subsectionLabel: {
     ...typography.captionBold,
     color: colors.textSecondary,
@@ -217,11 +183,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.xs,
     textTransform: 'none',
-  },
-  embeddedHint: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm,
   },
 });

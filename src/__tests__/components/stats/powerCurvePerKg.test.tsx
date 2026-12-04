@@ -40,7 +40,7 @@ describe('the power curve per-kilogram toggle', () => {
   vaultIt('offers the toggle and shows watts until it is pressed', async () => {
     await render(<PowerCurveChart ftp={300} />);
 
-    expect(screen.getByTestId('power-curve-watts')).toHaveTextContent('260 W');
+    expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
     expect(screen.getByTestId('power-curve-unit-per-kg')).toBeTruthy();
   });
 
@@ -73,7 +73,9 @@ describe('the power curve per-kilogram toggle', () => {
 
     // Under Jest `t` answers with the key, so the unit and the weight line are
     // asserted as keys and the numbers, which sit outside `t`, as numbers.
-    expect(screen.getByTestId('power-curve-watts')).toHaveTextContent('3.25 units.wattsPerKg');
+    expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent(
+      '3.25 units.wattsPerKg'
+    );
     expect(screen.getByTestId('power-curve-axis-top')).toHaveTextContent(/units\.wattsPerKg/);
     expect(screen.getByTestId('power-curve-ftp-label')).toHaveTextContent(
       /statsScreen\.ftpLabelAtWeight/
@@ -87,7 +89,7 @@ describe('the power curve per-kilogram toggle', () => {
     await fireEvent.press(screen.getByTestId('power-curve-unit-per-kg'));
     await fireEvent.press(screen.getByTestId('power-curve-unit-watts'));
 
-    expect(screen.getByTestId('power-curve-watts')).toHaveTextContent('260 W');
+    expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
     expect(screen.getByTestId('power-curve-ftp-label')).not.toHaveTextContent(/stats\.atWeight/);
   });
 
@@ -96,7 +98,7 @@ describe('the power curve per-kilogram toggle', () => {
     await render(<PowerCurveChart ftp={300} />);
 
     expect(screen.queryByTestId('power-curve-unit-per-kg')).toBeNull();
-    expect(screen.getByTestId('power-curve-watts')).toHaveTextContent('260 W');
+    expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
   });
 
   vaultIt('offers no toggle for a per-kilogram series that is all zero', async () => {

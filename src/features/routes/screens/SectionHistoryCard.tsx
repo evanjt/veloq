@@ -8,18 +8,20 @@ import { SectionHistoryPanel } from '../components/section';
 import { useLedgerActivityNames } from '../hooks/useLedgerActivityNames';
 import { useSectionDetailData } from '../hooks/useSectionDetailData';
 import { useSectionLedger } from '../hooks/useSectionLedger';
-import { SheetCardScroll, type CardScrollProps } from './SheetCardScroll';
+import { type CardPlacement } from './cardPlacement';
+import { SheetCardScroll } from './SheetCardScroll';
 
 export interface SectionHistoryCardProps {
   /** The section's id. */
   id: string;
-  /** The scroll the body sits in: the sheet's, unless the route passes its screen's. */
-  Scroll?: React.ComponentType<CardScrollProps>;
+  /** Where the card sits: a map sheet names it, a route's stack header does. */
+  placement?: CardPlacement;
 }
 
 /** A section's history: the versions of its line, what changed it, and the activities each holds. */
-export function SectionHistoryCard({ id, Scroll = SheetCardScroll }: SectionHistoryCardProps) {
+export function SectionHistoryCard({ id, placement = 'sheet' }: SectionHistoryCardProps) {
   const { t } = useTranslation();
+  const titled = placement === 'sheet';
   const { isDark } = useTheme();
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
@@ -76,20 +78,22 @@ export function SectionHistoryCard({ id, Scroll = SheetCardScroll }: SectionHist
     );
   }
 
-  return (
-    <Scroll>
-      <SectionHistoryPanel
-        isDark={isDark}
-        history={ledger.history}
-        versions={ledger.versions}
-        pinnedVersion={ledger.pinnedVersion}
-        shownVersion={null}
-        onShowVersion={showVersion}
-        onRevert={revert}
-        onUnpin={unpin}
-        isReverting={ledger.isReverting}
-        activityNames={activityNames}
-      />
-    </Scroll>
+  const body = (
+    <SectionHistoryPanel
+      isDark={isDark}
+      showTitle={titled}
+      history={ledger.history}
+      versions={ledger.versions}
+      pinnedVersion={ledger.pinnedVersion}
+      shownVersion={null}
+      onShowVersion={showVersion}
+      onRevert={revert}
+      onUnpin={unpin}
+      isReverting={ledger.isReverting}
+      activityNames={activityNames}
+    />
   );
+
+  // A route's screen holds the scroll, so the card sits in it without one of its own.
+  return placement === 'screen' ? body : <SheetCardScroll>{body}</SheetCardScroll>;
 }

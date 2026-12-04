@@ -24,7 +24,7 @@ import { getEngine } from '@/shared/native/engine';
 import { readRoutesStatus } from '@/shared/native/routesStatusPoll';
 import { CUTOVER_FAILURE_KEYS, getPhaseDisplayKey, useCutoverSummary } from '@/features/routes';
 import { colors, darkColors, spacing, typography } from '@/theme';
-import { Button, Spinner } from '@/shared/ui';
+import { Button, ProgressRow } from '@/shared/ui';
 
 export const CUTOVER_STATUS_TEST_ID = 'cutover-status';
 export const CUTOVER_CANCEL_TEST_ID = 'cutover-cancel';
@@ -60,12 +60,13 @@ export function CutoverStatus() {
     if (!phaseKey) return null;
     return (
       <View style={styles.block} testID={CUTOVER_STATUS_TEST_ID}>
-        <View style={styles.row}>
-          <Spinner label={t('settings.cutoverRebuilding', { phase: t(phaseKey) })} />
-          <Text style={[styles.line, { color: textSecondary }]}>
-            {t('settings.cutoverRebuilding', { phase: t(phaseKey) })}
-          </Text>
-        </View>
+        <ProgressRow
+          indeterminate
+          label={t('settings.cutoverRebuilding', { phase: t(phaseKey) })}
+          done={0}
+          total={0}
+          announce={false}
+        />
         {stopping ? (
           // The run stops at its next step boundary, not on the tap, and the
           // migration is still owed either way. Saying so is the difference
@@ -104,12 +105,6 @@ export function CutoverStatus() {
 const styles = StyleSheet.create({
   block: {
     marginTop: spacing.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
   },
   line: {
     ...typography.bodySmall,

@@ -81,15 +81,19 @@ export function toWellnessData(day: WellnessDay, form?: DayForm): WellnessData {
     formZone: form?.zone,
     formText: form?.text,
     tsbText: form?.tsbText,
+    fitnessText: form?.fitnessText,
+    fatigueText: form?.fatigueText,
   };
 }
 
-/** One day's form as the engine judged it, lifted from the window's parallel lists. */
+/** One day's form and the loads it is taken from, lifted from the window's parallel lists. */
 interface DayForm {
   value: number | undefined;
   zone: FormZone | undefined;
   text: string | undefined;
   tsbText: string | undefined;
+  fitnessText: string | undefined;
+  fatigueText: string | undefined;
 }
 
 function dayForm(window: WellnessDays, index: number): DayForm {
@@ -98,6 +102,8 @@ function dayForm(window: WellnessDays, index: number): DayForm {
     zone: window.formZone[index] as FormZone | undefined,
     text: localizeFormText(window.formText[index]) ?? undefined,
     tsbText: window.tsbText[index],
+    fitnessText: window.fitnessText[index],
+    fatigueText: window.fatigueText[index],
   };
 }
 

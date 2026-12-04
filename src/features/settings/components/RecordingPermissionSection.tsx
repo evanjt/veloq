@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useWriteAccessMissing } from '@/features/recording';
-import { SettingsNavRow } from './SettingsNavRow';
+import { NavRow } from '@/shared/ui';
 import { settingsStyles } from './settingsStyles';
 import { spacing } from '@/theme';
 
@@ -27,7 +27,7 @@ export function RecordingPermissionSection() {
     <View
       style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark, styles.notice]}
     >
-      <SettingsNavRow
+      <NavRow
         icon="shield-alert-outline"
         tone="warning"
         title={t('recording.permissionNeeded', 'Permission needed to upload activities')}

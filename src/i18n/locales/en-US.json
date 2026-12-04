@@ -76,7 +76,6 @@
     "previewLeaveMessage": "You changed the preview settings. Saving applies them and re-analyzes your whole library.",
     "customiseByActivity": "Customize by activity type",
     "reanalyzeSections": "Reanalyze sections",
-    "unitsMetricHint": "Distances in kilometers, elevation in meters, temperature in Celsius",
     "previewRunning_one": "Analyzing {{count}} activity in this area",
     "previewRunning_other": "Analyzing {{count}} activities in this area",
     "previewStaleCatalogue_one": "{{count}} activity is not analyzed yet. Sections marked gone or new may change once it is.",

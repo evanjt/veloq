@@ -14,7 +14,7 @@
 
 import React, { useMemo, useRef, useState, useCallback, useEffect, memo } from 'react';
 import { View, StatusBar, Animated, useWindowDimensions } from 'react-native';
-import { FullWindowModal } from '@/shared/ui/FullWindowModal';
+import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 import { useTranslation } from 'react-i18next';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
@@ -772,12 +772,7 @@ export const SectionMapView = memo(function SectionMapView({
       )}
 
       {/* Fullscreen modal using BaseMapView */}
-      <FullWindowModal
-        visible={isFullscreen}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={closeFullscreen}
-      >
+      <FullscreenSurface visible={isFullscreen} onRequestClose={closeFullscreen}>
         <StatusBar barStyle={`${statusBarStyleForMap(drawnMapStyle)}-content`} />
         <BaseMapView
           routeCoordinates={sectionCoords}
@@ -800,7 +795,7 @@ export const SectionMapView = memo(function SectionMapView({
             {...legendLayers}
           />
         )}
-      </FullWindowModal>
+      </FullscreenSurface>
     </>
   );
 });

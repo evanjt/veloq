@@ -97,7 +97,7 @@ function unaccounted(
 
 describe('every guard', () => {
   it.each(GUARDS.map((g) => [g.name, g] as const))('%s names what it catches', (_name, g) => {
-    expect(['correctness', 'style', 'environment', 'build', 'merge']).toContain(g.kind);
+    expect(['correctness', 'data', 'style', 'environment', 'build', 'merge']).toContain(g.kind);
     expect(g.catches.trim().length).toBeGreaterThan(20);
   });
 
@@ -211,6 +211,24 @@ describe('the runner', () => {
     expect(output).toContain('broke');
     expect(output).not.toContain('--- passes failed');
     expect(output).toContain('1 of 3 all guards failed');
+  });
+
+  it('runs data guards in every set that judges code, and only them in the data set', () => {
+    const data: Guard = { ...guard('data', 'exit 1'), kind: 'data' };
+    const other: Guard = guard('correct', 'exit 1');
+    const dir = mkdtempSync(join(tmpdir(), 'run-guards-'));
+    try {
+      const dataOnly = join(dir, 'data.json');
+      writeFileSync(dataOnly, JSON.stringify([data]));
+      for (const set of ['commit', 'data', 'land']) {
+        expect(runner('--set', set, '--guards', dataOnly).status).toBe(1);
+      }
+      const correctnessOnly = join(dir, 'correctness.json');
+      writeFileSync(correctnessOnly, JSON.stringify([other]));
+      expect(runner('--set', 'data', '--guards', correctnessOnly).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(['style', 'environment', 'build', 'merge'])(

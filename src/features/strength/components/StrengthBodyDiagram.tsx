@@ -281,6 +281,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     marginBottom: spacing.xs,
+    minHeight: layout.minTapTarget,
   },
   subtitleDot: {
     width: 7,

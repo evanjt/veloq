@@ -61,14 +61,11 @@ async function plotProps(sectionId: string, sectionType: string, removeSection: 
       activityId="a1"
       sportType="Ride"
       encounters={[encounter(sectionId, sectionType)]}
-      coordinates={[]}
       isDark={false}
       isMetric
-      sectionCreationMode={false}
       cacheDays={30}
       highlightedSectionId={null}
       onHighlightedSectionIdChange={jest.fn()}
-      onSectionCreationModeChange={jest.fn()}
       removeSection={removeSection}
     />
   );

@@ -54,10 +54,12 @@ const nativeWorkflows = new Set([
 ]);
 
 // Scripts that only read the tree and refuse a change, and the ratchet data
-// they read. An edit to one changes whether a build is refused, never what it
-// packages. Anything else under `scripts/` stays hashed, so a new script is
-// hashed until it is named here.
-const gateScript = /^scripts\/(lint-[^/]*|run-guards\.mjs)$/;
+// they read, and the files that make the container a build runs in. An edit to
+// one changes whether a build is refused or what the build is run inside, never
+// what it packages. Anything else under `scripts/` stays hashed, so a new script
+// is hashed until it is named here.
+const gateScript =
+  /^scripts\/(lint-[^/]*|run-guards\.mjs|in-build-container\.sh|build-warm-image\.sh|build-image\/.*|lib\/build-container(-entry)?\.(js|sh))$/;
 const gateData = /^scripts\/([^/]+-(baseline|allowlist)|feature-lazy-requires)\.json$/;
 
 // What a debug build's JavaScript half reads and its native half does not: the

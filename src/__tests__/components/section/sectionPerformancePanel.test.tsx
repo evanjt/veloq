@@ -12,7 +12,6 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 
 import { PerformanceChartPanel } from '@/features/routes/components/section/PerformanceChartPanel';
@@ -23,7 +22,7 @@ import {
   initialAttempt,
   PLOT_LABEL_KEYS,
 } from '@/features/routes/lib/performancePanel';
-import { DirectionSwitch, IconButton, SelectButton } from '@/shared/ui';
+import { IconButton, SelectButton } from '@/shared/ui';
 import type { PerformanceDataPoint } from '@/types';
 import type {
   FfiAttemptHistograms,
@@ -32,6 +31,7 @@ import type {
   FfiSectionLapCurves,
 } from 'veloqrs';
 import { layoutViews } from '../../__shared__/layoutViews';
+import { chooseView, viewMenu, viewOffered } from '../../__shared__/performanceViewMenu';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
@@ -304,78 +304,55 @@ describe('the panel header', () => {
   });
 });
 
-describe('the direction row and the views', () => {
-  vaultIt('holds the direction switch in the same place under every view', async () => {
+describe('the direction chip and the views', () => {
+  vaultIt('holds the direction chip in the plot under every view', async () => {
     const tree = await draw(
       panel({ histograms: HISTOGRAMS, curves: CURVES, highlightedActivityId: 'ride-4' })
     );
-    const root = tree.getByTestId('performance-chart-panel');
-    // The panel's own child that holds the row, so a row moved under the plot reads as moved.
-    const position = () => {
-      const row = tree.getByTestId('performance-direction-row');
-      return root.children.findIndex(
-        (child) =>
-          typeof child !== 'string' && (child === row || child.findAll((n) => n === row).length > 0)
-      );
-    };
+    const parentOf = () => tree.getByTestId('section-chart-direction').parent;
 
-    const overTime = position();
-    expect(overTime).toBeGreaterThanOrEqual(0);
-    expect(
-      within(tree.getByTestId('performance-direction-row')).UNSAFE_getAllByType(DirectionSwitch)
-    ).toHaveLength(1);
+    const overTime = parentOf();
+    expect(tree.getAllByTestId('section-chart-direction')).toHaveLength(1);
     for (const view of ['histogram', 'delta'] as const) {
-      await fireEvent.press(tree.getByTestId(`chart-plot-${view}`));
-      expect(position()).toBe(overTime);
+      await chooseView(tree, view);
+      expect(tree.getAllByTestId('section-chart-direction')).toHaveLength(1);
+      expect(parentOf()?.props.style).toEqual(overTime?.props.style);
     }
   });
 
-  vaultIt('leaves the direction row out for a section ridden one way', async () => {
+  vaultIt('leaves the direction chip out for a section ridden one way', async () => {
     const tree = await draw(panel({ chartData: FORWARD_ONLY, histograms: HISTOGRAMS }));
 
-    expect(tree.queryByTestId('performance-direction-row')).toBeNull();
-    expect(tree.UNSAFE_queryAllByType(DirectionSwitch)).toHaveLength(0);
+    expect(tree.queryByTestId('section-chart-direction')).toBeNull();
   });
 
-  vaultIt('shows Compare with only under Ahead or behind, in the direction row', async () => {
+  vaultIt('shows Compare with only under Ahead or behind', async () => {
     const tree = await draw(
       panel({ histograms: HISTOGRAMS, curves: CURVES, highlightedActivityId: 'ride-4' })
     );
 
     expect(tree.queryByTestId('delta-compare')).toBeNull();
-    await fireEvent.press(tree.getByTestId('chart-plot-histogram'));
+    await chooseView(tree, 'histogram');
     expect(tree.queryByTestId('delta-compare')).toBeNull();
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
-    expect(
-      within(tree.getByTestId('performance-direction-row')).getByTestId('delta-compare')
-    ).toBeTruthy();
-  });
-
-  vaultIt("gives the direction switch the row's width, alone and beside Compare with", async () => {
-    const tree = await draw(
-      panel({ histograms: HISTOGRAMS, curves: CURVES, highlightedActivityId: 'ride-4' })
-    );
-    const grows = () =>
-      StyleSheet.flatten(tree.getByTestId('section-chart-direction').props.style).flexGrow;
-
-    expect(grows()).toBe(1);
-    await fireEvent.press(tree.getByTestId('chart-plot-delta'));
+    await chooseView(tree, 'delta');
     expect(tree.getByTestId('delta-compare')).toBeTruthy();
-    expect(grows()).toBe(1);
+    expect(tree.queryByTestId('performance-direction-row')).toBeNull();
   });
 
   vaultIt('offers Ahead or behind with curves and nothing chosen', async () => {
     const tree = await draw(panel({ curves: CURVES }));
 
-    expect(tree.getByTestId('chart-plot-delta')).toBeTruthy();
+    expect(viewOffered(tree, 'delta')).toBe(true);
   });
 
   vaultIt('names each view by its question', async () => {
     const tree = await draw(panel({ histograms: HISTOGRAMS, curves: CURVES }));
 
-    expect(tree.getByText('sections.viewOverTime')).toBeTruthy();
-    expect(tree.getByText('sections.viewSpread')).toBeTruthy();
-    expect(tree.getByText('sections.viewAheadOrBehind')).toBeTruthy();
+    expect(viewMenu(tree).props.options.map((o: { label: string }) => o.label)).toEqual([
+      'sections.viewOverTime',
+      'sections.viewSpread',
+      'sections.viewAheadOrBehind',
+    ]);
   });
 });
 

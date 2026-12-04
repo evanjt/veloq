@@ -5,33 +5,16 @@
 import React, { memo, useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import {
-  brand,
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  spacing,
-  typography,
-  themePalette,
-} from '@/theme';
+import { brand, iconSize, spacing, themePalette } from '@/theme';
 import { SportIcons } from '@/shared/activity/SportIcons';
-import { Card } from '@/shared/ui/Card';
-import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
+import { normaliseTrackPoints } from '@/shared/ui/TrackPreview';
+import { TrackMetaTag, TrackMetaText, TrackRow } from '@/shared/ui/TrackRow';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { formatDistance, formatElevation } from '@/shared/format/format';
 import { sectionElevation } from '@/features/routes/lib/sectionElevation';
 import type { Section } from '@/types';
-import {
-  ROW_PREVIEW_HEIGHT,
-  ROW_PREVIEW_WIDTH,
-  rowContainers,
-} from '@/features/routes/lib/rowLayout';
-import { NameText } from '@/shared/ui/NameText';
 import { Icon } from '@/shared/ui/Icon';
 import { Badge } from '@/shared/ui/Badge';
 
@@ -45,9 +28,6 @@ interface SectionRowProps {
   /** What a swipe over the row does, offered to a screen reader on the row itself. */
   actions?: readonly AccessibleAction[] | undefined;
 }
-
-const PREVIEW_WIDTH = ROW_PREVIEW_WIDTH;
-const PREVIEW_HEIGHT = ROW_PREVIEW_HEIGHT;
 
 export const SectionRow = memo(function SectionRow({
   section,
@@ -106,193 +86,96 @@ export const SectionRow = memo(function SectionRow({
   );
 
   return (
-    <View style={rowContainers.wrapper}>
-      <Card
-        variant="flat"
-        padding="sm"
-        style={rowContainers.card}
-        testID={`section-row-${section.id}`}
-        onPress={handlePress}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        actions={actions}
-      >
-        <View style={rowContainers.previewBox} pointerEvents="none">
-          {previewPoints.length > 1 ? (
-            <TrackPreview points={previewPoints} isDark={isDark} />
-          ) : (
-            <View style={[styles.previewPlaceholder, isDark && styles.previewPlaceholderDark]}>
-              {/* The section's own mark: the sports that took it are drawn beside the name. */}
+    <TrackRow
+      pressTestID={`section-row-${section.id}`}
+      onPress={handlePress}
+      accessibilityLabel={accessibilityLabel}
+      actions={actions}
+      points={previewPoints}
+      // The section's own mark: the sports that took it are drawn beside the name.
+      placeholderIcon="road-variant"
+      name={section.name}
+      nameMarks={
+        <>
+          {section.isUserDefined && section.sectionType === 'auto' ? (
+            <Icon name="pin" size={iconSize.xs} color={palette.textSecondary} style={styles.mark} />
+          ) : null}
+          {section.latestIsRecord ? (
+            // A View rather than the icon alone: the icon does not carry an
+            // accessibility label through, and a trophy says nothing by itself.
+            <View
+              testID={`section-row-record-${section.id}`}
+              accessibilityRole="image"
+              accessibilityLabel={t('sections.latestIsRecord')}
+              style={styles.mark}
+            >
+              <Icon name="trophy" size={iconSize.xs} color={brand.gold} />
+            </View>
+          ) : null}
+          {section.trend != null && section.trend !== 0 && (
+            <View
+              testID={`section-row-trend-${section.id}`}
+              accessibilityRole="image"
+              accessibilityLabel={trendWord ?? undefined}
+              style={styles.mark}
+            >
               <Icon
-                name="road-variant"
-                size={iconSize.md}
-                color={isDark ? darkColors.iconMuted : colors.iconMuted}
+                name={section.trend > 0 ? 'trending-up' : 'trending-down'}
+                size={iconSize.sm}
+                color={section.trend > 0 ? palette.successText : palette.warningText}
               />
             </View>
           )}
-        </View>
-
-        {/* Section info */}
-        <View style={rowContainers.infoContainer}>
-          <View style={rowContainers.nameRow}>
-            <NameText style={[rowContainers.name, styles.sectionName, isDark && styles.textLight]}>
-              {section.name}
-            </NameText>
-            {section.isUserDefined && section.sectionType === 'auto' ? (
-              <Icon
-                name="pin"
-                size={iconSize.xs}
-                color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                style={{ marginLeft: spacing.xs }}
-              />
-            ) : null}
-            {section.latestIsRecord ? (
-              // A View rather than the icon alone: the icon does not carry an
-              // accessibility label through, and a trophy says nothing by itself.
-              <View
-                testID={`section-row-record-${section.id}`}
-                accessibilityRole="image"
-                accessibilityLabel={t('sections.latestIsRecord')}
-                style={{ marginLeft: spacing.xs }}
-              >
-                <Icon name="trophy" size={iconSize.xs} color={brand.gold} />
-              </View>
-            ) : null}
-            {section.trend != null && section.trend !== 0 && (
-              <View
-                testID={`section-row-trend-${section.id}`}
-                accessibilityRole="image"
-                accessibilityLabel={trendWord ?? undefined}
-                style={{ marginLeft: spacing.xs }}
-              >
-                <Icon
-                  name={section.trend > 0 ? 'trending-up' : 'trending-down'}
-                  size={iconSize.sm}
-                  color={
-                    section.trend > 0
-                      ? isDark
-                        ? darkColors.successText
-                        : colors.successText
-                      : isDark
-                        ? darkColors.warningText
-                        : colors.warningText
-                  }
-                />
-              </View>
-            )}
-            {/* Every sport that has taken the ground, in one colour: none is the section's. */}
-            <View style={styles.sportIconsRow}>
-              <SportIcons
-                sportTypes={section.sportTypes}
-                size={iconSize.xs}
-                color={isDark ? darkColors.textSecondary : colors.textSecondary}
-              />
-            </View>
+          {/* Every sport that has taken the ground, in one colour: none is the section's. */}
+          <View style={styles.sportIconsRow}>
+            <SportIcons
+              sportTypes={section.sportTypes}
+              size={iconSize.xs}
+              color={palette.textSecondary}
+            />
           </View>
-          <View style={rowContainers.metaRow}>
-            <Text style={[rowContainers.metaText, styles.metaText, isDark && styles.textSecondary]}>
-              {distanceText}
-            </Text>
-            {elevation ? (
-              <View style={styles.gainChip}>
-                <Icon
-                  name={elevation.direction === 'loss' ? 'arrow-bottom-right' : 'arrow-top-right'}
-                  size={iconSize.xs}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                />
-                <Text
-                  style={[rowContainers.metaText, styles.metaText, isDark && styles.textSecondary]}
-                >
-                  {elevationText}
-                </Text>
-              </View>
-            ) : null}
-            {proximityText ? (
-              <View style={styles.proximityTag}>
-                <Icon
-                  name="map-marker-distance"
-                  size={iconSize.xs}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                />
-                <Text style={[styles.proximityText, isDark && styles.proximityTextDark]}>
-                  {proximityText}
-                </Text>
-              </View>
-            ) : null}
-            {section.sectionType === 'custom' && (
-              <Badge tone="neutral" text={t('routes.custom')} isDark={isDark} />
-            )}
-            {isDisabled ? (
-              <Badge tone="warning" icon="eye-off" text={t('sections.disabled')} isDark={isDark} />
-            ) : null}
-          </View>
-        </View>
-
-        <View style={styles.countCell}>
-          <Badge
-            tone="count"
-            icon="repeat"
-            text={section.visitCount}
-            label={countLabel}
-            isDark={isDark}
-            testID={`section-row-${section.id}-count`}
-          />
-          <Icon name="chevron-right" size={iconSize.sm} color={palette.iconSecondary} />
-        </View>
-      </Card>
-    </View>
+        </>
+      }
+      meta={
+        <>
+          <TrackMetaText>{distanceText}</TrackMetaText>
+          {elevation ? (
+            <TrackMetaTag
+              icon={elevation.direction === 'loss' ? 'arrow-bottom-right' : 'arrow-top-right'}
+            >
+              {elevationText}
+            </TrackMetaTag>
+          ) : null}
+        </>
+      }
+      proximity={proximityText}
+      badges={
+        <>
+          {section.sectionType === 'custom' && (
+            <Badge tone="neutral" text={t('routes.custom')} isDark={isDark} />
+          )}
+          {isDisabled ? (
+            <Badge tone="warning" icon="eye-off" text={t('sections.disabled')} isDark={isDark} />
+          ) : null}
+        </>
+      }
+      count={{
+        value: section.visitCount,
+        label: countLabel,
+        icon: 'repeat',
+        testID: `section-row-${section.id}-count`,
+      }}
+    />
   );
 });
 
 const styles = StyleSheet.create({
-  previewPlaceholder: {
-    width: PREVIEW_WIDTH,
-    height: PREVIEW_HEIGHT,
-    borderRadius: layout.borderRadiusXs,
-    backgroundColor: opacity.overlay.subtle,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  previewPlaceholderDark: {
-    backgroundColor: opacity.overlayDark.light,
+  mark: {
+    marginLeft: spacing.xs,
   },
   sportIconsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginLeft: spacing.xs,
-  },
-  sectionName: {
-    color: colors.textPrimary,
-  },
-  metaText: {
-    color: colors.textSecondary,
-  },
-  countCell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
-  textLight: {
-    color: colors.textOnFill,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
-  },
-  gainChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
-  proximityTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
-  proximityText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  proximityTextDark: {
-    color: darkColors.textSecondary,
   },
 });

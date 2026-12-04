@@ -11,10 +11,9 @@ import React, { useEffect } from 'react';
 import { StyleSheet, type LayoutChangeEvent } from 'react-native';
 
 import { useMapSheetCredit } from '@/shared/app/mapSheetCredit';
-import { useTheme } from '@/shared/app/useTheme';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 
-import { DenseText } from './DenseText';
+import { Txt } from './Txt';
 
 export function MapSheetCreditLine({
   sheetKey,
@@ -26,30 +25,27 @@ export function MapSheetCreditLine({
   onHeightChange?: (height: number) => void;
 }) {
   const text = useMapSheetCredit(sheetKey);
-  const { isDark } = useTheme();
   const shown = !!text;
   useEffect(() => {
     if (!shown) onHeightChange?.(0);
   }, [shown, onHeightChange]);
   if (!text) return null;
   return (
-    <DenseText
+    <Txt
+      role="micro"
+      tone="secondary"
+      dense
       testID="map-attribution-text"
-      style={[
-        styles.text,
-        floating && styles.floating,
-        { color: (isDark ? darkColors : colors).textSecondary },
-      ]}
+      style={[styles.text, floating && styles.floating]}
       onLayout={(event: LayoutChangeEvent) => onHeightChange?.(event.nativeEvent.layout.height)}
     >
       {text}
-    </DenseText>
+    </Txt>
   );
 }
 
 const styles = StyleSheet.create({
   text: {
-    ...typography.micro,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xxs,
     textAlign: 'right',

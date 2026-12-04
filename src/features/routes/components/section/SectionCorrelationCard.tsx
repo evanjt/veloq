@@ -10,7 +10,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { FfiCorrelation_Tags } from 'veloqrs';
 import type { FfiSectionCorrelation } from 'veloqrs';
-import { Badge, Card, Switch } from '@/shared/ui';
+import { Badge, ChartCard, Switch } from '@/shared/ui';
 import { InfoButton } from '@/features/settings';
 import { correlationReading, type CorrelationStrength } from '../../lib/correlationReading';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -166,12 +166,11 @@ export function SectionCorrelationCard({
   };
 
   return (
-    <Card
-      variant="flat"
-      testID="section-correlation-card"
+    <ChartCard
+      blockId="section-correlation-card"
       accessibilityRole="summary"
       title={t('sections.correlationTitle')}
-      titleAccessory={
+      accessory={
         <View style={styles.titleAccessory}>
           <Badge
             testID="section-correlation-experimental"
@@ -219,7 +218,7 @@ export function SectionCorrelationCard({
           )}
         </View>
       ))}
-    </Card>
+    </ChartCard>
   );
 }
 

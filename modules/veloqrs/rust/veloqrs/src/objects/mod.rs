@@ -32,7 +32,9 @@ pub(crate) mod tracks;
 pub use coverage::RangeCoverage;
 pub use detection::DetectionManager;
 pub use engine::VeloqEngine;
-pub(crate) use engine::{cancel_stoppable_run, next_stoppable_run, record_backup_run};
+pub(crate) use engine::{
+    cancel_stoppable_run, import_prepared, next_stoppable_run, record_backup_run,
+};
 pub use error::VeloqError;
 pub use init::{FfiInitOutcome, FfiStorageShortfall};
 pub use library::LibraryCoverage;

@@ -12,7 +12,7 @@ import { RangeCoverage } from 'veloqrs';
 
 import ChartDataSheet from '@/app/sheets/chart-data';
 import { SeasonComparison } from '@/features/stats/components/SeasonComparison';
-import { verdictColor } from '@/theme';
+import { layout, typography, verdictColor } from '@/theme';
 import { changeLanguage, initialiseI18n } from '@/i18n';
 import { getEngine } from '@/shared/native/engine';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
@@ -140,6 +140,54 @@ describe('SeasonComparison series', () => {
     expect(currentDot).toBeTruthy();
     expect(screen.queryByText('stats.previous')).toBeNull();
     expect(screen.queryByText('stats.current')).toBeNull();
+  });
+
+  vaultIt('draws the series dots round, the mark every other series key uses', async () => {
+    await renderCard();
+
+    await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
+    for (const id of ['season-summary-dot-previous', 'season-summary-dot-current']) {
+      expect(StyleSheet.flatten(screen.getByTestId(id).props.style).borderRadius).toBe(
+        layout.borderRadiusFull
+      );
+    }
+  });
+
+  vaultIt('draws the tooltip dots round beside each year', async () => {
+    await renderCard();
+    await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
+    await scrubJanuary();
+
+    for (const id of ['season-tooltip-dot-previous', 'season-tooltip-dot-current']) {
+      expect(StyleSheet.flatten(screen.getByTestId(id).props.style).borderRadius).toBe(
+        layout.borderRadiusFull
+      );
+    }
+  });
+});
+
+describe('SeasonComparison year totals', () => {
+  vaultIt(
+    'draws each year as a stat tile, its value over the year in the stats label role',
+    async () => {
+      await renderCard();
+
+      await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
+      expect(screen.getByTestId('season-summary-current-value')).toHaveTextContent('4h');
+      expect(screen.getByTestId('season-summary-previous-value')).toHaveTextContent('2h');
+      const year = StyleSheet.flatten(screen.getByText(String(YEAR)).props.style);
+      expect(year.textTransform).toBe(typography.statsLabel.textTransform);
+      expect(screen.getByLabelText(`${YEAR}, 4h`)).toBeTruthy();
+    }
+  );
+
+  vaultIt('draws the scrubbed month the same way', async () => {
+    await renderCard();
+    await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
+    await scrubJanuary();
+
+    expect(screen.getByTestId('season-tooltip-current-value')).toHaveTextContent('4h');
+    expect(screen.getByLabelText(`${YEAR - 1}, 2h`)).toBeTruthy();
   });
 });
 

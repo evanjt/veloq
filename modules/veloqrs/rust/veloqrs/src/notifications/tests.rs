@@ -1769,6 +1769,7 @@ fn a_strength_session_names_the_muscles_its_sets_worked() {
                 weight_kg: Some(60.0),
                 duration_secs: None,
                 start_time: None,
+                corrected_from: None,
             }],
         )
         .expect("the sets");

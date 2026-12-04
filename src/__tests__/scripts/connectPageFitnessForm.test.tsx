@@ -60,6 +60,8 @@ const PERCENT_WELLNESS: Wellness = {
   formZone: ['fresh', 'transition', null],
   formText: ['+25%', '+30%', null],
   tsbText: ['+20', '+30', null],
+  fitnessText: ['80', '100', '0'],
+  fatigueText: ['60', '70', '10'],
   formAsPercent: true,
   formZoneEdges: [-20, -5, 10, 30],
 };

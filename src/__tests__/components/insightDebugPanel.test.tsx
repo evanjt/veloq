@@ -70,7 +70,7 @@ describe('InsightDebugPanel', () => {
       })
     );
 
-    await render(<InsightDebugPanel visible onClose={() => {}} />);
+    await render(<InsightDebugPanel />);
 
     expect(rowIds('insight-debug-onscreen')).toEqual([
       expect.stringContaining('section_pr/section-pr'),
@@ -93,7 +93,7 @@ describe('InsightDebugPanel', () => {
       })
     );
 
-    await render(<InsightDebugPanel visible onClose={() => {}} />);
+    await render(<InsightDebugPanel />);
 
     expect(rowIds('insight-debug-onscreen')).toEqual([
       expect.stringContaining('section_pr/section-pr'),
@@ -109,7 +109,7 @@ describe('InsightDebugPanel', () => {
     async () => {
       mockOutcome.mockReturnValue(outcome({ kept: [insight('a', 'fitness_milestone')] }));
 
-      await render(<InsightDebugPanel visible onClose={() => {}} />);
+      await render(<InsightDebugPanel />);
 
       expect(screen.getByText('Kept, before consolidation (1)')).toBeTruthy();
       expect(screen.queryByText(/^On screen/)).toBeNull();
@@ -119,7 +119,7 @@ describe('InsightDebugPanel', () => {
   vaultIt('renders nothing captured when no pipeline has run', async () => {
     mockOutcome.mockReturnValue(null);
 
-    await render(<InsightDebugPanel visible onClose={() => {}} />);
+    await render(<InsightDebugPanel />);
 
     expect(screen.getByText('No pipeline outcome captured yet.')).toBeTruthy();
   });
@@ -135,7 +135,7 @@ describe('InsightDebugPanel', () => {
       })
     );
 
-    await render(<InsightDebugPanel visible onClose={() => {}} />);
+    await render(<InsightDebugPanel />);
 
     // RNTL collapses runs of whitespace before matching, so the row's double
     // space between the label and the id reads as one here.
@@ -170,7 +170,7 @@ describe('InsightDebugPanel', () => {
         })
       );
 
-      await render(<InsightDebugPanel visible onClose={() => {}} />);
+      await render(<InsightDebugPanel />);
 
       expect(rowIds('insight-debug-onscreen')[0]).toContain('base=200');
       expect(screen.getByText(/DROPPED section_trend\/capped.*base=150/)).toBeTruthy();

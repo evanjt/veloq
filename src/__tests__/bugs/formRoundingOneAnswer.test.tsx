@@ -4,8 +4,8 @@
  * The engine states the day's form once, from the rounded loads.
  *
  * Expected behaviour: the fitness tab, the activity Form card and the Today
- * banner each print the figure and zone the engine stated, so a card's Form
- * adds up from the Fitness and Fatigue beside it.
+ * banner each print the figure and zone the engine stated, and the Fitness and
+ * Fatigue the engine printed beside it, so a card's Form adds up from them.
  */
 
 import React from 'react';
@@ -69,6 +69,8 @@ describe.each([
     formZone: 'greyZone',
     formText: shown,
     tsbText: shown,
+    fitnessText: `${fitness}`,
+    fatigueText: `${fatigue}`,
   } as WellnessData;
 
   it('the fitness tab shows the form the engine stated beside rounded loads', async () => {

@@ -1,7 +1,7 @@
 /**
- * Scenario: the Names and Retired screens open while the engine is still
+ * Scenario: the Names screen opens while the engine is still
  * opening, or after it gave up opening. A handle that is not open answers every
- * read with its empty default, so both lists read as having nothing in them.
+ * read with its empty default, so the list reads as having nothing in it.
  *
  * Expected behaviour: an engine still opening draws a placeholder, one that
  * failed draws why with a Retry that re-runs the open, and the empty copy is
@@ -14,16 +14,11 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { FfiInitOutcome } from 'veloqrs';
 
 import NamedCorridorsScreen from '@/app/named-corridors';
-import SectionRetiredScreen from '@/app/section-retired';
 import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
     sections: {
-      getRetiredMapData: () =>
-        mockEngine.open
-          ? { retired: mockEngine.retired.map((section) => ({ section })), current: [], pairs: [] }
-          : undefined,
       getNamedCorridors: () => (mockEngine.open ? mockEngine.corridors : []),
       removeNamedCorridor: () => false,
     },
@@ -47,7 +42,6 @@ jest.mock('@/features/routes/lib/sectionDisplayNames', () => ({
 const mockEngine = {
   open: false,
   corridors: [] as unknown[],
-  retired: [] as unknown[],
 };
 
 // The client's own shape: a handle exists from the first require, and until
@@ -76,8 +70,6 @@ const CORRIDOR = {
   primary: true,
 };
 
-const RETIRED = { sectionId: 'sec-9', kind: 'merged', at: '2026-08-01 10:00:00', versions: [] };
-
 function failEngine(reason: FfiInitOutcome) {
   useEngineStatus.setState({ initFailed: true, initFailureReason: reason });
 }
@@ -94,7 +86,6 @@ function openEngine() {
 beforeEach(() => {
   mockEngine.open = false;
   mockEngine.corridors = [CORRIDOR];
-  mockEngine.retired = [RETIRED];
   useEngineStatus.setState({ initFailed: false, initFailureReason: null, retryNonce: 0 });
 });
 
@@ -106,15 +97,6 @@ const SCREENS = [
     rowTestId: 'named-corridor-intent-1',
     clearRows: () => {
       mockEngine.corridors = [];
-    },
-  },
-  {
-    name: 'Retired',
-    Screen: SectionRetiredScreen,
-    emptyKey: 'sectionHistory.retiredEmpty',
-    rowTestId: 'section-retired-sec-9',
-    clearRows: () => {
-      mockEngine.retired = [];
     },
   },
 ];

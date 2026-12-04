@@ -35,6 +35,7 @@ jest.mock('@/shared/native/engine', () => ({
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
   documentDirectory: 'file:///docs/',
+  cacheDirectory: 'file:///cache/',
   getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
   deleteAsync: jest.fn().mockResolvedValue(undefined),
 }));
@@ -102,7 +103,6 @@ function useBackend(id: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  setBackupSealSource(null);
   networkState.mockResolvedValue({
     isConnected: true,
     isInternetReachable: true,
@@ -128,6 +128,52 @@ describe('the record archive used by auto-backup', () => {
       'file:///docs/veloq-decisions.sealed',
       expect.objectContaining({ sealed: true })
     );
+  });
+
+  it('deletes the plain zips a carrier holds once the sealed copy is verified, and none on a plain run', async () => {
+    const deleteBackup = jest.fn(async (_id: string) => {});
+    const holder: BackupBackend = {
+      ...remoteBackend,
+      listBackups: async () => [
+        {
+          id: 'veloq-backup-2026-03-13-073005.zip',
+          timestamp: '2026-03-13T07:30:05.000Z',
+          sizeBytes: 1,
+          appVersion: '',
+          sealed: false,
+        },
+        {
+          id: 'my-own-copy.zip',
+          timestamp: '2026-03-12T07:30:05.000Z',
+          sizeBytes: 1,
+          appVersion: '',
+          sealed: false,
+        },
+      ],
+      deleteBackup,
+    };
+    mockCarriers.length = 0;
+    mockCarriers.push(holder);
+
+    await performBackup();
+    expect(deleteBackup).not.toHaveBeenCalled();
+
+    setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+    await performBackup(true);
+
+    expect(deleteBackup.mock.calls).toEqual([['veloq-backup-2026-03-13-073005.zip']]);
+  });
+
+  it('keeps the plain zips when the sealed upload fails', async () => {
+    const deleteBackup = jest.fn(async (_id: string) => {});
+    mockCarriers.length = 0;
+    mockCarriers.push({ ...remoteBackend, deleteBackup });
+    setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+    upload.mockRejectedValueOnce(new Error('upload refused'));
+
+    await performBackup(true);
+
+    expect(deleteBackup).not.toHaveBeenCalled();
   });
 
   it('writes and sends nothing while the recovery key is not saved, and keeps an older plain record out of the device backup', async () => {
@@ -164,7 +210,10 @@ describe('the record archive used by auto-backup', () => {
   it('keeps the native archive when the upload succeeds', async () => {
     await performBackup();
 
-    expect(deleteAsync).not.toHaveBeenCalled();
+    expect(deleteAsync).not.toHaveBeenCalledWith(
+      'file:///docs/veloq-decisions.zip',
+      expect.anything()
+    );
   });
 
   it('keeps the native archive when the upload throws', async () => {

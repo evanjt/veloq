@@ -45,7 +45,7 @@ export function RecordingTitle() {
       />
       <NameText
         style={{
-          fontSize: typography.cardTitle.fontSize,
+          ...typography.bodyBold,
           color: isDark ? darkColors.textPrimary : colors.textPrimary,
         }}
       >

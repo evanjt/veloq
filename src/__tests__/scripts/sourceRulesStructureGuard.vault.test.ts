@@ -710,6 +710,54 @@ describe('large-title-scroll', () => {
       expect(runRule('large-title-scroll', root).output).toContain('src/app/about.tsx');
     });
   });
+
+  describe('a route that renders a scroll it imports', () => {
+    const PLAIN_SCROLL = [
+      "import { ScreenScrollView } from '@/shared/ui';",
+      'export function PlainScroll({ children }) {',
+      '  return <ScreenScrollView>{children}</ScreenScrollView>;',
+      '}',
+    ].join('\n');
+    const ROUTE = [
+      "import { PlainScroll } from '@/features/plain';",
+      'export default () => <Card Scroll={PlainScroll} />;',
+    ].join('\n');
+    const WITH_SCROLL = {
+      ...CLEAN,
+      'src/app/about.tsx': ROUTE,
+      'src/features/plain/index.ts': "export { PlainScroll } from './components/PlainScroll';\n",
+      'src/features/plain/components/PlainScroll.tsx': PLAIN_SCROLL,
+    };
+
+    it('passes when the imported scroll it hands its card renders ScreenScrollView', () => {
+      expect(runRule('large-title-scroll', fixture(WITH_SCROLL)).status).toBe(0);
+    });
+
+    it('fails when the imported scroll renders a bare ScrollView, and names the route', () => {
+      const root = fixture({
+        ...WITH_SCROLL,
+        'src/features/plain/components/PlainScroll.tsx':
+          'export const PlainScroll = () => <ScrollView />;\n',
+      });
+
+      const { status, output } = runRule('large-title-scroll', root);
+
+      expect(status).toBe(1);
+      expect(output).toContain('src/app/about.tsx');
+    });
+
+    it('does not count an import the route never renders', () => {
+      const root = fixture({
+        ...WITH_SCROLL,
+        'src/app/about.tsx': [
+          "import { PlainScroll } from '@/features/plain';",
+          'export default () => <ScrollView />;',
+        ].join('\n'),
+      });
+
+      expect(runRule('large-title-scroll', root).status).toBe(1);
+    });
+  });
 });
 
 describe('decorative-icons', () => {

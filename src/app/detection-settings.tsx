@@ -16,8 +16,8 @@ import {
   ScreenSafeAreaView,
   ScreenScrollView,
   StatusLine,
+  NavRow,
 } from '@/shared/ui';
-import { SettingsNavRow } from '@/features/settings';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
@@ -87,21 +87,21 @@ function DetectionSettingsScreenContent() {
             <View style={styles.previewFrame}>
               <Card variant="flat" padding="none">
                 <RowGroup>
-                  <SettingsNavRow
+                  <NavRow
                     testID="detection-preview-row"
                     icon="map-search-outline"
                     title={t('settings.previewSections')}
                     onPress={() => navigateTo('/detection-preview')}
                     disabled={!routeMatchingEnabled}
                   />
-                  <SettingsNavRow
+                  <NavRow
                     testID="route-grouping-preview-row"
                     icon="source-branch"
                     title={t('settings.previewRouteGrouping')}
                     onPress={() => navigateTo('/route-grouping-preview')}
                     disabled={!routeMatchingEnabled}
                   />
-                  <SettingsNavRow
+                  <NavRow
                     testID="retired-sections-row"
                     icon="history"
                     title={t('sectionHistory.seeRetired')}

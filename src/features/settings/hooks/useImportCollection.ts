@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { FfiImportPhase, type FfiImportProgress } from 'veloqrs';
+import { FfiImportPhase, type FfiArchiveImport, type FfiImportProgress } from 'veloqrs';
 
+import { importPickedArchive } from '@/features/settings/lib/backup';
+import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
 import {
   cancelCollectionImport,
   readImportProgress,
@@ -17,6 +19,23 @@ const FOLLOW_MS = 1000;
 function isSettled(progress: FfiImportProgress): boolean {
   return progress.phase !== FfiImportPhase.Running;
 }
+
+/** What a library export did, shaped as the counts the screen already shows for a job. */
+function exportProgress(imported: FfiArchiveImport): FfiImportProgress {
+  return {
+    phase: FfiImportPhase.Done,
+    seen: imported.ridesStored + imported.ridesSkipped + imported.ridesRefused,
+    stored: imported.ridesStored,
+    alreadyStored: imported.ridesSkipped,
+    failed: imported.ridesRefused,
+    otherFormat: 0,
+    skipped: 0,
+    failures: [],
+  };
+}
+
+/** Why an archive import did not go in, as the line the screen shows. */
+export type ImportFailure = ReturnType<typeof describeBackupFailure>;
 
 async function stage(uris: { uri: string; name: string }[]): Promise<string> {
   const cacheDir = FileSystem.cacheDirectory;
@@ -43,6 +62,8 @@ export function useImportCollection() {
   const [progress, setProgress] = useState<FfiImportProgress | undefined>();
   const [running, setRunning] = useState(false);
   const [refused, setRefused] = useState(false);
+  const [recordPlaced, setRecordPlaced] = useState<number | undefined>();
+  const [failure, setFailure] = useState<ImportFailure | null>(null);
   const copies = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -71,20 +92,62 @@ export function useImportCollection() {
 
   useEffect(() => stopFollowing, [stopFollowing]);
 
+  const follow = useCallback(() => {
+    setRunning(true);
+    read();
+    if (!timer.current) timer.current = setInterval(read, FOLLOW_MS);
+  }, [read]);
+
+  const reset = useCallback((owned: string[]) => {
+    copies.current = owned;
+    setRefused(false);
+    setFailure(null);
+    setRecordPlaced(undefined);
+  }, []);
+
   const begin = useCallback(
     (uri: string, owned: string[]) => {
-      copies.current = owned;
-      setRefused(false);
+      reset(owned);
       if (!startCollectionImport(uri)) {
         setRefused(true);
         void deleteCopies();
         return;
       }
-      setRunning(true);
-      read();
-      if (!timer.current) timer.current = setInterval(read, FOLLOW_MS);
+      follow();
     },
-    [deleteCopies, read]
+    [deleteCopies, follow, reset]
+  );
+
+  // The engine reads what the zip is: an export restores its record and rides, with the recovery
+  // key asked when it is sealed, and a zip of recordings starts the file job this then follows.
+  const beginArchive = useCallback(
+    async (uri: string, owned: string[]) => {
+      reset(owned);
+      setRunning(true);
+      let imported: FfiArchiveImport;
+      try {
+        imported = await importPickedArchive(uri);
+      } catch (error) {
+        setRunning(false);
+        setProgress(undefined);
+        setFailure(describeBackupFailure(error));
+        await deleteCopies();
+        return;
+      }
+      if (imported.record) {
+        setRunning(false);
+        setProgress(exportProgress(imported));
+        setRecordPlaced(imported.record.placed);
+        await deleteCopies();
+      } else if (imported.jobStarted) {
+        follow();
+      } else {
+        setRunning(false);
+        setRefused(true);
+        await deleteCopies();
+      }
+    },
+    [deleteCopies, follow, reset]
   );
 
   const pick = useCallback(
@@ -99,13 +162,13 @@ export function useImportCollection() {
       const [firstAsset] = assets;
       if (!firstAsset) return;
       if (!gather) {
-        begin(firstAsset.uri, isPickerCopy(firstAsset.uri) ? [firstAsset.uri] : []);
+        await beginArchive(firstAsset.uri, isPickerCopy(firstAsset.uri) ? [firstAsset.uri] : []);
         return;
       }
       const dir = await stage(assets.map((a) => ({ uri: a.uri, name: a.name })));
       begin(dir, [dir]);
     },
-    [begin, running]
+    [begin, beginArchive, running]
   );
 
   const pickFiles = useCallback(() => pick({ multiple: true, type: '*/*' }, true), [pick]);
@@ -135,5 +198,15 @@ export function useImportCollection() {
     cancelCollectionImport();
   }, []);
 
-  return { progress, running, refused, pickFiles, pickArchive, pickFolder, cancel };
+  return {
+    progress,
+    running,
+    refused,
+    failure,
+    recordPlaced,
+    pickFiles,
+    pickArchive,
+    pickFolder,
+    cancel,
+  };
 }

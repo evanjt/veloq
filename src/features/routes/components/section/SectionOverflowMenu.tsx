@@ -21,13 +21,15 @@ interface SectionOverflowMenuProps {
   onEditBounds?: (() => void) | undefined;
   /** Sends the section to the watch guide. Absent when the watch link is not on. */
   onSendToWatch?: (() => void) | undefined;
+  /** Opens the editor of the card's blocks. */
+  onEditLayout?: (() => void) | undefined;
   /** The header's tint, so the trigger reads on the map and on the opaque header alike. */
   tint: string;
 }
 
 /**
  * The section page's actions, in the native header's overflow menu: Show on map
- * first, then Edit bounds, then send to watch, then rematch, then delete (custom) or remove and restore
+ * first, then Edit bounds, then send to watch, then Edit this screen, then rematch, then delete (custom) or remove and restore
  * (detected). The destructive row sits last, and delete asks for confirmation in its
  * handler.
  */
@@ -42,6 +44,7 @@ export function SectionOverflowMenu({
   onShowOnMap,
   onEditBounds,
   onSendToWatch,
+  onEditLayout,
   tint,
 }: SectionOverflowMenuProps) {
   const { t } = useTranslation();
@@ -71,6 +74,14 @@ export function SectionOverflowMenu({
       label: t('sections.sendToWatch'),
       icon: 'watch',
       onPress: onSendToWatch,
+    });
+  }
+  if (onEditLayout) {
+    entries.push({
+      key: 'edit-layout',
+      label: t('layout.editTitle'),
+      icon: 'view-dashboard-edit-outline',
+      onPress: onEditLayout,
     });
   }
   if (onRematch && !isRematching && !isRematchHeld) {

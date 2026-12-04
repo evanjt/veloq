@@ -105,19 +105,11 @@ describe('the fitness trend sections', () => {
         powerZones={undefined}
         hrZones={undefined}
         periodCoverage={periodCoverage}
-        dominantZone={null}
-        zonesExpanded={false}
-        onZonesToggle={jest.fn()}
         eftpTrend={undefined}
         eftpCoverage={eftpCoverage}
-        ftpTrend={null}
-        trendsExpanded
-        onTrendsToggle={jest.fn()}
         thresholdPace={undefined}
         runLthr={undefined}
         decouplingSource={null}
-        efficiencyExpanded
-        onEfficiencyToggle={jest.fn()}
       />
     );
   }

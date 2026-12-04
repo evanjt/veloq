@@ -25,6 +25,8 @@ import ts from 'typescript';
  * @property {string | null} guard a `scripts/run-guards.mjs` guard, `eslint:<selector const>`,
  *   or null when the owner alone holds it
  * @property {string} instead what the guard tells an author to write instead
+ * @property {string} [baseline] the ratchet file the class's counts are held in, under
+ *   `scripts/`, when it is not the shared `style-literal-baseline.json`
  */
 
 const BORDER_COLOUR_SIDES = ['Top', 'Bottom', 'Left', 'Right', 'Start', 'End'];
@@ -131,6 +133,13 @@ export const STYLE_CLASSES = [
     instead: 'a layout.borderRadius* token',
   },
   {
+    name: 'layout-constant',
+    keys: [],
+    owner: ['layout', 'spacing'],
+    guard: 'lint:style-layout-constants',
+    instead: 'a layout, spacing or stroke token from src/theme, not a constant holding the number',
+  },
+  {
     name: 'border-width',
     keys: [...BORDER_WIDTH_KEYS],
     owner: ['stroke'],
@@ -153,7 +162,14 @@ export const STYLE_CLASSES = [
   },
   {
     name: 'shadow',
-    keys: ['elevation', 'shadowOpacity', 'shadowRadius', 'shadowOffset', 'createShadow'],
+    keys: [
+      'elevation',
+      'shadowColor',
+      'shadowOpacity',
+      'shadowRadius',
+      'shadowOffset',
+      'createShadow',
+    ],
     owner: ['shadows', 'createShadow', 'smallElementShadow'],
     guard: 'lint:style-shadow',
     instead: 'a shadows.* preset',
@@ -222,6 +238,15 @@ export const STYLE_CLASSES = [
     owner: [],
     guard: 'lint:style-theme-imports',
     instead: "import from '@/theme', the one public surface",
+  },
+  {
+    name: 'style-combo',
+    keys: [],
+    owner: [],
+    guard: 'lint:style-combos',
+    baseline: 'style-combo-baseline.json',
+    instead:
+      'Txt for a role and its ink, Stack for a row layout, ScreenSafeAreaView or ScreenScrollView for a screen ground, from src/shared/ui',
   },
 ];
 
@@ -596,6 +621,79 @@ function deepThemeImport(rel, specifier) {
   return target !== null && target.startsWith('src/theme/') && target !== 'src/theme/index';
 }
 
+/** A constant named for a gap, radius, padding or margin, in upper case. */
+const LAYOUT_CONSTANT_NAME = /^[A-Z][A-Z0-9_]*(RADIUS|GAP|PADDING|MARGIN)$/;
+
+/** Whether an expression is a bare number, a negative one included. */
+function isBareNumber(expr) {
+  const value = unwrap(expr);
+  if (!value) return false;
+  if (ts.isNumericLiteral(value)) return true;
+  return (
+    ts.isPrefixUnaryExpression(value) &&
+    value.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(value.operand)
+  );
+}
+
+const ROW_LAYOUT_KEYS = new Set(['flexDirection', 'alignItems', 'gap', 'justifyContent']);
+
+/**
+ * The shape a flat `StyleSheet` entry restates, as the primitive that draws it
+ * instead, or null. An entry restates a shape only when that shape is all it
+ * sets: one `typography.*` spread and a `color` (a role and its ink), a row's
+ * `flexDirection: 'row'` and `alignItems` with at most `gap` and
+ * `justifyContent`, or a screen's `flex: 1` on `colors.surfacePage`. Any other
+ * property makes it a style of its own, and it is not counted.
+ */
+function restatedShape(style, sf) {
+  const spreads = [];
+  const values = new Map();
+  for (const p of style.properties) {
+    if (ts.isSpreadAssignment(p)) {
+      spreads.push(unwrap(p.expression));
+      continue;
+    }
+    const key = ts.isPropertyAssignment(p) ? keyName(p.name) : null;
+    if (!key) return null;
+    values.set(key, unwrap(p.initializer));
+  }
+  const keys = [...values.keys()];
+  const isTypographySpread = (expr) =>
+    !!expr &&
+    ts.isPropertyAccessExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    expr.expression.text === 'typography';
+
+  if (
+    spreads.length === 1 &&
+    isTypographySpread(spreads[0]) &&
+    keys.length === 1 &&
+    keys[0] === 'color'
+  ) {
+    return 'a text role and ink, use Txt';
+  }
+  if (spreads.length === 0 && keys.includes('flexDirection') && keys.includes('alignItems')) {
+    const direction = values.get('flexDirection');
+    const onlyRowKeys = keys.every((key) => ROW_LAYOUT_KEYS.has(key));
+    if (onlyRowKeys && ts.isStringLiteralLike(direction) && direction.text === 'row') {
+      return 'a row layout, use Stack';
+    }
+  }
+  if (
+    spreads.length === 0 &&
+    keys.length === 2 &&
+    keys.includes('flex') &&
+    keys.includes('backgroundColor') &&
+    ts.isNumericLiteral(values.get('flex')) &&
+    values.get('flex').text === '1' &&
+    values.get('backgroundColor').getText(sf) === 'colors.surfacePage'
+  ) {
+    return 'a screen ground, use ScreenSafeAreaView or ScreenScrollView';
+  }
+  return null;
+}
+
 /**
  * Every site in one file where `className` takes a value written by hand, as
  * `{ line, text }`. The sites are what the guard counts.
@@ -743,6 +841,32 @@ export function literalSites(sf, className) {
           }
         }
         break;
+      case 'layout-constant':
+        if (
+          ts.isVariableDeclaration(node) &&
+          ts.isIdentifier(node.name) &&
+          LAYOUT_CONSTANT_NAME.test(node.name.text) &&
+          isBareNumber(node.initializer)
+        ) {
+          at(node, `${node.name.text} = ${unwrap(node.initializer).getText(sf)}`);
+        }
+        break;
+      case 'style-combo':
+        if (
+          ts.isCallExpression(node) &&
+          /StyleSheet\.create$/.test(node.expression.getText(sf)) &&
+          node.arguments[0] &&
+          ts.isObjectLiteralExpression(unwrap(node.arguments[0]))
+        ) {
+          for (const p of unwrap(node.arguments[0]).properties) {
+            const name = keyName(p.name);
+            const style = ts.isPropertyAssignment(p) ? unwrap(p.initializer) : null;
+            if (!name || !style || !ts.isObjectLiteralExpression(style)) continue;
+            const shape = restatedShape(style, sf);
+            if (shape) at(p, `${name}: ${shape}`);
+          }
+        }
+        break;
       case 'theme-import':
         if (
           (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
@@ -767,7 +891,9 @@ export function literalSites(sf, className) {
         }
       } else if (ts.isPropertyAssignment(node) && keys.has(keyName(node.name))) {
         const key = keyName(node.name);
-        const objects = key === 'shadowOffset';
+        // A shadow's offset and colour are read whole, so either is counted
+        // whatever its value: a named or rgba colour is not a number.
+        const objects = key === 'shadowOffset' || key === 'shadowColor';
         // `elevation` is also the climb of a ride, in data objects everywhere;
         // only a style's elevation is a shadow.
         const counted = className !== 'motion' && (key !== 'elevation' || inStyle(node, sf));

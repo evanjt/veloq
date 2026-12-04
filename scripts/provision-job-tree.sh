@@ -3,7 +3,9 @@
 #
 #   provision-job-tree.sh          run in the job's worktree
 #   provision-job-tree.sh --stale  exit 1, naming each entry, when the install
-#                                  holds a package this tree's links do not
+#                                  holds a package this tree's links do not, or
+#                                  this tree's package.json declares one the
+#                                  install does not hold
 #
 # A job tree starts bare. Each job ran `npm ci`, and the bindings check in its
 # gates compiled the debug engine into the tree's own target directory, so
@@ -96,18 +98,85 @@ missing_links() {
   done
 }
 
+# The packages this tree's package.json declares that the install at `$1` does
+# not hold, one per line. Read by the same helper provision-landing-tree.sh
+# refuses a link with, so the two cannot disagree about what is declared.
+declared_missing() {
+  [ -f "$TREE/package.json" ] || return 0
+  node "$SCRIPTS/declared-missing.mjs" "$TREE/package.json" "$1"
+}
+
+# A tree whose install was not made for its own lockfile: an install of its own
+# stamped with another lockfile or none, or links into the main checkout's
+# install while the tree's lockfile is not the main checkout's. Neither is
+# visible from the links, and both fail a gate on a package the lockfile holds.
+lockfile_stale() {
+  [ "$MAIN" != "$TREE" ] || return 0
+  if own_install; then
+    own_install_current || echo "node_modules was installed for another lockfile than this tree's package-lock.json"
+  elif ! same_lockfile; then
+    echo "node_modules is not an install of this tree's package-lock.json"
+  fi
+}
+
+# The lockfile's top-level packages the tree's `node_modules` lacks, one per
+# line. An install can match its stamp, or its links the main checkout's
+# install, and still omit a package the lockfile pins. A package a platform may
+# skip (optional, or limited by `os` or `cpu`) and a workspace link are not
+# expected here.
+unlocked_packages() {
+  [ -f "$TREE/package-lock.json" ] || return 0
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const [lock, modules] = process.argv.slice(1);
+    const packages = JSON.parse(fs.readFileSync(lock, "utf8")).packages || {};
+    for (const [key, entry] of Object.entries(packages)) {
+      const match = /^node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(key);
+      if (!match || entry.optional || entry.link || entry.os || entry.cpu) continue;
+      try {
+        fs.statSync(path.join(modules, match[1]));
+      } catch {
+        console.log(match[1]);
+      }
+    }
+  ' "$TREE/package-lock.json" "$TREE/node_modules"
+}
+
 if [ "${1:-}" = --stale ]; then
   stale=$(missing_links)
+  declared=$(declared_missing "$TREE/node_modules")
+  behind=$(lockfile_stale)
+  [ -n "$behind" ] || behind=$(unlocked_packages | while read -r name; do
+    echo "node_modules lacks $name, which package-lock.json locks"
+  done)
+  if [ -n "$behind" ]; then
+    say "$behind"
+    exit 1
+  fi
   if [ -n "$stale" ]; then
     printf '%s\n' "$stale" | while read -r name; do
       say "the install has $name, which this tree does not link"
     done
+  fi
+  if [ -n "$declared" ]; then
+    printf '%s\n' "$declared" | while read -r name; do
+      say "package.json declares $name, which the install does not hold"
+    done
+  fi
+  if [ -n "$stale$declared" ]; then
     exit 1
   fi
   exit 0
 fi
 
 if [ "$MAIN" = "$TREE" ]; then
+  missing=$(declared_missing "$TREE/node_modules")
+  if [ -n "$missing" ]; then
+    say "the install lacks packages package.json declares: $(printf '%s' "$missing" | paste -sd' ' -)"
+    say "run npm ci in $TREE, then provision again."
+    exit 1
+  fi
   say "this is the main checkout, nothing to provision."
   exit 0
 fi

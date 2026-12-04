@@ -98,6 +98,16 @@ func copyIntoFolder(_ folder: URL, from source: String, name: String, replace: B
   }
 }
 
+/// Delete the file `name` from the folder. A file already gone is not an error.
+func deleteFromFolder(_ folder: URL, name: String) throws {
+  let target = folder.appendingPathComponent(name, isDirectory: false)
+  try coordinated(target, writing: true) { url in
+    if FileManager.default.fileExists(atPath: url.path) {
+      try FileManager.default.removeItem(at: url)
+    }
+  }
+}
+
 /// The folder's regular files, by name and size in bytes.
 func listFolder(_ folder: URL) throws -> [(name: String, size: Int)] {
   var files: [(name: String, size: Int)] = []

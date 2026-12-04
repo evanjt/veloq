@@ -13,8 +13,8 @@ import { normaliseBounds } from '@/shared/geo/polyline';
 import { startCenterFor } from '../../lib/markerCentre';
 import type { ActivityBoundsItem } from '@/types';
 import type { MapSurfaceRef } from '@/features/maps/components/MapSurface';
-import { REGIONAL_FIT_PADDING } from './regionalCamera';
 import { cameraMove } from '@/theme';
+import type { MapEdgeInset } from '@/features/maps/lib/activityCamera';
 import { openingClusterActivities } from '@/features/maps/lib/openingClusterActivities';
 import { densestClusterIndices } from '../../lib/densestCluster';
 import type { LatLngShort } from '@/shared/geo/distance';
@@ -24,6 +24,8 @@ interface UseRegionalMapCameraOptions {
   surfaceRef: React.RefObject<MapSurfaceRef | null>;
   /** True when the map opened on a camera the athlete left, so no fit runs over it. */
   cameraRestored?: boolean;
+  /** What the sheet leaves clear for the opening fit, or null until the map is measured. */
+  overviewPadding: MapEdgeInset | null;
 }
 
 interface UseRegionalMapCameraResult {
@@ -47,6 +49,7 @@ export function useRegionalMapCamera({
   activities,
   surfaceRef,
   cameraRestored = false,
+  overviewPadding,
 }: UseRegionalMapCameraOptions): UseRegionalMapCameraResult {
   // Refs for zoom/center avoid re-renders during map gestures.
   // State updates from regionDidChange cause React re-renders that disrupt
@@ -189,6 +192,9 @@ export function useRegionalMapCamera({
   const applyPosition = useCallback(
     (data: BoundsData) => {
       if (!surfaceRef.current) return;
+      // A fit that clears the sheet needs the map's size. Until it has one, the
+      // camera stays put and the fallback effect below runs the fit once it arrives.
+      if (!data.worldSpanning && !overviewPadding) return;
 
       hasAutoRepositionedRef.current = true;
       programmaticMoveRef.current = true;
@@ -198,10 +204,10 @@ export function useRegionalMapCamera({
         // world-spanning bounds produces an ocean view.
         surfaceRef.current.setCamera({ center: data.center, zoom: data.clusterZoom });
         programmaticMoveRef.current = false;
-      } else {
+      } else if (overviewPadding) {
         surfaceRef.current.fitBounds(
           { sw: data.targetBounds.sw, ne: data.targetBounds.ne },
-          REGIONAL_FIT_PADDING,
+          overviewPadding,
           cameraMove.move
         );
         setTimeout(() => {
@@ -209,7 +215,7 @@ export function useRegionalMapCamera({
         }, 600);
       }
     },
-    [surfaceRef]
+    [surfaceRef, overviewPadding]
   );
 
   // Callback for handlers to signal when the region changes.

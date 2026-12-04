@@ -103,15 +103,14 @@
       "sevenDayAvg": "Promedio de 7 días"
     },
     "weeklyLoad": {
-      "title": "Carga de entrenamiento {{percent}} {{direction}} del promedio"
+      "title": "Carga de entrenamiento {{percent}} respecto al promedio"
     },
     "aboutRanking": "Las tarjetas se ordenan por lo recientes que son, cuánto se salen de lo habitual, cuánto han cambiado y con qué frecuencia repetís el tramo."
   },
   "login": {
     "apiKeyConnect": "Conectar con clave API",
-    "apiKeyDescription": "Para modo solo local. Tu clave nunca sale de tu dispositivo.",
+    "apiKeyDescription": "Para modo solo local.",
     "createAccount": "Crear cuenta",
-    "createAccountHint": "Crea una cuenta gratuita para seguir tu entrenamiento.",
     "getApiKey": "Obtén tu clave API",
     "oauthFailed": "Error al iniciar sesión. Por favor, inténtalo de nuevo.",
     "oauthAccessDenied": "Se denegó el acceso. Autorízalo e intenta iniciar sesión de nuevo.",
@@ -119,7 +118,7 @@
     "sessionSignedOut": "Se cerró tu sesión.",
     "sessionKeyRejected": "Tu clave API fue rechazada.",
     "termsOfService": "Términos de servicio",
-    "useApiKey": "Usar clave API en su lugar"
+    "useApiKey": "Usar clave API"
   },
   "maps": {
     "unavailableHint": "No se pudo cargar el mapa. Revisa tu conexión y ábrelo otra vez."
@@ -166,9 +165,6 @@
   "settings": {
     "heroMetric": "Métrica principal",
     "rangeLockedMessage": "El rango de datos locales se abre cuando termina la primera sincronización. Si nunca empieza, revisa que tengas conexión y hayas iniciado sesión.",
-    "primarySportHintCycling": "eFTP se muestra en la tarjeta resumen. La pestaña Forma muestra curva de potencia, zonas de potencia, tendencia eFTP y desacoplamiento.",
-    "primarySportHintRunning": "El ritmo umbral y LTHR se muestran en la tarjeta resumen. La pestaña Forma muestra curva de ritmo, potencia de carrera y zonas de FC.",
-    "primarySportHintSwimming": "CSS (velocidad crítica de nado) se muestra en la tarjeta resumen. La pestaña Forma muestra curva de ritmo de natación y zonas de FC.",
     "syncStep": {
       "recordActivities": "Obteniendo las actividades que nombra tu respaldo"
     },
@@ -341,6 +337,17 @@
     "workouts": {
       "empty": "Agrega un ejercicio de la lista",
       "addSet": "Agregar serie"
+    },
+    "undo": {
+      "exercise": "Ejercicio cambiado"
+    },
+    "strength": {
+      "changeExercise": "Cambiar ejercicio",
+      "revertExercise": "Revertir",
+      "pickExercise": "Buscar un ejercicio",
+      "revertTitle": "¿Restaurar el ejercicio que registró el reloj?",
+      "revertBody": "Se descarta el ejercicio elegido para estas series y vuelve el que registró el reloj.",
+      "revertConfirm": "Revertir"
     }
   }
 }

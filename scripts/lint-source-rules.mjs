@@ -380,6 +380,68 @@ function rendersInsetScroll(text) {
   return found;
 }
 
+/**
+ * The names a TSX file's JSX reads as a value: a tag name, or an identifier given as an attribute
+ * (`Scroll={PlainScroll}`). A name in a comment, a string or an unused import is not read.
+ */
+function jsxReadNames(text) {
+  const sf = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const names = new Set();
+  const visit = (node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      if (ts.isIdentifier(node.tagName)) names.add(node.tagName.text);
+      for (const attr of node.attributes.properties) {
+        const value = ts.isJsxAttribute(attr) ? attr.initializer : undefined;
+        if (
+          value &&
+          ts.isJsxExpression(value) &&
+          value.expression &&
+          ts.isIdentifier(value.expression)
+        ) {
+          names.add(value.expression.text);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
+/**
+ * The files that define the components a file's JSX reads from its imports, through any barrel.
+ * A route that hands its card a scroll it imports renders that scroll, and the scroll's file is
+ * where its ScreenScrollView is.
+ */
+function renderedImportFiles(sources, file) {
+  const sf = ts.createSourceFile(
+    file,
+    sources.get(file),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  );
+  const reads = jsxReadNames(sources.get(file));
+  const out = [];
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) || !st.importClause) continue;
+    const { name, namedBindings } = st.importClause;
+    const bindings = [];
+    if (name) bindings.push([name.text, 'default']);
+    if (namedBindings && ts.isNamedImports(namedBindings)) {
+      for (const spec of namedBindings.elements) {
+        bindings.push([spec.name.text, (spec.propertyName ?? spec.name).text]);
+      }
+    }
+    const target = resolveModule(sources, file, st.moduleSpecifier.text);
+    if (!target) continue;
+    for (const [local, imported] of bindings) {
+      if (reads.has(local)) out.push(definingFile(sources, target, imported));
+    }
+  }
+  return out.filter(Boolean);
+}
+
 /** The tracked file a module specifier written in `from` names, or undefined. */
 function resolveModule(sources, from, specifier) {
   const base = specifier.startsWith('@/')
@@ -1174,9 +1236,10 @@ const RULES = {
 
   // A collapsing large title only works when the screen's scroll view lets the system inset its
   // content. `ScreenScrollView` sets that on iOS and `screenListInsets` carries it onto a list or a
-  // scroll view of another kind, so a route or tab root that takes a large title renders one of them. The tags are read from the syntax tree, so
-  // a mention in a comment or a string does not count. A route that only re-exports a feature's
-  // screen is judged by the file that defines that screen.
+  // scroll view of another kind, so a route or tab root that takes a large title renders one of them.
+  // The tags are read from the syntax tree, so a mention in a comment or a string does not count. A
+  // route that only re-exports a feature's screen is judged by the file that defines that screen,
+  // and a route that hands its card a scroll it imports is judged by the file that defines the scroll.
   'large-title-scroll': {
     pathspec: ['src/app', 'src/features', 'src/shared/app/screenHeaders.ts'],
     check(sources) {
@@ -1213,8 +1276,8 @@ const RULES = {
           out.push(`${headersFile}  sets largeTitle on ${route}, which has no screen file`);
           continue;
         }
-        const screen = rendersInsetScroll(sources.get(file)) ? file : screenFile(sources, file);
-        if (!screen || !rendersInsetScroll(sources.get(screen))) {
+        const judged = [file, screenFile(sources, file), ...renderedImportFiles(sources, file)];
+        if (!judged.some((f) => f && rendersInsetScroll(sources.get(f)))) {
           out.push(
             `${file}  is a large-title route and renders neither ScreenScrollView nor a list or scroll view spreading screenListInsets`
           );

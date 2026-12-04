@@ -8,17 +8,18 @@
 // entry without one.
 //
 // Sets:
-//   commit       correctness guards, run by pre-commit
-//   land         correctness, style, environment, build and merge, run by the merge gates
+//   commit       correctness and data guards, run by pre-commit
+//   data         the data guards alone, run by the land gate (scripts/land-gate.sh)
+//   land         every kind, run by the merge gates
 //   all          the same as land, run by CI through `npm run audit`
 //   environment  the worktree checks alone, `npm run doctor`
 //
-// A guard may carry `paths`, prefixes of the files it judges. At the land gate, with
+// A guard may carry `paths`, prefixes of the files it judges. In the land and data sets, with
 // `VELOQ_MERGE_BASE` set, a guard whose paths the landed range does not touch is
 // skipped and printed as such. The `all` set, a hook and an unreadable range run every
 // guard.
 //
-// Usage: node scripts/run-guards.mjs [--set commit|land|all|environment]
+// Usage: node scripts/run-guards.mjs [--set commit|data|land|all|environment]
 //          [--list | --json | --planned]
 // `--planned` prints the names of the guards the set runs for the landing `VELOQ_MERGE_BASE` names.
 // GUARD_WORKERS sets how many run at once, 4 when unset.
@@ -42,6 +43,7 @@ const node = (script, ...args) => ['node', `scripts/${script}`, ...args];
 const tsx = (script, ...args) => ['npx', 'tsx', `scripts/${script}`, ...args];
 
 // correctness: a violation is a broken build, a wrong number or a crash.
+// data: a violation loses stored data or breaks an upgrade, so the land gate runs these too.
 // style: the code works either way, and the guard keeps it consistent.
 // environment: the worktree this runs in is set up wrongly, not the code.
 // build: correctness checks that need the host compiler, run at land and in CI.
@@ -476,7 +478,7 @@ const GUARDS = [
   },
   {
     name: 'lint:detector-revision',
-    kind: 'correctness',
+    kind: 'data',
     cmd: node('lint-detector-revision.mjs'),
     catches:
       "a tracematch pointer bump that moves the bitwise golden with DETECTOR_REVISION unchanged, so upgraded installs adopt the old detector's evidence cache",
@@ -510,7 +512,7 @@ const GUARDS = [
   },
   {
     name: 'lint:sync-writes-stamped',
-    kind: 'correctness',
+    kind: 'data',
     cmd: node('lint-sync-writes-stamped.mjs'),
     catches:
       'a sync write that takes the engine without its install, so a restore mid-pass writes the old library into the restored database',
@@ -590,7 +592,7 @@ const GUARDS = [
   },
   {
     name: 'lint:setting-keys',
-    kind: 'correctness',
+    kind: 'data',
     cmd: node('lint-setting-keys.mjs'),
     catches:
       'a key written through setSetting that the settings migration does not copy, so an upgrade silently drops that preference',
@@ -1329,11 +1331,13 @@ const GUARDS = [
   {
     name: 'lint:unchecked-index',
     kind: 'style',
-    // It runs tsc over the whole tree. Measured cold (no incremental build info) at 39 s on a
-    // 32-core machine at a load average of about 7, and warm at 3.9 s. Under a device build's
-    // load on the landing machine, two runs in a row exceeded the 120 s default, and their
-    // durations were not recorded. The 300 s bound is a first setting above the default; a
-    // measurement under that load is still to be taken.
+    // It runs tsc over the whole tree. On a 32-core host with no device build running, cold (no
+    // incremental build info) it took 73.5 s and 88.1 s at a 1-minute load of 11 to 14, and warm
+    // 9.3 s and 7.3 s at a load of 21. Beside a debug device build (Gradle assembleDebug and the
+    // veloqrs Rust compile) on the same host, cold took 54.5 s at a load of 6.1 to 16.4 and 37.9 s
+    // at 15.8 to 11.9, and warm 4.1 s at 11.9 to 11.1 and 4.9 s at 11.1 to 11.3. Two runs in a row
+    // once exceeded the 120 s default under a device build, and their durations were not recorded.
+    // The 300 s bound is about 3.4 times the slowest cold run measured so far.
     bound: 300,
     cmd: node('lint-unchecked-index.mjs'),
     catches:
@@ -1466,7 +1470,7 @@ const GUARDS = [
     paths: ['src/', 'scripts/lint-font-size-pluck.mjs', 'scripts/lib/'],
     cmd: node('lint-font-size-pluck.mjs'),
     catches:
-      "a text style built from one role's size and a weight of its own, which drops the role's line height, tracking and figures",
+      "a text style built from one role's size, line height or weight and the rest set by hand, which drops the role's tracking and figures",
   },
   {
     name: 'lint:floor-type-styles',
@@ -1602,6 +1606,22 @@ const GUARDS = [
     paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
     cmd: node('lint-style-literals.mjs', '--class', 'theme-import'),
     catches: 'a style value imported from inside src/theme rather than its one index',
+  },
+  {
+    name: 'lint:style-combos',
+    kind: 'style',
+    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
+    cmd: node('lint-style-literals.mjs', '--class', 'style-combo'),
+    catches:
+      'a text role and its colour, a row layout or a screen ground restated in a StyleSheet, so the same element draws differently on two screens',
+  },
+  {
+    name: 'lint:style-layout-constants',
+    kind: 'style',
+    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
+    cmd: node('lint-style-literals.mjs', '--class', 'layout-constant'),
+    catches:
+      'a gap, radius, padding or margin constant set to a bare number, which the scale rules that read style properties do not see',
   },
   {
     name: 'check:style-owners',
@@ -1791,11 +1811,15 @@ const GUARDS = [
 ];
 
 const SETS = {
-  commit: ['correctness'],
-  land: ['correctness', 'style', 'environment', 'build', 'merge'],
-  all: ['correctness', 'style', 'environment', 'build', 'merge'],
+  commit: ['correctness', 'data'],
+  data: ['data'],
+  land: ['correctness', 'data', 'style', 'environment', 'build', 'merge'],
+  all: ['correctness', 'data', 'style', 'environment', 'build', 'merge'],
   environment: ['environment'],
 };
+
+// The sets the land gates run, which skip a guard whose paths the landing does not touch.
+const SCOPED_SETS = new Set(['land', 'data']);
 
 // The lines git prints for `args`, run without the environment a hook hands down.
 function gitLines(...args) {
@@ -1954,7 +1978,7 @@ async function main() {
   }
 
   let toRun = guards;
-  if (set === 'land') {
+  if (SCOPED_SETS.has(set)) {
     const plan = planGuards(guards, landedPaths(process.env.VELOQ_MERGE_BASE));
     toRun = plan.run;
     for (const g of plan.skipped) {

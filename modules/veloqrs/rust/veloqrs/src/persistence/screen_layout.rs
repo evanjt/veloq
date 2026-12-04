@@ -1,0 +1,885 @@
+//! Which blocks a screen draws and in what order, chosen by the athlete.
+//!
+//! The registry is closed: each screen has a fixed set of block ids with a
+//! default order, and an anchor block can never be hidden, so no screen is
+//! ever empty. A layout decides what shows and in what order, never how a
+//! block looks.
+//!
+//! The choice is stored as one JSON list per screen under a settings key. The
+//! stored list is read, never trusted: an id the registry no longer has is
+//! dropped, an id it gained since the list was written takes its default place,
+//! and an anchor is shown whatever the list says. A layout written by an older
+//! build therefore decodes in a newer one with every choice kept.
+
+use crate::FfiLayoutBlock;
+use crate::FfiLayoutChoice;
+use rusqlite::Connection;
+
+/// A screen whose blocks the athlete arranges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// A section's card: the performance chart and the rows that open its pages.
+    Section,
+    /// The fitness tab: its cards, spread over its four pages.
+    Fitness,
+}
+
+/// One block a screen can draw.
+#[derive(Debug, Clone, Copy)]
+pub struct BlockSpec {
+    pub id: &'static str,
+    /// An anchor is always shown. It can still be moved.
+    pub anchor: bool,
+}
+
+const fn block(id: &'static str) -> BlockSpec {
+    BlockSpec { id, anchor: false }
+}
+
+const SECTION_BLOCKS: &[BlockSpec] = &[
+    BlockSpec {
+        id: "performance",
+        anchor: true,
+    },
+    block("calendar"),
+    block("laps"),
+    block("history"),
+    block("export"),
+];
+
+/// The fitness tab's cards. The tab draws each page's cards in this order, so an
+/// order chosen here arranges the cards within the page each belongs to.
+const FITNESS_BLOCKS: &[BlockSpec] = &[
+    BlockSpec {
+        id: "chart",
+        anchor: true,
+    },
+    block("wellness"),
+    block("definitions"),
+    block("week"),
+    block("calendar"),
+    block("season"),
+    block("performance"),
+    block("trends"),
+];
+
+impl Screen {
+    /// The screens the engine knows, for a caller that lists them.
+    pub const ALL: &'static [Screen] = &[Screen::Section, Screen::Fitness];
+
+    /// The name a caller refers to the screen by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Screen::Section => "section",
+            Screen::Fitness => "fitness",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Screen> {
+        Self::ALL.iter().copied().find(|s| s.name() == name)
+    }
+
+    /// The settings key the screen's layout is stored under.
+    pub fn settings_key(self) -> &'static str {
+        match self {
+            Screen::Section => crate::persistence::settings::settings_keys::LAYOUT_SECTION,
+            Screen::Fitness => crate::persistence::settings::settings_keys::LAYOUT_FITNESS,
+        }
+    }
+
+    /// Every block the screen can draw, in its default order.
+    pub fn registry(self) -> &'static [BlockSpec] {
+        match self {
+            Screen::Section => SECTION_BLOCKS,
+            Screen::Fitness => FITNESS_BLOCKS,
+        }
+    }
+}
+
+/// The layout a stored choice decodes to for `screen`, in render order.
+///
+/// `stored` is the settings value, `None` when the athlete has chosen nothing,
+/// which draws every block in its default order.
+/// A value that is not a list of choices is the same as none.
+pub fn resolve(screen: Screen, stored: Option<&str>) -> Vec<FfiLayoutBlock> {
+    let registry = screen.registry();
+    let rank = |id: &str| registry.iter().position(|spec| spec.id == id);
+    let chosen: Vec<FfiLayoutChoice> = stored
+        .and_then(|json| serde_json::from_str(json).ok())
+        .unwrap_or_default();
+
+    let mut layout: Vec<FfiLayoutBlock> = Vec::with_capacity(registry.len());
+    for entry in chosen {
+        let Some(at) = rank(&entry.id) else { continue };
+        if layout.iter().any(|block| block.id == entry.id) {
+            continue;
+        }
+        let anchor = registry[at].anchor;
+        layout.push(FfiLayoutBlock {
+            id: entry.id,
+            shown: entry.shown || anchor,
+            anchor,
+        });
+    }
+
+    // A block the list lacks goes before the first listed block that ranks after
+    // it by default, and at the end when none does.
+    for (at, spec) in registry.iter().enumerate() {
+        if layout.iter().any(|block| block.id == spec.id) {
+            continue;
+        }
+        let place = layout
+            .iter()
+            .position(|block| rank(&block.id).is_some_and(|listed| listed > at))
+            .unwrap_or(layout.len());
+        layout.insert(
+            place,
+            FfiLayoutBlock {
+                id: spec.id.to_string(),
+                shown: true,
+                anchor: spec.anchor,
+            },
+        );
+    }
+    layout
+}
+
+/// The settings value that stores `choice` for `screen`, normalised through
+/// [`resolve`] so what is stored is what a read returns.
+pub fn encode(screen: Screen, choice: &[FfiLayoutChoice]) -> String {
+    let given = serde_json::to_string(choice).unwrap_or_default();
+    let settled: Vec<FfiLayoutChoice> = resolve(screen, Some(&given))
+        .into_iter()
+        .map(|block| FfiLayoutChoice {
+            id: block.id,
+            shown: block.shown,
+        })
+        .collect();
+    serde_json::to_string(&settled).unwrap_or_default()
+}
+
+/// What an athlete uses the app for. A purpose is a preset: for each screen, the
+/// order of its blocks and which are hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Every block, in the registry's order. The default.
+    Lean,
+    Racer,
+    Endurance,
+    Commuter,
+    Strength,
+    PoolAndTrack,
+    Data,
+}
+
+impl Purpose {
+    pub const ALL: &'static [Purpose] = &[
+        Purpose::Lean,
+        Purpose::Racer,
+        Purpose::Endurance,
+        Purpose::Commuter,
+        Purpose::Strength,
+        Purpose::PoolAndTrack,
+        Purpose::Data,
+    ];
+
+    /// The name a caller refers to the purpose by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Purpose::Lean => "lean",
+            Purpose::Racer => "racer",
+            Purpose::Endurance => "endurance",
+            Purpose::Commuter => "commuter",
+            Purpose::Strength => "strength",
+            Purpose::PoolAndTrack => "pool_and_track",
+            Purpose::Data => "data",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Purpose> {
+        Self::ALL.iter().copied().find(|p| p.name() == name)
+    }
+}
+
+/// The section card's blocks under `purpose`: each id with whether it shows, in order.
+const fn section_preset(purpose: Purpose) -> &'static [(&'static str, bool)] {
+    match purpose {
+        Purpose::Lean => &[
+            ("performance", true),
+            ("calendar", true),
+            ("laps", true),
+            ("history", true),
+            ("export", true),
+        ],
+        Purpose::Racer => &[
+            ("performance", true),
+            ("history", true),
+            ("laps", true),
+            ("calendar", true),
+            ("export", false),
+        ],
+        Purpose::Endurance => &[
+            ("performance", true),
+            ("calendar", true),
+            ("history", true),
+            ("laps", false),
+            ("export", false),
+        ],
+        Purpose::Commuter => &[
+            ("performance", true),
+            ("history", true),
+            ("calendar", true),
+            ("laps", false),
+            ("export", false),
+        ],
+        Purpose::Strength => &[
+            ("performance", true),
+            ("calendar", true),
+            ("history", true),
+            ("laps", false),
+            ("export", false),
+        ],
+        Purpose::PoolAndTrack => &[
+            ("performance", true),
+            ("laps", true),
+            ("history", true),
+            ("calendar", true),
+            ("export", false),
+        ],
+        Purpose::Data => &[
+            ("performance", true),
+            ("laps", true),
+            ("history", true),
+            ("export", true),
+            ("calendar", true),
+        ],
+    }
+}
+
+/// The choices a preset makes for `screen`. Every purpose draws all the fitness
+/// tab's cards in the registry's order.
+pub fn preset_choices(purpose: Purpose, screen: Screen) -> Vec<FfiLayoutChoice> {
+    let choose = |id: &str, shown: bool| FfiLayoutChoice {
+        id: id.to_string(),
+        shown,
+    };
+    match screen {
+        Screen::Section => section_preset(purpose)
+            .iter()
+            .map(|&(id, shown)| choose(id, shown))
+            .collect(),
+        Screen::Fitness => screen
+            .registry()
+            .iter()
+            .map(|spec| choose(spec.id, true))
+            .collect(),
+    }
+}
+
+fn preset_layout(purpose: Purpose, screen: Screen) -> Vec<FfiLayoutBlock> {
+    resolve(
+        screen,
+        Some(&encode(screen, &preset_choices(purpose, screen))),
+    )
+}
+
+/// A library with fewer activities than this has no shape to infer from.
+const INFERENCE_MIN_ACTIVITIES: i64 = 10;
+/// Share of the library, from 0 to 1, a kind of activity must reach to set the purpose.
+const DOMINANT_SHARE: f64 = 0.4;
+/// Below this share of activities with a GPS track the library is indoor or
+/// device data rather than routes.
+const GPS_SHARE_FLOOR: f64 = 0.3;
+/// Share of activities that must be rides for a cycling purpose.
+const RIDE_SHARE_FLOOR: f64 = 0.5;
+/// Mean ride distance, in metres, under which rides are short trips.
+const COMMUTE_MEAN_DISTANCE_M: f64 = 20_000.0;
+/// Share of activities that pass through a section for a racing purpose.
+const SECTION_SHARE_FLOOR: f64 = 0.5;
+/// Mean moving time, in seconds, from which rides are long days.
+const ENDURANCE_MEAN_SECONDS: f64 = 10_800.0;
+
+/// The purpose a library's shape points to: the share of its activities that
+/// are strength work, pool swims, without GPS, rides, or pass through a section.
+/// A library too small to have a shape is Lean.
+pub fn infer(conn: &Connection) -> Purpose {
+    let count = |sql: &str| -> f64 {
+        conn.query_row(sql, [], |row| row.get::<_, i64>(0))
+            .unwrap_or(0) as f64
+    };
+    let total = count("SELECT COUNT(*) FROM activity_metrics");
+    if total < INFERENCE_MIN_ACTIVITIES as f64 {
+        return Purpose::Lean;
+    }
+    let share = |sql: &str| count(sql) / total;
+
+    let strength = share(
+        "SELECT COUNT(*) FROM activity_metrics WHERE sport_type = 'WeightTraining'
+            OR activity_id IN (SELECT activity_id FROM exercise_sets)",
+    );
+    if strength >= DOMINANT_SHARE {
+        return Purpose::Strength;
+    }
+    let pool = share(
+        "SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN (SELECT activity_id FROM pool_swims)",
+    );
+    if pool >= DOMINANT_SHARE {
+        return Purpose::PoolAndTrack;
+    }
+    let gps = share(
+        "SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN (SELECT activity_id FROM gps_tracks)",
+    );
+    if gps < GPS_SHARE_FLOOR {
+        return Purpose::Data;
+    }
+    const RIDES: &str = "sport_type IN ('Ride', 'GravelRide', 'MountainBikeRide', 'EBikeRide')";
+    let rides = share(&format!(
+        "SELECT COUNT(*) FROM activity_metrics WHERE {RIDES}"
+    ));
+    if rides < RIDE_SHARE_FLOOR {
+        return Purpose::Lean;
+    }
+    let mean = |column: &str| -> f64 {
+        conn.query_row(
+            &format!("SELECT AVG({column}) FROM activity_metrics WHERE {RIDES}"),
+            [],
+            |row| row.get::<_, f64>(0),
+        )
+        .unwrap_or(0.0)
+    };
+    if mean("distance") < COMMUTE_MEAN_DISTANCE_M {
+        return Purpose::Commuter;
+    }
+    let sections = share(
+        "SELECT COUNT(*) FROM activity_metrics WHERE activity_id IN (SELECT activity_id FROM section_activities)",
+    );
+    if sections >= SECTION_SHARE_FLOOR {
+        return Purpose::Racer;
+    }
+    if mean("moving_time") >= ENDURANCE_MEAN_SECONDS {
+        return Purpose::Endurance;
+    }
+    Purpose::Lean
+}
+
+/// Where the athlete's layouts stand against their purpose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PurposeState {
+    /// The purpose in force: the one chosen, else the one inferred.
+    pub purpose: Purpose,
+    /// Whether `purpose` was inferred because the athlete chose none.
+    pub inferred: bool,
+    /// Whether any screen carries a stored layout that differs from the preset.
+    pub custom: bool,
+}
+
+fn stored_layout(conn: &Connection, screen: Screen) -> Option<String> {
+    crate::persistence::settings::setting_from(conn, screen.settings_key())
+        .ok()
+        .flatten()
+}
+
+pub fn purpose_state(conn: &Connection) -> PurposeState {
+    let chosen = crate::persistence::settings::setting_from(
+        conn,
+        crate::persistence::settings::settings_keys::PURPOSE,
+    )
+    .ok()
+    .flatten()
+    .and_then(|name| Purpose::from_name(&name));
+    let purpose = chosen.unwrap_or_else(|| infer(conn));
+    let custom = Screen::ALL.iter().any(|&screen| {
+        stored_layout(conn, screen)
+            .is_some_and(|stored| resolve(screen, Some(&stored)) != preset_layout(purpose, screen))
+    });
+    PurposeState {
+        purpose,
+        inferred: chosen.is_none(),
+        custom,
+    }
+}
+
+/// Choose `purpose`: every screen returns to its preset, dropping any stored layout.
+pub fn set_purpose(conn: &Connection, purpose: Purpose) -> rusqlite::Result<()> {
+    crate::persistence::settings::set_settings_on(
+        conn,
+        &[(
+            crate::persistence::settings::settings_keys::PURPOSE.to_string(),
+            purpose.name().to_string(),
+        )],
+    )?;
+    for &screen in Screen::ALL {
+        reset_layout(conn, screen)?;
+    }
+    Ok(())
+}
+
+/// Return one screen to the preset of the purpose in force.
+pub fn reset_layout(conn: &Connection, screen: Screen) -> rusqlite::Result<()> {
+    crate::persistence::settings::delete_setting_on(conn, screen.settings_key())
+}
+
+/// The layout for `screen`: the athlete's stored one, else the preset of the
+/// purpose in force. An inferred purpose only ever fills a screen with nothing stored.
+pub fn read(conn: &Connection, screen: Screen) -> Vec<FfiLayoutBlock> {
+    match stored_layout(conn, screen) {
+        Some(stored) => resolve(screen, Some(&stored)),
+        None => preset_layout(purpose_state(conn).purpose, screen),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(layout: &[FfiLayoutBlock]) -> Vec<&str> {
+        layout.iter().map(|b| b.id.as_str()).collect()
+    }
+
+    fn choice(id: &str, shown: bool) -> FfiLayoutChoice {
+        FfiLayoutChoice {
+            id: id.to_string(),
+            shown,
+        }
+    }
+
+    #[test]
+    fn nothing_stored_draws_every_block_in_default_order() {
+        let layout = resolve(Screen::Section, None);
+
+        assert_eq!(
+            ids(&layout),
+            ["performance", "calendar", "laps", "history", "export"]
+        );
+        assert!(layout.iter().all(|b| b.shown));
+        assert!(layout[0].anchor && layout[1..].iter().all(|b| !b.anchor));
+    }
+
+    #[test]
+    fn a_stored_order_and_hidden_block_are_kept() {
+        let stored = encode(
+            Screen::Section,
+            &[
+                choice("history", true),
+                choice("performance", true),
+                choice("export", false),
+                choice("calendar", true),
+                choice("laps", true),
+            ],
+        );
+
+        let layout = resolve(Screen::Section, Some(&stored));
+
+        assert_eq!(
+            ids(&layout),
+            ["history", "performance", "export", "calendar", "laps"]
+        );
+        let export = layout.iter().find(|b| b.id == "export").unwrap();
+        assert!(!export.shown);
+    }
+
+    #[test]
+    fn the_fitness_registry_has_one_anchor_and_every_block_shown_by_default() {
+        let layout = resolve(Screen::Fitness, None);
+
+        assert_eq!(
+            ids(&layout),
+            [
+                "chart",
+                "wellness",
+                "definitions",
+                "week",
+                "calendar",
+                "season",
+                "performance",
+                "trends"
+            ]
+        );
+        assert!(layout.iter().all(|b| b.shown));
+        assert_eq!(layout.iter().filter(|b| b.anchor).count(), 1);
+        assert!(layout[0].anchor);
+        assert_eq!(Screen::from_name("fitness"), Some(Screen::Fitness));
+        assert_eq!(Screen::Fitness.settings_key(), "veloq-layout-fitness");
+    }
+
+    #[test]
+    fn a_stored_fitness_order_keeps_choices_and_drops_unknown_ids() {
+        let stored = r#"[{"id":"trends","shown":true},{"id":"nope","shown":true},{"id":"chart","shown":false},{"id":"season","shown":false}]"#;
+
+        let layout = resolve(Screen::Fitness, Some(stored));
+
+        let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
+        assert!(at("trends") < at("chart") && at("chart") < at("season"));
+        assert!(!ids(&layout).contains(&"nope"));
+        assert_eq!(layout.len(), 8);
+        assert!(layout.iter().find(|b| b.id == "chart").unwrap().shown);
+        assert!(!layout.iter().find(|b| b.id == "season").unwrap().shown);
+    }
+
+    #[test]
+    fn an_anchor_cannot_be_hidden() {
+        let stored = encode(
+            Screen::Section,
+            &[choice("performance", false), choice("calendar", true)],
+        );
+
+        let layout = resolve(Screen::Section, Some(&stored));
+
+        let performance = layout.iter().find(|b| b.id == "performance").unwrap();
+        assert!(performance.shown);
+    }
+
+    #[test]
+    fn an_unknown_id_is_dropped() {
+        let stored = r#"[{"id":"gone","shown":true},{"id":"history","shown":false}]"#;
+
+        let layout = resolve(Screen::Section, Some(stored));
+
+        assert!(!ids(&layout).contains(&"gone"));
+        assert_eq!(layout.len(), 5);
+    }
+
+    #[test]
+    fn a_repeated_id_keeps_its_first_place() {
+        let stored = r#"[{"id":"export","shown":false},{"id":"export","shown":true}]"#;
+
+        let layout = resolve(Screen::Section, Some(stored));
+
+        assert_eq!(layout.iter().filter(|b| b.id == "export").count(), 1);
+        assert!(!layout.iter().find(|b| b.id == "export").unwrap().shown);
+    }
+
+    #[test]
+    fn a_block_the_stored_list_lacks_takes_its_default_place_shown() {
+        // Written by a build that had neither "laps" nor "calendar".
+        let stored = r#"[{"id":"history","shown":true},{"id":"performance","shown":true},{"id":"export","shown":false}]"#;
+
+        let layout = resolve(Screen::Section, Some(stored));
+
+        // "calendar" and "laps" rank before "history" by default, so they go before it.
+        assert_eq!(
+            ids(&layout),
+            ["calendar", "laps", "history", "performance", "export"]
+        );
+        assert!(layout.iter().find(|b| b.id == "laps").unwrap().shown);
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_list_is_nothing_stored() {
+        for stored in ["", "not json", "{}", "42", r#"[1,2]"#, r#"[{"id":7}]"#] {
+            assert_eq!(
+                ids(&resolve(Screen::Section, Some(stored))),
+                ids(&resolve(Screen::Section, None)),
+                "stored: {stored}"
+            );
+        }
+    }
+
+    #[test]
+    fn encoding_what_a_read_returns_is_stable() {
+        let first = encode(
+            Screen::Section,
+            &[choice("export", false), choice("junk", true)],
+        );
+        let layout = resolve(Screen::Section, Some(&first));
+        let again = encode(
+            Screen::Section,
+            &layout
+                .iter()
+                .map(|b| choice(&b.id, b.shown))
+                .collect::<Vec<_>>(),
+        );
+
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn a_stored_layout_is_read_back_through_the_settings_table() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER)",
+        )
+        .unwrap();
+        assert_eq!(
+            ids(&read(&conn, Screen::Section)),
+            ids(&resolve(Screen::Section, None))
+        );
+
+        let stored = encode(
+            Screen::Section,
+            &[choice("export", true), choice("laps", false)],
+        );
+        crate::persistence::settings::set_settings_on(
+            &conn,
+            &[(Screen::Section.settings_key().to_string(), stored)],
+        )
+        .unwrap();
+
+        let layout = read(&conn, Screen::Section);
+        assert_eq!(
+            ids(&layout),
+            ["performance", "calendar", "history", "export", "laps"]
+        );
+        assert!(!layout.iter().find(|b| b.id == "laps").unwrap().shown);
+    }
+
+    #[test]
+    fn a_screen_is_found_by_its_name() {
+        assert_eq!(Screen::from_name("section"), Some(Screen::Section));
+        assert_eq!(Screen::from_name("nowhere"), None);
+    }
+
+    fn library() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER);
+             CREATE TABLE activity_metrics (activity_id TEXT PRIMARY KEY, distance REAL NOT NULL,
+                 moving_time INTEGER NOT NULL, sport_type TEXT NOT NULL);
+             CREATE TABLE gps_tracks (activity_id TEXT PRIMARY KEY);
+             CREATE TABLE exercise_sets (activity_id TEXT NOT NULL, set_order INTEGER NOT NULL);
+             CREATE TABLE pool_swims (activity_id TEXT PRIMARY KEY, pool_length_m REAL);
+             CREATE TABLE section_activities (section_id TEXT NOT NULL, activity_id TEXT NOT NULL,
+                 start_index INTEGER NOT NULL DEFAULT 0);",
+        )
+        .unwrap();
+        conn
+    }
+
+    /// `count` activities of `sport`, each `distance` metres and `secs` long, with a GPS track
+    /// when `gps`, and `attempts` section visits each.
+    fn seed(conn: &Connection, sport: &str, count: usize, distance: f64, secs: i64, gps: bool) {
+        for n in 0..count {
+            let id = format!("{sport}-{n}-{distance}");
+            conn.execute(
+                "INSERT INTO activity_metrics VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![id, distance, secs, sport],
+            )
+            .unwrap();
+            if gps {
+                conn.execute("INSERT INTO gps_tracks VALUES (?1)", [&id])
+                    .unwrap();
+            }
+        }
+    }
+
+    fn visit_sections(conn: &Connection, sport: &str) {
+        let mut stmt = conn
+            .prepare("SELECT activity_id FROM activity_metrics WHERE sport_type = ?1")
+            .unwrap();
+        let rows: Vec<String> = stmt
+            .query_map([sport], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for id in rows {
+            conn.execute(
+                "INSERT INTO section_activities (section_id, activity_id) VALUES ('s', ?1)",
+                [id],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn every_preset_decodes_to_valid_ids_and_keeps_an_anchor_shown() {
+        for &purpose in Purpose::ALL {
+            for &screen in Screen::ALL {
+                let table = preset_choices(purpose, screen);
+                let known: Vec<&str> = screen.registry().iter().map(|s| s.id).collect();
+                assert!(
+                    table.iter().all(|c| known.contains(&c.id.as_str())),
+                    "{purpose:?}"
+                );
+                let layout = resolve(screen, Some(&encode(screen, &table)));
+                assert_eq!(layout.len(), known.len(), "{purpose:?}");
+                assert!(layout.iter().any(|b| b.anchor && b.shown), "{purpose:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn lean_is_the_registry_default() {
+        let conn = library();
+        assert_eq!(read(&conn, Screen::Section), resolve(Screen::Section, None));
+        assert_eq!(Purpose::from_name("lean"), Some(Purpose::Lean));
+    }
+
+    #[test]
+    fn each_purpose_is_inferred_from_a_library_of_that_shape() {
+        let cases: [(&str, Box<dyn Fn(&Connection)>); 6] = [
+            (
+                "racer",
+                Box::new(|c| {
+                    seed(c, "Ride", 20, 40_000.0, 5400, true);
+                    visit_sections(c, "Ride");
+                }),
+            ),
+            (
+                "endurance",
+                Box::new(|c| seed(c, "Ride", 20, 120_000.0, 14_400, true)),
+            ),
+            (
+                "commuter",
+                Box::new(|c| seed(c, "Ride", 20, 9_000.0, 1500, true)),
+            ),
+            (
+                "strength",
+                Box::new(|c| {
+                    seed(c, "WeightTraining", 15, 0.0, 3000, false);
+                    seed(c, "Ride", 5, 30_000.0, 4000, true);
+                    for n in 0..15 {
+                        c.execute(
+                            "INSERT INTO exercise_sets VALUES (?1, 0)",
+                            [format!("WeightTraining-{n}-0")],
+                        )
+                        .unwrap();
+                    }
+                }),
+            ),
+            (
+                "pool_and_track",
+                Box::new(|c| {
+                    seed(c, "Swim", 15, 1500.0, 2400, false);
+                    for n in 0..15 {
+                        c.execute(
+                            "INSERT INTO pool_swims VALUES (?1, 25.0)",
+                            [format!("Swim-{n}-1500")],
+                        )
+                        .unwrap();
+                    }
+                }),
+            ),
+            (
+                "data",
+                Box::new(|c| seed(c, "VirtualRide", 20, 30_000.0, 3600, false)),
+            ),
+        ];
+        for (name, build) in cases {
+            let conn = library();
+            build(&conn);
+            assert_eq!(infer(&conn).name(), name);
+        }
+    }
+
+    #[test]
+    fn a_small_library_infers_lean() {
+        let conn = library();
+        seed(&conn, "Run", 3, 5000.0, 1800, true);
+        assert_eq!(infer(&conn), Purpose::Lean);
+        assert_eq!(infer(&library()), Purpose::Lean);
+    }
+
+    #[test]
+    fn an_inferred_preset_lays_out_a_screen_with_nothing_stored() {
+        let conn = library();
+        seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);
+
+        let layout = read(&conn, Screen::Section);
+
+        assert_eq!(
+            layout,
+            resolve(
+                Screen::Section,
+                Some(&encode(
+                    Screen::Section,
+                    &preset_choices(Purpose::Data, Screen::Section)
+                ))
+            )
+        );
+        assert_ne!(layout, resolve(Screen::Section, None));
+    }
+
+    #[test]
+    fn an_inferred_preset_never_overwrites_a_stored_layout() {
+        let conn = library();
+        seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);
+        let stored = encode(
+            Screen::Section,
+            &[choice("history", true), choice("export", false)],
+        );
+        crate::persistence::settings::set_settings_on(
+            &conn,
+            &[(Screen::Section.settings_key().to_string(), stored.clone())],
+        )
+        .unwrap();
+
+        assert_eq!(
+            read(&conn, Screen::Section),
+            resolve(Screen::Section, Some(&stored))
+        );
+        assert_eq!(purpose_state(&conn).purpose, Purpose::Data);
+        assert!(purpose_state(&conn).custom);
+    }
+
+    #[test]
+    fn choosing_a_purpose_lays_out_every_screen_and_clears_custom() {
+        let conn = library();
+        seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);
+        let stored = encode(Screen::Section, &[choice("laps", false)]);
+        crate::persistence::settings::set_settings_on(
+            &conn,
+            &[(Screen::Section.settings_key().to_string(), stored)],
+        )
+        .unwrap();
+
+        set_purpose(&conn, Purpose::Strength).unwrap();
+
+        let state = purpose_state(&conn);
+        assert_eq!(state.purpose, Purpose::Strength);
+        assert!(!state.inferred && !state.custom);
+        assert_eq!(
+            read(&conn, Screen::Section),
+            resolve(
+                Screen::Section,
+                Some(&encode(
+                    Screen::Section,
+                    &preset_choices(Purpose::Strength, Screen::Section)
+                ))
+            )
+        );
+    }
+
+    #[test]
+    fn an_edit_after_a_preset_is_custom_and_a_reset_returns_to_the_preset() {
+        let conn = library();
+        set_purpose(&conn, Purpose::Racer).unwrap();
+        let preset = read(&conn, Screen::Section);
+        let edited: Vec<FfiLayoutChoice> = preset
+            .iter()
+            .map(|b| choice(&b.id, !b.shown || b.anchor))
+            .collect();
+        crate::persistence::settings::set_settings_on(
+            &conn,
+            &[(
+                Screen::Section.settings_key().to_string(),
+                encode(Screen::Section, &edited),
+            )],
+        )
+        .unwrap();
+        assert!(purpose_state(&conn).custom);
+
+        reset_layout(&conn, Screen::Section).unwrap();
+
+        assert!(!purpose_state(&conn).custom);
+        assert_eq!(read(&conn, Screen::Section), preset);
+    }
+
+    #[test]
+    fn storing_the_preset_layout_unchanged_is_not_custom() {
+        let conn = library();
+        set_purpose(&conn, Purpose::Racer).unwrap();
+        let same: Vec<FfiLayoutChoice> = read(&conn, Screen::Section)
+            .iter()
+            .map(|b| choice(&b.id, b.shown))
+            .collect();
+        crate::persistence::settings::set_settings_on(
+            &conn,
+            &[(
+                Screen::Section.settings_key().to_string(),
+                encode(Screen::Section, &same),
+            )],
+        )
+        .unwrap();
+        assert!(!purpose_state(&conn).custom);
+    }
+}

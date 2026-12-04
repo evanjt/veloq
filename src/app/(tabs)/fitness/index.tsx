@@ -6,6 +6,7 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { ScrollView } from 'react-native-gesture-handler';
 import {
+  Button,
   Card,
   ChartSkeleton,
   PeriodPicker,
@@ -28,17 +29,22 @@ import {
   CalendarDayReadout,
   WellnessTrendsCard,
   useFitnessRefresh,
-  useFitnessComputations,
   useFitnessScreenData,
   useFitnessWindow,
   useValueWhileActive,
   useSportPreference,
   type PrimarySport,
 } from '@/features/fitness';
+import {
+  FITNESS_BLOCK_LABEL_KEYS,
+  fitnessBlocksOnPage,
+  hiddenFitnessBlocks,
+} from '@/features/fitness/lib/fitnessLayout';
+import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { timeRangeToDays } from '@/features/wellness';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ActivityHeatmap, SeasonComparison, WeeklySummary } from '@/features/stats';
-import { useTheme, useCollapsibleSections } from '@/shared/app';
+import { useTheme } from '@/shared/app';
 import { spacing, layout } from '@/theme';
 import { createSharedStyles } from '@/styles';
 
@@ -151,13 +157,6 @@ function FitnessScreenContent() {
     logMemory('FitnessScreen:mount');
   }, []);
 
-  // Collapsible section state - all collapsed by default to reduce initial render load
-  const sections = useCollapsibleSections({
-    zones: false,
-    trends: false,
-    efficiency: false,
-  });
-
   const { primarySport, isLoaded: sportLoaded, adoptLibrarySport } = useSportPreference();
 
   // The calendar page's selected day and whether a drag over its grid is running, which holds the
@@ -176,19 +175,16 @@ function FitnessScreenContent() {
     setSportMode(primarySport);
   }
 
-  // A metric linked here names its chart: bring its page to the front, open
-  // the section that holds it, on the sport that draws it, and scroll that
-  // page to it. Each page holds its own scroll and anchors, and the chart goes
-  // only to the page that draws it.
-  const { setExpanded } = sections;
+  // A metric linked here names its chart: bring its page to the front, on the
+  // sport that draws it, and scroll that page to it. Each page holds its own
+  // scroll and anchors, and the chart goes only to the page that draws it.
   const prepareChart = useCallback(
     (chart: FitnessChart) => {
-      const { place: chartPlace, section, sport } = FITNESS_CHART_PLACEMENT[chart];
+      const { place: chartPlace, sport } = FITNESS_CHART_PLACEMENT[chart];
       setPlace(chartPlace);
       if (sport) setSportMode(sport);
-      if (section) setExpanded(section, true);
     },
-    [setExpanded, setPlace, setSportMode]
+    [setPlace, setSportMode]
   );
   const reveals: Record<FitnessPlace, PageReveal> = {
     fitness: useRevealChart(chartOnPlace(entryChart, 'fitness'), fitnessChartAnchor, prepareChart),
@@ -232,6 +228,7 @@ function FitnessScreenContent() {
 
   // Gather all screen data via consolidated hook (wellness, load dots, zones, curves, bests)
   const {
+    blocks,
     wellness,
     wellnessCoverage,
     wellnessHeld,
@@ -245,7 +242,6 @@ function FitnessScreenContent() {
     eftpCoverage,
     eftpChanges,
     thresholdPace,
-    swimThresholdPace,
     librarySport,
     fitnessDays,
     fatigueDays,
@@ -273,20 +269,39 @@ function FitnessScreenContent() {
   // Handle pull-to-refresh - invalidate all fitness-related queries
   const { isRefreshing, onRefresh } = useFitnessRefresh(refetch, training.retry);
 
-  // Memoized derivations (FTP trend, dominant zone)
-  const { ftpTrend, dominantZone } = useFitnessComputations({
-    sportMode,
-    powerZones,
-    hrZones,
-    eftpTrend,
-  });
-
   const days = timeRangeToDays(timeRange);
   // The curve reads its own range, so it follows the range only while its page is in front.
   const performanceDays = useValueWhileActive(days, place === 'performance') ?? days;
   const retryWellness = useCallback(() => {
     void refetch();
   }, [refetch]);
+
+  const retryRead = training.retry;
+  const editLayout = useCallback(() => {
+    const labels = Object.fromEntries(
+      Object.entries(FITNESS_BLOCK_LABEL_KEYS).map(([block, key]) => [block, t(key)])
+    );
+    void openLayoutSheet({
+      screen: 'fitness',
+      title: t('layout.editTitle'),
+      blocks,
+      labels,
+    }).then((changed) => {
+      if (changed) retryRead();
+    });
+  }, [blocks, t, retryRead]);
+  const hiddenBlocks = hiddenFitnessBlocks(blocks);
+  const hiddenFooter =
+    hiddenBlocks > 0 ? (
+      <Button
+        testID="fitness-layout-hidden"
+        label={t('layout.hiddenEdit', { count: hiddenBlocks })}
+        variant="ghost"
+        size="sm"
+        onPress={editLayout}
+        style={styles.hiddenBlocks}
+      />
+    ) : null;
 
   // The title is the native header's. Its trailing items are the best-efforts link and, while a
   // background fetch runs outside a pull-to-refresh, a spinner beside it.
@@ -296,11 +311,19 @@ function FitnessScreenContent() {
       headerRight: () => (
         <View style={styles.headerActions}>
           {fetchingInBackground ? <Spinner label={t('common.loading')} /> : null}
+          <Button
+            testID="fitness-edit-layout"
+            label={t('layout.editTitle')}
+            variant="ghost"
+            size="sm"
+            onPress={editLayout}
+            icon="view-dashboard-edit-outline"
+          />
           <BestEffortsHeaderButton period={timeRange} />
         </View>
       ),
     }),
-    [fetchingInBackground, timeRange, t]
+    [fetchingInBackground, timeRange, t, editLayout]
   );
 
   const tabs = useMemo<SwipeableTab[]>(
@@ -391,6 +414,71 @@ function FitnessScreenContent() {
 
   // Let the header paint before mounting the chart canvas, then mount the
   // cards below the chart and their canvases on the frames that follow.
+  const fitnessCards: Record<
+    'chart' | 'wellness' | 'definitions',
+    (stage: number) => React.ReactNode
+  > = {
+    chart: (stage) => (
+      <View key="chart" onLayout={(event) => anchorOn('chart', event)}>
+        {stage >= CHART_STAGE ? (
+          // The curves, bests, zones and decoupling are reads of their own, so a
+          // failed wellness read is named in this card and leaves them standing.
+          <FitnessChartCard
+            wellness={wellness ?? NO_WELLNESS}
+            wellnessCoverage={wellnessCoverage}
+            loadDots={loadDots}
+            uncountedImports={uncountedImports}
+            dailyLoads={dailyLoads}
+            eftpChanges={eftpChanges}
+            selectedDate={selectedDate}
+            sharedSelectedIdx={sharedSelectedIdx}
+            onDateSelect={handleDateSelect}
+            onInteractionChange={handleInteractionChange}
+            readError={isError ? error : undefined}
+            onRetry={retryWellness}
+            held={wellnessHeld}
+          />
+        ) : (
+          <View style={styles.chartPlaceholder}>
+            <Card variant="flat" padding="none">
+              <View testID="fitness-chart-placeholder" style={styles.chartPlaceholderBody} />
+            </Card>
+          </View>
+        )}
+      </View>
+    ),
+    // Wellness follows the screen's one range.
+    wellness: (stage) =>
+      stage >= BELOW_FOLD_STAGE ? (
+        <View
+          key="wellness"
+          testID="wellness-trends-chart"
+          onLayout={(event) => anchorOn('wellness', event)}
+          style={styles.frame}
+        >
+          <WellnessTrendsCard
+            wellness={wellness}
+            coverage={wellnessCoverage}
+            timeRange={timeRange}
+            drawn={stage >= WELLNESS_STAGE}
+            isLoading={isLoading}
+            held={wellnessHeld}
+            readError={isError ? error : undefined}
+            onRetry={retryWellness}
+          />
+        </View>
+      ) : null,
+    definitions: (stage) =>
+      stage >= BELOW_FOLD_STAGE ? (
+        <FitnessDefinitionsCard
+          key="definitions"
+          fitnessDays={fitnessDays}
+          fatigueDays={fatigueDays}
+        />
+      ) : null,
+  };
+  // Let the header paint before mounting the chart canvas, then mount the
+  // cards below the chart and their canvases on the frames that follow.
   const fitnessPage = page(
     'fitness',
     true,
@@ -398,57 +486,10 @@ function FitnessScreenContent() {
     <StagedPage last={WELLNESS_STAGE}>
       {(stage) => (
         <>
-          <View onLayout={(event) => anchorOn('chart', event)}>
-            {stage >= CHART_STAGE ? (
-              // The curves, bests, zones and decoupling are reads of their own, so a
-              // failed wellness read is named in this card and leaves them standing.
-              <FitnessChartCard
-                wellness={wellness ?? NO_WELLNESS}
-                wellnessCoverage={wellnessCoverage}
-                loadDots={loadDots}
-                uncountedImports={uncountedImports}
-                dailyLoads={dailyLoads}
-                eftpChanges={eftpChanges}
-                selectedDate={selectedDate}
-                sharedSelectedIdx={sharedSelectedIdx}
-                onDateSelect={handleDateSelect}
-                onInteractionChange={handleInteractionChange}
-                readError={isError ? error : undefined}
-                onRetry={retryWellness}
-                held={wellnessHeld}
-              />
-            ) : (
-              <View style={styles.chartPlaceholder}>
-                <Card variant="flat" padding="none">
-                  <View testID="fitness-chart-placeholder" style={styles.chartPlaceholderBody} />
-                </Card>
-              </View>
-            )}
-          </View>
-
-          {stage >= BELOW_FOLD_STAGE ? (
-            <>
-              {/* Wellness follows the screen's one range. */}
-              <View
-                testID="wellness-trends-chart"
-                onLayout={(event) => anchorOn('wellness', event)}
-                style={styles.frame}
-              >
-                <WellnessTrendsCard
-                  wellness={wellness}
-                  coverage={wellnessCoverage}
-                  timeRange={timeRange}
-                  drawn={stage >= WELLNESS_STAGE}
-                  isLoading={isLoading}
-                  held={wellnessHeld}
-                  readError={isError ? error : undefined}
-                  onRetry={retryWellness}
-                />
-              </View>
-
-              <FitnessDefinitionsCard fitnessDays={fitnessDays} fatigueDays={fatigueDays} />
-            </>
-          ) : null}
+          {fitnessBlocksOnPage(blocks, 'fitness').map((id) =>
+            fitnessCards[id as keyof typeof fitnessCards](stage)
+          )}
+          {hiddenFooter}
         </>
       )}
     </StagedPage>
@@ -456,6 +497,50 @@ function FitnessScreenContent() {
 
   // The calendar-span cards paint their own periods, whatever the range, from
   // the screen read, so this page carries no control.
+  const calendarCards: Record<'week' | 'calendar' | 'season', (stage: number) => React.ReactNode> =
+    {
+      week: (stage) =>
+        stage >= WEEK_STAGE ? (
+          <View
+            key="week"
+            onLayout={(event) => reveals.calendar.onAnchorLayout('week', event)}
+            style={styles.frame}
+          >
+            <Card variant="flat">
+              <WeeklySummary training={training} />
+            </Card>
+          </View>
+        ) : null,
+      calendar: (stage) => (
+        <View
+          key="calendar"
+          onLayout={(event) => reveals.calendar.onAnchorLayout('calendar', event)}
+          style={styles.frame}
+        >
+          <Card variant="flat">
+            <CalendarDayReadout
+              date={calendarDay}
+              firstDay={formatLocalDate(training.windows.heatmap.first)}
+              lastDay={formatLocalDate(training.windows.heatmap.last)}
+            />
+            <ActivityHeatmap
+              training={training}
+              drawn={stage >= CALENDAR_STAGE}
+              onDaySelect={setCalendarDay}
+              onScrubbingChange={setCalendarScrubbing}
+            />
+          </Card>
+        </View>
+      ),
+      season: (stage) =>
+        stage >= YEAR_STAGE ? (
+          <View key="season" style={styles.frame}>
+            <Card variant="flat">
+              <SeasonComparison training={training} height={180} />
+            </Card>
+          </View>
+        ) : null,
+    };
   const calendarPage = page(
     'calendar',
     false,
@@ -463,43 +548,10 @@ function FitnessScreenContent() {
     <StagedPage last={YEAR_STAGE}>
       {(stage) => (
         <>
-          {stage >= WEEK_STAGE ? (
-            <View
-              onLayout={(event) => reveals.calendar.onAnchorLayout('week', event)}
-              style={styles.frame}
-            >
-              <Card variant="flat">
-                <WeeklySummary training={training} />
-              </Card>
-            </View>
-          ) : null}
-
-          <View
-            onLayout={(event) => reveals.calendar.onAnchorLayout('calendar', event)}
-            style={styles.frame}
-          >
-            <Card variant="flat">
-              <CalendarDayReadout
-                date={calendarDay}
-                firstDay={formatLocalDate(training.windows.heatmap.first)}
-                lastDay={formatLocalDate(training.windows.heatmap.last)}
-              />
-              <ActivityHeatmap
-                training={training}
-                drawn={stage >= CALENDAR_STAGE}
-                onDaySelect={setCalendarDay}
-                onScrubbingChange={setCalendarScrubbing}
-              />
-            </Card>
-          </View>
-
-          {stage >= YEAR_STAGE ? (
-            <View style={styles.frame}>
-              <Card variant="flat">
-                <SeasonComparison training={training} height={180} />
-              </Card>
-            </View>
-          ) : null}
+          {fitnessBlocksOnPage(blocks, 'calendar').map((id) =>
+            calendarCards[id as keyof typeof calendarCards](stage)
+          )}
+          {hiddenFooter}
         </>
       )}
     </StagedPage>
@@ -513,17 +565,16 @@ function FitnessScreenContent() {
     <StagedPage last={SECTION_STAGE}>
       {(stage) => (
         <>
-          {stage >= SECTION_STAGE ? (
+          {stage >= SECTION_STAGE && fitnessBlocksOnPage(blocks, 'performance').length > 0 ? (
             <View onLayout={(event) => reveals.performance.onAnchorLayout('chart', event)}>
               <PerformanceCurveSection
                 sportMode={sportMode}
                 days={performanceDays}
                 currentFTP={currentFTP}
-                thresholdPace={thresholdPace}
-                swimThresholdPace={swimThresholdPace}
               />
             </View>
           ) : null}
+          {hiddenFooter}
         </>
       )}
     </StagedPage>
@@ -537,7 +588,7 @@ function FitnessScreenContent() {
     <StagedPage last={SECTION_STAGE}>
       {(stage) => (
         <>
-          {stage >= SECTION_STAGE ? (
+          {stage >= SECTION_STAGE && fitnessBlocksOnPage(blocks, 'trends').length > 0 ? (
             <View onLayout={(event) => reveals.trends.onAnchorLayout('trends', event)}>
               <FitnessTrendSections
                 sportMode={sportMode}
@@ -545,22 +596,15 @@ function FitnessScreenContent() {
                 powerZones={powerZones}
                 hrZones={hrZones}
                 periodCoverage={periodCoverage}
-                dominantZone={dominantZone}
-                zonesExpanded={sections.expanded('zones')}
-                onZonesToggle={sections.onToggle('zones')}
                 eftpTrend={eftpTrend}
                 eftpCoverage={eftpCoverage}
-                ftpTrend={ftpTrend}
-                trendsExpanded={sections.expanded('trends')}
-                onTrendsToggle={sections.onToggle('trends')}
                 thresholdPace={thresholdPace}
                 runLthr={runLthr ?? undefined}
                 decouplingSource={decouplingSource}
-                efficiencyExpanded={sections.expanded('efficiency')}
-                onEfficiencyToggle={sections.onToggle('efficiency')}
               />
             </View>
           ) : null}
+          {hiddenFooter}
         </>
       )}
     </StagedPage>
@@ -596,6 +640,10 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: layout.screenPadding,
     paddingTop: spacing.sm,
+  },
+  hiddenBlocks: {
+    alignSelf: 'flex-start',
+    marginBottom: spacing.md,
   },
   chartPlaceholder: {
     marginBottom: spacing.md,
