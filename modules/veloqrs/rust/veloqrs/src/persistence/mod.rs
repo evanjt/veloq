@@ -4690,7 +4690,7 @@ mod blocking_engine;
 
 #[cfg(test)]
 #[path = "tests/library_export.rs"]
-mod library_export_tests;
+pub(crate) mod library_export_tests;
 
 #[cfg(test)]
 #[path = "tests/archive_import.rs"]

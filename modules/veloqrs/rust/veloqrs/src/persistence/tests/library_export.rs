@@ -760,14 +760,14 @@ fn seed_sampled_ride(db: &Connection, key: &str, start: i64, count: u32) {
 }
 
 /// Two rides in two months with samples, neither with an original.
-pub(super) fn sampled() -> PersistentEngine {
+pub(crate) fn sampled() -> PersistentEngine {
     let engine = PersistentEngine::in_memory().unwrap();
     seed_sampled_ride(&engine.db, "ride-a", NOVEMBER, 40);
     seed_sampled_ride(&engine.db, "ride-b", DECEMBER, 25);
     engine
 }
 
-pub(super) fn sealing() -> Sealing {
+pub(crate) fn sealing() -> Sealing {
     use crate::persistence::seal::{
         ARGON2_VERSION, KdfAlg, KdfParams, OsRandom, make_backup_key_with,
     };
@@ -782,9 +782,9 @@ pub(super) fn sealing() -> Sealing {
     make_backup_key_with(kdf, RECOVERY_KEY, None, &mut OsRandom).unwrap()
 }
 
-pub(super) const RECOVERY_KEY: &str = "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-23";
+pub(crate) const RECOVERY_KEY: &str = "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-23";
 
-pub(super) fn export_sealed(
+pub(crate) fn export_sealed(
     engine: &PersistentEngine,
     dir: &std::path::Path,
     name: &str,

@@ -40,6 +40,10 @@
 //! alone; `src/__tests__/scripts/unsealReference.test.ts` runs it. A change to
 //! the format changes that header in the same commit.
 //!
+//! Version 1 is fixed as of 2026-12-06: an encrypted export opens with the
+//! recovery key in a second engine signed in as the same athlete, and
+//! `objects/tests/backup_cross_import.rs` holds that and its refusals.
+//!
 //! Rules that hold for every later release: a reader dispatches on the version
 //! and on every header field and never on a default; the version 1 reader stays
 //! in the tree for good, because an archive on a server outlives every release;

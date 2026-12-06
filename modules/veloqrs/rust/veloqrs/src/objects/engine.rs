@@ -1426,6 +1426,10 @@ mod time_streams_pooled_tests;
 mod pack_backup_tests;
 
 #[cfg(test)]
+#[path = "tests/backup_cross_import.rs"]
+mod backup_cross_import_tests;
+
+#[cfg(test)]
 #[path = "tests/record_restore_without_runtime.rs"]
 mod record_restore_without_runtime;
 
