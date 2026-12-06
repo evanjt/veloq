@@ -1,12 +1,11 @@
 import React, { useCallback, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { fromInsightsPath } from '@/shared/app/sectionOrigin';
-import { ChartErrorBoundary } from '@/shared/ui';
-import { colorWithOpacity, ink, layout, opacity, spacing } from '@/theme';
+import { Card, ComponentErrorBoundary } from '@/shared/ui';
+import { colorWithOpacity, ink, opacity } from '@/theme';
 import type { HistoryMark, InsightCategory, InsightHistory, SeriesPoint, TFunc } from '../types';
 import { insightGraphicColour } from '../lib/insightCategory';
 import { dataLinkLabel } from '../lib/dataLink';
@@ -129,8 +128,8 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
     : colorWithOpacity(ink.black, opacity.tint3);
 
   return (
-    <ChartErrorBoundary height={CHART_HEIGHT}>
-      <View testID="insight-history-chart" style={[styles.card, isDark && styles.cardDark]}>
+    <ComponentErrorBoundary part="chart" height={CHART_HEIGHT}>
+      <Card variant="tinted" padding="sm" testID="insight-history-chart">
         <InsightSeriesChart
           samples={points}
           title={(allSeries ?? [series]).map((each) => each.label).join(' · ')}
@@ -147,18 +146,7 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
           {...(timeline ? { pointColor: dotColor } : {})}
           {...(actions ? { actions } : {})}
         />
-      </View>
-    </ChartErrorBoundary>
+      </Card>
+    </ComponentErrorBoundary>
   );
-});
-
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
-  },
-  cardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
 });

@@ -26,6 +26,10 @@ interface DotProps {
   testID?: string | undefined;
 }
 
+/**
+ * With no size it draws at the small rung, the series key beside caption text. The series colour
+ * rides on the dot alone, and the value beside it is what a screen reader hears.
+ */
 export function Dot({ color, size = 'sm', style, testID }: DotProps) {
   const diameter = dotDiameter(size);
   return (

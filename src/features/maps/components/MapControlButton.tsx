@@ -21,17 +21,10 @@ import {
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useTheme } from '@/shared/app';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { CompassArrow } from '@/shared/ui/CompassArrow';
 import { IconButton } from '@/shared/ui/IconButton';
-import {
-  colors,
-  controlHeight,
-  darkColors,
-  gapBetweenTargets,
-  iconSize,
-  layout,
-  raised,
-} from '@/theme';
+import { controlHeight, gapBetweenTargets, iconSize, layout } from '@/theme';
 
 /** The drawn diameter of a map button. */
 export const MAP_CONTROL_SIZE = controlHeight.button;
@@ -73,12 +66,7 @@ export function MapControlButton({
       {...(selected === undefined ? {} : { selected })}
       {...(disabled === undefined ? {} : { disabled })}
       {...(accessibilityState === undefined ? {} : { accessibilityState })}
-      style={[
-        styles.disc,
-        { backgroundColor: (isDark ? darkColors : colors).surfaceRaised },
-        raised('mapOverlay', isDark),
-        style,
-      ]}
+      style={[styles.disc, elevatedGround('mapOverlay', isDark), style]}
     >
       {children}
     </IconButton>

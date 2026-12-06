@@ -14,6 +14,7 @@ import { DirectionArrow, directionWord } from './DirectionCue';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import type { DirectionSummaryStats } from '@/features/routes/lib/performanceTypes';
 import { Icon } from '@/shared/ui/Icon';
+import { Stack, Txt } from '@/shared/ui';
 
 interface StatsRowProps {
   direction: 'forward' | 'reverse';
@@ -32,12 +33,10 @@ export function StatsRow({ direction, stats, bestIsRecord, pointCount, isDark }:
   return (
     <View testID={`stats-row-${direction}`}>
       <View style={styles.statsRow}>
-        <View style={styles.statsLeft}>
+        <Stack row gap="xs">
           <DirectionArrow direction={direction} color={color} />
-          <Text style={[styles.statsDirection, isDark && styles.textLight]}>
-            {directionWord(t, direction)}
-          </Text>
-        </View>
+          <Txt role="captionBold">{directionWord(t, direction)}</Txt>
+        </Stack>
         {/* The mark sits beside the word it qualifies: with the best gone, a trophy at the far edge reads as nothing's. */}
         {bestIsRecord ? (
           <View
@@ -73,23 +72,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.smPlus,
     paddingVertical: spacing.sm,
   },
-  statsLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  statsDirection: {
-    ...typography.captionBold,
-    color: colors.textPrimary,
-  },
   outsideBand: {
-    ...typography.micro,
+    ...typography.caption,
     paddingHorizontal: spacing.smPlus,
     paddingBottom: spacing.xs,
     color: colors.textSecondary,
-  },
-  textLight: {
-    color: darkColors.textPrimary,
   },
   textSecondary: {
     color: darkColors.textSecondary,

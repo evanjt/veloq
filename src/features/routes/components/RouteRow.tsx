@@ -11,7 +11,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { useTranslation } from 'react-i18next';
 import { iconSize, spacing, typography, themePalette } from '@/theme';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import { SportIcons } from '@/shared/activity/SportIcons';
 import { formatDistance } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
@@ -77,7 +77,9 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
     avgMatchPercentage !== undefined && avgMatchPercentage > 0
       ? t('routes.matchPercent', { percent: formatPercent(avgMatchPercentage) })
       : null;
-  const countLabel = t('routes.activitiesCount', { count: route.activityCount });
+  const countLabel = t('routes.activitiesCount', {
+    count: route.activityCount,
+  });
 
   // The expandable form is gone: its activity list was fed by `activityIds`,
   // which `batchGroupToRouteGroup` always builds empty, so it never had a row
@@ -99,7 +101,7 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
         countLabel
       )}
       points={previewPoints}
-      placeholderIcon={getActivityIcon(toActivityType(route.type))}
+      placeholderIcon={sportIcon(toActivityType(route.type)).glyph}
       name={displayName}
       nameMarks={
         // Every sport type the route's activities were recorded as.

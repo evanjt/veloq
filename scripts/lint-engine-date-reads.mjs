@@ -30,7 +30,13 @@ const flag = (name) => {
 const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
 const BASELINE_FILE = resolve(flag('--baseline') ?? join(HERE, 'engine-date-reads-baseline.json'));
 
-const OWNERS = new Set(['src/shared/time/startDate.ts', 'src/shared/format/format.ts']);
+// Connect cannot import the app's modules, so its own `web/connect/format.ts` writes every
+// Connect day, through formatters pinned to UTC.
+const OWNERS = new Set([
+  'src/shared/time/startDate.ts',
+  'src/shared/format/format.ts',
+  'web/connect/format.ts',
+]);
 const CALL_ARGS = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*`;
 const SECONDS_READ = new RegExp(String.raw`new Date\(${CALL_ARGS}\*\s*1000\s*\)`);
 const WALL_CLOCK_PARSE = new RegExp(

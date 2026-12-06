@@ -1,4 +1,5 @@
 import { formatDistance, formatDuration, formatElevation } from '@/shared/format/format';
+import type { FfiLayoutBlock } from 'veloqrs';
 import type { FeedCard } from '@/types';
 
 interface CardPrimaryStats {
@@ -34,4 +35,25 @@ export function cardPrimaryStats(stats: PrimaryStatsInput, isMetric: boolean): C
         ? formatElevation(gain, isMetric)
         : null,
   };
+}
+
+/** The stats a feed card can draw along its primary row, in their default order. */
+export const CARD_STATS = ['distance', 'duration', 'elevation'] as const;
+
+export type CardStat = (typeof CARD_STATS)[number];
+
+function isCardStat(id: string): id is CardStat {
+  return (CARD_STATS as readonly string[]).includes(id);
+}
+
+/**
+ * The stats a feed card draws, in order: the shown ones of the layout the
+ * engine read, or every stat in its default order before the read answers.
+ */
+export function cardStatOrder(layout: readonly FfiLayoutBlock[] | undefined): CardStat[] {
+  if (!layout) return [...CARD_STATS];
+  return layout
+    .filter((block) => block.shown)
+    .map((block) => block.id)
+    .filter(isCardStat);
 }

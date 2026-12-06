@@ -8,11 +8,10 @@ import { createContext, useContext, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Sparkline } from './charts/Sparkline';
-import { activityFormatListed, exportActivityFile } from './activityFiles';
-import { courseListed, exportCourse } from './courses';
+import { activityExportItems } from './activityExportItems';
+import { courseMenu } from './pages/CourseExports';
 import { useSingleExport } from './useSingleExport';
-import { elapsed, km } from './format';
-import { isoDay } from './map/view';
+import { dayText, elapsed, km } from './format';
 import { useSportName } from './names';
 import { Trend } from './pages/SectionParts';
 import { THUMB, trackShape } from './preview';
@@ -26,9 +25,9 @@ import type {
   FfiLinkSectionStanding,
 } from './schema';
 import { Reading } from './shell/StatePanes';
-import { Alert, Badge, Button, TextField } from './ui';
+import { Alert, Badge, Button, ExportMenu, LinkButton, Menu, TextField, type MenuItem } from './ui';
 import { useQueries, useRead, type Read } from './useRead';
-import { useSavedWrite } from './useSavedWrite';
+import { useEdit } from './useEdit';
 
 export type { PreviewKind } from './previewReads';
 
@@ -108,7 +107,7 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
     <>
       <h3 className="panel-title">{data.name}</h3>
       <p className="meta">
-        {isoDay(data.date)} · {sportName(data.sportType)}
+        {dayText(data.date)} · {sportName(data.sportType)}
       </p>
       <dl className="facts">
         <Fact label={t('connectPage.facts.distance')} value={km(data.distanceMeters)} />
@@ -194,61 +193,79 @@ function MatchedSections({ sections }: { sections: FfiLinkActivityPreview['secti
   );
 }
 
+/**
+ * The action row of every preview: Open as the one primary link, the Export menu, then a More menu
+ * for the edits that change what is stored.
+ */
+function PreviewActions({
+  openHref,
+  openLabel,
+  exportItems,
+  exportBusy,
+  moreItems,
+}: {
+  openHref: string;
+  openLabel: string;
+  exportItems: readonly MenuItem[];
+  exportBusy: boolean;
+  moreItems: readonly MenuItem[];
+}) {
+  const { t } = useTranslation();
+  const pinned = useContext(OpenPinned);
+  return (
+    <p className="actions">
+      {pinned ? null : (
+        <LinkButton variant="primary" size="sm" href={openHref}>
+          {openLabel}
+        </LinkButton>
+      )}
+      <ExportMenu label={t('connectPage.exportMenu.label')} busy={exportBusy} items={exportItems} />
+      {moreItems.length === 0 ? null : (
+        <Menu
+          label={t('connectPage.preview.moreActions')}
+          trigger={t('connectPage.preview.moreActions')}
+          items={moreItems}
+          size="sm"
+        />
+      )}
+    </p>
+  );
+}
+
 function ActivityActions({ data }: { data: FfiLinkActivityPreview }) {
   const { t } = useTranslation();
   const queries = useQueries();
-  const { save, refusal } = useSavedWrite(['activity.preview', 'route.standing']);
+  const editor = useEdit();
   const { busy, run } = useSingleExport();
-  const gpx = activityFormatListed(queries, 'gpx');
-  const fit = activityFormatListed(queries, 'fit');
   const route = data.route;
-  const pinned = useContext(OpenPinned);
+  const routeName = route?.name ?? t('connectPage.preview.unnamed');
+  const moreItems: MenuItem[] = route
+    ? [
+        {
+          id: 'route-pass',
+          label: route.excluded
+            ? t('connectPage.preview.includeIn', { name: routeName })
+            : t('connectPage.preview.excludeFrom', { name: routeName }),
+          onSelect: () =>
+            void editor.run({
+              kind: 'routePass',
+              id: route.id,
+              activityId: data.id,
+              excluded: !route.excluded,
+            }),
+        },
+      ]
+    : [];
   return (
     <>
-      <p className="actions">
-        {pinned ? null : (
-          <a className="open-activity" href={`#/activity/${encodeURIComponent(data.id)}`}>
-            {t('connectPage.library.open')}
-          </a>
-        )}
-        {gpx ? (
-          <Button
-            size="sm"
-            busy={busy === 'gpx'}
-            onClick={() => void run('gpx', () => exportActivityFile(queries, 'gpx', data.id))}
-          >
-            {t('connectPage.routes.exportGpx')}
-          </Button>
-        ) : null}
-        {fit ? (
-          <Button
-            size="sm"
-            busy={busy === 'fit'}
-            onClick={() => void run('fit', () => exportActivityFile(queries, 'fit', data.id))}
-          >
-            {t('connectPage.routes.exportFit')}
-          </Button>
-        ) : null}
-        {route ? (
-          <Button
-            size="sm"
-            onClick={() =>
-              void save(
-                { method: 'route.excludeActivity', params: { id: route.id, activityId: data.id } },
-                {
-                  previous: {
-                    method: 'route.includeActivity',
-                    params: { id: route.id, activityId: data.id },
-                  },
-                }
-              )
-            }
-          >
-            {t('connectPage.preview.exclude')}
-          </Button>
-        ) : null}
-      </p>
-      {refusal ? <Alert tone="error">{refusal}</Alert> : null}
+      <PreviewActions
+        openHref={`#/activity/${encodeURIComponent(data.id)}`}
+        openLabel={t('connectPage.library.open')}
+        exportItems={activityExportItems({ t, queries, id: data.id, facts: data, run })}
+        exportBusy={busy !== null}
+        moreItems={moreItems}
+      />
+      {editor.refusal ? <Alert tone="error">{editor.refusal}</Alert> : null}
     </>
   );
 }
@@ -318,7 +335,7 @@ function StandingBody({
             <dt>{t('connectPage.preview.lastAttempt')}</dt>
             <dd>
               <a href={`#/activity/${encodeURIComponent(newest.activityId)}`}>
-                {`${isoDay(newest.date)} · ${elapsed(newest.timeSecs * 1000)}`}
+                {`${dayText(newest.date)} · ${elapsed(newest.timeSecs * 1000)}`}
               </a>
             </dd>
           </>
@@ -352,7 +369,7 @@ function AttemptsChart({ recent }: { recent: readonly FfiLinkSectionAttempt[] })
 
 function BestTime({ label, best }: { label: string; best: FfiLinkSectionBest | null }) {
   if (!best) return null;
-  return <Fact label={label} value={`${elapsed(best.timeSecs * 1000)} · ${isoDay(best.date)}`} />;
+  return <Fact label={label} value={`${elapsed(best.timeSecs * 1000)} · ${dayText(best.date)}`} />;
 }
 
 function StandingActions({
@@ -364,58 +381,40 @@ function StandingActions({
 }) {
   const { t } = useTranslation();
   const queries = useQueries();
-  const { save, refusal } = useSavedWrite([`${kind}.standing`]);
+  const editor = useEdit();
   const { busy, run } = useSingleExport();
   const [name, setName] = useState<string | null>(null);
-  const pinned = useContext(OpenPinned);
-  const gpx = courseListed(queries, kind, 'gpx');
-  const fit = courseListed(queries, kind, 'fit');
+  const exports = courseMenu(t, queries, kind, data.id, data.sportType, run);
   const rename = async () => {
     if (name === null || name.trim() === '') return;
-    const taken = await save(
-      { method: `${kind}.rename`, params: { id: data.id, name: name.trim() } },
-      { previous: { method: `${kind}.rename`, params: { id: data.id, name: data.name ?? '' } } }
-    );
-    if (taken) setName(null);
+    const renamed = await editor.run({
+      kind: kind === 'route' ? 'renameRoute' : 'renameSection',
+      id: data.id,
+      name: name.trim(),
+      was: data.name ?? '',
+    });
+    if (renamed) setName(null);
   };
+  const moreItems: MenuItem[] = [
+    {
+      id: 'rename',
+      label: t('connectPage.preview.rename'),
+      onSelect: () => setName(data.name ?? ''),
+    },
+  ];
   return (
     <>
-      <p className="actions">
-        {pinned ? null : (
-          <a className="open-activity" href={`#/${kind}/${encodeURIComponent(data.id)}`}>
-            {kind === 'route'
-              ? t('connectPage.preview.openRoute')
-              : t('connectPage.preview.openSection')}
-          </a>
-        )}
-        {gpx ? (
-          <Button
-            size="sm"
-            busy={busy === 'gpx'}
-            onClick={() =>
-              void run('gpx', () => exportCourse(queries, kind, 'gpx', data.id, data.sportType))
-            }
-          >
-            {t('connectPage.routes.exportGpx')}
-          </Button>
-        ) : null}
-        {fit ? (
-          <Button
-            size="sm"
-            busy={busy === 'fit'}
-            onClick={() =>
-              void run('fit', () => exportCourse(queries, kind, 'fit', data.id, data.sportType))
-            }
-          >
-            {t('connectPage.routes.exportFit')}
-          </Button>
-        ) : null}
-        {name === null ? (
-          <Button size="sm" onClick={() => setName(data.name ?? '')}>
-            {t('connectPage.preview.rename')}
-          </Button>
-        ) : null}
-      </p>
+      <PreviewActions
+        openHref={`#/${kind}/${encodeURIComponent(data.id)}`}
+        openLabel={
+          kind === 'route'
+            ? t('connectPage.preview.openRoute')
+            : t('connectPage.preview.openSection')
+        }
+        exportItems={exports.items}
+        exportBusy={busy !== null}
+        moreItems={name === null ? moreItems : []}
+      />
       {name === null ? null : (
         <form
           className="preview-rename"
@@ -438,7 +437,7 @@ function StandingActions({
           </Button>
         </form>
       )}
-      {refusal ? <Alert tone="error">{refusal}</Alert> : null}
+      {editor.refusal ? <Alert tone="error">{editor.refusal}</Alert> : null}
     </>
   );
 }

@@ -16,6 +16,7 @@ import {
   Spinner,
   useScrollEndInset,
 } from '@/shared/ui';
+import { Stack as UiStack } from '@/shared/ui/Stack';
 import { TIME_RANGES } from '@/shared/app/constants';
 import { logScreenRender, logMemory } from '@/shared/debug/renderTimer';
 import { Stack, useLocalSearchParams } from 'expo-router';
@@ -33,14 +34,12 @@ import {
   useFitnessWindow,
   useValueWhileActive,
   useSportPreference,
-  type PrimarySport,
-} from '@/features/fitness';
-import {
-  FITNESS_BLOCK_LABEL_KEYS,
   fitnessBlocksOnPage,
   hiddenFitnessBlocks,
-} from '@/features/fitness/lib/fitnessLayout';
+  type PrimarySport,
+} from '@/features/fitness';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
+import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays } from '@/features/wellness';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ActivityHeatmap, SeasonComparison, WeeklySummary } from '@/features/stats';
@@ -278,14 +277,11 @@ function FitnessScreenContent() {
 
   const retryRead = training.retry;
   const editLayout = useCallback(() => {
-    const labels = Object.fromEntries(
-      Object.entries(FITNESS_BLOCK_LABEL_KEYS).map(([block, key]) => [block, t(key)])
-    );
     void openLayoutSheet({
       screen: 'fitness',
       title: t('layout.editTitle'),
       blocks,
-      labels,
+      labels: layoutBlockLabels('fitness', t),
     }).then((changed) => {
       if (changed) retryRead();
     });
@@ -309,7 +305,7 @@ function FitnessScreenContent() {
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
-        <View style={styles.headerActions}>
+        <UiStack row gap="sm">
           {fetchingInBackground ? <Spinner label={t('common.loading')} /> : null}
           <Button
             testID="fitness-edit-layout"
@@ -320,7 +316,7 @@ function FitnessScreenContent() {
             icon="view-dashboard-edit-outline"
           />
           <BestEffortsHeaderButton period={timeRange} />
-        </View>
+        </UiStack>
       ),
     }),
     [fetchingInBackground, timeRange, t, editLayout]
@@ -629,11 +625,6 @@ function FitnessScreenContent() {
 
 const styles = StyleSheet.create({
   // Note: container and loadingContainer use shared styles
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   scrollView: {
     flex: 1,
   },

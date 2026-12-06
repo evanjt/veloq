@@ -9,6 +9,7 @@ import type {
   FfiPhoneAsk,
   FfiLinkedDevice,
   FfiLinkedDevicesScreen,
+  FfiPairingAsk,
   FfiRemoteWrite,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
@@ -110,16 +111,25 @@ export function beginPairing(host: DelegateHost, qr: string): string {
   return host.timed('beginPairing', () => host.engine.remote().beginPairing(qr));
 }
 
-/** The name of a proved browser waiting to be accepted, or null. */
-export function pairingRequest(host: DelegateHost): string | null {
+/** The proved client waiting to be accepted, with the rights it asks, or null. */
+export function pairingAsk(host: DelegateHost): FfiPairingAsk | null {
   if (!host.ready) return null;
-  return host.timed('pairingRequest', () => host.engine.remote().pairingRequest()) ?? null;
+  return host.timed('pairingAsk', () => host.engine.remote().pairingAsk()) ?? null;
 }
 
-/** Accept or decline the waiting browser. True when one was linked. */
-export function confirmPairing(host: DelegateHost, accept: boolean): boolean {
+/**
+ * Accept or decline the waiting client, granting only the asked rights listed
+ * in `granted`. True when one was linked.
+ */
+export function confirmPairingGranting(
+  host: DelegateHost,
+  accept: boolean,
+  granted: string[]
+): boolean {
   if (!host.ready) throw new Error('Engine not initialised');
-  return host.timed('confirmPairing', () => host.engine.remote().confirmPairing(accept));
+  return host.timed('confirmPairingGranting', () =>
+    host.engine.remote().confirmPairingGranting(accept, granted)
+  );
 }
 
 /** Close the open pairing. */

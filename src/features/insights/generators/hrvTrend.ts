@@ -89,10 +89,8 @@ export function generateHrvTrendInsight(
           ? 'insights.hrvTrend.lastTwoDays'
           : `insights.hrvTrend.${trendKey}`
       ),
-      subtitle: t('insights.caption.latestAgainstMean', {
-        latest: Math.round(trend.latest),
-        avg: Math.round(trend.avg),
-      }),
+      // The latest reading is the sheet's hero, so the subtitle carries the mean.
+      subtitle: t('insights.caption.mean', { avg: printedValue(average) }),
       line: t(lineKey, { latest: printedValue(latest), mean: printedValue(average) }),
       // Two rules end in `trendingDown` and they are different claims, so the
       // body says which one fired rather than reporting a falling average
@@ -100,12 +98,7 @@ export function generateHrvTrendInsight(
       body: t(
         trend.reason === 'lastTwoDays'
           ? 'insights.hrvTrend.lastTwoDaysBody'
-          : `insights.hrvTrend.${trendKey}Body`,
-        {
-          avg: Math.round(trend.avg),
-          days: trend.dataPoints,
-          latest: Math.round(trend.latest),
-        }
+          : `insights.hrvTrend.${trendKey}Body`
       ),
       // The verdict is a trailing window, so the tab opens on the narrowest
       // range that holds it rather than on its own six months.

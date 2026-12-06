@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { settings } from 'veloqrs';
 
 import { SummaryCard } from '@/features/home/components/SummaryCard';
 import { useSummaryCardData } from '@/features/home/hooks/useSummaryCardData';
@@ -48,10 +48,10 @@ vaultIt('greys the hero metric out of the supporting picker', async () => {
 });
 
 it('keeps a stored Form hero and draws its value and zone', async () => {
-  await AsyncStorage.setItem(
-    'dashboard_summary_card',
-    JSON.stringify({ ...DEFAULTS, heroMetric: 'form' })
-  );
+  (settings.getSummaryCardChoice as jest.Mock).mockReturnValueOnce({
+    ...DEFAULTS,
+    heroMetric: 'form',
+  });
   await initialiseDashboardPreferences();
   const card = summaryCardBundle({
     wellness: { fitness: 40, form: 8, formZone: 'greyZone', formText: '+8' },

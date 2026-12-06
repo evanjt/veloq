@@ -25,6 +25,7 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::PersistentEngine;
 use super::origin::{garmin_id_named, garmin_id_of_source_key};
+use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
 use crate::net::intervals::wire::ActivityRecord;
 
 /// How far from the original's start a stored copy is searched for by Garmin
@@ -260,6 +261,9 @@ pub fn stub_for_original(key: &str, raw: &str) -> bool {
 /// One page of intervals.icu activities as the sync is about to store it.
 pub struct IncomingActivity<'a> {
     pub upstream_id: &'a str,
+    /// The start on the athlete's wall clock, as the body's `date` column
+    /// stores it.
+    pub date: i64,
     pub raw: &'a str,
 }
 
@@ -319,6 +323,71 @@ pub fn link_incoming(
         linked.push((id.clone(), original.key.clone()));
     }
     Ok(linked)
+}
+
+/// Link the page's activities to the file rows that hold the same ride, and
+/// answer which stored key now claims which of them.
+///
+/// The ride is decided by [`existing_ride_for`], from the start and the sport.
+/// Only a `src-file-` row that no intervals.icu id is stored for can be
+/// claimed. An entry that matches several rows, or a row that two entries both
+/// match, links nothing and is stored on its own.
+pub fn link_incoming_files(
+    conn: &Connection,
+    unclaimed: &[IncomingActivity<'_>],
+) -> SqlResult<Vec<(String, String)>> {
+    let mut proposals: Vec<(&str, String)> = Vec::new();
+    for entry in unclaimed {
+        let Some(sport) = sport_of(entry.raw) else {
+            continue;
+        };
+        let identity = RideIdentity {
+            device_serial: None,
+            created_unix: None,
+            start_local: entry.date,
+            sport,
+        };
+        match existing_ride_for(conn, &identity)? {
+            Existing::One(key) if unclaimed_file_row(conn, &key)? => {
+                proposals.push((entry.upstream_id, key));
+            }
+            Existing::Ambiguous(keys) => {
+                log::info!(
+                    "intervals.icu activity {} matches {} stored rides and is stored on its own",
+                    entry.upstream_id,
+                    keys.len()
+                );
+            }
+            _ => {}
+        }
+    }
+    let mut linked = Vec::new();
+    for (upstream_id, key) in &proposals {
+        if proposals.iter().filter(|(_, other)| other == key).count() > 1 {
+            continue;
+        }
+        name_original(conn, key, upstream_id)?;
+        linked.push((upstream_id.to_string(), key.clone()));
+    }
+    Ok(linked)
+}
+
+fn sport_of(raw: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    value.get("type")?.as_str().map(str::to_string)
+}
+
+/// Whether `key` is a file import that no intervals.icu id is stored for.
+fn unclaimed_file_row(conn: &Connection, key: &str) -> SqlResult<bool> {
+    if !("src-file-".."src-file.").contains(&key) {
+        return Ok(false);
+    }
+    conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM activities WHERE id = ?1 AND intervals_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1 AND intervals_id IS NOT NULL)",
+        params![key],
+        |row| row.get(0),
+    )
 }
 
 /// What linking one stored original did.

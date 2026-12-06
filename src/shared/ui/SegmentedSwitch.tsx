@@ -21,12 +21,12 @@ import {
   controlHeight,
   darkColors,
   layout,
-  raised,
   slopToMinTapTarget,
   spacing,
   stroke,
   typography,
 } from '@/theme';
+import { elevatedGround } from './elevatedGround';
 import { composeAccessibilityLabel } from './accessibilityLabel';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
@@ -84,7 +84,7 @@ export function SegmentedSwitch<T extends string>({
             }}
             style={({ pressed }) => [
               styles.segment,
-              selected ? [{ backgroundColor: palette.surface }, raised('card', isDark)] : null,
+              selected ? elevatedGround('card', isDark, palette.surface) : null,
               { opacity: pressedOpacity(pressed) },
             ]}
           >

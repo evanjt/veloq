@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react-native';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { ChartErrorBoundary } from '@/shared/ui/ChartErrorBoundary';
 import { ComponentErrorBoundary } from '@/shared/ui/ComponentErrorBoundary';
 import { darkColors } from '@/theme';
 
@@ -44,17 +43,17 @@ describe('error fallback colours', () => {
   });
 
   it.each([
-    ['component', ComponentErrorBoundary],
-    ['chart', ChartErrorBoundary],
-  ])('draws the %s fallback on a dark ground under dark text', async (_name, Boundary) => {
+    ['component', undefined],
+    ['chart', 'chart' as const],
+  ])('draws the %s fallback on a dark ground under dark text', async (_name, part) => {
     await render(
-      <Boundary>
+      <ComponentErrorBoundary {...(part ? { part } : {})}>
         <Crash />
-      </Boundary>
+      </ComponentErrorBoundary>
     );
     const { ground, text } = fallbackColours();
 
-    expect(ground).toBe(darkColors.surfacePage);
+    expect(ground).toBe(darkColors.surface);
     expect(text).toContain(darkColors.textSecondary);
   });
 });

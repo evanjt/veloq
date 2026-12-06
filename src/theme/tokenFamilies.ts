@@ -58,6 +58,12 @@ export const TOKEN_FAMILIES: Record<string, TokenFamily> = {
   borderStrong: 'ground',
   track: 'mark',
   controlBoundary: 'mark',
+  surfaceTinted: 'ground',
+  rowDivider: 'ground',
+  inverseSurface: 'ground',
+  inverseText: 'text',
+  inverseAction: 'text',
+  textOnBoundary: 'text',
   actionPrimary: 'ground',
   actionPrimaryHover: 'ground',
   actionSecondary: 'ground',
@@ -142,6 +148,12 @@ export const ROLE_FAMILIES: Record<string, TokenFamily> = {
   'surface-raised': 'ground',
   'surface-input': 'ground',
   'fill-neutral': 'ground',
+  'surface-tinted': 'ground',
+  'row-divider': 'ground',
+  'inverse-surface': 'ground',
+  'inverse-text': 'text',
+  'inverse-action': 'text',
+  'text-on-boundary': 'text',
   'state-hover': 'ground',
   'state-pressed': 'ground',
   scrim: 'ground',
@@ -263,6 +275,9 @@ export const ROLE_FILLS: Record<string, readonly string[]> = {
   'text-on-fill': ['action-primary', 'action-primary-hover', 'brand-blue', 'danger-fill', 'record'],
   'text-on-bright': ['achievement', 'success-fill', 'warning-fill'],
   'text-on-gold': ['achievement'],
+  'text-on-boundary': ['control-boundary'],
+  'inverse-text': ['inverse-surface'],
+  'inverse-action': ['inverse-surface'],
   'section-1-ink': ['section-1'],
   'section-2-ink': ['section-2'],
   'section-3-ink': ['section-3'],
@@ -329,6 +344,11 @@ export const TOKEN_GROUNDS: Record<string, readonly string[]> = {
   // fills take the dark ink instead.
   textOnFill: ['actionPrimary', 'dangerFill'],
   textOnBright: ['achievement', 'successFill', 'warningFill'],
+  // The neutral badge's ink on its boundary-grey fill, and the snackbar's words and action on
+  // its inverse ground.
+  textOnBoundary: ['controlBoundary'],
+  inverseText: ['inverseSurface'],
+  inverseAction: ['inverseSurface'],
 };
 
 /**

@@ -28,6 +28,7 @@ const mockKey = (id: string, style: string, is3D: boolean) => `${id}_${style}_${
 
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => 'light',
     getTerrain3DMode: () => 'never',
     getActivityCamera: () => undefined,

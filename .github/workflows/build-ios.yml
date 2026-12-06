@@ -303,10 +303,7 @@ jobs:
         id: simulator
         if: steps.app-cache.outputs.cache-hit != 'true'
         run: |
-          DEVICE_UDID=$(xcrun simctl list devices available | grep -E "iPhone 17 \(" | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')
-          if [ -z "$DEVICE_UDID" ]; then
-            DEVICE_UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')
-          fi
+          DEVICE_UDID=$(xcrun simctl list devices available -j | node scripts/pick-ios-simulator.mjs)
           echo "Found simulator UDID: $DEVICE_UDID"
           xcrun simctl boot "$DEVICE_UDID" || true
           echo "udid=$DEVICE_UDID" >> $GITHUB_OUTPUT

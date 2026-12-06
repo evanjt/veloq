@@ -485,6 +485,16 @@ pub(crate) fn chart_from_cutoff(
     perf: &crate::SectionPerformanceResult,
     cutoff_ts: i64,
 ) -> crate::FfiSectionChartData {
+    chart_from_window(perf, cutoff_ts, i64::MAX)
+}
+
+/// [`chart_from_cutoff`] over a range that also ends: only laps dated from
+/// `cutoff_ts` to `until_ts`, both inclusive, are drawn.
+pub(crate) fn chart_from_window(
+    perf: &crate::SectionPerformanceResult,
+    cutoff_ts: i64,
+    until_ts: i64,
+) -> crate::FfiSectionChartData {
     // Each direction's record, as `stamp_records` judges it: a point's gap is
     // taken against it, on float time and speed.
     let records = [false, true].map(|reverse| {
@@ -591,7 +601,7 @@ pub(crate) fn chart_from_cutoff(
     // traversal and only then cut to the range: a range holding no record lap
     // marks nothing.
     stamp_records(&mut points, perf);
-    points.retain(|p| p.activity_date >= cutoff_ts as f64);
+    points.retain(|p| p.activity_date >= cutoff_ts as f64 && p.activity_date <= until_ts as f64);
     let has_reverse_runs = points.iter().any(|p| p.direction == "reverse");
 
     points.sort_by(|a, b| a.activity_date.total_cmp(&b.activity_date));

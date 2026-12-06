@@ -67,8 +67,8 @@ pub use activities::{
     DerivedClear, ELEVATION_SOURCE_CORRECTED, ELEVATION_SOURCE_DEVICE, ELEVATION_SOURCE_RECORDED,
     ELEVATION_SOURCE_UNKNOWN, ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE,
     ELEVATION_STATE_UNKNOWN, ELEVATION_STATE_UNREACHABLE, ELEVATION_STATE_WITHHELD,
-    ElevationSeries, ElevationStateCounts, SourceSettled, TRACK_FAILURE_LIMIT, TrackRefusalKind,
-    elevation_source_of, mint_local_activity_id,
+    ElevationSeries, ElevationStateCounts, ReopenedTracks, SourceSettled, TRACK_FAILURE_LIMIT,
+    TrackRefusalKind, elevation_source_of, mint_local_activity_id,
 };
 pub mod activity_held_back;
 pub mod activity_sync_failures;
@@ -128,6 +128,7 @@ pub use schema::SUPPORTED_SCHEMA_VERSION;
 pub(crate) mod screen_layout;
 pub(crate) mod screens;
 pub mod sections;
+pub(crate) mod summary_card_choice;
 pub use routes::RouteNameError;
 pub use sections::SectionNameError;
 pub use sections::conditioning::{DetectionSuspendGuard, detection_suspended, suspend_detection};
@@ -2808,7 +2809,9 @@ fn stored_section_order(
         }
         crate::FfiSectionSort::Nearby
         | crate::FfiSectionSort::Signature
-        | crate::FfiSectionSort::Name => None,
+        | crate::FfiSectionSort::Name
+        | crate::FfiSectionSort::Best
+        | crate::FfiSectionSort::Last => None,
     }
 }
 
@@ -2912,6 +2915,13 @@ fn walked_section_page(
                 .is_some_and(|n| name_fold::fold_name(n).contains(&section_needle))
         });
     }
+    let timing = matches!(
+        section_sort,
+        crate::FfiSectionSort::Best | crate::FfiSectionSort::Last
+    )
+    .then(|| {
+        sections::pooled::section_best_and_last(conn, None, query.section_sport_type.as_deref())
+    });
     sort_pooled_sections(
         &mut raw_sections,
         section_sort,
@@ -2919,6 +2929,7 @@ fn walked_section_page(
         within_sport,
         user_lat,
         user_lng,
+        timing.as_ref(),
     );
     // A removed section follows every visible one, in the same order.
     raw_sections.sort_by_key(|s| s.disabled || s.superseded_by.is_some());
@@ -3031,6 +3042,7 @@ fn pooled_section_rows(
     let latest_is_record =
         sections::pooled::sections_where_latest_is_record(conn, &section_ids, selected_sport);
     let trends = sections::ranking::pooled::page_trends(conn, &section_ids, selected_sport);
+    let timing = sections::pooled::section_best_and_last(conn, Some(&section_ids), selected_sport);
 
     let sections: Vec<crate::FfiSectionWithPolyline> = paged_sections
         .into_iter()
@@ -3038,7 +3050,13 @@ fn pooled_section_rows(
             let encoded_polyline = section_polylines.get(&s.id).cloned().unwrap_or_default();
             let latest_is_record = latest_is_record.contains(&s.id);
             let trend = trends.get(&s.id).copied();
+            let (best_time_secs, last_attempt) =
+                timing.get(&s.id).map_or((None, None), |&(best, last)| {
+                    (Some(best), Some(last as f64))
+                });
             crate::FfiSectionWithPolyline {
+                best_time_secs,
+                last_attempt,
                 nearby_distance_meters: nearby_distance_meters(
                     s.bounds.as_ref(),
                     user_lat,
@@ -3091,11 +3109,35 @@ fn sort_pooled_sections(
     within_sport: bool,
     user_lat: f64,
     user_lng: f64,
+    timing: Option<&std::collections::HashMap<String, (f64, i64)>>,
 ) {
     use std::cmp::Ordering;
     let against = descending != sort.descending_by_default();
     let by_id = |a: &SectionSummary, b: &SectionSummary| a.id.cmp(&b.id);
     match sort {
+        crate::FfiSectionSort::Best | crate::FfiSectionSort::Last => {
+            let key = |s: &SectionSummary| {
+                timing.and_then(|t| t.get(&s.id)).map(|&(best, last)| {
+                    if sort == crate::FfiSectionSort::Best {
+                        best
+                    } else {
+                        // Newest first reads as the larger value first.
+                        -(last as f64)
+                    }
+                })
+            };
+            sections.sort_by(|a, b| match (key(a), key(b)) {
+                (None, None) => by_id(a, b),
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(ka), Some(kb)) => directed(
+                    ka.partial_cmp(&kb)
+                        .unwrap_or(Ordering::Equal)
+                        .then_with(|| by_id(a, b)),
+                    against,
+                ),
+            });
+        }
         crate::FfiSectionSort::Nearby => {
             let near = |s: &SectionSummary| {
                 s.bounds
@@ -6463,6 +6505,7 @@ mod sport_filter_tests {
                 within_sport,
                 f64::NAN,
                 f64::NAN,
+                None,
             );
             list.into_iter().map(|s| s.id).collect::<Vec<_>>()
         };
@@ -6492,6 +6535,7 @@ mod sport_filter_tests {
             true,
             f64::NAN,
             f64::NAN,
+            None,
         );
         assert_eq!(ids(list), ["a", "b"]);
     }
@@ -6515,6 +6559,7 @@ mod sport_filter_tests {
             false,
             f64::NAN,
             f64::NAN,
+            None,
         );
         assert_eq!(ids(list), ["a", "b", "c", "unranked"]);
     }
@@ -6539,6 +6584,7 @@ mod sport_filter_tests {
             false,
             f64::NAN,
             f64::NAN,
+            None,
         );
         assert_eq!(ids(list), ["a", "b", "c"]);
     }

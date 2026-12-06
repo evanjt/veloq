@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import {
@@ -21,10 +21,12 @@ import {
 import { formatDistance } from '@/shared/format/format';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { Button } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 import { mapToolTitle } from '@/features/maps/lib/mapToolTitle';
 import { MapToolBar, type MapToolHintTone } from './MapToolBar';
+import { Txt } from '@/shared/ui/Txt';
 
 export type CreationState =
   'idle' | 'selectingStart' | 'selectingEnd' | 'confirming' | 'complete' | 'creating' | 'error';
@@ -163,39 +165,39 @@ export function SectionCreationOverlay({
           {showTechnicalDetails ? (
             <View style={[styles.technicalDetails, detailsStyle]}>
               {error.technicalDetails ? (
-                <View style={styles.detailRow}>
+                <Stack row align="start" gap="xs">
                   <Icon name="code-tags" size={iconSize.sm} color={palette.textSecondary} />
-                  <Text style={[styles.technicalText, mutedText]} selectable>
+                  <Txt style={[styles.technicalText, mutedText]} selectable>
                     {error.technicalDetails}
-                  </Text>
-                </View>
+                  </Txt>
+                </Stack>
               ) : null}
               {error.activityId ? (
-                <View style={styles.detailRow}>
+                <Stack row align="start" gap="xs">
                   <Icon name="identifier" size={iconSize.sm} color={palette.textSecondary} />
-                  <Text style={[styles.technicalText, mutedText]} selectable>
+                  <Txt style={[styles.technicalText, mutedText]} selectable>
                     {t('routes.errorDetailId', { id: error.activityId })}
-                  </Text>
-                </View>
+                  </Txt>
+                </Stack>
               ) : null}
               {error.indices ? (
-                <View style={styles.detailRow}>
+                <Stack row align="start" gap="xs">
                   <Icon
                     name="arrow-expand-horizontal"
                     size={iconSize.sm}
                     color={palette.textSecondary}
                   />
-                  <Text style={[styles.technicalText, mutedText]}>
+                  <Txt style={[styles.technicalText, mutedText]}>
                     {t('routes.errorDetailRange', {
                       start: error.indices.start,
                       end: error.indices.end,
                     })}
-                  </Text>
-                </View>
+                  </Txt>
+                </Stack>
               ) : null}
-              <Text style={[styles.helpText, mutedText]}>
+              <Txt style={[styles.helpText, mutedText]}>
                 {t('routes.shareDetailsWithDeveloper' as never)}
-              </Text>
+              </Txt>
             </View>
           ) : null}
         </View>
@@ -206,11 +208,6 @@ export function SectionCreationOverlay({
 
 const styles = StyleSheet.create({
   details: {
-    gap: spacing.xs,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
     gap: spacing.xs,
   },
   // The toggle sits at the start of the details it opens.
@@ -224,9 +221,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   technicalText: {
-    ...typography.caption,
-    fontFamily: typography.code.fontFamily,
-    fontSize: typography.label.fontSize,
+    ...typography.code,
     flex: 1,
   },
   helpText: {

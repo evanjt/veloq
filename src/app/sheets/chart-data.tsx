@@ -1,5 +1,6 @@
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from 'react-native-paper';
 
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { goBack } from '@/shared/app/navigation';

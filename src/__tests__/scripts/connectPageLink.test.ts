@@ -1187,6 +1187,22 @@ describe('an ask a newer one in its slot supersedes is withdrawn', () => {
 describe('the feed screen asks the phone for a filtered page', () => {
   const none = { families: [], needle: '' };
 
+  it('asks the engine for the chosen column and direction, and for none by default', () => {
+    expect(feedPageAsk(none, 100, { column: 'distance', dir: 'desc' }).sort).toEqual({
+      key: 'distance',
+      descending: true,
+    });
+    expect(feedPageAsk(none, 0, { column: 'time', dir: 'asc' }).sort).toEqual({
+      key: 'movingTime',
+      descending: false,
+    });
+    expect(feedPageAsk({ ...none, sort: { column: 'climb', dir: 'desc' } }, 0).sort).toEqual({
+      key: 'elevationGain',
+      descending: true,
+    });
+    expect(feedPageAsk(none, 0).sort).toBeNull();
+  });
+
   vaultIt('asks the first page of the feed with the page size and no filter', () => {
     expect(feedPageAsk(none, 0)).toEqual({
       offset: 0,
@@ -1690,6 +1706,8 @@ describe('the settings screen reads the phone settings and statuses, read-only',
       createdAt: 1,
       lastSeenAt: null,
       connectedSince: null,
+      kind: 'browser',
+      scope: ['read'],
     });
     expect(
       deviceLines({

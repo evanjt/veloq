@@ -63,7 +63,7 @@ export { useFeedFilterBounds } from './hooks/useFeedFilterBounds';
 export { storableTimeStreams } from '@/shared/demo/activity/streams';
 export { isFeedFiltered, isFeedSearch } from './lib/feedFilter';
 export type { NumericRange } from './lib/feedFilter';
-export { CARD_MARGIN } from './lib/cardLayout';
+export { CARD_MARGIN, SECONDARY_ROW_SLOP } from './lib/cardLayout';
 export {
   activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
@@ -80,3 +80,5 @@ export type { ActivityType } from './types';
 
 export { loadActivityDetailScreenContent } from './loadActivityDetailScreenContent';
 export type { ActivityDetailScreenContentProps } from './components/ActivityDetailScreenContent';
+export { activityLaneLabels } from './lib/activityLayout';
+export { CHART_CONFIGS } from './lib/chartConfig';

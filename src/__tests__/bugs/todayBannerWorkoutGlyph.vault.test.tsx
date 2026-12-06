@@ -1,7 +1,7 @@
 /**
  * Scenario: a planned workout that is not a run was drawn with a cyclist.
  *
- * Expected behaviour: the workout's glyph is the one `getActivityIcon` gives
+ * Expected behaviour: the workout's glyph is the one `sportIcon` gives
  * its sport, and no cyclist emoji is printed.
  */
 
@@ -14,7 +14,10 @@ jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
-  useTranslation: () => ({ i18n: { language: 'en-AU' }, t: (key: string) => key }),
+  useTranslation: () => ({
+    i18n: { language: 'en-AU' },
+    t: (key: string) => key,
+  }),
 }));
 
 jest.mock('@expo/vector-icons', () => {

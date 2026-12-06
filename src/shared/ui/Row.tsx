@@ -2,15 +2,38 @@ import React from 'react';
 import { StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
-import { Icon } from './Icon';
+import {
+  colors,
+  colorWithOpacity,
+  darkColors,
+  iconSize,
+  layout,
+  opacity,
+  spacing,
+  stroke,
+  typography,
+} from '@/theme';
+import { Icon, type IconName } from './Icon';
 import { PressTarget } from './PressTarget';
+
+/** One size for every glyph a row draws at its edges, so rows in a list match. */
+const glyphSize = iconSize.md;
 
 interface RowBaseProps {
   children: React.ReactNode;
   testID?: string | undefined;
   /** Greys a pressable row and stops its press. */
   disabled?: boolean | undefined;
+  /**
+   * The row's leading glyph. The row sizes it and inks it from its behaviour, so
+   * a navigate row and an external row draw their glyphs alike.
+   */
+  icon?: IconName | undefined;
+  /**
+   * `warning` inks the leading glyph in the warning tone, for a row that reports
+   * a fixable failure.
+   */
+  iconTone?: 'warning' | undefined;
   /**
    * A control at the trailing edge, such as an info button. On a pressable row it
    * sits beside the row's target rather than inside it, so a screen reader reaches
@@ -29,6 +52,8 @@ interface RowBaseProps {
    * a list inside a card.
    */
   inset?: 'row' | 'none' | undefined;
+  /** Drops the row's vertical padding, so a row of one line is held at the tap-target height alone. */
+  dense?: boolean | undefined;
   /** The row's target, for a sheet that anchors to the control that opened it. */
   ref?: React.Ref<ViewInstance>;
 }
@@ -38,9 +63,10 @@ interface RowBaseProps {
  * the disclosure chevron; `external` leaves the app for a web page, is announced
  * as a link and draws the open-in-new glyph; `act` runs something where the row
  * stands and draws none, so a destructive row is marked by its colour and words
- * alone.
+ * alone; `select` chooses the row among its siblings, is announced as a radio, draws
+ * the radio at its leading edge and a check at the trailing edge while `selected`.
  */
-export type RowBehaviour = 'navigate' | 'external' | 'act';
+export type RowBehaviour = 'navigate' | 'external' | 'act' | 'select';
 
 export type RowProps =
   | (RowBaseProps & {
@@ -80,11 +106,27 @@ export function Row({
   behaviour,
   busy,
   selected,
+  icon,
+  iconTone,
   inset = 'row',
+  dense,
   ref,
 }: RowProps) {
   const { isDark } = useTheme();
-  const glyphColour = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const palette = isDark ? darkColors : colors;
+  const glyphColour = palette.textSecondary;
+  const accent = palette.actionPrimary;
+  const chosen = behaviour === 'select' && selected === true;
+  const leadingInk =
+    iconTone === 'warning'
+      ? palette.warningText
+      : behaviour === 'external'
+        ? palette.actionLink
+        : glyphColour;
+  const leadingGlyph =
+    icon === undefined ? null : (
+      <Icon testID="row-leading" name={icon} size={glyphSize} color={leadingInk} />
+    );
   const valueText =
     value === undefined ? null : (
       <Text
@@ -98,6 +140,7 @@ export function Row({
   if (!onPress) {
     return (
       <View ref={ref} testID={testID} style={[styles.row, inset === 'none' && styles.flush]}>
+        {leadingGlyph}
         {children}
         {valueText}
         {accessory}
@@ -109,7 +152,9 @@ export function Row({
     <PressTarget
       ref={ref}
       testID={testID}
-      accessibilityRole={behaviour === 'external' ? 'link' : 'button'}
+      accessibilityRole={
+        behaviour === 'external' ? 'link' : behaviour === 'select' ? 'radio' : 'button'
+      }
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={accessibilityValue ? { text: accessibilityValue } : undefined}
       accessibilityState={
@@ -126,16 +171,38 @@ export function Row({
       style={[
         styles.row,
         inset === 'none' && styles.flush,
+        dense && styles.dense,
         accessory != null && styles.besideAccessory,
+        chosen && { backgroundColor: colorWithOpacity(accent, opacity.tint1) },
         disabled && styles.disabled,
       ]}
     >
+      {behaviour === 'select' ? (
+        <View
+          testID="row-radio"
+          style={[styles.ring, { borderColor: chosen ? accent : palette.textSecondary }]}
+        >
+          {chosen ? (
+            <View testID="row-radio-dot" style={[styles.dot, { backgroundColor: accent }]} />
+          ) : null}
+        </View>
+      ) : null}
+      {leadingGlyph}
       {children}
       {valueText}
       {behaviour === 'navigate' ? (
-        <Icon testID="row-chevron" name="chevron-right" size={iconSize.md} color={glyphColour} />
+        <Icon testID="row-chevron" name="chevron-right" size={glyphSize} color={glyphColour} />
+      ) : behaviour === 'select' ? (
+        selected ? (
+          <Icon
+            testID="row-selected"
+            name="check"
+            size={glyphSize}
+            color={isDark ? darkColors.actionPrimary : colors.actionPrimary}
+          />
+        ) : null
       ) : behaviour === 'external' ? (
-        <Icon testID="row-external" name="open-in-new" size={iconSize.md} color={glyphColour} />
+        <Icon testID="row-external" name="open-in-new" size={glyphSize} color={glyphColour} />
       ) : null}
     </PressTarget>
   );
@@ -156,11 +223,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     minHeight: layout.minTapTarget,
   },
   flush: {
     paddingHorizontal: 0,
+  },
+  dense: {
+    paddingVertical: 0,
+  },
+  ring: {
+    width: iconSize.md,
+    height: iconSize.md,
+    borderRadius: layout.borderRadiusFull,
+    borderWidth: stroke.two,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dot: {
+    width: iconSize.md / 2,
+    height: iconSize.md / 2,
+    borderRadius: layout.borderRadiusFull,
   },
   besideAccessory: {
     flex: 1,

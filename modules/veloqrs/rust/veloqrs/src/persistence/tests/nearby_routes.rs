@@ -604,6 +604,21 @@ fn a_section_beyond_the_radius_by_its_start_is_left_out() {
     assert!(read(&engine, "Ride").is_empty());
 }
 
+/// The link's reply to a watch's `nearby.places` request at the fix.
+fn watch_reply(engine: &PersistentEngine, sport: &str) -> String {
+    let request = serde_json::json!({
+        "id": 11,
+        "method": "nearby.places",
+        "params": { "latitude": FIX_LAT, "longitude": FIX_LNG, "sport": sport },
+    })
+    .to_string();
+    let caller = crate::remote::protocol::Caller {
+        reach: crate::remote::protocol::Reach::Watch,
+        ..crate::remote::protocol::Caller::default()
+    };
+    crate::remote::protocol::answer_from(&engine.db, &caller, &request)
+}
+
 #[test]
 fn the_watch_reply_lists_the_section_first_with_its_best_and_last_time() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
@@ -615,12 +630,11 @@ fn the_watch_reply_lists_the_section_first_with_its_best_and_last_time() {
         &[(80.0, 1_695_000_000), (90.0, 1_699_000_000)],
     );
 
-    let text = crate::persistence::nearby_routes::pooled::watch_nearby_json(
-        &engine.db, FIX_LAT, FIX_LNG, "Ride",
-    );
+    let text = watch_reply(&engine, "Ride");
 
     let reply: serde_json::Value = serde_json::from_str(&text).expect("reply is JSON");
     assert!(reply["error"].is_null(), "{text}");
+    assert_eq!(reply["id"], 11, "{text}");
     let places = reply["result"]["places"].as_array().expect("places");
     assert_eq!(places[0]["kind"], "section");
     assert_eq!(places[0]["id"], "climb");
@@ -633,9 +647,7 @@ fn the_watch_reply_lists_the_section_first_with_its_best_and_last_time() {
 fn the_watch_reply_over_an_empty_library_is_an_empty_list() {
     let engine = PersistentEngine::in_memory().expect("engine");
 
-    let text = crate::persistence::nearby_routes::pooled::watch_nearby_json(
-        &engine.db, FIX_LAT, FIX_LNG, "Ride",
-    );
+    let text = watch_reply(&engine, "Ride");
 
     let reply: serde_json::Value = serde_json::from_str(&text).expect("reply is JSON");
     assert_eq!(reply["result"]["places"], serde_json::json!([]));

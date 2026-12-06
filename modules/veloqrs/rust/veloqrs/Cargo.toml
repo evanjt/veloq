@@ -29,9 +29,18 @@ vault = []
 # so `every_released_sealed_archive_restores` refuses an empty release table.
 sealed-releases = []
 
+# `veloq_unseal` is set by the standalone unsealer, which compiles the seal
+# container sources without the engine.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(veloq_unseal)"] }
+
 [dependencies]
 # Core algorithm library
 tracematch = { path = "../tracematch" }
+
+# What the phone and every link client derive and read alike: the pairing proof,
+# the room, the reply frames, STUN, and the SHA-256 and HMAC they rest on.
+veloq-link = { path = "../veloq-link" }
 
 # FFI bindings
 uniffi = { version = "0.31", features = ["cli"] }
@@ -54,7 +63,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 # WebRTC for the remote link, sans-IO so the engine drives its own sockets. Its
 # DTLS ciphers are chosen per platform in the target tables below.
 # The pairing proof is an HMAC over both certificates under the QR secret; its
-# hash and MAC come from `remote::digest`, and `subtle` compares a proof in
+# hash and MAC come from `veloq_link::digest`, and `subtle` compares a proof in
 # constant time on every target.
 subtle = "2.6"
 futures = "0.3"
@@ -105,8 +114,6 @@ str0m = { version = "0.25", default-features = false, features = ["apple-crypto"
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 str0m = { version = "0.25", default-features = false, features = ["rust-crypto"] }
-hmac = "0.13"
-sha2 = "0.11"
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -139,6 +146,8 @@ h2 = "0.4"
 http = "1"
 bytes = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "test-util"] }
+# The Rust example client of the link, run against the phone's side in process.
+veloq-link-example = { path = "examples/link/rust", default-features = false }
 # Edits a named msgpack blob without its Rust type, to write one in an older shape.
 rmpv = "1"
 

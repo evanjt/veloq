@@ -8,6 +8,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { formatFullDate } from '@/shared/format/format';
 import { changeCopy, ledgerDate } from '@/features/routes';
 import { Card, CardHeader, Row } from '@/shared/ui';
+import { textStyle } from '@/shared/ui/Txt';
 import { spacing, typography, themedStyles, type Palette } from '@/theme';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -47,7 +48,7 @@ export function ActivityLedgerChanges({ changes, isDark }: ActivityLedgerChanges
                 behaviour="navigate"
               >
                 <View style={styles.rowText}>
-                  <NameText style={styles.name}>{name}</NameText>
+                  <NameText style={textStyle('bodyBold', 'primary', isDark)}>{name}</NameText>
                   {change.sectionName != null && headline != null && (
                     <Text style={styles.detail}>{headline}</Text>
                   )}
@@ -76,10 +77,6 @@ const makeStyles = (palette: Palette) =>
     },
     rowText: {
       flex: 1,
-    },
-    name: {
-      ...typography.bodyBold,
-      color: palette.textPrimary,
     },
     detail: {
       ...typography.bodyCompact,

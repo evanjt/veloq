@@ -47,7 +47,6 @@
     },
     "moreActions": "More options",
     "terrainRow": "3D terrain",
-    "allFigures": "All figures",
     "calories": "Calories",
     "distance": "Distance",
     "xAxis": {
@@ -194,6 +193,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "Stat cards",
     "zones": {
       "title": "Zones"
     },
@@ -344,6 +344,15 @@
     "exportBackup": "Export backup",
     "exportError": "Failed to export backup.",
     "exporting": "Exporting…",
+    "exportFormTitle": "Export your data",
+    "exportEncrypted": "Encrypted",
+    "exportRecommended": "Recommended",
+    "exportEncryptedDetail": "Opens in Veloq on another phone, or on a computer with your recovery key.",
+    "exportDecrypted": "Decrypted",
+    "exportDecryptedDetail": "The files are open and unprotected.",
+    "exportDecryptedWarning": "Keeping decrypted files safe is up to you. Anyone who has them can read your training.",
+    "exportOpenGuide": "How to open an export on a computer",
+    "exportConfirm": "Export",
     "importBackup": "Import backup",
     "legacyImportMessage": "Importing replaces your theme, units, map settings and the names of your sections and routes. The replaced values are not kept.",
     "replaceSettings": "Replace settings",
@@ -498,8 +507,9 @@
     "aboutTopic": "About {{title}}",
     "sectionStatus": "Status",
     "sectionDestinations": "Destinations",
+    "sectionExport": "Export",
     "sectionRecoveryKey": "Recovery key",
-    "sectionMore": "More",
+    "sectionRestore": "Restore",
     "recoveryKeyNotSaved": "Not saved",
     "recoveryKeySavedOn": "Saved on {{date}}",
     "recoveryKeyChange": "Change",
@@ -666,7 +676,12 @@
     "tracksMissing": {
       "title_one": "{{count}} route didn't download",
       "title_other": "{{count}} routes didn't download",
-      "detail": "The download was tried several times and did not come through. Retry asks again."
+      "detail": "The download was tried several times and did not come through. Retry asks again.",
+      "asking": "Asking again…",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}} and {{second}}",
+      "namesMore_one": "{{first}}, {{second}} and {{count}} more",
+      "namesMore_other": "{{first}}, {{second}} and {{count}} more"
     },
     "startupError": {
       "title": "Some parts of the app did not load",
@@ -997,7 +1012,7 @@
     "couldNotBuild": "Insights could not be built",
     "wellnessFromLastSync": "Wellness from the last sync, {{date}}",
     "sectionPr": "PR on {{name}}",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}}, {{slower}}",
     "sectionTrendFaster_one": "{{count}} faster",
@@ -1044,10 +1059,10 @@
       "trendingDown": "HRV: newer half lower",
       "stable": "HRV: no clear change",
       "lastTwoDays": "HRV: last two readings below the mean",
-      "trendingUpBody": "The newer half of your last 7 days of HRV averaged higher than the older half, by more than your usual day-to-day variation. Window mean {{avg}} ms over {{days}} readings, latest {{latest}} ms.",
-      "trendingDownBody": "The newer half of your last 7 days of HRV averaged lower than the older half, by more than your usual day-to-day variation. Window mean {{avg}} ms over {{days}} readings, latest {{latest}} ms.",
-      "stableBody": "The two halves of your last 7 days of HRV differ by no more than your usual day-to-day variation. Window mean {{avg}} ms over {{days}} readings, latest {{latest}} ms.",
-      "lastTwoDaysBody": "The last 7 days held steady, but your last two readings fell on consecutive days by more than your usual day-to-day variation. The latest, {{latest}} ms, is below the window mean of {{avg}} ms over {{days}} readings."
+      "trendingUpBody": "The newer half of your last 7 days of HRV averaged higher than the older half, by more than your usual day-to-day variation.",
+      "trendingDownBody": "The newer half of your last 7 days of HRV averaged lower than the older half, by more than your usual day-to-day variation.",
+      "stableBody": "The two halves of your last 7 days of HRV differ by no more than your usual day-to-day variation.",
+      "lastTwoDaysBody": "The last 7 days held steady, but your last two readings fell on consecutive days by more than your usual day-to-day variation, and the latest is below the window mean."
     },
     "weeklyLoad": {
       "title": "Training load {{percent}} against average"
@@ -1055,7 +1070,6 @@
     "stalePr": {
       "title": "{{section}}: fitness has risen since the PR",
       "subtitle": "{{visited}}. PR {{prTime}} at {{metric}} {{previous}}, now {{current}}",
-      "body": "{{visited}}. {{metric}} was {{previous}} on the PR's day and is {{current}} now.",
       "currentMetric": "Current {{metric}}",
       "prMetric": "{{metric}} at PR",
       "metricGain": "{{metric}} gain",
@@ -1080,7 +1094,7 @@
       "visitedSwim_other": "Swum {{count}} times",
       "visitedOther_one": "Done once",
       "visitedOther_other": "Done {{count}} times",
-      "sheetSummary": "You set this PR on {{date}} at {{metric}} {{previous}}. You're at {{current}} now ({{gain}}).",
+      "sheetSummary": "You set this PR on {{date}} at {{metric}} {{previous}}, {{gain}}.",
       "sheetEffortPower": "PR power {{power}}, {{share}} of eFTP that day",
       "sheetEffortRun": "PR pace {{pace}}, {{share}} of critical speed that day",
       "sheetEffortSwim": "PR pace {{pace}}, {{share}} of CSS that day",
@@ -1173,10 +1187,12 @@
       "quantity": "Heart rate × pace",
       "title": "Efficiency improving on {{name}}",
       "changeTitle": "Efficiency on {{name}}: {{hrChange}} bpm",
-      "changeSubtitle": "Modelled {{hrChange}} bpm at average pace over {{efforts}} efforts",
-      "changeBody": "Over {{efforts}} efforts on {{name}}, heart rate times pace increased. At the average pace this is a modelled {{hrChange}} bpm. Measured heart rate may differ.",
-      "subtitle": "Modelled {{hrChange}} bpm at average pace over {{efforts}} efforts",
-      "body": "Over {{efforts}} efforts on {{name}}, heart rate times pace has improved. At your average pace that is a modelled {{hrChange}} bpm. Your heart rate alone may not have changed.",
+      "changeSubtitle_one": "Modelled at average pace over {{count}} effort",
+      "changeSubtitle_other": "Modelled at average pace over {{count}} efforts",
+      "changeBody": "On {{name}}, heart rate times pace increased across repeat efforts. That is modelled at your average pace. Measured heart rate may differ.",
+      "subtitle_one": "Modelled at average pace over {{count}} effort",
+      "subtitle_other": "Modelled at average pace over {{count}} efforts",
+      "body": "On {{name}}, heart rate times pace has improved across repeat efforts. That is modelled at your average pace, and your heart rate alone may not have changed.",
       "sheetHeading": "Matched-effort comparison",
       "sheetBody": "Compares heart rate times pace across repeat efforts on this section, over time. Only efforts with both heart rate and pace are counted.",
       "sheetMeta": "Open the section for the underlying efforts."
@@ -1260,7 +1276,7 @@
     "beta": "Beta",
     "recentPersonalRecord": "Recent record",
     "caption": {
-      "latestAgainstMean": "Latest {{latest}} ms, mean {{avg}} ms",
+      "mean": "Mean {{avg}}",
       "thisWeekAgainstLast": "This week {{current}}, same point last week {{previous}}",
       "lastWeekAgainstAverage": "Last week {{current}}, 4-week average {{previous}}"
     },
@@ -1324,6 +1340,7 @@
     "intro": "Veloq is built with open-source software. This screen lists the third-party libraries and their licences.",
     "sectionCoreFramework": "Core framework",
     "sectionMapData": "Map data",
+    "sectionAddressData": "Address data",
     "sectionMapsGraphics": "Maps & graphics",
     "sectionNativeEngine": "Native engine (tracematch)",
     "sectionNetworkingUtilities": "Networking & utilities",
@@ -1414,7 +1431,11 @@
     "loadingHeatmap": "Loading the heatmap…",
     "panelFold": "Collapse the panel",
     "timelineFrom": "From",
-    "timelineTo": "To"
+    "timelineTo": "To",
+    "listSwitch": "Map lists",
+    "keyLabel": "Map key",
+    "underPoint": "Under this point",
+    "underPointKind": "Kind under this point"
   },
   "maps": {
     "threeDUnavailable": "Terrain needs a connection. Showing the flat map.",
@@ -1458,6 +1479,17 @@
     "layerRoutes": "Routes",
     "layerSections": "Sections",
     "layers": "Map layers",
+    "layersPanel": "Layers",
+    "groupShow": "Show",
+    "groupColourBy": "Colour by",
+    "groupBase": "Base map",
+    "groupTerrain": "Terrain",
+    "keyBy": {
+      "power": "Power zones",
+      "heartrate": "Heart rate zones",
+      "speed": "Speed against the ride's mean",
+      "grade": "Grade"
+    },
     "openFullscreen": "Open full screen",
     "resetOrientation": "Reset map orientation",
     "newSection": "New section",
@@ -1467,6 +1499,8 @@
     "tapSelectStart": "Tap to select start point",
     "toggleStyle": "Toggle map style",
     "baseSatellite": "Satellite",
+    "fitView": "Fit to view",
+    "mapControls": "Map controls",
     "terrain3D": "3D terrain",
     "viewDetails": "View details",
     "zoomToActivity": "Zoom to activity",
@@ -1822,7 +1856,9 @@
     "savedLocallyNoUploadGarmin": "Ride saved on this device. Nothing uploads it."
   },
   "routeDetail": {
-    "routeNotFound": "Route not found"
+    "routeNotFound": "Route not found",
+    "heroStats": "Headline figures",
+    "directionAverages": "Direction averages"
   },
   "routeIntelligence": {
     "today": "Today",
@@ -2050,16 +2086,15 @@
     "editBounds": "Edit bounds",
     "sendToWatch": "Send to watch",
     "showOnMap": "Show on map",
+    "openInMap": "Open in map",
     "pointsCount_one": "{{count}} point",
     "pointsCount_other": "{{count}} points",
     "resetBounds": "Reset to original",
     "trimPrecisionHint": "Drag handle up or down for finer control",
-    "trimMode": "Trim",
     "trimStartEarlier": "Move start earlier",
     "trimStartLater": "Move start later",
     "trimEndEarlier": "Move end earlier",
     "trimEndLater": "Move end later",
-    "expandMode": "Expand",
     "resetBoundsConfirm": "Reset to the original start and end? Matches across your activities are recalculated.",
     "liftGround": "Lift",
     "notLift": "Not a lift",
@@ -2187,7 +2222,6 @@
     "overridesNone": "None set",
     "dark": "Dark",
     "dataSourcesDescription": "Activity and wellness data comes from intervals.icu, which syncs with the platforms below.",
-    "database": "Database",
     "dateRange": "Date range",
     "default": "Default",
     "mixed": "Mixed",
@@ -2291,7 +2325,6 @@
     "tileCacheLimitHint": "Map tiles kept for offline and local browsing. A higher limit keeps more.",
     "tileCacheUsedOfBudget": "{{used}} of {{budget}} used",
     "tileCacheUsedOfBudgetAtLeast": "At least {{used}} of {{budget}} used",
-    "tileCacheFree": "{{size}} free on device",
     "title": "Settings",
     "units": "Units",
     "unitsAuto": "Auto",
@@ -2306,7 +2339,6 @@
     "storagePreviews": "3D previews",
     "storageBackups": "Backups and copies",
     "storageOther": "Other",
-    "mapCache": "Map cache",
     "sizeAtLeast": "At least {{size}}",
     "watchLink": "Watch guide",
     "watchLinkDescription": "Lets this phone send sections to your watch. The watch reads its cues as notifications.",
@@ -2487,7 +2519,6 @@
     "estimatedFtp": "Estimated FTP",
     "fromDaysAgo_one": "from {{count}} day ago",
     "fromDaysAgo_other": "from {{count}} days ago",
-    "gap": "GAP",
     "gradeAdjustedPace": "Grade adjusted pace",
     "heartRateZones": "Heart rate zones",
     "hours": "Hours",
@@ -2802,7 +2833,6 @@
     "cancelSelection": "Cancel",
     "estimatedOneRepMax": "Estimated one-rep max",
     "epleyMethod": "Epley: weight × (1 + reps / 30). No estimate above 10 reps.",
-    "noEstimate": "No estimate",
     "female": "female",
     "male": "male",
     "bodyTypeDefault": "Default body type <type>{{bodyType}}</type>, as your intervals.icu profile has no sex set.",
@@ -2920,6 +2950,7 @@
     },
     "recorder": {
       "startEmpty": "Start empty session",
+      "logPast": "Log a past session",
       "previousSessions": "Previous sessions",
       "savedWorkouts": "Saved workouts",
       "removedWorkouts": "Removed workouts",
@@ -3498,10 +3529,6 @@
     "remoteLink": {
       "title": "Linked devices",
       "blurb": "Browse this phone's activities in a web browser on a computer, while Veloq is open. It works on the same Wi-Fi and on most other networks, with your data going straight from the phone to the browser. Pair the browser by scanning a code, then manage it under Settings."
-    },
-    "strengthRecorder": {
-      "title": "Strength recorder",
-      "blurb": "Record a strength session set by set on this phone: start from a past session, step reps and weight, add exercises, reorder and group them, and set a rest per exercise."
     }
   },
   "remoteLink": {
@@ -3538,21 +3565,34 @@
     "headerUnreachable": "A linked browser cannot be reached",
     "disconnectAll": "Disconnect all",
     "sheetTitle": "Linked devices",
-    "connectedSince": "Connected since {{time}}",
-    "notConnected": "Not connected",
     "noChanges": "No changes yet",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "Manage linked devices",
     "howTitle": "About Veloq Connect",
     "howLinked": "Scanning the code links a device once. It keeps its own key and reconnects by itself while Veloq is open.",
     "howPrivate": "Your data goes straight from this phone to the browser, end to end. No server stores it.",
+    "howPlace": "The country shown for a connection is looked up on this phone, from a list in the app. The address is sent nowhere.",
     "howRelay": "A relay passes connection setup only. It never carries your data.",
     "refusedToday_one": "{{count}} connection offer from a browser that is not linked was refused today.",
     "refusedToday_other": "{{count}} connection offers from browsers that are not linked were refused today.",
     "howAccess": "A link lasts until you remove it. A linked browser can read your library and make the changes listed on its page.",
     "linkedOn": "Linked {{date}}",
     "connectedNow": "Connected now",
-    "scope": "Can read your library and make the changes listed below.",
+    "watchScope": "Can read your library. It cannot change anything.",
+    "watchOwned": "Your phone's watch pairing owns this link. To unpair the watch, use the watch app or the phone's system settings.",
+    "scopeRead": "Can read your library.",
+    "scopeEdit": "Can rename, exclude and change settings and sections.",
+    "scopeImport": "Can bring in activity files.",
+    "scopeDelete": "Can remove sections and strength workouts.",
+    "scopeWordRead": "Read",
+    "scopeWordEdit": "Edit",
+    "scopeWordImport": "Import",
+    "scopeWordDelete": "Delete",
+    "scopeReadOnly": "Read only",
+    "askKindBrowser": "A browser is asking for:",
+    "askKindComputer": "A computer is asking for:",
+    "allowEdit": "Allow changes",
+    "allowImport": "Allow imports",
     "connectionsTitle": "Connections",
     "noConnections": "No connections yet",
     "thisNetwork": "This network",
@@ -3746,8 +3786,6 @@
       "open": "Open activity",
       "detailLabel": "Activity detail",
       "clearSearch": "Clear search",
-      "sortNote_one": "Sorted over the {{count}} activity loaded so far; more load as you scroll.",
-      "sortNote_other": "Sorted over the {{count}} activities loaded so far; more load as you scroll.",
       "transferMenu": "Import and export",
       "importFiles": "Import files",
       "exportWhole": "Export the whole library"
@@ -3802,7 +3840,9 @@
       "lastAttempt": "Latest activity",
       "openRoute": "Open route",
       "openSection": "Open section",
-      "exclude": "Exclude",
+      "moreActions": "More actions",
+      "excludeFrom": "Exclude from {{name}}",
+      "includeIn": "Include in {{name}}",
       "rename": "Rename",
       "renameLabel": "Name",
       "save": "Save",
@@ -3843,8 +3883,6 @@
       "newer": "Newer",
       "noOlder": "No older activity.",
       "noNewer": "No newer activity.",
-      "exportGpx": "Export GPX",
-      "exportFit": "Export FIT",
       "compareLast": "Compare with the last three on this route",
       "compareClose": "Close comparison",
       "compareNone": "No earlier activity on this route to compare with.",
@@ -3855,6 +3893,8 @@
       "manageHeatmap": "Heatmap",
       "manageHint": "Switch a route or section off to leave this activity out of it. Undo puts it back.",
       "noTrack": "This activity has no GPS track.",
+      "exportNoTrack": "No GPS track",
+      "exportNoSamples": "No recorded samples",
       "colourBy": "Shade the track by",
       "colourNone": "Plain",
       "streams": "Streams",
@@ -4311,6 +4351,9 @@
     "compare": {
       "title": "Compare",
       "needTwo": "Choose two or more activities to compare.",
+      "chooseActivities": "Choose activities",
+      "chooseSections": "Choose sections",
+      "chooseExercises": "Choose exercises",
       "legend": "Compared activities",
       "map": "Tracks",
       "chart": "Streams",
@@ -4353,9 +4396,12 @@
       "exercises": "Filter exercises",
       "recordings": "Filter recordings",
       "count": "{{shown}} of {{total}}",
-      "clear": "Clear filter"
+      "clear": "Clear filter",
+      "clearAll": "Clear filters"
     },
     "table": {
+      "noMatch": "Nothing matches",
+      "noMatchDetail": "The text or the options on this list leave no rows.",
       "count_one": "{{count}} row",
       "count_other": "{{count}} rows",
       "selected_one": "{{count}} selected",
@@ -4401,8 +4447,8 @@
       "failedNames": "Could not be read: {{names}}."
     },
     "routes": {
-      "exportGpx": "Export GPX",
-      "exportFit": "Export FIT",
+      "noRoutes": "No routes yet",
+      "noRoutesDetail": "Veloq groups activities that follow the same path into routes.",
       "exportNeedsUpdate": "Update Veloq on your phone to export this file.",
       "sortNearby": "Nearby",
       "sortActivities": "Activities",
@@ -4434,15 +4480,12 @@
       "traversals": "Traversals",
       "type": "Type",
       "bestTime": "Best time",
-      "shown_one": "{{count}} shown",
-      "shown_other": "{{count}} shown",
       "noAttempts": "No activities yet",
       "performanceChart": "Time taken by each activity against its date",
       "performanceFailed": "The phone did not answer the performance reads.",
       "speed": "Speed",
       "version": "Version {{n}}",
       "pinned": "Pinned",
-      "activity": "Activity",
       "attempts": "Activities",
       "attemptsExcluded_one": "{{count}} activity excluded",
       "attemptsExcluded_other": "{{count}} activities excluded",
@@ -4481,7 +4524,11 @@
       "views": "Performance views",
       "axisBin": "Time taken, from the start of each range",
       "compareLast": "Compare with the last three on this route",
-      "actions": "Route actions"
+      "actions": "Route actions",
+      "chipReview": "To review"
+    },
+    "exportMenu": {
+      "label": "Export"
     },
     "columns": {
       "date": "Date",
@@ -4495,9 +4542,6 @@
       "power": "Power"
     },
     "sections": {
-      "acceptAllNone": "No sections are waiting for review.",
-      "acceptAllCount_one": "Accept all ({{count}} to review)",
-      "acceptAllCount_other": "Accept all ({{count}} to review)",
       "acceptedAll_one": "Sections accepted: {{count}}",
       "acceptedAll_other": "Sections accepted: {{count}}",
       "accepted": "Accepted {{name}}",
@@ -4552,7 +4596,8 @@
       "noCurves": "No lap has a curve to compare with the reference yet.",
       "noHistory": "Nothing has changed in this section yet.",
       "noValue": "No value",
-      "none": "No sections match",
+      "noSections": "No sections yet",
+      "noneDetail": "Veloq finds sections once your activities cover the same ground more than once.",
       "noneRetired": "No section has been retired",
       "outsideBand": "Outside the distance band",
       "overTime": "Over time",
@@ -4625,7 +4670,15 @@
       "actions": "Section actions",
       "hidden": "Section hidden",
       "retire": "Retire",
-      "retiredToast": "Retired {{name}}"
+      "retiredToast": "Retired {{name}}",
+      "reviewNotice_one": "{{count}} section to review",
+      "reviewNotice_other": "{{count}} sections to review",
+      "showThem": "Show them",
+      "acceptAll": "Accept all",
+      "newSection": "New section",
+      "pickActivity": "Choose an activity to cut a section from",
+      "open": "Open",
+      "lastTraversal": "Last traversal"
     },
     "period": {
       "label": "Period",
@@ -4709,6 +4762,8 @@
       "dragHandle": "Drag to reorder",
       "leaveUnsaved": "Leave without saving this workout? Your changes will be lost.",
       "removeExercise": "Remove exercise",
+      "exerciseRemoved": "Removed {{exercise}}",
+      "more": "More",
       "save": "Save workout",
       "picker": "Exercises",
       "equipment": "Equipment",
@@ -4767,7 +4822,14 @@
       "reading": "Saved {{done}} of {{size}} MB",
       "waiting": "Link resumed, continuing from {{done}} of {{size}} MB",
       "finished": "Export saved",
-      "failed": "Export failed"
+      "failed": "Export failed",
+      "gpxTrack": "Export GPX track",
+      "fitActivity": "Export FIT activity",
+      "fitCourse": "Export FIT course",
+      "bulkGpx": "Export GPX as a zip",
+      "bulkGpxCount": "Export {{count}} GPX as a zip",
+      "bulkFit": "Export FIT as a zip",
+      "bulkFitCount": "Export {{count}} FIT as a zip"
     }
   },
   "exerciseLabels": {
@@ -6377,6 +6439,7 @@
   },
   "layout": {
     "editTitle": "Edit this screen",
+    "editCardStats": "Edit card stats",
     "alwaysShown": "Always shown",
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
@@ -6393,6 +6456,14 @@
     "purposeCommuter": "Commuter",
     "purposeStrength": "Strength",
     "purposePoolAndTrack": "Pool and track",
-    "purposeData": "Data"
+    "purposeData": "Data",
+    "editScreens": "Edit screens",
+    "screenTitle": {
+      "section": "Section",
+      "route": "Route",
+      "fitness": "Fitness",
+      "activity": "Activity",
+      "feed_card": "Feed card"
+    }
   }
 }

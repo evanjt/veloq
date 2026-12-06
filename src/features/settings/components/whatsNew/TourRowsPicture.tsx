@@ -9,8 +9,8 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { Icon, type IconName } from '@/shared/ui/Icon';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
-import { tourPanelColour } from './tourPanel';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { Card } from '@/shared/ui';
 
 export interface TourRow {
   icon: IconName;
@@ -19,6 +19,8 @@ export interface TourRow {
   /** i18n key of the line under the label. */
   captionKey?: string;
 }
+
+const rowLayout = { flexDirection: 'row', alignItems: 'center', gap: spacing.sm } as const;
 
 export function TourRowsPicture({ rows, testID }: { rows: readonly TourRow[]; testID: string }) {
   const { isDark } = useTheme();
@@ -29,7 +31,7 @@ export function TourRowsPicture({ rows, testID }: { rows: readonly TourRow[]; te
   return (
     <View style={styles.container} testID={testID}>
       {rows.map((row) => (
-        <View key={row.labelKey} style={[styles.row, { backgroundColor: tourPanelColour(isDark) }]}>
+        <Card key={row.labelKey} variant="tinted" padding="sm" style={rowLayout}>
           <Icon name={row.icon} size={iconSize.lg} color={palette.actionPrimary} />
           <View style={styles.text}>
             <Text style={[styles.label, { color: palette.textPrimary }]}>
@@ -41,7 +43,7 @@ export function TourRowsPicture({ rows, testID }: { rows: readonly TourRow[]; te
               </Text>
             ) : null}
           </View>
-        </View>
+        </Card>
       ))}
     </View>
   );
@@ -52,13 +54,6 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: spacing.sm,
     paddingVertical: spacing.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
-    gap: spacing.sm,
   },
   text: {
     flex: 1,

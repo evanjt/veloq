@@ -45,6 +45,7 @@ jest.mock('@/shared/native/engine', () => ({
     engineInstall: () => 1,
     setSetting: (key: string, value: string) => mockSettings.set(key, value),
     runRecordBackup: (path: string) => mockClaimSlot(path),
+    runLibraryExport: (path: string) => mockClaimSlot(path),
     getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
   }),
   getNativeModule: () => null,
@@ -118,7 +119,7 @@ it('waits for a running auto-backup and then shares its own archive', async () =
   const { result } = await renderHook(() => useExportRecordBackup());
   let exporting: Promise<unknown> = Promise.resolve();
   await act(async () => {
-    exporting = result.current.exportRecordBackup();
+    exporting = result.current.exportRecordBackup('encrypted');
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
 
@@ -149,7 +150,7 @@ it('exports at once once the auto-backup has ended', async () => {
 
   const { result } = await renderHook(() => useExportRecordBackup());
   await act(async () => {
-    await result.current.exportRecordBackup();
+    await result.current.exportRecordBackup('encrypted');
   });
 
   expect(Alert.alert).not.toHaveBeenCalled();

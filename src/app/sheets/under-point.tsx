@@ -20,7 +20,7 @@ import {
 import { Icon } from '@/shared/ui/Icon';
 import { NameText } from '@/shared/ui/NameText';
 import { FitText } from '@/shared/ui/FitText';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { formatDistance, formatDuration, formatEpochDayUtc } from '@/shared/format/format';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
@@ -163,8 +163,8 @@ function UnderPointSheetContent() {
         accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
         onPress={() => resolve(activity.id)}
       >
-        <Icon
-          name={getActivityIcon(toActivityType(activity.sportType))}
+        <SportIcon
+          type={toActivityType(activity.sportType)}
           size={iconSize.lg}
           color={sportMarkColour(toActivityType(activity.sportType), isDark)}
         />
@@ -235,8 +235,8 @@ function UnderPointSheetContent() {
                 }
               >
                 {sport ? (
-                  <Icon
-                    name={getActivityIcon(sport)}
+                  <SportIcon
+                    type={sport}
                     size={iconSize.lg}
                     color={sportMarkColour(sport, isDark)}
                   />
@@ -253,7 +253,10 @@ function UnderPointSheetContent() {
               </Row>
               {selected && overCap && input ? (
                 <Text testID="under-point-drawn" style={[styles.drawn, { color: textSecondary }]}>
-                  {t('maps.underPointDrawn', { drawn: input.traceCap, total: candidate.count })}
+                  {t('maps.underPointDrawn', {
+                    drawn: input.traceCap,
+                    total: candidate.count,
+                  })}
                 </Text>
               ) : null}
               {selected ? candidate.activities.map(activityRow) : null}
@@ -276,5 +279,9 @@ const styles = StyleSheet.create({
   details: { flex: 1 },
   name: { ...typography.bodySmallBold },
   caption: { ...typography.caption, marginTop: spacing.xxs },
-  drawn: { ...typography.caption, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  drawn: {
+    ...typography.caption,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
 });

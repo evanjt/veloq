@@ -219,7 +219,7 @@ describe('the export pane', () => {
     );
     expect(root.root.findAll((n) => n.props.id === 'export-decrypted-warning')).toHaveLength(0);
     await press(root, 'export-start');
-    expect(exportLibrary).toHaveBeenLastCalledWith({ since: null, form: 'encrypted' });
+    expect(exportLibrary).toHaveBeenLastCalledWith({ since: null, until: null, form: 'encrypted' });
 
     await act(async () => {
       root.root.findByProps({ id: 'export-form' }).props.onChange('decrypted');
@@ -228,7 +228,7 @@ describe('the export pane', () => {
       root.root.findAll((n) => n.props.id === 'export-decrypted-warning').length
     ).toBeGreaterThan(0);
     await press(root, 'export-start');
-    expect(exportLibrary).toHaveBeenLastCalledWith({ since: null, form: 'decrypted' });
+    expect(exportLibrary).toHaveBeenLastCalledWith({ since: null, until: null, form: 'decrypted' });
     root.unmount();
   });
 });

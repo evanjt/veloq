@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Circle, Group, Line, Path, Rect, Shadow, Skia, vec } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
-import { brand, shaderWarmup } from '@/theme';
+import { shaderWarmup } from '@/theme';
 
 /**
  * Mount this once near the root of the app (above the primary tab stack).
@@ -36,7 +36,7 @@ export const ShaderWarmup = React.memo(function ShaderWarmup() {
           </Rect>
 
           {/* Circle - scatter chart dots */}
-          <Circle cx={0.5} cy={0.5} r={0.25} color={brand.blue600} />
+          <Circle cx={0.5} cy={0.5} r={0.25} color={shaderWarmup.dot} />
         </Group>
       </Canvas>
     </View>

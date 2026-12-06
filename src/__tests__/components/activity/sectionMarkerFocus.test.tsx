@@ -107,6 +107,20 @@ describe('a section marker tap brings its card into view', () => {
     expect(scrollToIndex.mock.calls.filter(([arg]) => arg.index === 9).length).toBe(2);
   });
 
+  it('keeps the focus held when the list is unmounted before the scroll, so the remount scrolls', () => {
+    const onFocusHandled = jest.fn();
+    const first = renderList({ focusSectionId: 'trail-9', onFocusHandled });
+    first.unmount();
+    act(() => jest.runOnlyPendingTimers());
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    expect(onFocusHandled).not.toHaveBeenCalled();
+
+    renderList({ focusSectionId: 'trail-9', onFocusHandled });
+    act(() => jest.runOnlyPendingTimers());
+    expect(scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 9 }));
+    expect(onFocusHandled).toHaveBeenCalledTimes(1);
+  });
+
   it('does nothing for a section the list does not hold, and waits for it', () => {
     const onFocusHandled = jest.fn();
     const onHighlightedSectionIdChange = jest.fn();

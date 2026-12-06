@@ -135,7 +135,14 @@ function fakeSession(
           group: { customName: 'Loop' },
           distanceMeters: 1000,
           elevationGainMeters: 10,
-          excludedActivityIds: [],
+          excludedAttempts: [
+            {
+              activityId: 'x9',
+              name: 'Sunday spin',
+              date: 1_700_000_000 - DAY,
+              movingTime: 1234,
+            },
+          ],
         };
       case 'route.attempts':
         return ATTEMPTS;
@@ -206,14 +213,27 @@ const buttonLabelled = (root: ReactTestRenderer, key: string) =>
     (node) => node.type === 'button' && node.findAll((n) => n.children.includes(key)).length > 0
   )[0] as ReactTestInstance;
 
-const routeMenuTrigger = (root: ReactTestRenderer) =>
+const headerTrigger = (root: ReactTestRenderer, label: string) =>
   root.root
     .findAllByProps({ id: 'route-header' })[0]!
-    .findAll((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')[0]!;
+    .findAll(
+      (node) =>
+        node.type === 'button' &&
+        node.props['aria-haspopup'] === 'menu' &&
+        textContent(node) === label
+    )[0]!;
+const routeMenuTrigger = (root: ReactTestRenderer) =>
+  headerTrigger(root, 'connectPage.activity.more');
+const exportMenuTrigger = (root: ReactTestRenderer) =>
+  headerTrigger(root, 'connectPage.exportMenu.label');
 
 /** Chooses the item labelled `label` from the header's menu. */
-async function chooseFromMenu(root: ReactTestRenderer, label: string) {
-  await act(async () => routeMenuTrigger(root).props.onClick());
+async function chooseFromMenu(
+  root: ReactTestRenderer,
+  label: string,
+  trigger: (root: ReactTestRenderer) => ReactTestInstance = routeMenuTrigger
+) {
+  await act(async () => trigger(root).props.onClick());
   const item = root.root.findAll(
     (node) =>
       node.type === 'button' && node.props.role === 'menuitem' && textContent(node) === label
@@ -234,6 +254,33 @@ async function selectTwoAndExclude(root: ReactTestRenderer) {
   });
   await settle();
 }
+
+describe('naming the attempts', () => {
+  const headersOf = (root: ReactTestRenderer) =>
+    root.root.findAll((node) => node.type === 'th').map((node) => textContent(node));
+
+  it("heads the attempts table with the activity's name and links each row to its activity", async () => {
+    const root = await mount(page(fakeSession()));
+    expect(headersOf(root)).toContain('connectPage.routes.name');
+    const row = rowOf(root, 'p3');
+    expect(textContent(row)).toContain('Wed');
+    const links = row.findAll((node) => node.type === 'a').map((node) => node.props.href);
+    expect(links).toContain('#/activity/p3');
+    root.unmount();
+  });
+
+  it('shows an excluded attempt by its name, date and time, linked to its activity, with no bare id', async () => {
+    const root = await mount(page(fakeSession()));
+    const excluded = root.root.findAll((node) => node.props['data-row'] === 'x9')[0]!;
+    const cells = excluded.findAll((node) => node.type === 'td').map((node) => textContent(node));
+    expect(cells.some((text) => text.includes('Sunday spin'))).toBe(true);
+    expect(cells.some((text) => text.includes('1234') || text.includes(':'))).toBe(true);
+    expect(cells).not.toContain('x9');
+    const links = excluded.findAll((node) => node.type === 'a').map((node) => node.props.href);
+    expect(links).toContain('#/activity/x9');
+    root.unmount();
+  });
+});
 
 describe('excluding attempts from a route', () => {
   it('sends one exclude per selected row and shows one toast, and its undo includes them again', async () => {
@@ -493,9 +540,9 @@ describe('the Manage panel without a reference attempt', () => {
     );
     const items = (
       header.props as {
-        menu: { items: { id: string; onSelect: () => void }[] };
+        menu: { groups: { manage: { id: string; onSelect: () => void }[] } };
       }
-    ).menu.items;
+    ).menu.groups.manage;
     await act(async () => items.find((item) => item.id === 'manage')?.onSelect());
     await settle();
     const reasons = root.root
@@ -522,10 +569,10 @@ describe('the route header course exports', () => {
   it('saves the GPX the phone answers as text, and the FIT as the bytes it is written in', async () => {
     const session = fakeSession();
     const root = await mount(demoPage(session));
-    await chooseFromMenu(root, 'connectPage.routes.exportGpx');
+    await chooseFromMenu(root, 'connectPage.export.gpxTrack', exportMenuTrigger);
     expect(saveText).toHaveBeenCalledWith('route-0.gpx', 'application/gpx+xml', '<gpx/>');
 
-    await chooseFromMenu(root, 'connectPage.routes.exportFit');
+    await chooseFromMenu(root, 'connectPage.export.fitCourse', exportMenuTrigger);
     expect(saveBytes).toHaveBeenCalledWith(
       'route-0.fit',
       'application/vnd.ant.fit',
@@ -534,15 +581,36 @@ describe('the route header course exports', () => {
     root.unmount();
   });
 
+  it('leaves the route name to the top bar, off the header line', async () => {
+    const root = await mount(demoPage(fakeSession()));
+    const header = root.root.findAllByProps({ id: 'route-header' })[0]!;
+    const line = textContent(header.findAll((node) => node.type === 'p')[0]!);
+    expect(line).not.toContain('Loop');
+    expect(line).toContain('maps.activitiesCount');
+    root.unmount();
+  });
+
+  it('keeps no export item in the More menu', async () => {
+    const root = await mount(demoPage(fakeSession()));
+    await act(async () => routeMenuTrigger(root).props.onClick());
+    const items = root.root
+      .findAll((node) => node.type === 'button' && node.props.role === 'menuitem')
+      .map((node) => textContent(node));
+    expect(items).toContain('connectPage.activity.manage');
+    expect(items.filter((label) => label.includes('export'))).toEqual([]);
+    root.unmount();
+  });
+
   it('leaves both exports out, with a hint to update the phone, where the phone does not list them', async () => {
     const session = fakeSession(undefined, PERFORMANCE, WITHOUT_ROUTE_COURSES);
     const root = await mount(demoPage(session));
+    expect(exportMenuTrigger(root)).toBeUndefined();
     await act(async () => routeMenuTrigger(root).props.onClick());
     const labels = root.root
       .findAll((node) => node.type === 'button')
       .map((node) => textContent(node));
-    expect(labels).not.toContain('connectPage.routes.exportGpx');
-    expect(labels).not.toContain('connectPage.routes.exportFit');
+    expect(labels).not.toContain('connectPage.export.gpxTrack');
+    expect(labels).not.toContain('connectPage.export.fitCourse');
     expect(
       root.root.findAll((node) => node.children.includes('connectPage.routes.exportNeedsUpdate'))
     ).not.toHaveLength(0);

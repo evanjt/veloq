@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { Text } from 'react-native-paper';
+import { Txt } from '@/shared/ui/Txt';
 import { RangeCoverage } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, typography, spacing, stroke } from '@/theme';
@@ -102,10 +103,12 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
 
       {/* Total time */}
       <View style={[styles.totalRow, isDark && styles.totalRowDark]}>
-        <Text style={[styles.totalLabel, isDark && styles.textDark]}>{t('stats.totalTime')}</Text>
-        <Text style={[styles.totalValue, isDark && styles.textLight]}>
+        <Txt role="caption" tone="secondary">
+          {t('stats.totalTime')}
+        </Txt>
+        <Txt role="bodySmallBold">
           {formatDurationHuman(data.reduce((sum, d) => sum + d.seconds, 0))}
-        </Text>
+        </Txt>
       </View>
 
       {notDownloaded ? (
@@ -121,9 +124,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     marginTop: spacing.xxs,
-  },
-  textLight: {
-    color: colors.textOnFill,
   },
   textDark: {
     color: darkColors.textSecondary,
@@ -142,14 +142,6 @@ const styles = StyleSheet.create({
   },
   totalRowDark: {
     borderTopColor: darkColors.border,
-  },
-  totalLabel: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  totalValue: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
   },
   partial: {
     marginTop: spacing.sm,

@@ -139,7 +139,9 @@ describe('a row focus on the activity map', () => {
     );
     await act(async () => rerender(map(1)));
 
-    const flown = page.injected.filter((s) => s.includes('_veloqFitInset(window._routeBounds')).at(-1);
+    const flown = page.injected
+      .filter((s) => s.includes('_veloqFitInset(window._routeBounds'))
+      .at(-1);
     if (!flown) throw new Error('the focus was not flown');
     const focus = paddingAfter(flown, '_veloqFitInset(');
     const track = paddingAfter(page.html, 'var _fitPadding');

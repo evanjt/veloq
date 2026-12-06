@@ -136,23 +136,16 @@ export interface CompositeProvider {
 }
 
 /**
- * Hand Rust the providers of one composite source, in priority order, and give
- * back the URLs the page should ask for the composite under. Rust picks the
- * provider per tile, so the page sees one source and the style carries one
- * layer for all of them. Null where Rust cannot be reached, as
- * [`nativeTileUrls`] is.
+ * Hand Rust one composite source and the providers it answers from, in
+ * priority order. Each provider's template goes over first, because a member
+ * is a source of its own. Idempotent in the store, so a second call under the
+ * same name replaces the first. False where Rust cannot be reached, which is
+ * the test bench.
  */
-export function nativeCompositeTileUrls(
-  source: string,
-  providers: CompositeProvider[],
-  extension: string
-): string[] | null {
-  let prefixes: string[] | null;
+export function registerCompositeSource(source: string, providers: CompositeProvider[]): boolean {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
-    prefixes = tilePrefixes();
-    if (!prefixes) return null;
     const store = basemapStore();
     for (const provider of providers) store.setSourceTemplate(provider.source, provider.template);
     store.setCompositeSource(
@@ -165,9 +158,32 @@ export function nativeCompositeTileUrls(
         blankTiles: provider.blankTiles,
       }))
     );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hand Rust the providers of one composite source, in priority order, and give
+ * back the URLs the page should ask for the composite under. Rust picks the
+ * provider per tile, so the page sees one source and the style carries one
+ * layer for all of them. Null where Rust cannot be reached, as
+ * [`nativeTileUrls`] is.
+ */
+export function nativeCompositeTileUrls(
+  source: string,
+  providers: CompositeProvider[],
+  extension: string
+): string[] | null {
+  if (!registerCompositeSource(source, providers)) return null;
+  let prefixes: string[] | null;
+  try {
+    prefixes = tilePrefixes();
   } catch {
     return null;
   }
+  if (!prefixes) return null;
   const file = `{z}/{x}/{y}.${extension}`;
   return prefixes.map((prefix) => `${prefix}${source}/${file}`);
 }

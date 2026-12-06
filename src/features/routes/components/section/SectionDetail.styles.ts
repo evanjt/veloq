@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 
 export const styles = StyleSheet.create({
   readFailure: {
@@ -14,13 +14,6 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.md,
-  },
-  rescanRefusalText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  rescanRefusalTextDark: {
-    color: darkColors.textSecondary,
   },
   scrollView: {
     flex: 1,

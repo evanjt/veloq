@@ -1,0 +1,17 @@
+{
+  "name": "veloq-link-example-node",
+  "private": true,
+  "description": "Node example client for the Veloq link: pair by terminal QR, read the library",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "self-check": "node client.mjs --self-check"
+  },
+  "dependencies": {
+    "node-datachannel": "0.33.7",
+    "qrcode-terminal": "0.12.0"
+  }
+}

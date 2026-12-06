@@ -16,7 +16,8 @@ export function widgetInsights(ranked: readonly Insight[]): WidgetInsight[] {
     id: insight.id,
     category: insight.category,
     title: insight.title,
-    subtitle: insight.subtitle ?? '',
+    // The row sentence carries the figures, since a widget row has no hero.
+    subtitle: insight.line,
     icon: insight.icon,
     tone: insight.iconTone,
     url: insightUrl(insight.navigationTarget),

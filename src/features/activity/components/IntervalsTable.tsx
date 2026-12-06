@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { View, StyleSheet, FlatList, Text } from 'react-native';
+import { View, StyleSheet, FlatList } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiIntervalKind } from 'veloqrs';
 import { measuresPower } from '@/shared/activity/activityUtils';
@@ -30,6 +30,7 @@ import { PressTarget } from '@/shared/ui/PressTarget';
 import { clearMapSelection } from '@/shared/app/mapSelection';
 import { rowIsMarked, useRowPress } from '@/shared/app/rowFocus';
 import { useMapSheetCard } from '@/shared/app/MapSheetHost';
+import { Txt } from '@/shared/ui/Txt';
 
 interface IntervalsTableProps {
   intervals: ActivityInterval[];
@@ -112,29 +113,31 @@ export function IntervalsTable({
           index > 0 && styles.intervalRowBorder,
         ]}
       >
-        <Text style={styles.indexText}>{index + 1}</Text>
+        <Txt dense style={styles.indexText}>
+          {index + 1}
+        </Txt>
         <FitText style={styles.typeText} accessibilityLabel={intervalTypeLabel(typeInput, 'long')}>
           {typeLabel}
         </FitText>
         <View style={styles.statsRow}>
-          <Text style={styles.colStat} accessibilityLabel={absentLabel(distance, t)}>
+          <Txt dense style={styles.colStat} accessibilityLabel={absentLabel(distance, t)}>
             {distance}
-          </Text>
-          <Text style={styles.colStat} accessibilityLabel={absentLabel(duration, t)}>
+          </Txt>
+          <Txt dense style={styles.colStat} accessibilityLabel={absentLabel(duration, t)}>
             {duration}
-          </Text>
-          <Text style={styles.colStat} accessibilityLabel={absentLabel(speed, t)}>
+          </Txt>
+          <Txt dense style={styles.colStat} accessibilityLabel={absentLabel(speed, t)}>
             {speed}
-          </Text>
+          </Txt>
           {hasHR ? (
-            <Text style={styles.colStat} accessibilityLabel={absentLabel(heartRate, t)}>
+            <Txt dense style={styles.colStat} accessibilityLabel={absentLabel(heartRate, t)}>
               {heartRate}
-            </Text>
+            </Txt>
           ) : null}
           {hasPower ? (
-            <Text style={styles.colStat} accessibilityLabel={absentLabel(power, t)}>
+            <Txt dense style={styles.colStat} accessibilityLabel={absentLabel(power, t)}>
               {power}
-            </Text>
+            </Txt>
           ) : null}
         </View>
       </PressTarget>
@@ -194,9 +197,8 @@ const makeStyles = (palette: Palette, isDark: boolean) =>
       gap: spacing.xs,
     },
     colStat: {
-      ...typography.tableValue,
-      fontSize: typography.caption.fontSize,
-      lineHeight: typography.caption.lineHeight,
+      ...typography.caption,
+      fontVariant: ['tabular-nums'],
       color: palette.textPrimary,
       textAlign: 'right',
       flex: 1,

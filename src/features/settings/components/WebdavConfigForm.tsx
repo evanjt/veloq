@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet, Platform } from 'react-native';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { useTranslation } from 'react-i18next';
 
-import { Button, StatusLine, TextField, type TextFieldHandle } from '@/shared/ui';
+import { Button, Stack, StatusLine, TextField, Txt, type TextFieldHandle } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
 import {
@@ -267,7 +267,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   return (
     <>
       <View style={[styles.configBlock, isDark && styles.configBlockDark]}>
-        <View style={styles.qrRow}>
+        <Stack row justify="between">
           <Button
             label={t('backup.scanNextcloudQr', 'Scan Nextcloud app password')}
             variant="secondary"
@@ -283,7 +283,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
               'Nextcloud → Settings → Security → Create new app password → Scan QR code'
             )}
           />
-        </View>
+        </Stack>
         <TextField
           ref={urlInputRef}
           testID="backup-webdav-url"
@@ -297,16 +297,17 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           autoComplete="url"
         />
         {plainHttp ? (
-          <Text
+          <Txt
             testID="backup-webdav-plain-http-warning"
             accessibilityRole="alert"
+            role="caption"
             style={[styles.plainHttpWarning, isDark && styles.plainHttpWarningDark]}
           >
             {t(
               'backup.webdavPlainHttpWarning',
               'This address uses http://, so your password and backups travel unencrypted. Use it only with a server you trust on a network you trust.'
             )}
-          </Text>
+          </Txt>
         ) : null}
         <TextField
           testID="backup-webdav-username"
@@ -369,19 +370,19 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
             message={connectionStatus}
           >
             {connectionResult === 'success' && (
-              <Text
+              <Txt
                 style={[
                   styles.connectionSuccess,
                   { color: isDark ? darkColors.successText : colors.successText },
                 ]}
               >
                 {connectionStatus}
-              </Text>
+              </Txt>
             )}
             {connectionResult === 'error' && (
-              <Text style={[styles.connectionError, isDark && styles.connectionErrorDark]}>
+              <Txt role="caption" tone="danger">
                 {connectionStatus}
-              </Text>
+              </Txt>
             )}
           </StatusLine>
         </View>
@@ -403,11 +404,6 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
 }
 
 const styles = StyleSheet.create({
-  qrRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   editRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -428,18 +424,10 @@ const styles = StyleSheet.create({
   connectionSuccess: {
     ...typography.caption,
   },
-  connectionError: {
-    ...typography.caption,
-    color: colors.errorText,
-  },
   plainHttpWarning: {
-    ...typography.caption,
     color: colors.warningText,
   },
   plainHttpWarningDark: {
     color: darkColors.warningText,
-  },
-  connectionErrorDark: {
-    color: darkColors.errorText,
   },
 });

@@ -7,7 +7,13 @@
  */
 
 import React from 'react';
-import type { StyleProp, TextProps, TextStyle } from 'react-native';
+import {
+  Text as NativeText,
+  type StyleProp,
+  type TextInstance,
+  type TextProps,
+  type TextStyle,
+} from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
@@ -54,17 +60,20 @@ type TxtProps = Omit<TextProps, 'style' | 'role'> & {
   /** Caps the system text size on a surface that cannot reflow, as `DenseText` does. */
   dense?: boolean;
   style?: StyleProp<TextStyle>;
+  /**
+   * The native node, for a screen reader focus move. Paper's `Text` hands out an imperative handle
+   * and not the host node, so a line given a ref is drawn on the platform `Text`, with the same
+   * role and tone style.
+   */
+  ref?: React.RefObject<TextInstance | null>;
 };
 
-export function Txt({ role = 'body', tone = 'primary', dense, style, ...props }: TxtProps) {
+export function Txt({ role = 'body', tone = 'primary', dense, style, ref, ...props }: TxtProps) {
   const { isDark } = useTheme();
-  return (
-    <Text
-      {...(dense && { maxFontSizeMultiplier: DENSE_TEXT_SCALE })}
-      {...props}
-      style={[textStyle(role, tone, isDark), style]}
-    />
-  );
+  const cap = dense ? { maxFontSizeMultiplier: DENSE_TEXT_SCALE } : undefined;
+  const drawn = [textStyle(role, tone, isDark), style];
+  if (ref) return <NativeText {...cap} {...props} ref={ref} style={drawn} />;
+  return <Text {...cap} {...props} style={drawn} />;
 }
 
 /** A caption line under a title or value, in the secondary ink and the scale's smallest gap. */

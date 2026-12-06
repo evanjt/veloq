@@ -8,6 +8,7 @@
  */
 
 import React from 'react';
+import { View } from 'react-native';
 import { Divider, type DividerInset, type DividerProps } from './Divider';
 
 export { ROW_DIVIDER_INSET } from './Divider';
@@ -39,16 +40,20 @@ interface RowGroupProps {
   inset?: RowDividerInset;
 }
 
-/** Lays out its rows with one divider between each pair. */
+/**
+ * Lays out its rows with one divider between each pair, as one block. The rows
+ * are wrapped so that a gap in the container the group sits in spaces the group
+ * as a whole and not each row and divider within it.
+ */
 export function RowGroup({ children, inset = 'icon' }: RowGroupProps) {
   return (
-    <>
+    <View testID="row-group">
       {drawnChildren(children).map((child, index) => (
         <React.Fragment key={index}>
           {index > 0 && <RowDivider inset={inset} />}
           {child}
         </React.Fragment>
       ))}
-    </>
+    </View>
   );
 }

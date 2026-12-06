@@ -42,6 +42,7 @@ jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => mockMapStyle,
     getTerrain3DMode: () => mockTerrain3DMode,
     getActivityCamera: () => mockCameraOverride ?? undefined,

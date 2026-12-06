@@ -10,6 +10,7 @@ import {
   type SwipeableTab,
   SwipeableTabs,
 } from '@/shared/ui';
+import { Stack as UiStack } from '@/shared/ui/Stack';
 import { Badge } from '@/shared/ui/Badge';
 import { Icon } from '@/shared/ui/Icon';
 import { aboutInsightsBody, InsightsPanel, StrengthTab, useInsights } from '@/features/insights';
@@ -486,7 +487,7 @@ function InsightsScreenContent() {
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
-        <View style={styles.headerActions}>
+        <UiStack row gap="xs">
           <Badge
             tone="neutral"
             text={t('insights.beta')}
@@ -509,7 +510,7 @@ function InsightsScreenContent() {
               color={isDark ? darkColors.textSecondary : colors.textSecondary}
             />
           </IconButton>
-        </View>
+        </UiStack>
       ),
     }),
     [isDark, t, activeTab]
@@ -568,11 +569,6 @@ function InsightsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   disabledHintRow: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

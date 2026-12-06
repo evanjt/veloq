@@ -117,7 +117,7 @@ interface WellnessWindow {
   formZoneEdges: readonly number[];
 }
 
-function readWellness(oldest: string, newest: string): WellnessWindow {
+export function readWellness(oldest: string, newest: string): WellnessWindow {
   const window = fitness.getWellnessDays(oldest, newest);
   return {
     days: window.days.map((day, index) => toWellnessData(day, dayForm(window, index))),

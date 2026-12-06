@@ -13,7 +13,7 @@
  */
 
 import React, { useMemo, useRef, useState, useCallback, useEffect, memo } from 'react';
-import { View, StatusBar, Animated, useWindowDimensions } from 'react-native';
+import { View, StatusBar, Animated, Platform, useWindowDimensions } from 'react-native';
 import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 import { useTranslation } from 'react-i18next';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
@@ -27,12 +27,14 @@ import {
   opacity,
   spacing,
   type MapPalette,
+  sectionPaletteIndex,
 } from '@/theme';
 import { useMapPreferences } from '@/features/settings';
 import { useTheme } from '@/shared/app';
 import { useMapHeldFocus, useMapSheetHost } from '@/shared/app/MapSheetHost';
 import {
   useSettleCamera,
+  focusFitInset,
   BaseMapView,
   boundsOfLngLat,
   featureCollection,
@@ -42,7 +44,9 @@ import {
   lngLatFromShortPoint,
   type LineDirection,
   ENDPOINT_AND_DIRECTION_IMAGES,
+  type MapCameraSpec,
   type MapCameraState,
+  type MapSideCover,
   type MapPressEvent,
   type MapSurfaceRef,
   AttributionOverlay,
@@ -72,6 +76,7 @@ import {
 } from '@/features/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressTarget } from '@/shared/ui/PressTarget';
+import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { useThrottledValue } from '@/shared/ui/useThrottledValue';
 import { Icon } from '@/shared/ui/Icon';
 import type { FrequentSection, RoutePoint, ActivityType } from '@/types';
@@ -101,6 +106,7 @@ import {
   SECTION_MAP_MAX_ZOOM,
   sectionCameraSpec,
 } from '@/features/routes/lib/sectionMapCamera';
+import { effortAtTap, SECTION_EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { styles } from './sectionMapView.styles';
 
 interface SectionMapViewProps {
@@ -118,6 +124,8 @@ interface SectionMapViewProps {
   enableFullscreen?: boolean | undefined;
   /** Optional full activity track to show as a shadow behind the section */
   shadowTrack?: [number, number][] | undefined;
+  /** Points, as longitude and latitude, the map fits when `seq` moves: a picked subject shown on the map. */
+  focusFrame?: { seq: number; points: [number, number][] } | undefined;
   /** Activity ID to highlight (show prominently) */
   highlightedActivityId?: string | null | undefined;
   /** Specific lap points to highlight (takes precedence over highlightedActivityId) */
@@ -171,6 +179,12 @@ interface SectionMapViewProps {
   onContextPress?: ((event: MapPressEvent) => boolean) | undefined;
   /** Says what `onPress` does, for a screen reader. */
   pressLabel?: string | undefined;
+  /** A tap on an effort's drawn trace, named by its activity. Without it traces are not hit-tested. */
+  onEffortPress?: ((activityId: string) => void) | undefined;
+  /** How many times a card has asked the map to fit its selection. */
+  focusSeq?: number | undefined;
+  /** The camera that fits the selection clear of `cover`, flown to when `focusSeq` moves. */
+  focusCameraFor?: ((cover: MapSideCover) => MapCameraSpec | null) | undefined;
 }
 
 // Stable identities, so the closed-modal memos below return the same empty set
@@ -185,6 +199,7 @@ export const SectionMapView = memo(function SectionMapView({
   interactive = false,
   enableFullscreen = false,
   shadowTrack,
+  focusFrame,
   highlightedActivityId = null,
   highlightedLapPoints,
   highlightedActivityDate,
@@ -203,6 +218,9 @@ export const SectionMapView = memo(function SectionMapView({
   onPress,
   onContextPress,
   pressLabel,
+  onEffortPress,
+  focusSeq = 0,
+  focusCameraFor,
 }: SectionMapViewProps) {
   const { t } = useTranslation();
   const { isFullscreen, openFullscreen, closeFullscreen } = useMapFullscreen({
@@ -235,6 +253,8 @@ export const SectionMapView = memo(function SectionMapView({
   const { isDark } = useTheme();
   const activityColor = sportMarkColour(validSportType ?? 'Other', isDark);
   const palette = mapPalette(drawnMapStyle);
+  // The slot the section's list row and its line on the activity map carry.
+  const sectionColour = palette.layer.sections[sectionPaletteIndex(section.id)];
   const surfaceRef = useRef<MapSurfaceRef>(null);
   const [mapReady, setMapReady] = useState(false);
   const handleMapReady = useCallback(() => setMapReady(true), []);
@@ -376,6 +396,57 @@ export const SectionMapView = memo(function SectionMapView({
     markFramed();
   }, [frameKey, extensionCoords, sectionCoords, isExpanding, fitPadding, markFramed]);
 
+  // A picked subject is fitted once per request, to what the sheet leaves visible at Peek, where
+  // `focusOnMap` puts it, and the settle that follows keeps the fit through the move.
+  const sheetWindow = useSheetWindow();
+  const focusedSeq = useRef(focusFrame?.seq ?? 0);
+  const focusCover = {
+    top: overlayTop,
+    left: coveredLeft,
+    right: coveredRight + (interactive ? controlsFootprint : 0),
+  };
+  useEffect(() => {
+    if (!focusFrame || focusFrame.seq === focusedSeq.current) return;
+    const frame = boundsOfLngLat(focusFrame.points, SECTION_MAP_BOUNDS_PADDING);
+    if (!frame) return;
+    focusedSeq.current = focusFrame.seq;
+    const inset = focusFitInset(Platform.OS, Platform.Version, sheetWindow, focusCover);
+    surfaceRef.current?.fitBounds(frame, inset, cameraMove.move);
+    markFramed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the cover is read as it is when the request lands
+  }, [focusFrame]);
+
+  // A card's request to show an effort flies to it once per request, clear of the key and the
+  // control column. A card mounted afresh with a request already made leaves the camera alone.
+  const focusCamera = useMemo(
+    () => focusCameraFor?.({ top: headerBottom, left: coveredLeft, right: coveredRight }) ?? null,
+    [focusCameraFor, headerBottom, coveredLeft, coveredRight]
+  );
+  const focusCameraRef = useRef(focusCamera);
+  focusCameraRef.current = focusCamera;
+  const handledFocusSeqRef = useRef(focusSeq);
+  useEffect(() => {
+    if (focusSeq === handledFocusSeqRef.current) return;
+    handledFocusSeqRef.current = focusSeq;
+    if (!focusCameraRef.current) return;
+    markMoved();
+    surfaceRef.current?.setCamera(focusCameraRef.current, cameraMove.move);
+  }, [focusSeq, markMoved]);
+
+  const handleSurfacePress = useCallback(
+    (event: MapPressEvent) => {
+      const effort = onEffortPress
+        ? effortAtTap(event.features ?? [], SECTION_EFFORT_HIT_LAYER_ID)
+        : null;
+      if (effort !== null) {
+        onEffortPress?.(effort);
+        return;
+      }
+      onContextPress?.(event);
+    },
+    [onEffortPress, onContextPress]
+  );
+
   // A surface with no elevation tiles for the terrain reports it and the map lies flat again.
   const handleTerrainFailed = useCallback(() => setIs3DMode(false), [setIs3DMode]);
   const { onTerrainUnavailable, terrainNotice } = useTerrainFallback(handleTerrainFailed);
@@ -439,6 +510,7 @@ export const SectionMapView = memo(function SectionMapView({
       sectionLayerData.highlightedTraceGeoJSON !== EMPTY_FEATURE_COLLECTION ||
       sectionLayerData.highlightedTraceFilter !== undefined,
     showEarlierVersion: sectionLayerData.shadowGeoJSON !== EMPTY_FEATURE_COLLECTION,
+    attemptColour: sectionColour,
     showDelta: deltaBands !== null,
     showDeltaGaps: deltaGapsGeoJSON.features.length > 0,
     // Both maps draw the chevrons, so both keys name them.
@@ -488,8 +560,12 @@ export const SectionMapView = memo(function SectionMapView({
       sectionContext,
       trimRange,
       hasExtension: extensionCoords.length > 0,
+      effortsTappable: onEffortPress !== undefined,
+      sectionColour,
     }),
     [
+      sectionColour,
+      onEffortPress,
       sectionLayerData,
       deltaBands,
       deltaGapsGeoJSON,
@@ -610,7 +686,7 @@ export const SectionMapView = memo(function SectionMapView({
       onRegionIsChanging={handleRegionChanging}
       onRegionDidChange={handleRegionDidChange}
       onTerrainUnavailable={onTerrainUnavailable}
-      onPress={onContextPress}
+      onPress={onEffortPress || onContextPress ? handleSurfacePress : undefined}
     />
   );
 

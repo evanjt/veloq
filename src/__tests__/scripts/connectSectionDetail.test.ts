@@ -69,6 +69,7 @@ describe('the performance ask', () => {
     expect(askOf('s1', preset('last90Days'), 'Ride', today)).toEqual({
       id: 's1',
       timeRangeDays: 90,
+      timeRangeEnd: null,
       sportFilter: 'Ride',
       highlightActivityId: null,
     });

@@ -81,7 +81,7 @@ describe('the route page with two attempts selected', () => {
           group: { customName: 'Loop' },
           distanceMeters: 1000,
           elevationGainMeters: 10,
-          excludedActivityIds: [],
+          excludedAttempts: [],
         };
       }
       if (method === 'route.performance') {

@@ -12,14 +12,12 @@ import {
   darkColors,
   iconSize,
   ink,
-  layout,
   spacing,
   typography,
   stroke,
-  themePalette,
   opacity,
 } from '@/theme';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { useRecordingPreferences } from '@/features/recording';
 import {
   SPORT_FAMILY_LABELS,
@@ -29,8 +27,7 @@ import {
 } from '@/shared/activity/sportCategories';
 import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
-import { SheetHeader, PressTarget, sheetScrollProps } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { goBack } from '@/shared/app/navigation';
 
 /**
@@ -77,7 +74,6 @@ function activityTypeSections(
 function ActivityTypeSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const { input, resolve } = useSheetRequest<ActivityTypeSheetInput, ActivityType>();
   const recent = useRecordingPreferences((state) => state.recentActivityTypes);
   const selectedType = input?.selectedType;
@@ -93,7 +89,6 @@ function ActivityTypeSheetContent() {
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const border = isDark ? darkColors.border : colors.border;
 
   const titleKey = isRecording ? 'recording.changeType' : 'recording.activityType';
   const titleFallback = isRecording ? 'Change activity type' : 'Activity type';
@@ -128,21 +123,15 @@ function ActivityTypeSheetContent() {
           const isSelected = item === selectedType;
           const rowKind = section.key === 'recent' ? 'recent' : 'option';
           return (
-            <PressTarget
+            <Row
               testID={`activity-type-${rowKind}-${item}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              style={[
-                styles.row,
-                { borderBottomColor: border },
-                isSelected && {
-                  backgroundColor: colorWithOpacity(palette.actionPrimary, opacity.tint1),
-                },
-              ]}
+              behaviour="select"
+              selected={isSelected}
+              accessibilityLabel={t(`activityTypes.${item}`, item)}
               onPress={() => resolve(item)}
             >
-              <Icon
-                name={getActivityIcon(item)}
+              <SportIcon
+                type={item}
                 size={iconSize.lg}
                 color={sportMarkColour(item, isDark)}
                 style={styles.icon}
@@ -150,10 +139,7 @@ function ActivityTypeSheetContent() {
               <Text style={[styles.label, { color: textPrimary }]}>
                 {t(`activityTypes.${item}`, item)}
               </Text>
-              {isSelected ? (
-                <Icon name="check" size={iconSize.md} color={palette.actionPrimary} />
-              ) : null}
-            </PressTarget>
+            </Row>
           );
         }}
       />
@@ -183,15 +169,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.md,
     paddingBottom: spacing.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    minHeight: layout.minTapTarget,
-    borderBottomWidth: stroke.hairline,
   },
   icon: {
     width: 28,

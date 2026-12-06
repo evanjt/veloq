@@ -1,6 +1,5 @@
 import React, { useRef } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -8,13 +7,14 @@ import { goBack } from '@/shared/app/navigation';
 import type { ExportSheetInput } from '@/shared/app/exportSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { SheetHeader } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { Row } from '@/shared/ui/Row';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { useGpxExport } from '@/features/settings';
 import { activityExportAvailability } from '@/features/activity';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing } from '@/theme';
 
 /**
  * The export sheet of a route, a section or an activity: one row per file format, each sharing the
@@ -78,7 +78,6 @@ function ExportSheetContent() {
           <FormatLabel
             label={exportingKind === 'gpx' ? t('export.exporting') : t('export.gpx')}
             reason={availability.gpx.available ? undefined : t(availability.gpx.reason)}
-            isDark={isDark}
           />
         </Row>
         <Row
@@ -94,7 +93,6 @@ function ExportSheetContent() {
           <FormatLabel
             label={exportingKind === 'fit' ? t('export.exporting') : t('export.fit')}
             reason={availability.fit.available ? undefined : t(availability.fit.reason)}
-            isDark={isDark}
           />
         </Row>
       </RowGroup>
@@ -103,19 +101,15 @@ function ExportSheetContent() {
 }
 
 /** A format's name, and under it the reason it is off when it is. */
-function FormatLabel({
-  label,
-  reason,
-  isDark,
-}: {
-  label: string;
-  reason: string | undefined;
-  isDark: boolean;
-}) {
+function FormatLabel({ label, reason }: { label: string; reason: string | undefined }) {
   return (
     <View style={styles.labelColumn}>
-      <Text style={[styles.label, isDark && styles.labelDark]}>{label}</Text>
-      {reason ? <Text style={[styles.reason, isDark && styles.reasonDark]}>{reason}</Text> : null}
+      <Txt>{label}</Txt>
+      {reason ? (
+        <Txt role="caption" tone="secondary">
+          {reason}
+        </Txt>
+      ) : null}
     </View>
   );
 }
@@ -125,8 +119,4 @@ export default withScreenBoundary(ExportSheetContent, 'Export');
 const styles = StyleSheet.create({
   sheet: { paddingBottom: spacing.lg },
   labelColumn: { flex: 1 },
-  label: { ...typography.body, color: colors.textPrimary },
-  labelDark: { color: darkColors.textPrimary },
-  reason: { ...typography.caption, color: colors.textSecondary },
-  reasonDark: { color: darkColors.textSecondary },
 });

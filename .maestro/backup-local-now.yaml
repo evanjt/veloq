@@ -56,20 +56,24 @@ tags:
 - assertNotVisible:
     id: "backup-error-message"
 
-# Export as well, since that's a distinct code path. Its row sits below the
-# fold, under the translucent tab bar.
+# Export as well, since that's a distinct code path. It has its own page, opened
+# from the Export row, which sits below the fold under the translucent tab bar.
 - scrollUntilVisible:
     element:
-      id: "backup-export-button"
+      id: "backup-export-row"
     direction: DOWN
     timeout: 20000
 
+- tapOn:
+    id: "backup-export-row"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-export-button"
+    timeout: 10000
+
 # US-X3: what an export holds is held behind the export row's info button
 # rather than drawn inline, so open it there and read it on the explainer sheet.
-- swipe:
-    start: 50%, 75%
-    end: 50%, 45%
-    duration: 800
 - tapOn:
     id: "backup-info-export"
 - extendedWaitUntil:

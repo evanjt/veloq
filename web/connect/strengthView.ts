@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 
 import { windowOf, type Period } from './period';
 import type { Methods } from './schema';
+import type { OrderValue } from './tableOrder';
 
 type Screen = Methods['strength.screen']['result'];
 
@@ -133,3 +134,19 @@ export function splitText(t: TFunction, split: { primary: number; secondary: num
     t('connectPage.strength.muscleSplitAssist', { count: split.secondary }),
   ].join(', ');
 }
+
+type Session = Methods['strength.exercise']['result']['sessions'][number];
+
+/** The exercise sessions table's sortable columns. */
+export const SESSION_COLUMNS = ['date', 'best', 'max'] as const;
+export type SessionColumn = (typeof SESSION_COLUMNS)[number];
+
+/** Newest first, the order the engine lists them in. */
+export const SESSION_DEFAULT = { column: 'date', descending: true } as const;
+
+/** Every sessions column opens largest first. */
+export const sessionFirstDescending = (_column: string) => true;
+
+/** What a session holds in a sortable column: its best set is ordered by weight. */
+export const sessionValue = (row: Session, column: SessionColumn): OrderValue =>
+  column === 'date' ? row.date : column === 'best' ? row.bestSet.weight : row.estimatedOneRepMax;

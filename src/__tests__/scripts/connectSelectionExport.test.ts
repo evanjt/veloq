@@ -5,7 +5,8 @@
  * phone answers are written into one zip, GPX as the text the phone wrote and FIT as the bytes
  * its base64 text holds; a row with no file (no track, or a track the export privacy trim
  * removed) or whose request fails is skipped and named; when no row has a file nothing is saved.
- * The zip is a valid archive: its entries hold the stored bytes and carry their CRC-32.
+ * The zip is a valid archive: its entries hold the stored bytes and carry their CRC-32. The
+ * archive is named for the day it was exported, which the caller passes in.
  */
 
 import { saveBytes } from '../../../web/connect/download';
@@ -26,6 +27,8 @@ function phoneOf(answers: Record<string, (args: { id: string }) => unknown>, lis
   } as unknown as QueryClient;
   return { queries, asked };
 }
+
+const DAY = '2026-05-02';
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
@@ -90,15 +93,21 @@ describe('exporting a selection', () => {
           ? { outcome: 'noTrack', file: null }
           : { outcome: 'ready', file: { filename: `${id}.gpx`, content: `<gpx id="${id}"/>` } },
     });
-    const result = await exportSelection(queries, 'activity', 'gpx', [
-      { id: 'a1', label: 'Morning ride' },
-      { id: 'a2', label: 'Gym' },
-      { id: 'a3', label: 'Evening ride' },
-    ]);
+    const result = await exportSelection(
+      queries,
+      'activity',
+      'gpx',
+      [
+        { id: 'a1', label: 'Morning ride' },
+        { id: 'a2', label: 'Gym' },
+        { id: 'a3', label: 'Evening ride' },
+      ],
+      { day: DAY }
+    );
     expect(asked.map(([, args]) => args)).toEqual([{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }]);
     expect(result).toEqual(expect.objectContaining({ saved: 2, noFile: ['Gym'], failed: [] }));
     const zip = saved();
-    expect(zip.name).toBe('veloq-activities-gpx.zip');
+    expect(zip.name).toBe('veloq-activities-gpx-2026-05-02.zip');
     expect(zip.mime).toBe('application/zip');
     expect(zip.files.map((file) => file.name)).toEqual(['a1.gpx', 'a3.gpx']);
     expect(text(zip.files[0]!.bytes)).toBe('<gpx id="a1"/>');
@@ -108,11 +117,24 @@ describe('exporting a selection', () => {
     const { queries, asked } = phoneOf({
       'export.routeFit': () => ({ file: { filename: 'r1.fit', content: 'AP+A' } }),
     });
-    const result = await exportSelection(queries, 'route', 'fit', [{ id: 'r1', label: 'Loop' }]);
+    const result = await exportSelection(queries, 'route', 'fit', [{ id: 'r1', label: 'Loop' }], {
+      day: DAY,
+    });
     expect(asked).toEqual([['export.routeFit', { id: 'r1', sport: null }]]);
     expect(result).toEqual(expect.objectContaining({ saved: 1, noFile: [], failed: [] }));
-    expect(saved().name).toBe('veloq-routes-fit.zip');
+    expect(saved().name).toBe('veloq-routes-fit-2026-05-02.zip');
     expect(Array.from(saved().files[0]!.bytes)).toEqual([0x00, 0xff, 0x80]);
+  });
+
+  it('saves an export from another day under another name, so the earlier archive is not replaced', async () => {
+    const { queries } = phoneOf({
+      'export.routeGpx': () => ({ file: { filename: 'r1.gpx', content: '<gpx/>' } }),
+    });
+    const rows = [{ id: 'r1', label: 'Loop' }];
+    await exportSelection(queries, 'route', 'gpx', rows, { day: '2026-05-02' });
+    await exportSelection(queries, 'route', 'gpx', rows, { day: '2026-05-03' });
+    const names = jest.mocked(saveBytes).mock.calls.map(([name]) => name);
+    expect(names).toEqual(['veloq-routes-gpx-2026-05-02.zip', 'veloq-routes-gpx-2026-05-03.zip']);
   });
 
   it('names a section whose request fails as failed, not as without a file, and still saves the others', async () => {
@@ -122,10 +144,16 @@ describe('exporting a selection', () => {
         return { file: { filename: `${id}.gpx`, content: '<gpx/>' } };
       },
     });
-    const result = await exportSelection(queries, 'section', 'gpx', [
-      { id: 's1', label: 'Climb' },
-      { id: 's2', label: 'Sprint' },
-    ]);
+    const result = await exportSelection(
+      queries,
+      'section',
+      'gpx',
+      [
+        { id: 's1', label: 'Climb' },
+        { id: 's2', label: 'Sprint' },
+      ],
+      { day: DAY }
+    );
     expect(result).toEqual(expect.objectContaining({ saved: 1, noFile: [], failed: ['Sprint'] }));
     expect(saved().files.map((file) => file.name)).toEqual(['s1.gpx']);
   });
@@ -137,10 +165,16 @@ describe('exporting a selection', () => {
         file: { filename: `${id}.gpx`, content: '<gpx/>' },
       }),
     });
-    const result = await exportSelection(queries, 'activity', 'gpx', [
-      { id: 'a1', label: 'Morning ride' },
-      { id: null, label: 'Harbour ride' },
-    ]);
+    const result = await exportSelection(
+      queries,
+      'activity',
+      'gpx',
+      [
+        { id: 'a1', label: 'Morning ride' },
+        { id: null, label: 'Harbour ride' },
+      ],
+      { day: DAY }
+    );
     expect(asked.map(([, args]) => args)).toEqual([{ id: 'a1' }]);
     expect(result).toEqual({
       saved: 1,
@@ -155,17 +189,25 @@ describe('exporting a selection', () => {
     const { queries } = phoneOf({
       'export.routeGpx': () => ({ file: { filename: 'same.gpx', content: '<gpx/>' } }),
     });
-    await exportSelection(queries, 'route', 'gpx', [
-      { id: 'r1', label: 'One' },
-      { id: 'r2', label: 'Two' },
-    ]);
+    await exportSelection(
+      queries,
+      'route',
+      'gpx',
+      [
+        { id: 'r1', label: 'One' },
+        { id: 'r2', label: 'Two' },
+      ],
+      { day: DAY }
+    );
     const names = saved().files.map((file) => file.name);
     expect(new Set(names).size).toBe(2);
   });
 
   it('saves nothing when no row has a file', async () => {
     const { queries } = phoneOf({ 'export.routeGpx': () => ({ file: null }) });
-    const result = await exportSelection(queries, 'route', 'gpx', [{ id: 'r1', label: 'Loop' }]);
+    const result = await exportSelection(queries, 'route', 'gpx', [{ id: 'r1', label: 'Loop' }], {
+      day: DAY,
+    });
     expect(result).toEqual(expect.objectContaining({ saved: 0, noFile: ['Loop'], failed: [] }));
     expect(saveBytes).not.toHaveBeenCalled();
   });
@@ -186,7 +228,7 @@ describe('progress and cancel', () => {
       },
     });
     const onProgress = jest.fn();
-    const result = await exportSelection(queries, 'route', 'gpx', rows, { onProgress });
+    const result = await exportSelection(queries, 'route', 'gpx', rows, { day: DAY, onProgress });
     expect(result).toEqual({
       saved: 1,
       noFile: ['Two'],
@@ -207,6 +249,7 @@ describe('progress and cancel', () => {
     });
     const controller = new AbortController();
     const result = await exportSelection(queries, 'route', 'gpx', rows, {
+      day: DAY,
       signal: controller.signal,
       onProgress: () => controller.abort(),
     });
@@ -222,6 +265,7 @@ describe('progress and cancel', () => {
     });
     const controller = new AbortController();
     const result = await exportSelection(queries, 'route', 'gpx', [rows[0]!], {
+      day: DAY,
       signal: controller.signal,
       onProgress: () => controller.abort(),
     });

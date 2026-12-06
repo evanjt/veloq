@@ -2209,7 +2209,7 @@ pub fn format_duration(seconds: f64) -> String {
     if !seconds.is_finite() || !(0.0..=MAX_DURATION_SECONDS).contains(&seconds) {
         return "0:00".to_string();
     }
-    let total = seconds as i64;
+    let total = js_round(seconds) as i64;
     let (hours, minutes, secs) = (total / 3600, (total % 3600) / 60, total % 60);
     if hours > 0 {
         format!("{hours}:{minutes:02}:{secs:02}")
@@ -2558,7 +2558,24 @@ fn athlete_sex(conn: &rusqlite::Connection) -> Option<String> {
 
 /// The snapshot as the file holds it.
 pub fn snapshot_json(conn: &rusqlite::Connection, ctx: &FfiWidgetContext, clock: Clock) -> String {
-    serialise(&compose(&data_from(conn, clock), ctx, clock))
+    let ctx = with_stored_card_choice(conn, ctx);
+    serialise(&compose(&data_from(conn, clock), &ctx, clock))
+}
+
+/// `ctx` with the summary card the athlete stored in place of the copy the
+/// context carries, which is as old as the last time the app handed one over.
+/// A widget placed with no choice of its own follows this card; a placement's
+/// own pick is applied over it by the widget. With nothing stored, the
+/// context's copy stands.
+fn with_stored_card_choice(
+    conn: &rusqlite::Connection,
+    ctx: &FfiWidgetContext,
+) -> FfiWidgetContext {
+    let mut ctx = ctx.clone();
+    if let Some(choice) = crate::persistence::summary_card_choice::stored_choice(conn) {
+        ctx.summary_card = Some(choice);
+    }
+    ctx
 }
 
 /// The snapshot as the file holds it, marked as being from the last sync: for
@@ -2570,9 +2587,10 @@ pub fn snapshot_json_as_of_last_sync(
     ctx: &FfiWidgetContext,
     clock: Clock,
 ) -> String {
-    let mut snapshot = compose(&data_from(conn, clock), ctx, clock);
+    let ctx = with_stored_card_choice(conn, ctx);
+    let mut snapshot = compose(&data_from(conn, clock), &ctx, clock);
     snapshot.data_as_of = last_sync_seconds(conn);
-    snapshot.display.data_as_of_label = Some(translate(ctx, "time.asOfLastSync").to_string());
+    snapshot.display.data_as_of_label = Some(translate(&ctx, "time.asOfLastSync").to_string());
     serialise(&snapshot)
 }
 

@@ -7,12 +7,11 @@ import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useScreenPathname } from '@/shared/app/screenUnderSheet';
 import { colors, darkColors, iconSize, layout, recording, typography, themePalette } from '@/theme';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useTimer } from '@/features/recording/hooks/useTimer';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
-import { Icon } from '@/shared/ui/Icon';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
 import type { RecordingStatus } from '@/types';
 
@@ -78,7 +77,7 @@ function RecordingReturnPillInner({ status }: { status: RecordingStatus }) {
             style={[styles.dot, { backgroundColor: accent }]}
           />
           {activityType ? (
-            <Icon name={getActivityIcon(activityType)} size={iconSize.sm} color={accent} />
+            <SportIcon type={activityType} size={iconSize.sm} color={accent} />
           ) : null}
           <Text
             testID="recording-return-pill-elapsed"

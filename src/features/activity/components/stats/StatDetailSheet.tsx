@@ -3,9 +3,10 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { KeyDot, SheetHeader } from '@/shared/ui';
+import { Card, Dot, SheetHeader } from '@/shared/ui';
+import { Txt, textTone } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { StatTile } from '@/shared/ui/StatTile';
 import {
@@ -50,32 +51,38 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
               unit={stat.unit}
             />
           </View>
-          {stat.stream ? <KeyDot color={chartStreamColour(stat.stream, isDark)} /> : null}
+          {stat.stream ? <Dot color={chartStreamColour(stat.stream, isDark)} /> : null}
         </View>
 
         {stat.context ? (
-          <Text testID="stat-context" style={styles.context}>
+          <Txt testID="stat-context" style={styles.context}>
             {stat.context}
-          </Text>
+          </Txt>
         ) : null}
 
         {stat.provenance ? (
-          <Text testID="stat-provenance" style={styles.provenance}>
+          <Txt testID="stat-provenance" style={styles.provenance}>
             {stat.provenance}
-          </Text>
+          </Txt>
         ) : null}
 
         {stat.explanation ? (
           <View style={styles.explanationBox}>
-            <View style={styles.explanationHeader}>
-              <Icon
-                name="information-outline"
-                size={iconSize.sm}
-                color={styles.explanationTitle.color}
-              />
-              <Text style={styles.explanationTitle}>{t('activity.whatIsThis')}</Text>
-            </View>
-            <Text style={styles.explanationText}>{stat.explanation}</Text>
+            <Card variant="tinted" padding="sm">
+              <View style={styles.explanationHeader}>
+                <Icon
+                  name="information-outline"
+                  size={iconSize.sm}
+                  color={textTone('secondary', isDark)}
+                />
+                <Txt role="captionBold" tone="secondary">
+                  {t('activity.whatIsThis')}
+                </Txt>
+              </View>
+              <Txt role="bodyCompact" tone="secondary">
+                {stat.explanation}
+              </Txt>
+            </Card>
           </View>
         ) : null}
 
@@ -141,9 +148,6 @@ const makeStyles = (palette: Palette, isDark: boolean) => {
       marginBottom: spacing.md,
     },
     explanationBox: {
-      backgroundColor: overlay.subtle,
-      borderRadius: layout.borderRadiusMd,
-      padding: spacing.sm,
       marginBottom: spacing.md,
     },
     explanationHeader: {
@@ -151,14 +155,6 @@ const makeStyles = (palette: Palette, isDark: boolean) => {
       alignItems: 'center',
       gap: spacing.xsPlus,
       marginBottom: spacing.xs,
-    },
-    explanationTitle: {
-      ...typography.captionBold,
-      color: palette.textSecondary,
-    },
-    explanationText: {
-      ...typography.bodyCompact,
-      color: palette.textSecondary,
     },
     detailsList: {
       marginBottom: spacing.md,

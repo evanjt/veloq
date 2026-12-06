@@ -18,9 +18,8 @@ import type { SharedValue } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  brand,
+  themePalette,
   colors,
-  colorWithOpacity,
   darkColors,
   iconSize,
   layout,
@@ -30,7 +29,6 @@ import {
   spacing,
   typography,
   stroke,
-  opacity,
 } from '@/theme';
 import { readsAsPace } from '@/shared/activity/activityUtils';
 import {
@@ -39,14 +37,8 @@ import {
   formatShortDate,
   formatSportSpeedText,
 } from '@/shared/format/format';
-import {
-  type AccessibleAction,
-  accessibleActions,
-  composeAccessibilityLabel,
-  IconButton,
-  PressTarget,
-  Txt,
-} from '@/shared/ui';
+import { type AccessibleAction, composeAccessibilityLabel, Row, Txt } from '@/shared/ui';
+import { Card } from '@/shared/ui/Card';
 import { Icon } from '@/shared/ui/Icon';
 import { RankRing } from '@/shared/charts/RankRing';
 import { seriesSummary, type SparklinePoint } from '@/shared/charts';
@@ -325,7 +317,7 @@ export const SectionInlinePlot = memo(
       [renderRightActions, group]
     );
 
-    const cardActions = useMemo(() => accessibleActions(actionsFor(group)), [actionsFor, group]);
+    const cardActions = useMemo(() => actionsFor(group), [actionsFor, group]);
 
     // The card's index number sits on a disc of the colour the map draws its
     // section in, so card N matches its section on the map. The palette is
@@ -390,211 +382,222 @@ export const SectionInlinePlot = memo(
           overshootRight={false}
           friction={2}
         >
-          <PressTarget
-            accessibilityRole="button"
-            accessibilityLabel={sectionCardAccessibilityLabel(
-              group,
-              sportType,
-              isMetric,
-              t,
-              sparklines
-            )}
-            {...cardActions}
-            {...scrubRowPressProps}
-            onPress={handlePress}
-            style={[
-              styles.card,
-              isDark && styles.cardDark,
-              isHighlighted && styles.cardHighlighted,
-            ]}
-          >
-            <View style={styles.header}>
-              <View
-                style={[
-                  styles.numberDisc,
-                  isDark && styles.numberDiscDark,
-                  { backgroundColor: sectionPalette[numberSlot] },
-                ]}
-              >
-                <Text style={[styles.numberLabel, { color: sectionNumberInk(numberSlot) }]}>
-                  {index + 1}
-                </Text>
-              </View>
-              <NameText style={[styles.name, isDark && styles.textLight]}>
-                {group.sectionName}
-              </NameText>
+          <View style={styles.cardPlacement}>
+            <Card
+              variant="flat"
+              padding="none"
+              highlighted={isHighlighted}
+              accessibilityRole="button"
+              accessibilityLabel={sectionCardAccessibilityLabel(
+                group,
+                sportType,
+                isMetric,
+                t,
+                sparklines
+              )}
+              actions={cardActions}
+              hold={scrubRowPressProps}
+              onPress={handlePress}
+            >
               {/* A screen reader reaches the card alone. Its second activation opens the card. */}
-              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <IconButton
-                  compact
+              <View
+                style={styles.header}
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+              >
+                <Row
+                  testID={`section-open-${index}`}
                   onPress={handleOpen}
+                  behaviour="navigate"
+                  inset="none"
                   accessibilityLabel={t('insights.graphic.openSection', {
                     name: group.sectionName,
                   })}
-                  testID={`section-open-${index}`}
                 >
-                  <Icon
-                    name="chevron-right"
-                    size={iconSize.md}
-                    color={isDark ? darkColors.iconMuted : colors.iconMuted}
-                  />
-                </IconButton>
-              </View>
-            </View>
-            {group.encounters.map((encounter, dirIndex) => {
-              const isReverse = encounter.direction === 'reverse';
-              const isPartialDirection = encounter.direction === 'partial';
-              // A card crossed once forward is the common case and needs no
-              // marker. Anything else is labelled so the row says which way.
-              const showDirection = !isPartialDirection && (group.hasBothDirections || isReverse);
-              // The Maestro flows key on the card, so the first row keeps the
-              // bare testID and only the extra directions carry a suffix.
-              const suffix = dirIndex === 0 ? `${index}` : `${index}-${dirIndex}`;
-              const sparklineData = sparklines[dirIndex];
-              const metaLine =
-                formatDistance(encounter.distanceMeters, isMetric) +
-                (encounter.historyTimes.length > 0
-                  ? ` · ${t('sections.traversalsCount', { count: encounter.visitCount })}`
-                  : '');
-              const metaWords = labelWords(metaLine);
-              const widestWord = Math.max(
-                0,
-                ...metaWords.map((_, j) => measures[`word:${dirIndex}:${j}`] ?? 0)
-              );
-              const hasLead = isPartialDirection || showDirection;
-              const metaStacked = sectionMetaStacks({
-                rowWidth,
-                showRange,
-                leadWidth: hasLead ? (measures[`lead:${dirIndex}`] ?? 0) : 0,
-                widestWord,
-              });
-              const meta = (
-                <Txt
-                  testID={`section-inline-meta-${suffix}`}
-                  role="caption"
-                  tone="secondary"
-                  dense
-                  style={metaStacked ? styles.metaOwnLine : undefined}
-                >
-                  {metaLine}
-                </Txt>
-              );
-              return (
-                <View
-                  key={`${encounter.direction}-${dirIndex}`}
-                  testID={`section-inline-row-${suffix}`}
-                  onLayout={dirIndex === 0 ? handleRowLayout : undefined}
-                  style={[
-                    styles.directionRow,
-                    dirIndex > 0 && styles.directionRowDivided,
-                    dirIndex > 0 && isDark && styles.directionRowDividedDark,
-                  ]}
-                >
-                  {isPartialDirection ? (
-                    <Text
-                      testID={`section-inline-partial-${suffix}`}
-                      accessibilityLabel={t('sections.partial')}
-                      onLayout={(e) => measure(`lead:${dirIndex}`, e.nativeEvent.layout.width)}
-                      style={[styles.partialBadge, isDark && styles.textSecondary]}
-                    >
-                      {t('sections.partial')}
+                  <View
+                    style={[
+                      styles.numberDisc,
+                      isDark && styles.numberDiscDark,
+                      { backgroundColor: sectionPalette[numberSlot] },
+                    ]}
+                  >
+                    <Text style={[styles.numberLabel, { color: sectionNumberInk(numberSlot) }]}>
+                      {index + 1}
                     </Text>
-                  ) : (
-                    showDirection && (
-                      <Text
-                        accessibilityLabel={t(isReverse ? 'sections.reverse' : 'sections.forward')}
-                        onLayout={(e) => measure(`lead:${dirIndex}`, e.nativeEvent.layout.width)}
-                        style={[styles.directionBadge, isDark && styles.textSecondary]}
-                      >
-                        {isReverse ? '↩' : '→'}
-                      </Text>
-                    )
-                  )}
-                  <View testID={`section-inline-text-${suffix}`} style={styles.textColumn}>
-                    {encounter.lapTime > 0 && (
-                      <FitText
-                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                        style={[styles.pace, isDark && styles.textLight]}
-                      >
-                        {formatLap(encounter, sportType, isMetric)}
-                      </FitText>
-                    )}
-                    {!metaStacked && meta}
                   </View>
-                  <View testID={`section-inline-markers-${suffix}`} style={styles.markerSlot}>
-                    {!encounter.isComplete && !isPartialDirection && (
-                      <Text
+                  <NameText style={[styles.name, isDark && styles.textLight]}>
+                    {group.sectionName}
+                  </NameText>
+                </Row>
+              </View>
+              {group.encounters.map((encounter, dirIndex) => {
+                const isReverse = encounter.direction === 'reverse';
+                const isPartialDirection = encounter.direction === 'partial';
+                // A card crossed once forward is the common case and needs no
+                // marker. Anything else is labelled so the row says which way.
+                const showDirection = !isPartialDirection && (group.hasBothDirections || isReverse);
+                // The Maestro flows key on the card, so the first row keeps the
+                // bare testID and only the extra directions carry a suffix.
+                const suffix = dirIndex === 0 ? `${index}` : `${index}-${dirIndex}`;
+                const sparklineData = sparklines[dirIndex];
+                const metaLine =
+                  formatDistance(encounter.distanceMeters, isMetric) +
+                  (encounter.historyTimes.length > 0
+                    ? ` · ${t('sections.traversalsCount', { count: encounter.visitCount })}`
+                    : '');
+                const metaWords = labelWords(metaLine);
+                const widestWord = Math.max(
+                  0,
+                  ...metaWords.map((_, j) => measures[`word:${dirIndex}:${j}`] ?? 0)
+                );
+                const hasLead = isPartialDirection || showDirection;
+                const metaStacked = sectionMetaStacks({
+                  rowWidth,
+                  showRange,
+                  leadWidth: hasLead ? (measures[`lead:${dirIndex}`] ?? 0) : 0,
+                  widestWord,
+                });
+                const meta = (
+                  <Txt
+                    testID={`section-inline-meta-${suffix}`}
+                    role="caption"
+                    tone="secondary"
+                    dense
+                    style={metaStacked ? styles.metaOwnLine : undefined}
+                  >
+                    {metaLine}
+                  </Txt>
+                );
+                return (
+                  <View
+                    key={`${encounter.direction}-${dirIndex}`}
+                    testID={`section-inline-row-${suffix}`}
+                    onLayout={dirIndex === 0 ? handleRowLayout : undefined}
+                    style={[
+                      styles.directionRow,
+                      dirIndex > 0 && styles.directionRowDivided,
+                      dirIndex > 0 && isDark && styles.directionRowDividedDark,
+                    ]}
+                  >
+                    {isPartialDirection ? (
+                      <Txt
                         testID={`section-inline-partial-${suffix}`}
                         accessibilityLabel={t('sections.partial')}
-                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                        style={[styles.partialMeta, isDark && styles.textSecondary]}
-                      >
-                        {t('sections.partial')}
-                      </Text>
-                    )}
-                    {encounter.isComplete && encounter.isPr ? (
-                      <View
-                        testID={`section-inline-trophy-${suffix}`}
-                        accessible
-                        accessibilityRole="image"
-                        accessibilityLabel={t('a11y.personalRecord')}
-                      >
-                        <Icon name="trophy" size={iconSize.xs} color={brand.gold} />
-                      </View>
-                    ) : null}
-                    {encounter.isComplete && (encounter.rank === 2 || encounter.rank === 3) ? (
-                      <RankRing
-                        testID={`section-inline-place-${suffix}`}
-                        rank={encounter.rank}
-                        isDark={isDark}
-                        accessibilityLabel={t(
-                          encounter.rank === 2 ? 'sections.placeSecond' : 'sections.placeThird'
-                        )}
-                      />
-                    ) : null}
-                  </View>
-                  {encounter.historyTimes.length > 0 && sparklineData ? (
-                    <ScrubHandle handlers={scrubHandlers}>
-                      <View testID={`section-inline-sparkline-${suffix}`} style={styles.plotColumn}>
-                        <SectionSparkline
-                          points={sparklineData.points}
-                          name={sparklineData.name}
-                          format={sparklineData.format}
-                          summary={sparklineData.summary}
-                          highlightIndex={sparklineData.highlightIndex}
-                          width={SECTION_PLOT_WIDTH}
-                          height={SECTION_PLOT_HEIGHT}
-                          showRange={showRange}
-                        />
-                      </View>
-                    </ScrubHandle>
-                  ) : null}
-                  {metaStacked ? meta : null}
-                  <View
-                    style={styles.measureProbe}
-                    pointerEvents="none"
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    {metaWords.map((word, j) => (
-                      <Txt
-                        key={j}
-                        testID={`section-inline-measure-${suffix}-${j}`}
+                        onLayout={(e) => measure(`lead:${dirIndex}`, e.nativeEvent.layout.width)}
                         role="caption"
                         tone="secondary"
-                        dense
-                        onLayout={(e) =>
-                          measure(`word:${dirIndex}:${j}`, e.nativeEvent.layout.width)
-                        }
                       >
-                        {word}
+                        {t('sections.partial')}
                       </Txt>
-                    ))}
+                    ) : (
+                      showDirection && (
+                        <Txt
+                          accessibilityLabel={t(
+                            isReverse ? 'sections.reverse' : 'sections.forward'
+                          )}
+                          onLayout={(e) => measure(`lead:${dirIndex}`, e.nativeEvent.layout.width)}
+                          role="caption"
+                          tone="secondary"
+                          style={styles.directionBadge}
+                        >
+                          {isReverse ? '↩' : '→'}
+                        </Txt>
+                      )
+                    )}
+                    <View testID={`section-inline-text-${suffix}`} style={styles.textColumn}>
+                      {encounter.lapTime > 0 && (
+                        <FitText
+                          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                          style={[styles.pace, isDark && styles.textLight]}
+                        >
+                          {formatLap(encounter, sportType, isMetric)}
+                        </FitText>
+                      )}
+                      {!metaStacked && meta}
+                    </View>
+                    <View testID={`section-inline-markers-${suffix}`} style={styles.markerSlot}>
+                      {!encounter.isComplete && !isPartialDirection && (
+                        <Txt
+                          testID={`section-inline-partial-${suffix}`}
+                          accessibilityLabel={t('sections.partial')}
+                          role="caption"
+                          tone="secondary"
+                          dense
+                        >
+                          {t('sections.partial')}
+                        </Txt>
+                      )}
+                      {encounter.isComplete && encounter.isPr ? (
+                        <View
+                          testID={`section-inline-trophy-${suffix}`}
+                          accessible
+                          accessibilityRole="image"
+                          accessibilityLabel={t('a11y.personalRecord')}
+                        >
+                          <Icon
+                            name="trophy"
+                            size={iconSize.xs}
+                            color={themePalette(isDark).achievement}
+                          />
+                        </View>
+                      ) : null}
+                      {encounter.isComplete && (encounter.rank === 2 || encounter.rank === 3) ? (
+                        <RankRing
+                          testID={`section-inline-place-${suffix}`}
+                          rank={encounter.rank}
+                          isDark={isDark}
+                          accessibilityLabel={t(
+                            encounter.rank === 2 ? 'sections.placeSecond' : 'sections.placeThird'
+                          )}
+                        />
+                      ) : null}
+                    </View>
+                    {encounter.historyTimes.length > 0 && sparklineData ? (
+                      <ScrubHandle handlers={scrubHandlers}>
+                        <View
+                          testID={`section-inline-sparkline-${suffix}`}
+                          style={styles.plotColumn}
+                        >
+                          <SectionSparkline
+                            points={sparklineData.points}
+                            name={sparklineData.name}
+                            format={sparklineData.format}
+                            summary={sparklineData.summary}
+                            highlightIndex={sparklineData.highlightIndex}
+                            width={SECTION_PLOT_WIDTH}
+                            height={SECTION_PLOT_HEIGHT}
+                            showRange={showRange}
+                          />
+                        </View>
+                      </ScrubHandle>
+                    ) : null}
+                    {metaStacked ? meta : null}
+                    <View
+                      style={styles.measureProbe}
+                      pointerEvents="none"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      {metaWords.map((word, j) => (
+                        <Txt
+                          key={j}
+                          testID={`section-inline-measure-${suffix}-${j}`}
+                          role="caption"
+                          tone="secondary"
+                          dense
+                          onLayout={(e) =>
+                            measure(`word:${dirIndex}:${j}`, e.nativeEvent.layout.width)
+                          }
+                        >
+                          {word}
+                        </Txt>
+                      ))}
+                    </View>
                   </View>
-                </View>
-              );
-            })}
-          </PressTarget>
+                );
+              })}
+            </Card>
+          </View>
         </Swipeable>
       </View>
     );
@@ -636,29 +639,12 @@ export const SectionInlinePlot = memo(
 const NUMBER_DISC = DIRECTION_LABEL_WIDTH;
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: layout.borderRadius,
+  cardPlacement: {
     marginBottom: spacing.xs,
     marginHorizontal: spacing.md,
-    overflow: 'hidden',
-    borderWidth: stroke.two,
-    borderColor: 'transparent',
-  },
-  cardDark: {
-    backgroundColor: darkColors.surfaceRaised,
-  },
-  // The border is the only thing saying this card is the one being viewed, so
-  // it takes the mark tone rather than the series one.
-  cardHighlighted: {
-    backgroundColor: colorWithOpacity(colors.markCyan, opacity.tint2),
-    borderColor: colors.markCyan,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: spacing.sm,
-    paddingTop: spacing.sm,
   },
   // Four of the five palette hues are under 3:1 on the light card, so the disc's edge is what
   // tells it from the card. The edge takes the control boundary tone for each theme.
@@ -706,16 +692,6 @@ const styles = StyleSheet.create({
   },
   directionBadge: {
     width: DIRECTION_BADGE_WIDTH,
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-  },
-  partialBadge: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-  },
-  partialMeta: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
   },
   // The text column is the one piece that narrows: minWidth 0 lets it shrink
   // below its text, so the pace shrinks to fit and the meta line wraps rather
@@ -752,8 +728,5 @@ const styles = StyleSheet.create({
     top: 0,
     opacity: 0,
     alignItems: 'flex-start',
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
 });

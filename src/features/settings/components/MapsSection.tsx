@@ -10,13 +10,13 @@ import { formatElevation } from '@/shared/format/format';
 import { MapStylePreviewPicker } from './MapStylePreviewPicker';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { RowDivider } from '@/shared/ui/RowGroup';
-import { NavRow, ToggleButtonRow } from '@/shared/ui';
+import { NavRow, ToggleButtonRow, Txt } from '@/shared/ui';
 import { HeatmapRow } from './HeatmapRow';
 import { HeatmapHiddenList } from './HeatmapHiddenList';
 import { countMapOverrides, TERRAIN_LABELS } from '../lib/mapOverrides';
-import { settingsStyles } from './settingsStyles';
-import type { MapStyleType } from '@/features/maps';
+import type { MapStyleChoice } from '@/features/maps';
 import type { Terrain3DMode } from '@/types';
+import { SettingsCard } from './SettingsCard';
 
 const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
 
@@ -27,7 +27,7 @@ export function MapsSection() {
   const { preferences: mapPreferences, setDefaultStyle, setTerrain3DMode } = useMapPreferences();
 
   const handleDefaultMapStyleChange = async (value: string) => {
-    await setDefaultStyle(value as MapStyleType);
+    await setDefaultStyle(value as MapStyleChoice);
     await clearTerrainPreviews();
   };
 
@@ -40,17 +40,9 @@ export function MapsSection() {
 
   // The screen's large title already says Maps, so the one card carries no label.
   return (
-    <View
-      style={[
-        settingsStyles.sectionCard,
-        isDark && settingsStyles.sectionCardDark,
-        styles.untitledCard,
-      ]}
-    >
+    <SettingsCard spaceAbove="lg">
       <View style={styles.headerRow}>
-        <Text style={[styles.mapStyleLabel, isDark && settingsStyles.textLight]}>
-          {t('settings.terrain3D')}
-        </Text>
+        <Txt role="bodySmallBold">{t('settings.terrain3D')}</Txt>
         <ToggleButtonRow
           testID="terrain-3d-mode"
           value={mapPreferences.terrain3DMode}
@@ -72,9 +64,9 @@ export function MapsSection() {
           height: formatElevation(SMART_3D_MIN_RELIEF_M, isMetric),
         })}
       </Text>
-      <Text style={[styles.mapStyleLabel, styles.styleLabel, isDark && settingsStyles.textLight]}>
+      <Txt role="bodySmallBold" style={styles.styleLabel}>
         {t('settings.defaultStyle')}
-      </Text>
+      </Txt>
       <MapStylePreviewPicker
         value={mapPreferences.defaultStyle}
         onValueChange={handleDefaultMapStyleChange}
@@ -96,24 +88,17 @@ export function MapsSection() {
         onPress={() => navigateTo('/map-overrides')}
         testID="map-overrides-row"
       />
-    </View>
+    </SettingsCard>
   );
 }
 
 const styles = StyleSheet.create({
   // The gap a section label would have left above the card.
-  untitledCard: {
-    marginTop: spacing.lg,
-  },
   headerRow: {
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
     paddingBottom: spacing.xs,
-  },
-  mapStyleLabel: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
   },
   styleLabel: {
     paddingHorizontal: spacing.md,

@@ -155,6 +155,14 @@ pub const LATE: &str = include_str!("../late.sql");
     write('engine/build.rs', 'fn main() {}\n');
     expect(() => hashRustInputs(rustDir)).toThrow(/engine\/build\.rs/);
   });
+
+  it('leaves out the unsealer crate, which the library never builds', () => {
+    const before = hashRustInputs(rustDir);
+    write('veloq-unseal/Cargo.toml', '[package]\nname = "veloq-unseal"\n');
+    write('veloq-unseal/build.rs', 'fn main() {}\n');
+    write('veloq-unseal/src/main.rs', 'fn main() {}\n');
+    expect(hashRustInputs(rustDir)).toBe(before);
+  });
 });
 
 describe('the CI Rust library caches', () => {

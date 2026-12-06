@@ -1,3 +1,5 @@
+import { radiusTokens, sizeTokens, spacingTokens } from './tokens.generated';
+
 /**
  * The spacing and radius scales.
  *
@@ -13,19 +15,19 @@
  */
 export const spacing = {
   // Base spacing scale (8px base unit)
-  xxs: 2,
-  xs: 4,
-  xsPlus: 6,
-  sm: 8,
+  xxs: spacingTokens['space-xxs'],
+  xs: spacingTokens['space-xs'],
+  xsPlus: spacingTokens['space-xs-plus'],
+  sm: spacingTokens['space-sm'],
   // The half-step between 8 and 16. The ladder doubled there and the app drew
   // into the gap anyway, a 10 at 30 sites and a 12 at 29, so an off-ladder
   // padding had nowhere to fold to. 12 matches layout.borderRadiusMd, so the
   // two scales agree on the rung.
-  smPlus: 12,
-  md: 16,
-  lg: 24,
-  xl: 32,
-  xxl: 48,
+  smPlus: spacingTokens['space-sm-plus'],
+  md: spacingTokens['space-md'],
+  lg: spacingTokens['space-lg'],
+  xl: spacingTokens['space-xl'],
+  xxl: spacingTokens['space-xxl'],
 } as const;
 
 /**
@@ -33,7 +35,10 @@ export const spacing = {
  * iOS from the Human Interface Guidelines, 48 dp on Android from Material.
  * Neither is on the 8 pt grid and neither is meant to be.
  */
-export const MIN_TAP_TARGET = { ios: 44, android: 48 } as const;
+export const MIN_TAP_TARGET = {
+  ios: sizeTokens['tap-target-ios'],
+  android: sizeTokens['tap-target-android'],
+} as const;
 
 /**
  * The height each kind of control is drawn at. A control is drawn at its rung
@@ -42,26 +47,26 @@ export const MIN_TAP_TARGET = { ios: 44, android: 48 } as const;
  */
 export const controlHeight = {
   // A selector chip: a bodyCompact line, 18, with 4 above and below.
-  chip: 26,
+  chip: sizeTokens['control-chip'],
   // A small button: a bodySmall line with 6 above and below.
-  buttonSm: 32,
+  buttonSm: sizeTokens['control-button-sm'],
   // A button, and the square an icon-only button is drawn in.
-  button: 40,
+  button: sizeTokens['control-button'],
 } as const;
 
 export const layout = {
-  screenPadding: spacing.md, // 16 - Aligns to 8px grid
-  cardPadding: spacing.md, // 16 - Aligns to 8px grid
-  cardMargin: spacing.sm, // 8 - Aligns to 8px grid (was 12)
-  borderRadiusXs: spacing.xs, // 4 - Tiny elements (dots, progress bars)
-  borderRadiusSm: spacing.sm, // 8 - Aligns to 8px grid
-  borderRadiusMd: 12, // 12 - Chips, small cards, inline controls
-  borderRadius: spacing.md, // 16 - Aligns to 8px grid (was 12)
-  borderRadiusXl: 20, // 20 - Sheets, large pills
-  borderRadiusLg: spacing.lg, // 24 - Large pills, rounded containers
-  borderRadiusXxl: 28, // 28 - Android bottom sheet top corners
-  borderRadiusFull: 9999, // Circles
-  recordFabSize: 56, // Floating record button diameter
+  screenPadding: spacingTokens['screen-padding'],
+  cardPadding: spacingTokens['card-padding'],
+  cardMargin: spacingTokens['card-margin'],
+  borderRadiusXs: radiusTokens['radius-xs'], // Tiny elements (dots, progress bars)
+  borderRadiusSm: radiusTokens['radius-sm'],
+  borderRadiusMd: radiusTokens['radius-md'], // Chips, small cards, inline controls
+  borderRadius: radiusTokens.radius,
+  borderRadiusXl: radiusTokens['radius-xl'], // Sheets, large pills
+  borderRadiusLg: radiusTokens['radius-lg'], // Large pills, rounded containers
+  borderRadiusXxl: radiusTokens['radius-xxl'], // Android bottom sheet top corners
+  borderRadiusFull: radiusTokens['radius-full'], // Circles
+  recordFabSize: sizeTokens['record-fab'], // Floating record button diameter
   // The app icon drawn inside the app, with the home screen's corner: the
   // system masks an icon at about 22.5 % of its side.
   appIconSize: 80,

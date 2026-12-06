@@ -18,7 +18,7 @@ import { engineErrorKey } from '@/shared/native/engineError';
 import { useEngineReadState } from '@/shared/native/useEngineSubscription';
 import { EngineUnavailableState } from '@/shared/app/EngineUnavailableState';
 import type { DetailReadStatus } from '../lib/detailReadResult';
-import { colors, darkColors, spacing } from '@/theme';
+import { spacing, surface } from '@/theme';
 import { noHeroHeaderOptions } from '@/shared/app/screenHeaders';
 
 interface DetailFallbackProps {
@@ -52,7 +52,7 @@ export function DetailFallback({
   const closedEngine = status.kind === 'closed' ? engine : 'ready';
 
   return (
-    <View style={[styles.container, isDark && styles.containerDark]}>
+    <View style={[styles.fill, surface('page', isDark)]}>
       <Stack.Screen options={headerOptions} />
       {closedEngine === 'closed' && peek ? (
         <MapDetailPeekSkeleton kind={peek} />
@@ -94,12 +94,8 @@ export function DetailFallback({
 }
 
 const styles = StyleSheet.create({
-  container: {
+  fill: {
     flex: 1,
-    backgroundColor: colors.surfacePage,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
   },
   skeletonWrap: {
     paddingHorizontal: spacing.md,

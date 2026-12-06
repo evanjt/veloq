@@ -73,12 +73,12 @@ describe('the HRV card says what it measured', () => {
     expect(body).not.toContain('rolling average');
   });
 
-  it('carries the window mean, the reading count and the latest reading', () => {
+  it('leaves the figures to the sheet, so the body restates none of them', () => {
     const body = bodyFor(hrv({ label: 'trendingUp', reason: 'halves', avg: 61, latest: 66 }));
 
-    expect(body).toContain('61 ms');
-    expect(body).toContain('5 readings');
-    expect(body).toContain('66 ms');
+    expect(body).not.toContain('61 ms');
+    expect(body).not.toContain('5 readings');
+    expect(body).not.toContain('66 ms');
   });
 
   vaultIt('describes the computation the engine actually runs, with no rolling average', () => {

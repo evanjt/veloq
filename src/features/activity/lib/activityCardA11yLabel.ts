@@ -23,7 +23,7 @@ import {
 import { spokenDistance, spokenDuration, spokenElevation } from '@/shared/format/spoken';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { FeedCard } from '@/types';
-import { cardPrimaryStats } from './cardPrimaryStats';
+import { CARD_STATS, cardPrimaryStats, type CardStat } from './cardPrimaryStats';
 
 export interface ActivityCardSpeech {
   activity: FeedCard;
@@ -37,6 +37,8 @@ export interface ActivityCardSpeech {
         prImprovementSeconds?: number | null | undefined;
       }
     | undefined;
+  /** The stats the card draws along its primary row, in order. Absent is every one. */
+  statOrder?: readonly CardStat[] | undefined;
 }
 
 /**
@@ -80,11 +82,15 @@ export function activityEnergyAndWeatherLabels(
 
 export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction): string {
   const { activity, isMetric, sectionHighlights, routeHighlight } = speech;
-  // A slot the card leaves out is not spoken either.
+  // A slot the card leaves out is not spoken either, and the rest are spoken
+  // in the order they are drawn.
   const drawn = cardPrimaryStats(activity, isMetric);
-  const distance = drawn.distance != null ? spokenDistance(activity.distance, isMetric) : null;
-  const elevation =
-    drawn.elevation != null ? spokenElevation(activity.elevationGain, isMetric) : null;
+  const spoken: Record<CardStat, string | null> = {
+    distance: drawn.distance != null ? spokenDistance(activity.distance, isMetric) : null,
+    duration: spokenDuration(activity.movingTime),
+    elevation: drawn.elevation != null ? spokenElevation(activity.elevationGain, isMetric) : null,
+  };
+  const stats = (speech.statOrder ?? CARD_STATS).map((name) => spoken[name]);
 
   const highlights = sectionHighlights ?? [];
   const prCount = highlights.filter((h) => h.isPr).length;
@@ -94,9 +100,7 @@ export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction):
   return composeAccessibilityLabel(
     activity.name,
     formatRelativeDateTime(activity.startDateLocal),
-    distance,
-    spokenDuration(activity.movingTime),
-    elevation,
+    ...stats,
     ...activitySecondaryStatLabels(activity, t),
     prCount > 0 && t('a11y.prs', { n: prCount }),
     faster > 0 && t('a11y.faster', { n: faster }),

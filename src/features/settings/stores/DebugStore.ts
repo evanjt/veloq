@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
-import type { ExperimentalFeatureKey } from '../lib/experimentalFeatures';
+import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureKey } from '../lib/experimentalFeatures';
 
 const DEBUG_MODE_KEY = 'veloq-debug-mode';
 const EXPERIMENTAL_KEY = 'veloq-experimental';
@@ -30,7 +30,8 @@ async function persistExperimental(features: ExperimentalChoices) {
 /**
  * A row written while a master switch existed holds `enabled` beside the choices. A choice made
  * under a master that was off never showed anything, so it folds to off and the row is rewritten
- * without the flag.
+ * without the flag. A choice for a feature that has since left the experimental page is dropped
+ * the same way.
  */
 async function readExperimental(): Promise<ExperimentalChoices> {
   try {
@@ -39,11 +40,17 @@ async function readExperimental(): Promise<ExperimentalChoices> {
     const parsed = JSON.parse(stored);
     const retiredMaster = 'enabled' in parsed ? parsed.enabled === true : null;
     const features: ExperimentalChoices = {};
+    const known = new Set<string>(EXPERIMENTAL_FEATURES.map((feature) => feature.key));
+    let retiredChoice = false;
     for (const [key, value] of Object.entries(parsed.features ?? {})) {
       if (typeof value !== 'boolean') continue;
+      if (!known.has(key)) {
+        retiredChoice = true;
+        continue;
+      }
       features[key as ExperimentalFeatureKey] = retiredMaster === false ? false : value;
     }
-    if (retiredMaster !== null) await persistExperimental(features);
+    if (retiredMaster !== null || retiredChoice) await persistExperimental(features);
     return features;
   } catch {
     return {};

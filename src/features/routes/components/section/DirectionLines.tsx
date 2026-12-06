@@ -12,6 +12,7 @@ import type { FfiDirectionLine } from 'veloqrs';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { FitText } from '@/shared/ui/FitText';
 import { Button } from '@/shared/ui/Button';
+import { Stack } from '@/shared/ui';
 import type { AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import { directionLineParts, directionLineWords } from '@/features/routes/lib/directionLine';
@@ -62,9 +63,10 @@ export function DirectionLines({
         const record = parts.record;
         const pressable = record !== null && onShowRecord !== undefined;
         return (
-          <View
+          <Stack
+            row
+            gap="xxs"
             key={direction}
-            style={styles.entry}
             accessible={!pressable}
             accessibilityLabel={`${directionWord(t, direction)}: ${text}`}
           >
@@ -107,7 +109,7 @@ export function DirectionLines({
                 {text}
               </FitText>
             )}
-          </View>
+          </Stack>
         );
       })}
     </View>
@@ -120,11 +122,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     columnGap: spacing.md,
-  },
-  entry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
   },
   text: {
     ...typography.bodyBold,

@@ -26,6 +26,7 @@ import {
 import { formatLocalDate } from '@/shared/time/localDay';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton, ToggleButton } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { RangeBar } from '@/shared/ui/RangeBar';
 import { addDaysToDay } from '@/shared/time/startDate';
 import { colors, controlHeight, darkColors, iconSize, layout, spacing, typography } from '@/theme';
@@ -118,12 +119,12 @@ function MeasureRow({
   const quiet = isDark ? darkColors.textSecondary : colors.textSecondary;
   return (
     <View testID={testID} style={styles.measure}>
-      <View style={styles.measureHead}>
+      <Stack row align="baseline" justify="between">
         <Text style={[styles.measureTitle, { color: quiet }]}>{title}</Text>
         <Text testID={`${testID}-value`} style={[styles.measureValue, { color: ink }]}>
           {format(shown.low)} – {format(shown.high)}
         </Text>
-      </View>
+      </Stack>
       <RangeBar
         testID={`${testID}-bar`}
         min={bounds.min}
@@ -340,7 +341,7 @@ function RemovableChip({ chip, onOpen, onClear, clearLabel }: RemovableChipProps
   const { isDark } = useTheme();
   const testID = chipTestID(chip.kind, chip.group);
   return (
-    <View style={styles.chipPair}>
+    <Stack row>
       <ToggleButton testID={testID} label={chip.label} selected onPress={onOpen} />
       <IconButton
         testID={`${testID}-clear`}
@@ -355,7 +356,7 @@ function RemovableChip({ chip, onOpen, onClear, clearLabel }: RemovableChipProps
           color={isDark ? darkColors.textPrimary : colors.textPrimary}
         />
       </IconButton>
-    </View>
+    </Stack>
   );
 }
 
@@ -378,10 +379,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     minHeight: controlHeight.chip,
   },
-  chipPair: { flexDirection: 'row', alignItems: 'center' },
   count: { ...typography.caption, fontVariant: ['tabular-nums'] },
   measure: { gap: spacing.xxs },
-  measureHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   measureTitle: { ...typography.captionBold },
   measureValue: { ...typography.caption, fontVariant: ['tabular-nums'] },
 });

@@ -7,6 +7,12 @@
 //! that verifies. The secret is spent on its first use, good or bad, and an
 //! invitation lasts at most two minutes. The athlete then confirms on the
 //! phone, and only then is the browser pinned.
+//!
+//! An invitation names the kind of client and the scope it asks, and the
+//! athlete grants all of it or less. A first-version invitation carries
+//! neither, so it is a browser asking what a linked browser had before scopes.
+//! A second-version one is refused by a phone that predates scopes, which
+//! reads only the first version, so no older phone grants a scope unasked.
 
 #[cfg(test)]
 use std::collections::HashSet;
@@ -14,14 +20,12 @@ use std::collections::HashSet;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
-use subtle::ConstantTimeEq;
 
-use crate::remote::digest::{hmac_sha256, sha256};
-
-/// The longest an invitation lasts, whatever the QR code says.
-pub const PAIRING_TTL_SECS: i64 = 120;
-
-const SECRET_BYTES: usize = 32;
+use crate::remote::scope::{Scope, Scopes};
+use veloq_link::pairing::proofs_match;
+pub use veloq_link::pairing::{
+    PAIRING_TTL_SECS, Role, SECRET_BYTES, encode_secret, fingerprint_of, proof, room_for, spelled,
+};
 
 /// Why a pairing was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,14 +38,6 @@ pub enum PairingRefusal {
     BadProof,
 }
 
-/// Which side a proof is made by, so one side's proof never verifies as the
-/// other's.
-#[derive(Debug, Clone, Copy)]
-pub enum Role {
-    Browser,
-    Phone,
-}
-
 /// A scanned QR code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invitation {
@@ -50,6 +46,10 @@ pub struct Invitation {
     /// The browser's certificate fingerprint, in the spelling pins use.
     pub browser: String,
     pub expires_at: i64,
+    /// What the client says it is: `browser` or `computer`.
+    pub kind: String,
+    /// The rights it asks for, which always include `read`.
+    pub scope: Scopes,
 }
 
 #[derive(Deserialize)]
@@ -59,29 +59,44 @@ struct Scanned {
     secret: String,
     fp: String,
     exp: i64,
+    kind: Option<String>,
+    scope: Option<Vec<String>>,
 }
 
-/// The secret as a QR code carries it.
-pub fn encode_secret(secret: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(secret)
-}
+/// The kinds of client an invitation may name.
+const KINDS: [&str; 2] = ["browser", "computer"];
 
-fn spelled(fingerprint: &str) -> Option<String> {
-    let (hash, hex) = fingerprint.trim().split_once(' ')?;
-    Some(format!(
-        "{} {}",
-        hash.to_ascii_lowercase(),
-        hex.trim().to_ascii_uppercase()
-    ))
+/// The kind and scope a scanned invitation asks. A first-version invitation
+/// is a browser asking every right a linked browser had before scopes, and
+/// names neither field. A second-version one asks `read` unless it names more,
+/// and may not ask `delete`, which stays with the phone.
+fn asked(scanned: &Scanned) -> Result<(String, Scopes), PairingRefusal> {
+    match scanned.v {
+        1 if scanned.kind.is_none() && scanned.scope.is_none() => {
+            Ok(("browser".into(), Scopes::LEGACY))
+        }
+        2 => {
+            let kind = scanned.kind.as_deref().unwrap_or("browser");
+            let scope = Scopes::parse(scanned.scope.iter().flatten().map(String::as_str))
+                .filter(|scope| !scope.allows(Scope::Delete))
+                .ok_or(PairingRefusal::Malformed)?;
+            KINDS
+                .contains(&kind)
+                .then(|| (kind.to_owned(), scope))
+                .ok_or(PairingRefusal::Malformed)
+        }
+        _ => Err(PairingRefusal::Malformed),
+    }
 }
 
 impl Invitation {
     /// Read a QR code scanned at `now`. Its expiry is cut to the cap.
     pub fn parse(qr: &str, now: i64) -> Result<Self, PairingRefusal> {
         let scanned: Scanned = serde_json::from_str(qr).map_err(|_| PairingRefusal::Malformed)?;
-        if scanned.v != 1 || !crate::remote::is_room_id(&scanned.room) {
+        if !crate::remote::is_room_id(&scanned.room) {
             return Err(PairingRefusal::Malformed);
         }
+        let (kind, scope) = asked(&scanned)?;
         let secret: [u8; SECRET_BYTES] = URL_SAFE_NO_PAD
             .decode(scanned.secret.as_bytes())
             .ok()
@@ -96,61 +111,10 @@ impl Invitation {
             secret,
             browser,
             expires_at: scanned.exp.min(now + PAIRING_TTL_SECS),
+            kind,
+            scope,
         })
     }
-}
-
-/// A field's length as the four big-endian bytes that prefix it.
-fn length_prefix(field: &[u8]) -> [u8; 4] {
-    (field.len() as u32).to_be_bytes()
-}
-
-/// The proof one side sends: an HMAC under the secret over its role and both
-/// certificate fingerprints, each field behind its length.
-pub fn proof(secret: &[u8; SECRET_BYTES], role: Role, browser: &str, phone: &str) -> [u8; 32] {
-    let role: &[u8] = match role {
-        Role::Browser => b"browser",
-        Role::Phone => b"phone",
-    };
-    hmac_sha256(
-        secret,
-        &[
-            &length_prefix(role),
-            role,
-            &length_prefix(browser.as_bytes()),
-            browser.as_bytes(),
-            &length_prefix(phone.as_bytes()),
-            phone.as_bytes(),
-        ],
-    )
-}
-
-/// The room a linked browser and the phone meet in to reconnect: an HMAC of
-/// both fingerprints under the secret they shared at pairing, each field
-/// behind its length. Fingerprints travel in every offer and answer, so the
-/// secret is what keeps a room id from being computed by a third party. The
-/// web page repeats this derivation, so the bytes hashed never change.
-pub fn room_for(secret: &[u8], browser: &str, phone: &str) -> String {
-    let digest = hmac_sha256(
-        secret,
-        &[
-            b"veloq link room",
-            &length_prefix(browser.as_bytes()),
-            browser.as_bytes(),
-            &length_prefix(phone.as_bytes()),
-            phone.as_bytes(),
-        ],
-    );
-    URL_SAFE_NO_PAD.encode(digest)
-}
-
-/// A certificate's fingerprint in the spelling pins use, from its DER bytes.
-pub fn fingerprint_of(certificate: &[u8]) -> String {
-    let hex: Vec<String> = sha256(&[certificate])
-        .iter()
-        .map(|byte| format!("{byte:02X}"))
-        .collect();
-    format!("sha-256 {}", hex.join(":"))
 }
 
 /// The pairing secrets already spent, so none is used twice. The engine keeps
@@ -196,7 +160,7 @@ pub fn verify(
         &invitation.browser,
         phone,
     );
-    if bool::from(expected.as_slice().ct_eq(browser_proof)) {
+    if proofs_match(&expected, browser_proof) {
         Ok(())
     } else {
         Err(PairingRefusal::BadProof)
@@ -325,21 +289,59 @@ impl Pairing {
         }
     }
 
-    /// The athlete's answer to the prompt. Returns the name and fingerprint
-    /// to link when they accepted a proved browser.
-    pub fn confirm(&mut self, accept: bool) -> Option<(String, String)> {
+    /// What the athlete is asked while a proved client waits: its name, its
+    /// kind and the rights it asks for.
+    pub fn ask(&self) -> Option<Ask> {
+        self.asking().map(|name| Ask {
+            name: name.to_owned(),
+            kind: self.invitation.kind.clone(),
+            scope: self.invitation.scope,
+        })
+    }
+
+    /// The athlete's answer to the prompt, granting everything asked. Returns
+    /// what to link when they accepted a proved client.
+    pub fn confirm(&mut self, accept: bool) -> Option<Linked> {
+        self.confirm_granting(accept, self.invitation.scope)
+    }
+
+    /// The athlete's answer to the prompt, granting `granted` as far as it
+    /// was asked. Returns what to link when they accepted a proved client.
+    pub fn confirm_granting(&mut self, accept: bool, granted: Scopes) -> Option<Linked> {
         let Stage::AwaitingConfirm { name } = &self.stage else {
             return None;
         };
         let name = name.clone();
         if accept {
             self.stage = Stage::Confirmed;
-            Some((name, self.invitation.browser.clone()))
+            Some(Linked {
+                name,
+                fingerprint: self.invitation.browser.clone(),
+                kind: self.invitation.kind.clone(),
+                scope: self.invitation.scope.narrowed_to(granted),
+            })
         } else {
             self.stage = Stage::Declined;
             None
         }
     }
+}
+
+/// What the athlete is asked to accept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub name: String,
+    pub kind: String,
+    pub scope: Scopes,
+}
+
+/// A client the athlete accepted, with what it is linked as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    pub name: String,
+    pub fingerprint: String,
+    pub kind: String,
+    pub scope: Scopes,
 }
 
 #[cfg(test)]

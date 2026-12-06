@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useTheme } from '@/shared/app';
@@ -14,21 +13,11 @@ import {
   outsideTipUrl,
 } from '@/shared/app/supportLinks';
 import { useDonation } from '@/shared/app/useDonation';
-import {
-  colors,
-  darkColors,
-  duration,
-  iconSize,
-  layout,
-  motionPresets,
-  spacing,
-  typography,
-  themePalette,
-} from '@/theme';
+import { duration, iconSize, motionPresets, spacing, themePalette } from '@/theme';
 import { TipButtons } from '@/shared/ui/TipButtons';
 import { Card } from '@/shared/ui/Card';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
-import { Button, DisclosureChevron, PressTarget } from '@/shared/ui';
+import { Button, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 /**
@@ -111,16 +100,14 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
     return (
       <Animated.View {...motionPresets.card}>
         <Card variant="raised" style={{ gap: spacing.sm }}>
-          <View style={styles.header}>
+          <Stack row gap="sm">
             <Icon name="heart" size={iconSize.md} color={palette.actionPrimary} />
-            <Text style={[styles.title, isDark && styles.titleDark]}>{t('support.thankYou')}</Text>
-          </View>
+            <Txt role="bodyBold">{t('support.thankYou')}</Txt>
+          </Stack>
         </Card>
       </Animated.View>
     );
   }
-
-  const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
     <Animated.View {...motionPresets.card}>
@@ -141,20 +128,16 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
 
         {offersTip ? (
           <>
-            <PressTarget
+            <Button
               testID="support-card-tip-toggle"
               onPress={toggleTips}
-              accessibilityRole="button"
-              accessibilityLabel={t('support.supportDevelopment')}
-              accessibilityState={{ expanded: tipsExpanded }}
-              style={styles.tipToggle}
-            >
-              <Icon name="wrench-outline" size={iconSize.sm} color={mutedColor} />
-              <Text style={[styles.tipToggleText, { color: mutedColor }]}>
-                {t('support.supportDevelopment')}
-              </Text>
-              <DisclosureChevron expanded={tipsExpanded} size={iconSize.sm} color={mutedColor} />
-            </PressTarget>
+              label={t('support.supportDevelopment')}
+              icon="wrench-outline"
+              variant="ghost"
+              size="sm"
+              expanded={tipsExpanded}
+              opensMenu
+            />
 
             {/* Mounted only while open: the panel is as tall as its buttons at any text
                 size, and a collapsed one leaves no purchase button for a screen reader. */}
@@ -184,28 +167,3 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  title: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  titleDark: {
-    color: darkColors.textPrimary,
-  },
-  tipToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: layout.minTapTarget,
-  },
-  tipToggleText: {
-    ...typography.captionBold,
-    flex: 1,
-  },
-});

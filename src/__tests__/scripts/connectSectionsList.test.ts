@@ -11,6 +11,7 @@
 import {
   OPENING,
   listRows,
+  newSectionRoute,
   queryOf,
   recentRecordsRoute,
   retiredRows,
@@ -152,6 +153,56 @@ describe('the sections list rows', () => {
 
   it('is empty for no screen', () => {
     expect(listRows(null)).toEqual([]);
+  });
+});
+
+describe('the best and last columns', () => {
+  it('maps the engine best time and last attempt onto the row, null when it has none', () => {
+    const rows = listRows({
+      sections: [
+        ROW({ bestTimeSecs: 324, lastAttempt: 1_750_000_000 }),
+        ROW({ id: 's2', bestTimeSecs: null, lastAttempt: null }),
+      ],
+    } as never);
+    expect(rows[0]).toMatchObject({ best: 324, last: 1_750_000_000 });
+    expect(rows[1]).toMatchObject({ best: null, last: null });
+  });
+
+  it('writes the two orders in the address and asks the engine for them', () => {
+    for (const [sort, descending] of [
+      ['best', false],
+      ['last', true],
+    ] as const) {
+      const view = { ...OPENING, sort, descending };
+      expect(viewOf(routeOf(view))).toMatchObject({ sort, descending });
+      expect(queryOf(view)).toMatchObject({ sectionSort: sort, sectionDescending: descending });
+    }
+    expect(routeOf({ ...OPENING, sort: 'best', descending: false }).query).toEqual([
+      ['ssort', 'best:asc'],
+    ]);
+  });
+});
+
+describe('the To review chip', () => {
+  it('asks the engine for only the unaccepted sections, and reads back from the address', () => {
+    const view = { ...OPENING, chips: ['review' as const] };
+    expect(queryOf(view).sectionFilters).toMatchObject({
+      onlyUnaccepted: true,
+      hideUnaccepted: false,
+    });
+    expect(queryOf(OPENING).sectionFilters.onlyUnaccepted).toBe(false);
+    expect(routeOf(view).query).toEqual([['chips', 'review']]);
+    expect(viewOf(routeOf(view)).chips).toEqual(['review']);
+  });
+});
+
+describe('the New section entry', () => {
+  it('opens the activity with its create panel asked for', () => {
+    expect(newSectionRoute('a1')).toEqual({
+      screen: 'activity',
+      id: 'a1',
+      query: [['create', '1']],
+    });
   });
 });
 

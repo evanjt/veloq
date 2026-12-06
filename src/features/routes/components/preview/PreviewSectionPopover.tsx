@@ -5,16 +5,17 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { formatDistance, formatElevation } from '@/shared/format/format';
 import { colors, darkColors, iconSize, layout, spacing, typography, stroke } from '@/theme';
 import type { PreviewSection, PreviewSectionStatus } from 'veloqrs';
-import { Badge, IconButton, type BadgeTone } from '@/shared/ui';
+import { Badge, IconButton, Stack, type BadgeTone } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { formatPercent } from '@/shared/format';
 import { NameText } from '@/shared/ui/NameText';
+import { Txt } from '@/shared/ui/Txt';
 
 const STATUS_KEYS: Record<PreviewSectionStatus, string> = {
   unchanged: 'settings.previewStatusUnchanged',
@@ -51,7 +52,7 @@ export function PreviewSectionPopover({ section, newNumber, onClose }: PreviewSe
       style={[styles.card, { backgroundColor: surface, borderColor: border }]}
       testID="preview-section-popover"
     >
-      <View style={styles.headerRow}>
+      <Stack row justify="between" gap="sm">
         <NameText style={[styles.name, { color: textPrimary }]}>
           {section.name ?? t('settings.previewNewSectionName', { number: newNumber ?? 1 })}
         </NameText>
@@ -62,7 +63,7 @@ export function PreviewSectionPopover({ section, newNumber, onClose }: PreviewSe
         >
           <Icon name="close" size={iconSize.md} color={textSecondary} />
         </IconButton>
-      </View>
+      </Stack>
 
       <View style={styles.badgeRow}>
         <Badge
@@ -76,21 +77,21 @@ export function PreviewSectionPopover({ section, newNumber, onClose }: PreviewSe
       </View>
 
       <View style={styles.metricsRow}>
-        <Text style={[styles.metric, { color: textSecondary }]}>
+        <Txt style={[styles.metric, { color: textSecondary }]}>
           {t('sections.traversalsCount', { count: section.visits })}
-        </Text>
-        <Text style={[styles.metric, { color: textSecondary }]}>
+        </Txt>
+        <Txt style={[styles.metric, { color: textSecondary }]}>
           {formatDistance(section.distanceM, isMetric)}
-        </Text>
+        </Txt>
         {section.elevationGainM !== null && (
-          <Text style={[styles.metric, { color: textSecondary }]}>
+          <Txt style={[styles.metric, { color: textSecondary }]}>
             {t('sections.elevationGain')} {formatElevation(section.elevationGainM, isMetric)}
-          </Text>
+          </Txt>
         )}
         {section.avgGradePercent !== null && (
-          <Text style={[styles.metric, { color: textSecondary }]}>
+          <Txt style={[styles.metric, { color: textSecondary }]}>
             {t('sections.avgGrade')} {formatPercent(section.avgGradePercent, 1)}
-          </Text>
+          </Txt>
         )}
       </View>
     </View>
@@ -102,12 +103,6 @@ const styles = StyleSheet.create({
     borderRadius: layout.borderRadius,
     borderWidth: stroke.hairline,
     padding: spacing.md,
-    gap: spacing.sm,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: spacing.sm,
   },
   name: {

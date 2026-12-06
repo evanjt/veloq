@@ -10,12 +10,13 @@ import {
   type FfiRemoteWrite,
 } from 'veloqrs';
 import { useTheme } from '@/shared/app';
-import { formatDateTime, formatRelativeDateTime } from '@/shared/format';
+import { countryName, formatDateTime, formatRelativeDateTime } from '@/shared/format';
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
 import { Button, SectionTitle, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { linkedDeviceState } from '../lib/linkedDeviceState';
-import { settingsStyles } from './settingsStyles';
+import { scopeSentences } from '../lib/linkedDeviceScope';
+import { SettingsCard } from './SettingsCard';
 
 /** What a client said it is, in the athlete's words. */
 function describeClient(client: FfiLinkedClient | undefined, t: TFunction) {
@@ -33,6 +34,20 @@ function describeClient(client: FfiLinkedClient | undefined, t: TFunction) {
 function whenChanged(at: number): string {
   const instant = new Date(at * 1000); // true-instant: a write stamped in Unix seconds
   return formatRelativeDateTime(instant.toISOString());
+}
+
+/** The separator between the parts of a connection's line and between its times. */
+const SEPARATOR = ' · ';
+
+/**
+ * Where a connection came from and its address: this network with no place, or the
+ * internet with the country its address was allocated to when the phone knows it.
+ */
+function connectionLine(connection: FfiLinkedConnection, t: TFunction): string {
+  const where = t(connection.thisNetwork ? 'remoteLink.thisNetwork' : 'remoteLink.internet');
+  const country =
+    connection.thisNetwork || !connection.country ? null : countryName(connection.country);
+  return [where, country, connection.remoteAddress].filter(Boolean).join(SEPARATOR);
 }
 
 /** Why a connection ended, in words. An unknown reason reads as a plain close. */
@@ -72,6 +87,7 @@ export function LinkedDeviceDetail({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
+  const isWatch = device.kind === 'watch';
   const self = describeClient(connections[0]?.client, t);
   const muted = [styles.detail, { color: palette.textSecondary }];
   const [draft, setDraft] = useState<string | null>(null);
@@ -86,7 +102,17 @@ export function LinkedDeviceDetail({
           {t('remoteLink.linkedOn', { date: formatDateTime(device.createdAt * 1000) })}
         </Text>
         <Text style={muted}>{linkedDeviceState(device, t)}</Text>
-        <Text style={[styles.body, { color: palette.textPrimary }]}>{t('remoteLink.scope')}</Text>
+        {isWatch ? (
+          <Text style={[styles.body, { color: palette.textPrimary }]}>
+            {t('remoteLink.watchScope')}
+          </Text>
+        ) : (
+          scopeSentences(device.scope, t).map((sentence) => (
+            <Text key={sentence} style={[styles.body, { color: palette.textPrimary }]}>
+              {sentence}
+            </Text>
+          ))
+        )}
       </View>
 
       <Section title={t('remoteLink.connectionsTitle')}>
@@ -100,15 +126,14 @@ export function LinkedDeviceDetail({
               style={styles.entry}
             >
               <Text style={[styles.body, { color: palette.textPrimary }]}>
-                {t(connection.thisNetwork ? 'remoteLink.thisNetwork' : 'remoteLink.internet')}
-                {' · '}
-                {connection.remoteAddress}
+                {connectionLine(connection, t)}
               </Text>
               <Text style={muted}>
                 {formatDateTime(connection.startedAt * 1000)}
+                {SEPARATOR}
                 {connection.endedAt == null
-                  ? ` · ${t('remoteLink.connectedNow')}`
-                  : ` · ${endReasonLabel(connection.endReason, t)}`}
+                  ? t('remoteLink.connectedNow')
+                  : endReasonLabel(connection.endReason, t)}
               </Text>
             </View>
           ))
@@ -128,58 +153,66 @@ export function LinkedDeviceDetail({
         )}
       </Section>
 
-      <View style={styles.actions}>
-        {draft !== null ? (
-          <>
-            <TextField
-              label={t('remoteLink.renameLabel')}
-              value={draft}
-              onChangeText={setDraft}
-              testID={`linked-device-rename-field-${device.id}`}
-            />
-            <View style={styles.buttons}>
+      {isWatch ? (
+        <View style={styles.block}>
+          <Text style={muted} testID="linked-watch-owned">
+            {t('remoteLink.watchOwned')}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.actions}>
+          {draft !== null ? (
+            <>
+              <TextField
+                label={t('remoteLink.renameLabel')}
+                value={draft}
+                onChangeText={setDraft}
+                testID={`linked-device-rename-field-${device.id}`}
+              />
+              <View style={styles.buttons}>
+                <Button
+                  label={t('common.cancel')}
+                  variant="ghost"
+                  onPress={() => setDraft(null)}
+                  testID={`linked-device-rename-cancel-${device.id}`}
+                />
+                <Button
+                  label={t('common.save')}
+                  disabled={draft.trim() === ''}
+                  onPress={() => {
+                    onRename(draft.trim());
+                    setDraft(null);
+                  }}
+                  testID={`linked-device-rename-save-${device.id}`}
+                />
+              </View>
+            </>
+          ) : (
+            <>
               <Button
-                label={t('common.cancel')}
+                label={t('remoteLink.rename')}
                 variant="ghost"
-                onPress={() => setDraft(null)}
-                testID={`linked-device-rename-cancel-${device.id}`}
+                onPress={() => setDraft(device.name)}
+                testID={`linked-device-rename-${device.id}`}
               />
+              {device.connectedSince != null ? (
+                <Button
+                  label={t('remoteLink.disconnect')}
+                  variant="ghost"
+                  onPress={onDisconnect}
+                  testID={`linked-device-disconnect-${device.id}`}
+                />
+              ) : null}
               <Button
-                label={t('common.save')}
-                disabled={draft.trim() === ''}
-                onPress={() => {
-                  onRename(draft.trim());
-                  setDraft(null);
-                }}
-                testID={`linked-device-rename-save-${device.id}`}
+                label={t('remoteLink.remove')}
+                onPress={onRemove}
+                testID="linked-device-remove"
+                variant="destructive"
               />
-            </View>
-          </>
-        ) : (
-          <>
-            <Button
-              label={t('remoteLink.rename')}
-              variant="ghost"
-              onPress={() => setDraft(device.name)}
-              testID={`linked-device-rename-${device.id}`}
-            />
-            {device.connectedSince != null ? (
-              <Button
-                label={t('remoteLink.disconnect')}
-                variant="ghost"
-                onPress={onDisconnect}
-                testID={`linked-device-disconnect-${device.id}`}
-              />
-            ) : null}
-            <Button
-              label={t('remoteLink.remove')}
-              onPress={onRemove}
-              testID="linked-device-remove"
-              variant="destructive"
-            />
-          </>
-        )}
-      </View>
+            </>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -193,13 +226,12 @@ function Section({
   children: React.ReactNode;
   testID?: string;
 }) {
-  const { isDark } = useTheme();
   return (
     <View style={styles.block} testID={testID}>
       <SectionTitle>{title}</SectionTitle>
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+      <SettingsCard>
         <View style={styles.entries}>{children}</View>
-      </View>
+      </SettingsCard>
     </View>
   );
 }

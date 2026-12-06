@@ -111,6 +111,6 @@ pub fn open_with_recovery_key(bytes: &[u8], recovery_key: &str) -> Result<Opened
     open(bytes, normalise_recovery_key(recovery_key).as_bytes())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(veloq_unseal)))]
 #[path = "backup_key_tests.rs"]
 mod tests;

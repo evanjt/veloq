@@ -14,11 +14,12 @@
 
 import React from 'react';
 import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { Text } from 'react-native-paper';
-
 import { Icon, type IconName } from '@/shared/ui/Icon';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 import { OVERLAY_EDGE_MARGIN } from '@/features/maps/lib/mapLineWidths';
-import { colors, darkColors, iconSize, raised, spacing, typography, layout } from '@/theme';
+import { iconSize, spacing, typography, layout } from '@/theme';
+import { Card } from '@/shared/ui/Card';
 
 /** A row's swatch, the 16 by 4 bar the guide draws for a line. */
 const SWATCH_WIDTH = 16;
@@ -36,13 +37,12 @@ function repeatToWidth(runs: readonly string[], dash: readonly [number, number])
 }
 
 export function MapKey({
-  isDark,
   style,
   testID,
   interactive = false,
   children,
 }: {
-  isDark: boolean;
+  /** Where the key sits over the map. */
   style?: StyleProp<ViewStyle>;
   testID?: string | undefined;
   /** Lets touches reach the rows, for a key whose rows switch a layer. */
@@ -51,16 +51,13 @@ export function MapKey({
 }) {
   return (
     <View
-      style={[
-        styles.card,
-        { backgroundColor: (isDark ? darkColors : colors).surfaceRaised },
-        raised('mapOverlay', isDark),
-        style,
-      ]}
+      style={[styles.placement, style]}
       testID={testID}
       pointerEvents={interactive ? 'box-none' : 'none'}
     >
-      {children}
+      <Card variant="floating" padding="sm" style={{ gap: spacing.xs }}>
+        {children}
+      </Card>
     </View>
   );
 }
@@ -73,7 +70,6 @@ export function MapKeySwatch({
   edge,
   label,
   stretch = false,
-  isDark,
   testID,
 }: {
   /** One colour, or several drawn side by side as one swatch. */
@@ -102,7 +98,7 @@ export function MapKeySwatch({
 }) {
   const runs = typeof swatch === 'string' ? [swatch] : swatch;
   return (
-    <View style={[styles.row, stretch && styles.rowStretch]} testID={testID}>
+    <Stack row gap="xsPlus" style={stretch ? styles.rowStretch : undefined} testID={testID}>
       {dash || edge ? (
         <View
           testID="map-key-swatch"
@@ -134,7 +130,12 @@ export function MapKeySwatch({
             ))
           ) : (
             <View
-              style={[styles.line, styles.runs, stretch && styles.fill, stretch && styles.fillLine]}
+              style={[
+                styles.line,
+                runs.length > 1 && styles.runs,
+                stretch && styles.fill,
+                stretch && styles.fillLine,
+              ]}
             >
               {runs.map((colour, i) => (
                 <View
@@ -178,9 +179,11 @@ export function MapKeySwatch({
         </View>
       )}
       {label !== undefined ? (
-        <Text style={[styles.text, isDark && styles.textDark]}>{label}</Text>
+        <Txt role="caption" tone="secondary">
+          {label}
+        </Txt>
       ) : null}
-    </View>
+    </Stack>
   );
 }
 
@@ -190,7 +193,6 @@ export function MapKeyRamp({
   ends,
   ticks,
   stretch = false,
-  isDark,
   testID,
 }: {
   /** The scale's colours, evenly spaced from one end to the other. */
@@ -216,10 +218,13 @@ export function MapKeyRamp({
       stretch: true;
     }
 )) {
-  const textStyle = [styles.text, isDark && styles.textDark];
   return (
     <View style={[styles.ramp, stretch && styles.rampStretch]} testID={testID}>
-      {label !== undefined ? <Text style={textStyle}>{label}</Text> : null}
+      {label !== undefined ? (
+        <Txt role="caption" tone="secondary">
+          {label}
+        </Txt>
+      ) : null}
       <View style={styles.rampBar}>
         {ramp.map((colour, i) => (
           <View
@@ -244,15 +249,21 @@ export function MapKeyRamp({
                 },
               ]}
             >
-              <Text style={[textStyle, styles.tickText]}>{label}</Text>
+              <Txt role="caption" tone="secondary" style={styles.tickText}>
+                {label}
+              </Txt>
             </View>
           ))}
         </View>
       ) : null}
       {ends ? (
         <View style={styles.ends}>
-          <Text style={[textStyle, styles.endText]}>{ends[0]}</Text>
-          <Text style={[textStyle, styles.endText, styles.endTextLast]}>{ends[1]}</Text>
+          <Txt role="caption" tone="secondary" style={styles.endText}>
+            {ends[0]}
+          </Txt>
+          <Txt role="caption" tone="secondary" style={[styles.endText, styles.endTextLast]}>
+            {ends[1]}
+          </Txt>
         </View>
       ) : null}
     </View>
@@ -260,18 +271,9 @@ export function MapKeyRamp({
 }
 
 const styles = StyleSheet.create({
-  card: {
+  placement: {
     position: 'absolute',
     left: spacing.sm,
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xsPlus,
-    borderRadius: layout.borderRadiusMd,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
   rowStretch: {
     alignSelf: 'stretch',
@@ -351,12 +353,5 @@ const styles = StyleSheet.create({
   },
   endTextLast: {
     textAlign: 'right',
-  },
-  text: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  textDark: {
-    color: darkColors.textSecondary,
   },
 });

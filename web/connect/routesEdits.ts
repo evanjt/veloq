@@ -115,6 +115,8 @@ const ROUTE_READS = [
   'geo.route',
   'geo.routeLatest',
   'activity.detail',
+  'activity.preview',
+  'route.standing',
   'insights.data',
 ] as const;
 
@@ -136,6 +138,7 @@ export const SECTION_READS = [
   'section.performance',
   'section.history',
   'section.excluded',
+  'section.standing',
   'sections.retired',
   'geo.sections',
   'geo.section',
@@ -256,11 +259,14 @@ export function optimisticOf(edit: Edit): Optimistic[] {
           args: { id: edit.id },
           update: (held: RouteDetail) => ({
             ...held,
-            excludedActivityIds: passesWith(
-              held.excludedActivityIds,
-              edit.activityId,
-              edit.excluded
-            ),
+            // The held read has no name, date or time for a row it has not seen, so
+            // a fresh exclusion lists the id until the detail is read again.
+            excludedAttempts: edit.excluded
+              ? [
+                  ...held.excludedAttempts.filter((row) => row.activityId !== edit.activityId),
+                  { activityId: edit.activityId, name: '', date: 0, movingTime: 0 },
+                ]
+              : held.excludedAttempts.filter((row) => row.activityId !== edit.activityId),
           }),
         },
         membershipOptimistic('route', edit.id, edit.activityId, edit.excluded),

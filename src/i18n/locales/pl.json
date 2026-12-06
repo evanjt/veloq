@@ -47,7 +47,6 @@
     },
     "moreActions": "Więcej opcji",
     "terrainRow": "Teren 3D",
-    "allFigures": "Wszystkie wartości",
     "calories": "Kalorie",
     "distance": "Dystans",
     "xAxis": {
@@ -198,6 +197,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "Karty statystyk",
     "zones": {
       "title": "Strefy"
     },
@@ -350,6 +350,15 @@
     "exportBackup": "Eksportuj kopię zapasową",
     "exportError": "Nie udało się wyeksportować kopii zapasowej.",
     "exporting": "Eksportowanie…",
+    "exportFormTitle": "Eksportuj swoje dane",
+    "exportEncrypted": "Zaszyfrowany",
+    "exportRecommended": "Zalecany",
+    "exportEncryptedDetail": "Otwiera się w Veloq na innym telefonie lub na komputerze z kluczem odzyskiwania.",
+    "exportDecrypted": "Niezaszyfrowany",
+    "exportDecryptedDetail": "Pliki są otwarte i niezabezpieczone.",
+    "exportDecryptedWarning": "Bezpieczne przechowywanie niezaszyfrowanych plików należy do Ciebie. Każdy, kto je ma, może odczytać Twoje treningi.",
+    "exportOpenGuide": "Jak otworzyć eksport na komputerze",
+    "exportConfirm": "Eksportuj",
     "importBackup": "Importuj kopię zapasową",
     "legacyImportMessage": "Import zastępuje twój motyw, jednostki, ustawienia mapy oraz nazwy sekcji i tras. Zastąpione wartości nie są zachowywane.",
     "replaceSettings": "Zastąp ustawienia",
@@ -516,7 +525,7 @@
     "aboutTopic": "Informacje: {{title}}",
     "sectionStatus": "Stan",
     "sectionRecoveryKey": "Klucz odzyskiwania",
-    "sectionMore": "Więcej",
+    "sectionRestore": "Przywróć",
     "recoveryKeyNotSaved": "Niezapisany",
     "recoveryKeySavedOn": "Zapisany {{date}}",
     "recoveryKeyChange": "Zmień",
@@ -524,6 +533,7 @@
     "recoveryKeyChangeTitle": "Zmienić klucz odzyskiwania?",
     "recoveryKeyChangeMessage": "Nowy klucz zastępuje stary w kolejnych kopiach zapasowych i eksportach. Kopie już wykonane nadal otwierają się starym kluczem, więc zachowaj go, dopóki istnieją.",
     "sectionDestinations": "Miejsca zapisu",
+    "sectionExport": "Eksport",
     "restoreInfo": "Przywrócenie zastępuje twoje ustawienia i nazwy sekcji tymi z kopii. Na nowym telefonie najpierw skonfiguruj to samo miejsce, a potem stuknij Szukaj kopii.",
     "notSavedTitle": "Nie zapisano kopii zapasowej",
     "notRestoredTitle": "Nie przywrócono kopii zapasowej",
@@ -696,7 +706,14 @@
       "title_few": "Nie pobrano {{count}} trasy",
       "title_many": "Nie pobrano {{count}} tras",
       "title_other": "Nie pobrano {{count}} tras",
-      "detail": "Pobieranie próbowano kilka razy i się nie udało. Ponów prosi o nie jeszcze raz."
+      "detail": "Pobieranie próbowano kilka razy i się nie udało. Ponów prosi o nie jeszcze raz.",
+      "asking": "Ponawiam prośbę…",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}} i {{second}}",
+      "namesMore_one": "{{first}}, {{second}} i jeszcze {{count}}",
+      "namesMore_few": "{{first}}, {{second}} i jeszcze {{count}}",
+      "namesMore_many": "{{first}}, {{second}} i jeszcze {{count}}",
+      "namesMore_other": "{{first}}, {{second}} i jeszcze {{count}}"
     },
     "startupError": {
       "title": "Niektóre części aplikacji się nie wczytały",
@@ -1057,7 +1074,7 @@
     "couldNotBuild": "Nie udało się utworzyć analiz",
     "wellnessFromLastSync": "Dane o zdrowiu z ostatniej synchronizacji, {{date}}",
     "sectionPr": "PR na {{name}}",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}} i {{slower}}",
     "sectionTrendFaster_one": "{{count}} szybsza",
@@ -1157,10 +1174,10 @@
       "trendingDown": "HRV: nowsza połowa niższa",
       "stable": "HRV: brak wyraźnej zmiany",
       "lastTwoDays": "HRV: dwa ostatnie pomiary poniżej średniej",
-      "trendingUpBody": "Nowsza połowa twoich ostatnich 7 dni HRV ma wyższą średnią niż starsza, o więcej niż wynosi twoja zwykła zmienność z dnia na dzień. Średnia okna {{avg}} ms z {{days}} pomiarów, ostatni {{latest}} ms.",
-      "trendingDownBody": "Nowsza połowa twoich ostatnich 7 dni HRV ma niższą średnią niż starsza, o więcej niż wynosi twoja zwykła zmienność z dnia na dzień. Średnia okna {{avg}} ms z {{days}} pomiarów, ostatni {{latest}} ms.",
-      "stableBody": "Obie połowy twoich ostatnich 7 dni HRV nie różnią się bardziej, niż wynosi twoja zwykła zmienność z dnia na dzień. Średnia okna {{avg}} ms z {{days}} pomiarów, ostatni {{latest}} ms.",
-      "lastTwoDaysBody": "Samo okno pozostało stabilne, ale dwa ostatnie pomiary spadły w kolejnych dniach o więcej niż twoja zwykła zmienność z dnia na dzień, a ostatni, {{latest}} ms, jest poniżej średniej okna wynoszącej {{avg}} ms z {{days}} pomiarów."
+      "trendingUpBody": "Nowsza połowa twoich ostatnich 7 dni HRV ma wyższą średnią niż starsza, o więcej niż wynosi twoja zwykła zmienność z dnia na dzień.",
+      "trendingDownBody": "Nowsza połowa twoich ostatnich 7 dni HRV ma niższą średnią niż starsza, o więcej niż wynosi twoja zwykła zmienność z dnia na dzień.",
+      "stableBody": "Obie połowy twoich ostatnich 7 dni HRV nie różnią się bardziej, niż wynosi twoja zwykła zmienność z dnia na dzień.",
+      "lastTwoDaysBody": "Samo okno pozostało stabilne, ale dwa ostatnie pomiary spadły w kolejnych dniach o więcej niż twoja zwykła zmienność z dnia na dzień, a ostatni jest poniżej średniej okna."
     },
     "weeklyLoad": {
       "title": "Obciążenie treningowe {{percent}} względem średniej"
@@ -1168,7 +1185,6 @@
     "stalePr": {
       "title": "{{section}}: forma wzrosła od PR-u",
       "subtitle": "{{visited}}. PR {{prTime}} przy {{metric}} {{previous}}, teraz {{current}}",
-      "body": "{{visited}}. {{metric}} w dniu PR wynosiło {{previous}}, teraz wynosi {{current}}.",
       "currentMetric": "Obecny {{metric}}",
       "prMetric": "{{metric}} przy PR",
       "metricGain": "Zysk {{metric}}",
@@ -1207,7 +1223,7 @@
       "visitedOther_few": "{{count}} razy",
       "visitedOther_many": "{{count}} razy",
       "visitedOther_other": "{{count}} razy",
-      "sheetSummary": "Ten PR ustanowiono {{date}} przy {{metric}} {{previous}}. Teraz masz {{current}} ({{gain}}).",
+      "sheetSummary": "Ten PR ustanowiono {{date}} przy {{metric}} {{previous}}, {{gain}}.",
       "sheetEffortPower": "Moc PR {{power}}, {{share}} eFTP tego dnia",
       "sheetEffortRun": "Tempo PR {{pace}}, {{share}} prędkości krytycznej tego dnia",
       "sheetEffortSwim": "Tempo PR {{pace}}, {{share}} CSS tego dnia",
@@ -1260,10 +1276,16 @@
       "quantity": "Tętno × tempo",
       "title": "Efektywność rośnie na {{name}}",
       "changeTitle": "Wydajność na {{name}}: {{hrChange}} ud./min",
-      "changeSubtitle": "Modelowane {{hrChange}} ud./min przy średnim tempie z {{efforts}} przejazdów",
-      "changeBody": "W {{efforts}} przejazdach na {{name}} wzrósł iloczyn tętna i tempa. Przy średnim tempie odpowiada to modelowanym {{hrChange}} ud./min. Zmierzone tętno może się różnić.",
-      "subtitle": "Modelowo {{hrChange}} bpm przy średnim tempie w {{efforts}} powtórzeniach",
-      "body": "W {{efforts}} przejazdach na {{name}} iloczyn tętna i tempa się poprawił. Przy twoim średnim tempie odpowiada to modelowym {{hrChange}} bpm. Samo tętno mogło się nie zmienić.",
+      "changeSubtitle_one": "Modelowo przy średnim tempie w {{count}} przejeździe",
+      "changeSubtitle_few": "Modelowo przy średnim tempie w {{count}} przejazdach",
+      "changeSubtitle_many": "Modelowo przy średnim tempie w {{count}} przejazdach",
+      "changeSubtitle_other": "Modelowo przy średnim tempie w {{count}} przejazdu",
+      "changeBody": "Na {{name}} iloczyn tętna i tempa wzrósł w kolejnych przejazdach. Przy średnim tempie to wynik modelowy. Zmierzone tętno może się różnić.",
+      "subtitle_one": "Modelowo przy średnim tempie w {{count}} powtórzeniu",
+      "subtitle_few": "Modelowo przy średnim tempie w {{count}} powtórzeniach",
+      "subtitle_many": "Modelowo przy średnim tempie w {{count}} powtórzeniach",
+      "subtitle_other": "Modelowo przy średnim tempie w {{count}} powtórzenia",
+      "body": "Na {{name}} iloczyn tętna i tempa poprawił się w kolejnych przejazdach. Przy twoim średnim tempie to wynik modelowy, a samo tętno mogło się nie zmienić.",
       "sheetHeading": "Porównanie dopasowanych prób",
       "sheetBody": "Porównuje tętno pomnożone przez tempo w powtarzanych przejazdach na tym odcinku, w czasie. Liczą się tylko przejazdy z tętnem i tempem.",
       "sheetMeta": "Otwórz sekcję, aby zobaczyć próby."
@@ -1350,7 +1372,7 @@
     "beta": "Beta",
     "recentPersonalRecord": "Niedawny rekord osobisty",
     "caption": {
-      "latestAgainstMean": "Ostatnia {{latest}} ms, średnia {{avg}} ms",
+      "mean": "Średnia {{avg}}",
       "thisWeekAgainstLast": "Ten tydzień {{current}}, ten sam moment zeszłego tygodnia {{previous}}",
       "lastWeekAgainstAverage": "Zeszły tydzień {{current}}, średnia 4-tygodniowa {{previous}}"
     },
@@ -1418,6 +1440,7 @@
     "intro": "Veloq jest zbudowany z oprogramowania open-source. Ten ekran wyświetla biblioteki innych firm i ich licencje.",
     "sectionCoreFramework": "Framework podstawowy",
     "sectionMapData": "Dane mapowe",
+    "sectionAddressData": "Dane adresowe",
     "sectionMapsGraphics": "Mapy i grafika",
     "sectionNativeEngine": "Silnik natywny (tracematch)",
     "sectionNetworkingUtilities": "Sieć i narzędzia",
@@ -1518,7 +1541,11 @@
     "loadingHeatmap": "Ładowanie mapy cieplnej…",
     "panelFold": "Zwiń panel",
     "timelineFrom": "Od",
-    "timelineTo": "Do"
+    "timelineTo": "Do",
+    "listSwitch": "Listy mapy",
+    "keyLabel": "Legenda mapy",
+    "underPoint": "Pod tym punktem",
+    "underPointKind": "Rodzaj pod tym punktem"
   },
   "maps": {
     "threeDUnavailable": "Teren wymaga połączenia. Pokazujemy płaską mapę.",
@@ -1558,6 +1585,8 @@
     "tapSelectStart": "Dotknij, aby wybrać punkt początkowy",
     "toggleStyle": "Zmień styl mapy",
     "baseSatellite": "Satelita",
+    "fitView": "Dopasuj do widoku",
+    "mapControls": "Sterowanie mapą",
     "terrain3D": "Teren 3D",
     "viewDetails": "Zobacz szczegóły",
     "zoomToActivity": "Przybliż do aktywności",
@@ -1598,7 +1627,18 @@
     "underPointOpenRoute": "Otwórz trasę {{name}}",
     "underPointOpenSection": "Otwórz odcinek {{name}}",
     "whatIsHere": "Pod tym punktem",
-    "closeCalendarCard": "Zamknij kalendarz"
+    "closeCalendarCard": "Zamknij kalendarz",
+    "layersPanel": "Warstwy",
+    "groupShow": "Pokaż",
+    "groupColourBy": "Kolor wg",
+    "groupBase": "Mapa podstawowa",
+    "groupTerrain": "Teren",
+    "keyBy": {
+      "power": "Strefy mocy",
+      "heartrate": "Strefy tętna",
+      "speed": "Prędkość względem średniej z przejazdu",
+      "grade": "Nachylenie"
+    }
   },
   "metrics": {
     "activityCount": "Aktywności",
@@ -1934,7 +1974,9 @@
     "strengthSummaryDescription": "Dodaje ćwiczenia, serie, powtórzenia i ciężary z sesji siłowej do jej opisu w intervals.icu."
   },
   "routeDetail": {
-    "routeNotFound": "Nie znaleziono trasy"
+    "routeNotFound": "Nie znaleziono trasy",
+    "heroStats": "Najważniejsze liczby",
+    "directionAverages": "Średnie według kierunku"
   },
   "routeIntelligence": {
     "today": "Dziś",
@@ -2185,18 +2227,17 @@
     "editBounds": "Edytuj granice",
     "sendToWatch": "Wyślij na zegarek",
     "showOnMap": "Pokaż na mapie",
+    "openInMap": "Otwórz na mapie",
     "pointsCount_one": "{{count}} punkt",
     "pointsCount_few": "{{count}} punkty",
     "pointsCount_many": "{{count}} punktów",
     "pointsCount_other": "{{count}} punktu",
     "resetBounds": "Przywróć oryginał",
     "trimPrecisionHint": "Przeciągnij uchwyt w górę lub w dół, aby uzyskać dokładniejszą kontrolę",
-    "trimMode": "Przytnij",
     "trimStartEarlier": "Przesuń początek wcześniej",
     "trimStartLater": "Przesuń początek później",
     "trimEndEarlier": "Przesuń koniec wcześniej",
     "trimEndLater": "Przesuń koniec później",
-    "expandMode": "Rozszerz",
     "resetBoundsConfirm": "Przywrócić oryginalny początek i koniec? Dopasowania do wszystkich Twoich aktywności są przeliczane.",
     "liftGround": "Wyciąg",
     "notLift": "To nie wyciąg",
@@ -2353,7 +2394,6 @@
     "overridesNone": "Nic nie ustawiono",
     "dark": "Ciemny",
     "dataSourcesDescription": "Dane aktywności i zdrowia pochodzą z intervals.icu, który synchronizuje się z platformami poniżej.",
-    "database": "Baza danych",
     "dateRange": "Zakres dat",
     "default": "Domyślny",
     "mixed": "Mieszane",
@@ -2461,7 +2501,6 @@
     "tileCacheLimitHint": "Kafelki map przechowywane do przeglądania offline i lokalnie. Wyższy limit przechowuje ich więcej.",
     "tileCacheUsedOfBudget": "Użyto {{used}} z {{budget}}",
     "tileCacheUsedOfBudgetAtLeast": "Użyto co najmniej {{used}} z {{budget}}",
-    "tileCacheFree": "{{size}} wolnego miejsca na urządzeniu",
     "title": "Ustawienia",
     "units": "Jednostki",
     "unitsAuto": "Auto",
@@ -2476,7 +2515,6 @@
     "storagePreviews": "Podglądy 3D",
     "storageBackups": "Kopie zapasowe i kopie",
     "storageOther": "Inne",
-    "mapCache": "Pamięć podręczna map",
     "sizeAtLeast": "Co najmniej {{size}}",
     "watchLink": "Przewodnik po zegarku",
     "watchLinkDescription": "Pozwala temu telefonowi wysyłać odcinki na zegarek. Zegarek wyświetla wskazówki jako powiadomienia.",
@@ -2703,7 +2741,6 @@
     "fromDaysAgo_few": "sprzed {{count}} dni",
     "fromDaysAgo_many": "sprzed {{count}} dni",
     "fromDaysAgo_other": "sprzed {{count}} dnia",
-    "gap": "GAP",
     "gradeAdjustedPace": "Tempo skorygowane o nachylenie",
     "heartRateZones": "Strefy tętna",
     "hours": "Godziny",
@@ -2759,6 +2796,7 @@
     "ftpLabel": "Ustawienie FTP {{value}}",
     "threshold": "Próg",
     "criticalSpeed": "Prędkość krytyczna",
+    "thresholdPace": "Tempo progowe",
     "lthr": "LTHR",
     "noEffortData": "Brak danych o najlepszych wynikach",
     "curveFetched": "Z ostatniej synchronizacji, {{date}}",
@@ -3059,7 +3097,6 @@
     "cancelSelection": "Anuluj",
     "estimatedOneRepMax": "Szacowany ciężar maksymalny",
     "epleyMethod": "Epley: ciężar × (1 + powtórzenia / 30). Brak szacunku powyżej 10 powtórzeń.",
-    "noEstimate": "Brak szacunku",
     "female": "kobieta",
     "male": "mężczyzna",
     "bodyTypeDefault": "Typ sylwetki pokazany jako <type>{{bodyType}}</type>, wartość domyślna, bo profil intervals.icu nie ma ustawionej płci.",
@@ -3187,6 +3224,7 @@
     },
     "recorder": {
       "startEmpty": "Rozpocznij pustą sesję",
+      "logPast": "Zapisz minioną sesję",
       "previousSessions": "Poprzednie sesje",
       "savedWorkouts": "Zapisane treningi",
       "removedWorkouts": "Usunięte treningi",
@@ -3811,10 +3849,6 @@
     "remoteLink": {
       "title": "Połączone urządzenia",
       "blurb": "Przeglądaj aktywności z tego telefonu w przeglądarce komputera, gdy Veloq jest otwarty. Działa w tej samej sieci Wi-Fi i w większości innych sieci, a Twoje dane trafiają prosto z telefonu do przeglądarki. Połącz przeglądarkę, skanując kod, i zarządzaj nią w Ustawieniach."
-    },
-    "strengthRecorder": {
-      "title": "Rejestrator siłowy",
-      "blurb": "Nagrywaj sesję siłową serię po serii na tym telefonie: zacznij od wcześniejszej sesji, zmieniaj powtórzenia i ciężar, dodawaj ćwiczenia, zmieniaj ich kolejność i grupuj je, a dla każdego ćwiczenia ustaw odpoczynek."
     }
   },
   "remoteLink": {
@@ -3855,14 +3889,13 @@
     "headerUnreachable": "Nie można połączyć się z połączoną przeglądarką",
     "disconnectAll": "Rozłącz wszystkie",
     "sheetTitle": "Połączone urządzenia",
-    "connectedSince": "Połączona od {{time}}",
-    "notConnected": "Niepołączona",
     "noChanges": "Brak zmian",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "Zarządzaj połączonymi urządzeniami",
     "howTitle": "Jak działa Connect",
     "howLinked": "Zeskanowanie kodu łączy przeglądarkę raz. Zachowuje własny klucz i sama łączy się ponownie, dopóki Veloq jest otwarty.",
     "howPrivate": "Twoje dane trafiają prosto z tego telefonu do przeglądarki, od końca do końca. Żaden serwer ich nie przechowuje.",
+    "howPlace": "Kraj podawany przy połączeniu jest wyszukiwany na tym telefonie, na liście w aplikacji. Adres nigdzie nie jest wysyłany.",
     "howRelay": "Przekaźnik przekazuje tylko nawiązanie połączenia. Nigdy nie niesie Twoich danych.",
     "refusedToday_one": "Dzisiaj odrzucono {{count}} prośbę o połączenie z niepowiązanej przeglądarki.",
     "refusedToday_few": "Dzisiaj odrzucono {{count}} prośby o połączenie z niepowiązanych przeglądarek.",
@@ -3871,7 +3904,21 @@
     "howAccess": "Powiązanie trwa, dopóki go nie usuniesz. Powiązana przeglądarka może czytać Twoją bibliotekę i wprowadzać zmiany wymienione na jej stronie.",
     "linkedOn": "Powiązano {{date}}",
     "connectedNow": "Połączono teraz",
-    "scope": "Może czytać Twoją bibliotekę i wprowadzać zmiany wymienione poniżej.",
+    "watchScope": "Może czytać Twoją bibliotekę. Nie może niczego zmieniać.",
+    "watchOwned": "To łącze należy do parowania zegarka w telefonie. Aby rozparować zegarek, użyj aplikacji zegarka lub ustawień systemowych telefonu.",
+    "scopeRead": "Może czytać Twoją bibliotekę.",
+    "scopeEdit": "Może zmieniać nazwy, wykluczać oraz zmieniać ustawienia i odcinki.",
+    "scopeImport": "Może wczytywać pliki aktywności.",
+    "scopeDelete": "Może usuwać odcinki i treningi siłowe.",
+    "scopeWordRead": "Odczyt",
+    "scopeWordEdit": "Edycja",
+    "scopeWordImport": "Import",
+    "scopeWordDelete": "Usuwanie",
+    "scopeReadOnly": "Tylko odczyt",
+    "askKindBrowser": "Przeglądarka prosi o:",
+    "askKindComputer": "Komputer prosi o:",
+    "allowEdit": "Zezwól na zmiany",
+    "allowImport": "Zezwól na import",
     "connectionsTitle": "Połączenia",
     "noConnections": "Brak połączeń",
     "thisNetwork": "Ta sieć",
@@ -4015,10 +4062,6 @@
       "moreFilters": "Więcej filtrów",
       "summary": "Podsumowanie",
       "fitnessTrend": "Kondycja z ostatnich 30 dni",
-      "sortNote_one": "Posortowano wśród {{count}} dotąd wczytanej aktywności; kolejne wczytują się podczas przewijania.",
-      "sortNote_few": "Posortowano wśród {{count}} dotąd wczytanych aktywności; kolejne wczytują się podczas przewijania.",
-      "sortNote_many": "Posortowano wśród {{count}} dotąd wczytanych aktywności; kolejne wczytują się podczas przewijania.",
-      "sortNote_other": "Posortowano wśród {{count}} dotąd wczytanych aktywności; kolejne wczytują się podczas przewijania.",
       "all": "Wszystkie",
       "open": "Otwórz aktywność",
       "detailLabel": "Szczegóły aktywności",
@@ -4077,7 +4120,9 @@
       "lastAttempt": "Ostatnia aktywność",
       "openRoute": "Otwórz trasę",
       "openSection": "Otwórz odcinek",
-      "exclude": "Wyklucz",
+      "moreActions": "Więcej działań",
+      "excludeFrom": "Wyklucz z {{name}}",
+      "includeIn": "Uwzględnij w {{name}}",
       "rename": "Zmień nazwę",
       "renameLabel": "Nazwa",
       "save": "Zapisz",
@@ -4118,8 +4163,6 @@
       "intervals": "Interwały",
       "showOnHeatmap": "Pokaż na mapie cieplnej",
       "actions": "Działania dla aktywności",
-      "exportGpx": "Eksportuj GPX",
-      "exportFit": "Eksportuj FIT",
       "openOnIntervals": "Otwórz w intervals.icu",
       "more": "Więcej",
       "manage": "Zarządzaj",
@@ -4181,7 +4224,9 @@
       "newer": "Nowsza",
       "noOlder": "Brak starszej aktywności.",
       "noNewer": "Brak nowszej aktywności.",
-      "createNeedsTrack": "Wymaga śladu GPS z co najmniej pięcioma punktami."
+      "createNeedsTrack": "Wymaga śladu GPS z co najmniej pięcioma punktami.",
+      "exportNoTrack": "Brak śladu GPS",
+      "exportNoSamples": "Brak zarejestrowanych próbek"
     },
     "chart": {
       "elevation": "Wysokość",
@@ -4639,7 +4684,10 @@
       "add": "Dodaj aktywność",
       "addSection": "Dodaj odcinek",
       "addExercise": "Dodaj ćwiczenie",
-      "openFull": "Otwórz pełne porównanie"
+      "openFull": "Otwórz pełne porównanie",
+      "chooseActivities": "Wybierz aktywności",
+      "chooseSections": "Wybierz odcinki",
+      "chooseExercises": "Wybierz ćwiczenia"
     },
     "filter": {
       "activities": "Filtruj aktywności",
@@ -4648,7 +4696,8 @@
       "exercises": "Filtruj ćwiczenia",
       "recordings": "Filtruj nagrania",
       "count": "{{shown}} z {{total}}",
-      "clear": "Wyczyść filtr"
+      "clear": "Wyczyść filtr",
+      "clearAll": "Wyczyść filtry"
     },
     "table": {
       "count_one": "{{count}} wiersz",
@@ -4677,7 +4726,9 @@
       "allMatchingSelected": "Wybrano wszystkie pasujące ({{matched}})",
       "actionOnMatching": "{{action}} ({{matched}})",
       "matchingFailed": "Nie udało się odczytać wszystkich pasujących aktywności. Nic nie zostało wyeksportowane.",
-      "more": "Więcej"
+      "more": "Więcej",
+      "noMatch": "Nic nie pasuje",
+      "noMatchDetail": "Tekst lub opcje na tej liście nie zostawiają żadnych wierszy."
     },
     "selectionExport": {
       "summary": "Zapisano: {{saved}}, bez śladu: {{noFile}}, nieodczytanych: {{failed}}.",
@@ -4690,8 +4741,6 @@
       "failedNames": "Nie udało się odczytać: {{names}}."
     },
     "routes": {
-      "exportGpx": "Eksportuj GPX",
-      "exportFit": "Eksportuj FIT",
       "exportNeedsUpdate": "Zaktualizuj Veloq w telefonie, aby wyeksportować plik.",
       "sortNearby": "W pobliżu",
       "sortActivities": "Aktywności",
@@ -4721,10 +4770,6 @@
       "traversals": "Przejazdy",
       "type": "Typ",
       "bestTime": "Najlepszy czas",
-      "shown_one": "{{count}} wyświetlony",
-      "shown_other": "{{count}} wyświetlonych",
-      "shown_few": "{{count}} wyświetlone",
-      "shown_many": "{{count}} wyświetlonych",
       "attemptsExcluded_one": "Wykluczono {{count}} aktywność",
       "attemptsIncluded_one": "Ponownie uwzględniono {{count}} aktywność",
       "attemptsExcluded_few": "Wykluczono {{count}} próby",
@@ -4741,7 +4786,6 @@
       "speed": "Prędkość",
       "version": "Wersja {{n}}",
       "pinned": "Przypięta",
-      "activity": "Aktywność",
       "attempts": "Aktywności",
       "attemptsTable": "Aktywności",
       "axisDate": "Data",
@@ -4776,7 +4820,13 @@
       "axisBin": "Czas, od początku każdego przedziału",
       "compareLast": "Porównaj z ostatnimi trzema na tej trasie",
       "actions": "Działania na trasie",
-      "setReferenceNeedsAttempt": "Najpierw wybierz aktywność."
+      "setReferenceNeedsAttempt": "Najpierw wybierz aktywność.",
+      "noRoutes": "Brak tras",
+      "noRoutesDetail": "Veloq grupuje aktywności, które biegną tą samą drogą, w trasy.",
+      "chipReview": "Do przejrzenia"
+    },
+    "exportMenu": {
+      "label": "Eksportuj"
     },
     "columns": {
       "date": "Data",
@@ -4861,7 +4911,14 @@
       "reading": "Zapisano {{done}} z {{size}} MB",
       "waiting": "Połączenie wznowione, kontynuacja od {{done}} z {{size}} MB",
       "finished": "Eksport zapisany",
-      "failed": "Eksport nie powiódł się"
+      "failed": "Eksport nie powiódł się",
+      "gpxTrack": "Eksportuj ślad GPX",
+      "fitActivity": "Eksportuj aktywność FIT",
+      "fitCourse": "Eksportuj trasę FIT",
+      "bulkGpx": "Eksportuj GPX jako ZIP",
+      "bulkGpxCount": "Eksportuj {{count}} GPX jako ZIP",
+      "bulkFit": "Eksportuj FIT jako ZIP",
+      "bulkFitCount": "Eksportuj {{count}} FIT jako ZIP"
     },
     "read": {
       "loading": "Odczyt z telefonu",
@@ -4910,10 +4967,6 @@
       "exportLibrary": "Eksportuj bibliotekę"
     },
     "sections": {
-      "acceptAllCount_one": "Zaakceptuj wszystkie ({{count}} do sprawdzenia)",
-      "acceptAllCount_few": "Zaakceptuj wszystkie ({{count}} do sprawdzenia)",
-      "acceptAllCount_many": "Zaakceptuj wszystkie ({{count}} do sprawdzenia)",
-      "acceptAllCount_other": "Zaakceptuj wszystkie ({{count}} do sprawdzenia)",
       "acceptedAll_one": "Zaakceptowane odcinki: {{count}}",
       "acceptedAll_few": "Zaakceptowane odcinki: {{count}}",
       "acceptedAll_many": "Zaakceptowane odcinki: {{count}}",
@@ -4980,7 +5033,6 @@
       "noCurves": "Żadne okrążenie nie ma jeszcze krzywej do porównania ze wzorcem.",
       "noHistory": "Ten odcinek jeszcze się nie zmienił.",
       "noValue": "Brak wartości",
-      "none": "Brak pasujących odcinków",
       "noneRetired": "Żaden odcinek nie został wycofany",
       "outsideBand": "Poza przedziałem dystansu",
       "overTime": "W czasie",
@@ -5060,9 +5112,20 @@
       "hidden": "Odcinek ukryty",
       "retire": "Wycofaj",
       "retiredToast": "Wycofano {{name}}",
-      "acceptAllNone": "Żadne sekcje nie czekają na przegląd.",
       "acceptSelected": "Zaakceptuj",
-      "editBoundsDisabled": "Granice można edytować w włączonej sekcji ze śladem GPS."
+      "editBoundsDisabled": "Granice można edytować w włączonej sekcji ze śladem GPS.",
+      "noSections": "Brak odcinków",
+      "noneDetail": "Veloq znajduje odcinki, gdy Twoje aktywności pokrywają ten sam teren więcej niż raz.",
+      "reviewNotice_one": "{{count}} sekcja do przejrzenia",
+      "reviewNotice_few": "{{count}} sekcje do przejrzenia",
+      "reviewNotice_many": "{{count}} sekcji do przejrzenia",
+      "reviewNotice_other": "{{count}} sekcji do przejrzenia",
+      "showThem": "Pokaż je",
+      "acceptAll": "Zaakceptuj wszystkie",
+      "newSection": "Nowa sekcja",
+      "pickActivity": "Wybierz aktywność, z której powstanie sekcja",
+      "open": "Otwórz",
+      "lastTraversal": "Ostatni przejazd"
     },
     "workouts": {
       "open": "Ułóż trening",
@@ -5110,7 +5173,9 @@
       "confirmDelete": "Usunąć {{name}}?",
       "confirmDeleteBody": "Trening zostanie usunięty z telefonu. Sesje, które już wykonałeś, zachowują swoje serie.Cofnięcie jest dostępne tylko, gdy powiadomienie jest otwarte.",
       "colLastDone": "Ostatnio zrobiono",
-      "cancel": "Anuluj"
+      "cancel": "Anuluj",
+      "exerciseRemoved": "Usunięto {{exercise}}",
+      "more": "Więcej"
     },
     "live": {
       "open": "Śledź sesję na żywo",
@@ -6752,6 +6817,7 @@
   },
   "layout": {
     "editTitle": "Edytuj ten ekran",
+    "editCardStats": "Edytuj dane karty",
     "alwaysShown": "Zawsze widoczne",
     "moveUp": "Przesuń {{name}} w górę",
     "moveDown": "Przesuń {{name}} w dół",
@@ -6770,6 +6836,14 @@
     "purposeCommuter": "Dojazdy",
     "purposeStrength": "Siła",
     "purposePoolAndTrack": "Basen i bieżnia",
-    "purposeData": "Dane"
+    "purposeData": "Dane",
+    "editScreens": "Edytuj ekrany",
+    "screenTitle": {
+      "section": "Odcinek",
+      "route": "Trasa",
+      "fitness": "Kondycja",
+      "activity": "Aktywność",
+      "feed_card": "Karta na stronie głównej"
+    }
   }
 }

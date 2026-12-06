@@ -25,11 +25,11 @@ import {
 } from '../compare';
 import { clock } from '../format';
 import { CompareMap } from '../map/CompareMap';
-import { queryValue, replaceRoute, withQuery, write } from '../router';
+import { FEED, queryValue, replaceRoute, withQuery, write } from '../router';
 import { useQueries, useRead } from '../useRead';
 import { useState } from 'react';
 import { ReadNotice } from '../shell/StatePanes';
-import { Card, CardHeader, EmptyState } from '../ui';
+import { Card, CardHeader, EmptyState, LinkButton } from '../ui';
 import { ExerciseComparePage } from './ExerciseComparePage';
 import { SectionComparePage } from './SectionComparePage';
 import type { PageProps } from './types';
@@ -82,7 +82,12 @@ function ActivityComparePage({ route }: PageProps) {
   if (set.length < 2) {
     return (
       <section id="compare-page">
-        <EmptyState title={t('connectPage.compare.needTwo')} />
+        <EmptyState
+          title={t('connectPage.compare.needTwo')}
+          action={
+            <LinkButton href={write(FEED)}>{t('connectPage.compare.chooseActivities')}</LinkButton>
+          }
+        />
         <CompareAdd
           label={t('connectPage.compare.add')}
           needle={needle}

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MapPane, type MapHandle } from './MapPane';
+import { MapLayersPanel, useMapStyle } from './MapControls';
 import type { QueryClient } from '../query';
 import { boundsOf } from './activityLayers';
 import { boundsOfGeoText, rowOfFeature } from './routeLayers';
@@ -18,8 +19,6 @@ import {
   type CandidateLine,
 } from './sectionLayers';
 import type { Handle } from '../sectionBounds';
-import { isDarkScheme } from '../appearance';
-import { baseForScheme, type PageBase } from './style';
 
 /** Ends dragged on the map: where they are, what they are called, and who hears them move. */
 export type BoundsEditor = {
@@ -54,7 +53,7 @@ export function SectionMap(props: {
 }) {
   const { t } = useTranslation();
   const { queries, id } = props;
-  const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
+  const { base, setBase, terrain, setTerrain } = useMapStyle();
   const [fit, setFit] = useState<{ id: string; bounds: maplibregl.Bounds } | null>(null);
 
   useEffect(() => {
@@ -145,6 +144,7 @@ export function SectionMap(props: {
     <MapPane
       label={props.label ?? t('connectPage.screens.map')}
       base={base}
+      terrain={terrain}
       spec={spec}
       camera={framed ? { bounds: framed } : fit?.id === id ? { bounds: fit.bounds } : {}}
       queries={queries}
@@ -164,6 +164,8 @@ export function SectionMap(props: {
         const row = rowOfFeature(feature);
         if (row !== null && candidateIds.has(row)) props.onPickCandidate(row);
       }}
-    />
+    >
+      <MapLayersPanel base={base} onBase={setBase} terrain={terrain} onTerrain={setTerrain} />
+    </MapPane>
   );
 }

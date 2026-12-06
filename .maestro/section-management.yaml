@@ -66,12 +66,7 @@ tags:
       - assertVisible:
           id: "section-trim-overlay"
 
-# Try expand mode toggle
-- tapOn:
-    id: "section-expand-toggle"
-    optional: true
-
-- takeScreenshot: "screenshots/section-expand-mode"
+- takeScreenshot: "screenshots/section-edit-bounds"
 
 # Cancel trim
 - tapOn:

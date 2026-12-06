@@ -1,0 +1,34 @@
+//! The remote link's protocol, in the pieces the phone and every client share.
+//!
+//! The engine serves the link and depends on this crate for what both ends
+//! derive and read: the pairing proof, the room a linked pair meets in, the
+//! certificate fingerprint, the reply frames and the STUN binding request. With
+//! the `client` feature it also holds a WebRTC client, which pairs, reconnects
+//! and asks the phone for reads, so a program in Rust speaks the link without
+//! the engine.
+//!
+//! Clients in other languages repeat the derivations and check them against
+//! `examples/link/vectors.json`, which the engine writes from this crate.
+
+pub mod digest;
+pub mod frames;
+pub mod invite;
+pub mod pairing;
+pub mod request;
+pub mod stun;
+pub mod window;
+
+#[cfg(feature = "client")]
+pub mod client;
+
+/// An opaque id two peers meet under at the relay: 22 to 128 characters of
+/// URL-safe base64, the rule the relay itself holds.
+pub fn is_room_id(id: &str) -> bool {
+    (22..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// The relay's address: a room is a WebSocket at this path plus its id.
+pub const RELAY: &str = "wss://auth.veloq.fit/link/";

@@ -30,9 +30,12 @@ jest.mock('expo-router', () => ({
   useSegments: () => ['recording', '[type]'],
 }));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
+// Weight Training opens the strength recorder by default, which reads the athlete for its
+// calorie estimate.
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
   useMetricSystem: () => true,
+  useAthlete: () => ({ data: undefined }),
 }));
 jest.mock('@/shared/native/engine', () => ({ isEngineReady: () => true, getEngine: () => null }));
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), replaceTo: jest.fn() }));
@@ -81,8 +84,19 @@ function drawsNoBackGlyph() {
   }
 }
 
+// The strength recorder opens on the engine's start read: nothing done before, nothing saved.
+const { strength } = jest.requireMock('veloqrs') as {
+  strength: Record<string, jest.Mock>;
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
+  strength.getStrengthStartData.mockReturnValue({
+    live: false,
+    groups: [],
+    workouts: [],
+    removed: [],
+  });
   useRecordingStore.getState().reset();
   useAuthStore.setState({ athleteId: 'athlete-a', isAuthenticated: true });
 });

@@ -8,10 +8,10 @@ import { useTodayWorkout, useWorkoutSections, type WorkoutSection } from '@/feat
 import { formZoneColor, formZoneLabel } from '@/features/fitness';
 import type { TodayForm } from '@/types';
 import { formatDuration, formatLoad, isolateNumeric } from '@/shared/format/format';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { WorkoutStepBar } from './WorkoutStepBar';
 import {
-  brand,
+  themePalette,
   colors,
   darkColors,
   iconSize,
@@ -22,7 +22,7 @@ import {
   verdictColor,
   stroke,
 } from '@/theme';
-import { PressTarget, Dot } from '@/shared/ui';
+import { PressTarget, Dot, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { navigateTo } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
@@ -92,19 +92,19 @@ const ReadinessRow = React.memo(function ReadinessRow({
   const formLabel = formZone ? formZoneLabel(formZone) : '';
 
   return (
-    <View style={styles.readinessRow}>
+    <Stack row>
       <Dot color={formColor} style={styles.formDot} />
       <Text style={[styles.readinessLabel, isDark && styles.textLight]}>
         {isTomorrow
           ? t('routeIntelligence.tomorrow', 'Tomorrow')
           : t('routeIntelligence.today', 'Today')}
       </Text>
-      <Text style={[styles.readinessValue, isDark && styles.textLight]}>
+      <Txt role="captionBold">
         {formLabel}
         {formValue !== null &&
           ` \u00B7 ${t(asPercent ? 'metrics.form' : 'activity.stats.formTSB')} ${isolateNumeric(formValue)}`}
-      </Text>
-    </View>
+      </Txt>
+    </Stack>
   );
 });
 
@@ -130,14 +130,14 @@ const WorkoutCard = React.memo(function WorkoutCard({
 
   return (
     <View style={[styles.workoutCard, isTomorrow && styles.dimmed]}>
-      <Text style={[styles.workoutName, isDark && styles.textLight]}>
-        <Icon
-          name={getActivityIcon(workout.sport)}
+      <Txt role="bodyBold">
+        <SportIcon
+          type={workout.sport}
           size={iconSize.md}
           color={isDark ? darkColors.textPrimary : colors.textPrimary}
         />{' '}
         {workout.name}
-      </Text>
+      </Txt>
       <Text style={[styles.workoutMeta, isDark && styles.textSecondary]}>
         {formatDuration(workout.movingTime ?? Number.NaN)}
         {workout.trainingLoad != null &&
@@ -167,7 +167,7 @@ const SectionHighlights = React.memo(function SectionHighlights({
     <View style={[styles.sectionsContainer, isDark && styles.sectionsContainerDark]}>
       {recentPRCount > 0 && (
         <View style={styles.prSummaryRow}>
-          <Icon name="trophy-outline" size={iconSize.sm} color={brand.gold} />
+          <Icon name="trophy-outline" size={iconSize.sm} color={themePalette(isDark).achievement} />
           <Text style={[styles.prSummaryText, isDark && styles.prGoldDark]}>
             {t('todayBanner.prCountThisWeek', {
               count: recentPRCount,
@@ -203,10 +203,10 @@ const SectionHighlights = React.memo(function SectionHighlights({
             >
               {section.name}
             </NameText>
-            <View style={styles.sectionMeta}>
+            <Stack row>
               {prTimeSecs != null && isRecentPR ? (
-                <View style={styles.prCelebration}>
-                  <Icon name="trophy" size={iconSize.sm} color={brand.gold} />
+                <Stack row gap="xs">
+                  <Icon name="trophy" size={iconSize.sm} color={themePalette(isDark).achievement} />
                   <Text style={[styles.prTextCelebration, isDark && styles.prGoldDark]}>
                     {t('routes.prTime', { time: formatDuration(prTimeSecs) })}
                   </Text>
@@ -215,7 +215,7 @@ const SectionHighlights = React.memo(function SectionHighlights({
                       style={[styles.prDelta, isDark && styles.accentTextDark]}
                     >{` -${formatDuration(gain)}`}</Text>
                   )}
-                </View>
+                </Stack>
               ) : null}
               {prTimeSecs != null && !isRecentPR && (
                 <Text style={[styles.prBadgeAccent, isDark && styles.accentTextDark]}>
@@ -232,7 +232,7 @@ const SectionHighlights = React.memo(function SectionHighlights({
                       : ' \u2192'}
                 </Text>
               ) : null}
-            </View>
+            </Stack>
           </PressTarget>
         );
       })}
@@ -247,10 +247,6 @@ export function getTrendStyle(trend: string, isDark: boolean) {
 }
 
 const styles = StyleSheet.create({
-  readinessRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   formDot: {
     marginRight: spacing.xs,
   },
@@ -260,10 +256,6 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   // The zone is named in body text; the dot beside it carries the zone colour.
-  readinessValue: {
-    ...typography.captionBold,
-    color: colors.textPrimary,
-  },
   textLight: {
     color: darkColors.textPrimary,
   },
@@ -275,10 +267,6 @@ const styles = StyleSheet.create({
   },
   dimmed: {
     opacity: opacity.dim,
-  },
-  workoutName: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
   },
   workoutMeta: {
     ...typography.bodyCompact,
@@ -323,15 +311,6 @@ const styles = StyleSheet.create({
   },
   sectionNamePR: {
     ...typography.bodyCompactBold,
-  },
-  sectionMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  prCelebration: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   prTextCelebration: {
     ...typography.bodyCompactBold,

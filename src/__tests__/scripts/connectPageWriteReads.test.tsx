@@ -138,35 +138,6 @@ describe('the workout writes', () => {
     root.unmount();
   });
 
-  it('asks the saved workouts and the open workout again after a rename, and no other read', async () => {
-    const phone = workoutsPhone();
-    const root = await mount(
-      phone.wrap(
-        <>
-          <Beside />
-          <WorkoutsPage route={workout} />
-        </>
-      )
-    );
-    const before = others(phone);
-    const listBefore = phone.callsOf('strength.workouts').length;
-    const openBefore = phone.callsOf('strength.workout').length;
-    const rename = root.root
-      .findAllByType(Button)
-      .find((button) => button.props.children === 'connectPage.routes.actionRename');
-    await act(async () => {
-      rename?.props.onClick();
-    });
-    await settle();
-    expect(phone.callsOf('strength.renameWorkout')).toEqual([
-      { method: 'strength.renameWorkout', params: { id: 'w1', name: 'Push' } },
-    ]);
-    expect(phone.callsOf('strength.workouts')).toHaveLength(listBefore + 1);
-    expect(phone.callsOf('strength.workout')).toHaveLength(openBefore + 1);
-    expect(others(phone)).toEqual(before);
-    root.unmount();
-  });
-
   it('asks the saved workouts again after a delete, and no read of another screen', async () => {
     const phone = workoutsPhone();
     const root = await mount(

@@ -972,12 +972,36 @@ export type FeedFilter = {
   /** Inclusive moving time bounds in seconds, unbounded when absent. */
   minMovingTime?: number | null;
   maxMovingTime?: number | null;
+  /** The column the engine orders by; the engine's default (newest first) when absent. */
+  sort?: FeedSortChoice | null;
+};
+
+/** A feed column the engine can order by, and the direction. */
+export type FeedSortChoice = {
+  column: 'date' | 'name' | 'distance' | 'time' | 'climb' | 'load';
+  dir: 'asc' | 'desc';
+};
+
+const FEED_SORT_KEYS: Record<
+  FeedSortChoice['column'],
+  NonNullable<Methods['feed.page']['params']['sort']>['key']
+> = {
+  date: 'date',
+  name: 'name',
+  distance: 'distance',
+  time: 'movingTime',
+  climb: 'elevationGain',
+  load: 'trainingLoad',
 };
 
 export type SportFamily = Methods['feed.page']['params']['sportFamilies'][number];
 
 /** The ask for the page of the feed that starts at `offset` under `filter`. */
-export function feedPageAsk(filter: FeedFilter, offset: number): Methods['feed.page']['params'] {
+export function feedPageAsk(
+  filter: FeedFilter,
+  offset: number,
+  sort: FeedSortChoice | null = filter.sort ?? null
+): Methods['feed.page']['params'] {
   return {
     offset,
     limit: FEED_PAGE_SIZE,
@@ -989,7 +1013,7 @@ export function feedPageAsk(filter: FeedFilter, offset: number): Methods['feed.p
     maxDistance: filter.maxDistance ?? null,
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
-    sort: null,
+    sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
     lean: false,
   };
 }

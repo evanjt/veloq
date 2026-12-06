@@ -8,15 +8,7 @@ import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { GestureDetector } from 'react-native-gesture-handler';
 
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  spacing,
-  typography,
-  themedStyles,
-  type Palette,
-  stroke,
-  chartStyles,
-} from '@/theme';
+import { spacing, typography, themedStyles, type Palette, stroke, chartStyles } from '@/theme';
 import {
   chartLinePaint,
   chartStroke,
@@ -43,6 +35,7 @@ import { ABSENT } from '@/shared/format/absent';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
 import { StatTile } from '@/shared/ui/StatTile';
+import { Txt } from '@/shared/ui/Txt';
 import {
   smoothDataPoints,
   getEffectiveWindow,
@@ -607,24 +600,17 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     <View style={styles.container}>
       {/* Date header - the scrubbed day, or at rest the newest reading */}
       <View style={styles.dateHeader}>
-        <Text
-          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-          style={[styles.dateText, isDark && styles.textLight]}
-        >
+        <Txt role="bodySmallBold" dense>
           {selectedDate
             ? formatShortDateWithWeekday(selectedDate)
             : newestReadingDate
               ? formatShortDateWithWeekday(newestReadingDate)
               : t('time.today')}
-        </Text>
+        </Txt>
         {!explored && (
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={styles.dateHint}
-            testID="wellness-explore-hint"
-          >
+          <Txt role="caption" tone="secondary" dense testID="wellness-explore-hint">
             {t('wellness.dragToExplore')}
-          </Text>
+          </Txt>
         )}
       </View>
 
@@ -766,17 +752,6 @@ const makeStyles = (palette: Palette) =>
       alignItems: 'center',
       marginBottom: spacing.sm,
       paddingHorizontal: spacing.xs,
-    },
-    dateText: {
-      ...typography.bodySmallBold,
-      color: colors.textPrimary,
-    },
-    dateHint: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
-    textLight: {
-      color: colors.textOnFill,
     },
     metricRow: {
       flexDirection: 'row',

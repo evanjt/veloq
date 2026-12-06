@@ -113,6 +113,7 @@ function makeRankedSections(sportType: string) {
 
 function buildFfiData(): InsightsData {
   return {
+    blocks: [],
     form: { date: '2026-04-19', ctl: 67.8, atl: 61.5, form: 6, formAsPercent: false },
     currentWeek: makePeriod(5, 4 * 3600, 80_000, 320),
     previousWeek: makePeriod(3, 2.5 * 3600, 50_000, 220),
@@ -559,5 +560,18 @@ describe('Tier 0.6 contract: computeInsightsFromData', () => {
         expect(allowedSectionIds).toContain(ref.sectionId);
       }
     }
+  });
+
+  it('draws no card for a category the athlete hid, and keeps the cards of the others', () => {
+    const [first] = computeInsightsFromData(buildFfiData(), t).insights;
+    const hidden = first.category;
+
+    const { insights } = computeInsightsFromData(
+      { ...buildFfiData(), blocks: [{ id: hidden, shown: false, anchor: false }] },
+      t
+    );
+
+    expect(insights.some((i) => i.category === hidden)).toBe(false);
+    expect(insights.length).toBeGreaterThan(0);
   });
 });

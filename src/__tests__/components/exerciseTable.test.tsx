@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { Platform } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { ExerciseTable } from '@/features/strength/components/ExerciseTable';
@@ -31,21 +31,12 @@ jest.mock('veloqrs', () =>
 jest.mock('@/shared/app/useMetricSystem', () => ({ useMetricSystem: () => true }));
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 
-const mockPicker = jest.fn();
-jest.mock('@/features/strength/components/ExercisePicker', () => {
-  const { Pressable } = require('react-native');
-  return {
-    ExercisePicker: (props: { onPick: (row: unknown) => void; after?: unknown }) => {
-      mockPicker(props);
-      return (
-        <Pressable
-          testID="picked-row"
-          onPress={() => props.onPick({ category: 28, name: 3, displayName: 'Lat Pulldown' })}
-        />
-      );
-    },
-  };
-});
+const mockOpenSheet = jest.fn();
+jest.mock('@/shared/app/sheetRequest', () => ({
+  useSheetOpener: () => mockOpenSheet,
+}));
+
+const PICKED_ROW = { category: 28, name: 3, displayName: 'Lat Pulldown' };
 
 const platformOS = Platform.OS;
 beforeAll(async () => {
@@ -126,6 +117,7 @@ function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockOpenSheet.mockResolvedValue({ kind: 'selected', value: PICKED_ROW });
   (getEngine as jest.Mock).mockReturnValue(engine);
   engine.getExerciseSets.mockReturnValue(sessionOf(watchSets));
   engine.correctExerciseSets.mockReturnValue(sessionOf(watchSets));
@@ -136,16 +128,20 @@ describe('changing the exercise of watch sets', () => {
   it('corrects every set of a group with one pick', async () => {
     await mount();
     await fireEvent.press(await screen.findByTestId('exercise-change-0'));
-    await fireEvent.press(await screen.findByTestId('picked-row'));
+    await waitFor(() => expect(mockOpenSheet).toHaveBeenCalled());
 
-    expect(engine.correctExerciseSets).toHaveBeenCalledWith('lift1', [0, 1], 28, 3);
+    await waitFor(() =>
+      expect(engine.correctExerciseSets).toHaveBeenCalledWith('lift1', [0, 1], 28, 3)
+    );
   });
 
   it('ranks the picker after the exercise before the group', async () => {
     await mount();
     await fireEvent.press(await screen.findByTestId('exercise-change-1'));
 
-    expect(mockPicker).toHaveBeenLastCalledWith(
+    await waitFor(() => expect(mockOpenSheet).toHaveBeenCalled());
+    expect(mockOpenSheet).toHaveBeenLastCalledWith(
+      'sheets/exercise-picker',
       expect.objectContaining({ after: { category: 1, name: 1 } })
     );
   });
@@ -157,9 +153,20 @@ describe('changing the exercise of watch sets', () => {
     expect(screen.getByTestId('exercise-change-1')).toHaveTextContent('Change exercise (2)');
 
     await fireEvent.press(screen.getByTestId('exercise-change-1'));
-    await fireEvent.press(await screen.findByTestId('picked-row'));
+    await waitFor(() => expect(mockOpenSheet).toHaveBeenCalled());
 
-    expect(engine.correctExerciseSets).toHaveBeenCalledWith('lift1', [0, 3], 28, 3);
+    await waitFor(() =>
+      expect(engine.correctExerciseSets).toHaveBeenCalledWith('lift1', [0, 3], 28, 3)
+    );
+  });
+
+  it('sends nothing when the picker sheet is cancelled', async () => {
+    mockOpenSheet.mockResolvedValue({ kind: 'cancelled' });
+    await mount();
+    await fireEvent.press(await screen.findByTestId('exercise-change-0'));
+    await waitFor(() => expect(mockOpenSheet).toHaveBeenCalled());
+
+    expect(engine.correctExerciseSets).not.toHaveBeenCalled();
   });
 
   it('leaves selection on cancel, with nothing sent', async () => {

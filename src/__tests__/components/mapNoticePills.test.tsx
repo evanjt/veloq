@@ -21,7 +21,7 @@ import { useTopBannerHeights } from '@/shared/app/topBanner';
 import { BottomPillStack } from '@/shared/ui/BottomPillStack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
-import { TrackFetchNotice } from '@/shared/ui/TrackFetchNotice';
+import { TrackFetchPill } from '@/shared/ui/TrackFetchPill';
 import { layout } from '@/theme';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
@@ -131,10 +131,10 @@ describe('the floating pill with an action and a close', () => {
 describe('the missing-tracks notice', () => {
   vaultIt('draws as the pill in the bottom stack', async () => {
     useTrackFetchNotice.setState({ failedIds: ['a', 'b'], failedCount: 2, dismissed: false });
-    const view = await render(<BottomPillStack pills={{ trackFetch: <TrackFetchNotice /> }} />);
+    const view = await render(<BottomPillStack pills={{ trackFetch: <TrackFetchPill /> }} />);
     await layOut(view, 'bottom-pill-trackFetch', 48);
 
-    expect(isPill(view, 'track-fetch-notice')).toBe(true);
+    expect(isPill(view, 'track-fetch-pill')).toBe(true);
     expect(useBottomPills.getState().heights.trackFetch).toBe(48);
   });
 
@@ -143,8 +143,8 @@ describe('the missing-tracks notice', () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <TopSafeAreaProvider>{children}</TopSafeAreaProvider>
     );
-    const view = await render(<TrackFetchNotice />, { wrapper });
-    await layOut(view, 'track-fetch-notice', 48);
+    const view = await render(<TrackFetchPill />, { wrapper });
+    await layOut(view, 'track-fetch-pill', 48);
     const { result } = await renderHook(() => useTopSafeArea(), { wrapper });
 
     expect(result.current.hasTopBanner).toBe(false);
@@ -154,13 +154,13 @@ describe('the missing-tracks notice', () => {
 
   it('opens the one activity whose track failed, and comes down when closed', async () => {
     useTrackFetchNotice.setState({ failedIds: ['i42'], failedCount: 1, dismissed: false });
-    const view = await render(<TrackFetchNotice />);
+    const view = await render(<TrackFetchPill />);
 
-    await fireEvent.press(view.getByTestId('track-fetch-notice-open'));
+    await fireEvent(view.getByTestId('track-fetch-pill-body'), 'longPress');
     expect(navigateTo).toHaveBeenCalledWith('/activity/i42');
 
-    await fireEvent.press(view.getByTestId('track-fetch-notice-dismiss'));
-    expect(view.queryByTestId('track-fetch-notice')).toBeNull();
+    await fireEvent.press(view.getByTestId('track-fetch-pill-dismiss'));
+    expect(view.queryByTestId('track-fetch-pill')).toBeNull();
   });
 });
 

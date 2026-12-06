@@ -159,7 +159,7 @@ describe('recording settings tile order', () => {
   vaultIt('lists the default tiles of a mode the stored layout never named', async () => {
     useRecordingPreferences.setState({ dataFields: { gps: ['speed'] } });
     const view = await render(<RecordingDataFieldsScreen />);
-    ['heartrate', 'power', 'cadence', 'timer'].forEach((field, index) => {
+    ['heartrate', 'power', 'cadence', 'movingTime'].forEach((field, index) => {
       const row = view.getByTestId(`settings-tile-indoor-${index}`);
       expect(within(row).getByText(`recording.fields.${field}`)).toBeTruthy();
     });

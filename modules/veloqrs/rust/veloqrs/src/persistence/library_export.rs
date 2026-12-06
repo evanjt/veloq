@@ -47,7 +47,7 @@ use super::export::{BulkExportProgress, held_read};
 use super::originals::{StoredOriginal, stored_original_of};
 use super::record_backup::{RECORD_TEMP_PREFIX, collect_record_payload, sealed_record_bytes};
 use super::schema::SUPPORTED_SCHEMA_VERSION;
-use super::seal::pack_run::seal_objects;
+use super::seal::pack_run::{RideWindow, seal_objects};
 use super::seal::ride_bytes::{PACKED_RIDE_TABLES, activity_recording_of, exported_rows};
 use super::seal::{OsRandom, Sealing};
 use super::tables::{TableClass, declared_tables};
@@ -94,6 +94,9 @@ pub struct LibraryExportOptions {
     /// Keep the rides that start at this Unix time, in seconds, or later. The record and
     /// the library tables are written whole whatever this says.
     pub since: Option<f64>,
+    /// Keep the rides that start at this Unix time, in seconds, or earlier; the same
+    /// bound as `since` on the other side, so a period that ended before today stops there.
+    pub until: Option<f64>,
     /// Which archive to write.
     pub form: LibraryExportForm,
 }
@@ -175,12 +178,12 @@ fn list_rides(
             "SELECT b.activity_id, b.date, b.intervals_id, o.source
              FROM activity_bodies b
              LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
-             WHERE (?1 IS NULL OR b.date >= ?1)
+             WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
              ORDER BY b.date, b.activity_id",
         )
         .map_err(sql)?;
     let rows = statement
-        .query_map([options.since], |row| {
+        .query_map([options.since, options.until], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,
@@ -517,7 +520,7 @@ fn write_decrypted(
             "format": LIBRARY_EXPORT_FORMAT,
             "schemaVersion": SUPPORTED_SCHEMA_VERSION,
             "writtenAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            "options": { "since": options.since, "form": "decrypted" },
+            "options": { "since": options.since, "until": options.until, "form": "decrypted" },
             "rides": listed,
         }),
     )
@@ -565,8 +568,9 @@ fn write_encrypted(
 
     let total: i64 = held_read(|| {
         conn.query_row(
-            "SELECT COUNT(*) FROM activity_bodies WHERE (?1 IS NULL OR date >= ?1)",
-            [options.since],
+            "SELECT COUNT(*) FROM activity_bodies
+             WHERE (?1 IS NULL OR date >= ?1) AND (?2 IS NULL OR date <= ?2)",
+            [options.since, options.until],
             |r| r.get(0),
         )
         .map_err(sql)
@@ -576,7 +580,10 @@ fn write_encrypted(
         conn,
         sealing,
         &mut rng,
-        options.since,
+        RideWindow {
+            since: options.since,
+            until: options.until,
+        },
         &|| progress.stop_reason(),
         &|| progress.visit(),
         &mut |name, bytes| {

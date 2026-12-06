@@ -474,10 +474,11 @@ fn a_direction_holding_only_its_reference_has_no_deltas() {
 
     let after_both = FIRST_DAY + 2 * DAY;
     assert!(
-        in_range(&whole, after_both, None).is_none(),
+        in_range(&whole, after_both, i64::MAX, None).is_none(),
         "the range holds no forward attempt"
     );
-    let ranged = in_range(&whole, FIRST_DAY + DAY, None).expect("the fading attempt is in range");
+    let ranged =
+        in_range(&whole, FIRST_DAY + DAY, i64::MAX, None).expect("the fading attempt is in range");
     let forward = ranged.forward.as_ref().expect("forward deltas");
     assert_eq!(
         forward.reference_activity_id, "steady",
@@ -562,7 +563,7 @@ fn a_range_over_held_curves_shares_them_rather_than_copying() {
     );
 
     let (ranged, count, bytes) =
-        crate::test_alloc::allocated_by(|| in_range(&held, FIRST_DAY, None));
+        crate::test_alloc::allocated_by(|| in_range(&held, FIRST_DAY, i64::MAX, None));
     let ranged = ranged.expect("every attempt is in range");
     assert_eq!(ranged.forward.as_ref().expect("forward").laps.len(), 50);
     assert!(
@@ -587,9 +588,12 @@ fn a_direction_carries_the_peak_of_the_laps_it_holds() {
         curves.forward.as_ref().expect("forward").peak_delta_secs
     };
     assert_eq!(peak(&held), 20.0);
-    assert_eq!(peak(&in_range(&held, FIRST_DAY, None).expect("all")), 20.0);
     assert_eq!(
-        peak(&in_range(&held, FIRST_DAY + 2 * DAY, None).expect("newest")),
+        peak(&in_range(&held, FIRST_DAY, i64::MAX, None).expect("all")),
+        20.0
+    );
+    assert_eq!(
+        peak(&in_range(&held, FIRST_DAY + 2 * DAY, i64::MAX, None).expect("newest")),
         8.0
     );
 
@@ -753,7 +757,7 @@ fn a_range_carries_the_summary_of_the_laps_it_keeps() {
             .split_summary
             .is_some()
     );
-    let all = in_range(&held, FIRST_DAY, None).expect("all");
+    let all = in_range(&held, FIRST_DAY, i64::MAX, None).expect("all");
     assert_eq!(
         all.forward
             .expect("forward")
@@ -762,7 +766,7 @@ fn a_range_carries_the_summary_of_the_laps_it_keeps() {
             .laps,
         vec![6, 6, 5]
     );
-    let newest = in_range(&held, FIRST_DAY + 3 * DAY, None).expect("four laps");
+    let newest = in_range(&held, FIRST_DAY + 3 * DAY, i64::MAX, None).expect("four laps");
     assert!(newest.forward.expect("forward").split_summary.is_none());
 }
 
@@ -1666,7 +1670,7 @@ fn a_record_set_on_the_first_lap_has_no_previous_record() {
 #[test]
 fn the_previous_record_is_held_outside_the_range() {
     let whole = curves_of(&four_records(), None).expect("curves");
-    let ranged = in_range(&whole, FIRST_DAY + 2 * DAY, None).expect("two laps in range");
+    let ranged = in_range(&whole, FIRST_DAY + 2 * DAY, i64::MAX, None).expect("two laps in range");
     let forward = ranged.forward.expect("forward");
     assert!(forward.laps.iter().all(|lap| lap.activity_id != "second"));
     assert_eq!(forward.previous_record.expect("held").activity_id, "second");
@@ -1683,7 +1687,7 @@ fn the_previous_record_is_held_outside_the_range() {
 fn the_engine_chooses_the_default_reference_for_the_highlighted_attempt() {
     let whole = curves_of(&four_records(), None).expect("curves");
     let default_for = |curves: &crate::FfiSectionLapCurves, highlight| {
-        in_range(curves, FIRST_DAY, highlight)
+        in_range(curves, FIRST_DAY, i64::MAX, highlight)
             .expect("curves")
             .forward
             .expect("forward")

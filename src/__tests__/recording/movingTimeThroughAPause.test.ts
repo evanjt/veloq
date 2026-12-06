@@ -70,7 +70,7 @@ describe('moving time through a pause', () => {
     await advance(60_000);
     await rerender({});
     expect(result.current.movingTime).toBe(30);
-    expect(result.current.formattedMoving).toBe('00:30');
+    expect(result.current.formattedMoving).toBe('0:30');
 
     await advance(240_000);
     await rerender({});
@@ -95,22 +95,22 @@ describe('moving time through a pause', () => {
         return { formattedElapsed, formattedMoving };
       });
       await advance(10_000);
-      expect(result.current.formattedElapsed).toBe('00:10');
+      expect(result.current.formattedElapsed).toBe('0:10');
 
       await act(() => useRecordingStore.getState().pauseRecording());
       renders = 0;
       for (let i = 0; i < 60; i += 1) await advance(1000);
       expect(renders).toBe(60);
-      expect(result.current.formattedElapsed).toBe('01:10');
-      expect(result.current.formattedMoving).toBe('00:10');
+      expect(result.current.formattedElapsed).toBe('1:10');
+      expect(result.current.formattedMoving).toBe('0:10');
 
       await act(() => useRecordingStore.getState().resumeRecording());
-      expect(result.current.formattedElapsed).toBe('01:10');
-      expect(result.current.formattedMoving).toBe('00:10');
+      expect(result.current.formattedElapsed).toBe('1:10');
+      expect(result.current.formattedMoving).toBe('0:10');
 
       await advance(1000);
-      expect(result.current.formattedElapsed).toBe('01:11');
-      expect(result.current.formattedMoving).toBe('00:11');
+      expect(result.current.formattedElapsed).toBe('1:11');
+      expect(result.current.formattedMoving).toBe('0:11');
     }
   );
 
@@ -128,7 +128,7 @@ describe('moving time through a pause', () => {
     renders = 0;
     await advance(60_000);
     expect(renders).toBe(0);
-    expect(result.current).toBe('00:10');
+    expect(result.current).toBe('0:10');
   });
 
   it('gives the screen, the notification and the store one moving time mid-pause', async () => {

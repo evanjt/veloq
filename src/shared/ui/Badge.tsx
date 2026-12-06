@@ -41,26 +41,18 @@ export type BadgeSize = 'md' | 'sm';
 type Palette = typeof colors | typeof darkColors;
 
 /** Each tone's fill and the ink on it, read from the theme's roles. */
-const TONE_PAINT: Record<
-  BadgeTone,
-  (p: Palette, isDark: boolean) => { fill: string; ink: string }
-> = {
+const TONE_PAINT: Record<BadgeTone, (p: Palette) => { fill: string; ink: string }> = {
   count: (p) => ({ fill: p.controlOn, ink: p.textOnFill }),
   record: (p) => ({ fill: p.achievement, ink: p.textOnBright }),
   positive: (p) => ({ fill: p.successFill, ink: p.textOnBright }),
   warning: (p) => ({ fill: p.warningFill, ink: p.textOnBright }),
   negative: (p) => ({ fill: p.dangerFill, ink: p.textOnFill }),
-  // The boundary grey is a mark at 3:1 in both themes; it is deep in the
-  // light theme and bright in the dark one, so the ink follows.
-  neutral: (p, isDark) => ({
-    fill: p.controlBoundary,
-    ink: isDark ? p.textOnBright : p.textOnFill,
-  }),
+  neutral: (p) => ({ fill: p.controlBoundary, ink: p.textOnBoundary }),
 };
 
 /** The fill a tone draws and the ink on it, in one theme. */
 export function badgePaint(tone: BadgeTone, isDark: boolean): { fill: string; ink: string } {
-  return TONE_PAINT[tone](isDark ? darkColors : colors, isDark);
+  return TONE_PAINT[tone](isDark ? darkColors : colors);
 }
 
 /** The tone a judged change draws in, by the rung of the verdict ladder it sits on. */

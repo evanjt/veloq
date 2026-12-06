@@ -6,14 +6,13 @@
 
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { FfiCorrelation_Tags } from 'veloqrs';
 import type { FfiSectionCorrelation } from 'veloqrs';
-import { Badge, ChartCard, Switch } from '@/shared/ui';
+import { Badge, ChartCard, Stack, Switch, Txt } from '@/shared/ui';
 import { InfoButton } from '@/features/settings';
 import { correlationReading, type CorrelationStrength } from '../../lib/correlationReading';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 import { formatDecimal } from '@/shared/format';
 
 /** Label keys per variable token: the wellness and fitness labels where one exists. */
@@ -41,6 +40,11 @@ const STRENGTH_LABEL_KEYS: Record<CorrelationStrength, string> = {
   strong: 'sections.correlationStrengthStrong',
   veryStrong: 'sections.correlationStrengthVeryStrong',
 };
+
+/** A note or a row the engine could not read: the caption role in the secondary ink. */
+const MUTED = { role: 'caption', tone: 'secondary' } as const;
+/** A row the engine read a coefficient for. */
+const PRIMARY = { role: 'bodySmall' } as const;
 
 const DIRECTION_LABEL_KEYS: Record<string, string> = {
   same: 'sections.correlationDirectionSame',
@@ -81,9 +85,6 @@ export function SectionCorrelationCard({
   const [showRaw, setShowRaw] = useState(false);
   if (correlations.length === 0) return null;
 
-  const mutedStyle = [styles.muted, isDark && styles.mutedDark];
-  const primaryStyle = [styles.row, isDark && styles.rowDark];
-
   const renderRow = (row: FfiSectionCorrelation) => {
     const labelKey = VARIABLE_LABEL_KEYS[row.variable];
     const label = labelKey ? t(labelKey as never) : row.variable;
@@ -102,35 +103,32 @@ export function SectionCorrelationCard({
       return (
         <View key={testID} style={styles.rowGroup}>
           <View testID={testID} style={styles.columns}>
-            <Text style={[styles.inputCell, inconclusive ? mutedStyle : primaryStyle]}>
+            <Txt {...(inconclusive ? MUTED : PRIMARY)} style={styles.inputCell}>
               {label}
-            </Text>
-            <Text style={[styles.strengthCell, inconclusive ? mutedStyle : primaryStyle]}>
+            </Txt>
+            <Txt {...(inconclusive ? MUTED : PRIMARY)} style={styles.strengthCell}>
               {t(STRENGTH_LABEL_KEYS[reading.strength] as never)}
-            </Text>
-            <Text style={[styles.directionCell, mutedStyle]}>
+            </Txt>
+            <Txt {...MUTED} style={styles.directionCell}>
               {reading.direction === 'higher'
                 ? t('sections.correlationFasterWhenHigher')
                 : reading.direction === 'lower'
                   ? t('sections.correlationFasterWhenLower')
                   : ''}
-            </Text>
-            <Text style={[styles.countCell, mutedStyle]}>
+            </Txt>
+            <Txt {...MUTED} style={styles.countCell}>
               {t('sections.correlationAttempts', { count: n })}
-            </Text>
+            </Txt>
           </View>
           {showRaw ? (
-            <Text
-              testID={`section-correlation-raw-${row.direction}-${row.variable}`}
-              style={mutedStyle}
-            >
+            <Txt {...MUTED} testID={`section-correlation-raw-${row.direction}-${row.variable}`}>
               {t('sections.correlationFigures', {
                 r: formatDecimal(r, 2),
                 n,
                 low: formatDecimal(low, 2),
                 high: formatDecimal(high, 2),
               })}
-            </Text>
+            </Txt>
           ) : null}
         </View>
       );
@@ -144,9 +142,9 @@ export function SectionCorrelationCard({
           })
         : t('sections.correlationNotEnoughData', { n: result.inner.n });
     return (
-      <Text key={testID} testID={testID} style={mutedStyle}>
+      <Txt {...MUTED} key={testID} testID={testID}>
         {label}: {notEnough}
-      </Text>
+      </Txt>
     );
   };
 
@@ -155,13 +153,13 @@ export function SectionCorrelationCard({
       ...rows.map((row) => (row.result as { inner: { n: number } }).inner.n)
     );
     return (
-      <Text
+      <Txt
+        {...MUTED}
         key={`collapsed-${direction}`}
         testID={`section-correlation-collapsed-${direction}`}
-        style={mutedStyle}
       >
         {t('sections.correlationCollapsed', { n: largest, floor })}
-      </Text>
+      </Txt>
     );
   };
 
@@ -171,7 +169,7 @@ export function SectionCorrelationCard({
       accessibilityRole="summary"
       title={t('sections.correlationTitle')}
       accessory={
-        <View style={styles.titleAccessory}>
+        <Stack row gap="xs">
           <Badge
             testID="section-correlation-experimental"
             tone="neutral"
@@ -184,33 +182,33 @@ export function SectionCorrelationCard({
             title={t('sections.correlationTitle')}
             message={t('sections.correlationStatistics')}
           />
-        </View>
+        </Stack>
       }
       style={{ gap: spacing.xs }}
     >
-      <Text style={mutedStyle}>{t('sections.correlationMethod', { floor })}</Text>
-      <View style={styles.switchRow}>
-        <Text style={mutedStyle}>{t('sections.correlationShowRaw')}</Text>
+      <Txt {...MUTED}>{t('sections.correlationMethod', { floor })}</Txt>
+      <Stack row justify="between">
+        <Txt {...MUTED}>{t('sections.correlationShowRaw')}</Txt>
         <Switch
           testID="section-correlation-raw-switch"
           value={showRaw}
           onValueChange={setShowRaw}
           accessibilityLabel={t('sections.correlationShowRaw')}
         />
-      </View>
+      </Stack>
 
       {groupByDirection(correlations).map(([direction, rows]) => (
         <View key={direction} style={styles.group}>
-          <Text style={[styles.direction, isDark && styles.directionDark]}>
+          <Txt role="label">
             {DIRECTION_LABEL_KEYS[direction]
               ? t(DIRECTION_LABEL_KEYS[direction] as never)
               : direction}
-          </Text>
+          </Txt>
           {rows.some(hasCoefficient) ? (
             <>
-              <Text testID={`section-correlation-family-${direction}`} style={mutedStyle}>
+              <Txt {...MUTED} testID={`section-correlation-family-${direction}`}>
                 {t('sections.correlationFamily', { count: rows[0]?.familySize ?? 0 })}
-              </Text>
+              </Txt>
               {rows.map(renderRow)}
             </>
           ) : (
@@ -223,11 +221,6 @@ export function SectionCorrelationCard({
 }
 
 const styles = StyleSheet.create({
-  titleAccessory: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   rowGroup: {
     gap: spacing.xxs,
   },
@@ -248,34 +241,8 @@ const styles = StyleSheet.create({
     flex: 3,
     textAlign: 'right',
   },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   group: {
     gap: spacing.xs,
     marginTop: spacing.xs,
-  },
-  direction: {
-    ...typography.label,
-    color: colors.textPrimary,
-  },
-  directionDark: {
-    color: darkColors.textPrimary,
-  },
-  row: {
-    ...typography.bodySmall,
-    color: colors.textPrimary,
-  },
-  rowDark: {
-    color: darkColors.textPrimary,
-  },
-  muted: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  mutedDark: {
-    color: darkColors.textSecondary,
   },
 });

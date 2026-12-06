@@ -47,6 +47,6 @@ pub(super) fn decrypt(
     imp::decrypt(key, nonce, aad, sealed)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(veloq_unseal)))]
 #[path = "aead_tests.rs"]
 mod tests;

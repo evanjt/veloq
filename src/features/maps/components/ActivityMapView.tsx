@@ -53,6 +53,7 @@ import {
   type SectionCreationError,
 } from './SectionCreationOverlay';
 import {
+  type MapStyleChoice,
   type MapStyleType,
   MAP_ATTRIBUTIONS,
   TERRAIN_3D_CONFIG,
@@ -65,6 +66,7 @@ import { activityKeyRows } from './activityMapKey';
 import { withContextLayers } from '../lib/contextLayerSpecs';
 import { useDetailLayers } from './DetailMapLayers';
 import { activityMapControlCount, useMapControlColumn } from '../lib/mapControlColumnLayout';
+import { mapTapTarget, type MapTapTarget } from '../lib/mapTapTarget';
 import {
   ACTIVITY_MAP_IMAGES,
   activityMapSpecs,
@@ -73,7 +75,7 @@ import {
   buildFullscreenMatchedRouteLayers,
   buildFullscreenSectionLayers,
   buildFullscreenSectionSources,
-  FULLSCREEN_SECTION_MARKER_LAYER_IDS,
+  FULLSCREEN_INTERACTIVE_LAYER_IDS,
 } from './activityMapLayerSpecs';
 import { styles } from './ActivityMapView.styles';
 
@@ -138,7 +140,7 @@ interface ActivityMapViewProps {
   showStyleToggle?: boolean | undefined;
   /** Show map attribution (default: true) */
   showAttribution?: boolean | undefined;
-  initialStyle?: MapStyleType | undefined;
+  initialStyle?: MapStyleChoice | undefined;
   /** Index into coordinates array to highlight (from elevation chart) */
   highlightIndex?: number | null | undefined;
   /** Enable fullscreen on tap */
@@ -146,7 +148,7 @@ interface ActivityMapViewProps {
   /** Called when 3D mode is toggled - parent can disable scroll */
   on3DModeChange?: ((is3D: boolean) => void) | undefined;
   /** Called when map style changes - parent can update attribution */
-  onStyleChange?: ((style: MapStyleType) => void) | undefined;
+  onStyleChange?: ((style: MapStyleChoice) => void) | undefined;
   /** Called when attribution text changes (due to style or viewport change) */
   onAttributionChange?: ((attribution: string) => void) | undefined;
   /** Enable section creation mode */
@@ -165,6 +167,8 @@ interface ActivityMapViewProps {
   routeOverlay?: LatLng[] | null | undefined;
   /** What `routeOverlay` is, which the key names: the matched route unless a row picked an interval. */
   routeOverlayKind?: 'route' | 'interval' | undefined;
+  /** The route `routeOverlay` draws, which a tap on its line selects. */
+  routeOverlayId?: string | null | undefined;
   /** Moves on each time a row asks the map to show its subject. */
   focusSeq?: number | undefined;
   /** The camera that fits the subject a row asked for clear of `cover`, flown to when `focusSeq` moves. */
@@ -178,7 +182,8 @@ interface ActivityMapViewProps {
   /** Section ID to highlight (dims other sections when set) */
   highlightedSectionId?: string | null | undefined;
   /** Called when a section marker is tapped on the map */
-  onSectionMarkerPress?: ((sectionId: string) => void) | undefined;
+  /** A tap on a section's marker or line, or on the matched route's line. */
+  onMapTap?: ((target: MapTapTarget) => void) | undefined;
   /** Opens the library section or route a tap landed on, returning whether it named one. */
   onContextPress?: ((event: MapPressEvent) => boolean) | undefined;
   /** Called when user exits 3D mode with a custom camera position */
@@ -227,13 +232,14 @@ export const ActivityMapView = memo(function ActivityMapView({
   onCreationErrorDismiss,
   routeOverlay,
   routeOverlayKind = 'route',
+  routeOverlayId,
   focusSeq = 0,
   focusCameraFor,
   sectionOverlays,
   sectionRowLabels,
   activeTab,
   highlightedSectionId,
-  onSectionMarkerPress,
+  onMapTap,
   onContextPress,
   onCameraCapture,
   initial3DCamera,
@@ -246,7 +252,7 @@ export const ActivityMapView = memo(function ActivityMapView({
   const { getStyleForActivity } = useMapPreferences();
   const preferredStyle = getStyleForActivity(activityType, activityId);
   const { t } = useTranslation();
-  const [chosenStyle, setMapStyle] = useState<MapStyleType>(initialStyle ?? preferredStyle);
+  const [chosenStyle, setMapStyle] = useState<MapStyleChoice>(initialStyle ?? preferredStyle);
   // Track if user manually overrode the style
   const [userOverride, setUserOverride] = useState(false);
   const chooseStyle = useCallback((next: MapStyleType) => {
@@ -348,6 +354,7 @@ export const ActivityMapView = memo(function ActivityMapView({
     validCoordinates,
     coordinates,
     routeOverlay,
+    routeOverlayId,
     sectionOverlays,
     sectionRowLabels,
     highlightIndex,
@@ -539,9 +546,13 @@ export const ActivityMapView = memo(function ActivityMapView({
   const handleSurfacePress = useCallback(
     (event: MapPressEvent) => {
       const { coordinate, feature } = event;
-      const sectionId = feature?.properties?.sectionId;
-      if (typeof sectionId === 'string') {
-        onSectionMarkerPress?.(sectionId);
+      const target = mapTapTarget(
+        event.features?.length ? event.features : feature ? [feature] : []
+      );
+      // A marker takes the tap in every mode; a line only when the tool is not placing points.
+      const onMarker = typeof feature?.properties?.sectionId === 'string';
+      if (target && (onMarker || !creationMode)) {
+        onMapTap?.(target);
         return;
       }
       if (creationMode) {
@@ -550,7 +561,7 @@ export const ActivityMapView = memo(function ActivityMapView({
       }
       onContextPress?.(event);
     },
-    [creationMode, handleCreationTap, onSectionMarkerPress, onContextPress]
+    [creationMode, handleCreationTap, onMapTap, onContextPress]
   );
 
   // Section creation start/end coordinates in [lng, lat] format
@@ -837,10 +848,10 @@ export const ActivityMapView = memo(function ActivityMapView({
 
   const handleFullscreenPress = useCallback(
     ({ feature }: MapPressEvent) => {
-      const sectionId = feature?.properties?.sectionId;
-      if (typeof sectionId === 'string') onSectionMarkerPress?.(sectionId);
+      const target = mapTapTarget(feature ? [feature] : []);
+      if (target) onMapTap?.(target);
     },
-    [onSectionMarkerPress]
+    [onMapTap]
   );
 
   // ----- Attribution management -----
@@ -1044,7 +1055,7 @@ export const ActivityMapView = memo(function ActivityMapView({
           overlayLayers={fullscreenLayers}
           underRouteLayers={fullscreenMatchedRouteLayers}
           overlayImages={ACTIVITY_MAP_IMAGES}
-          interactiveLayers={FULLSCREEN_SECTION_MARKER_LAYER_IDS}
+          interactiveLayers={FULLSCREEN_INTERACTIVE_LAYER_IDS}
           onPress={handleFullscreenPress}
         />
       </FullscreenSurface>

@@ -1,8 +1,8 @@
 /**
- * Scenario: a press of Export GPX in an activity's preview while the phone is slow to answer, then
+ * Scenario: a choice of GPX in an activity preview's Export menu while the phone is slow to answer, then
  * refuses.
  *
- * Expected behaviour: the pressed button is busy while the read is pending; when the read fails the
+ * Expected behaviour: the Export button is busy while the read is pending; when the read fails the
  * page shows one toast with a Try again button, the button is no longer busy, and Try again asks
  * the phone again; a track the privacy trim removed ends in a toast too, not in silence.
  */
@@ -34,6 +34,8 @@ const ACTIVITY = {
   avgHr: 141,
   avgPower: 188,
   trainingLoad: 72,
+  hasGpsTrack: true,
+  hasSamples: true,
   track: '',
   profile: [],
   sections: [],
@@ -73,20 +75,43 @@ async function settle() {
 const hostsWhere = (root: ReactTestInstance, test: (node: ReactTestInstance) => boolean) =>
   root.findAll((node) => typeof node.type === 'string' && test(node));
 
-const exportButton = (root: ReactTestRenderer) =>
+const textIn = (node: ReactTestInstance): string =>
+  node.children.map((child) => (typeof child === 'string' ? child : textIn(child))).join('');
+
+const exportTrigger = (root: ReactTestRenderer) =>
   hostsWhere(
     root.root,
-    (node) =>
-      node.type === 'button' &&
-      node.findAll((n) => n.children.includes('connectPage.routes.exportGpx')).length > 0
+    (node) => node.type === 'button' && textIn(node) === 'connectPage.exportMenu.label'
   )[0]!;
 
-const toasts = (root: ReactTestRenderer) =>
-  hostsWhere(root.root, (node) => node.props['data-kit'] === 'toast');
+async function openExport(root: ReactTestRenderer) {
+  await act(async () => {
+    exportTrigger(root).props.onClick();
+  });
+}
 
-async function mount(exportAnswer: () => Promise<unknown>) {
+const gpxItem = (root: ReactTestRenderer) =>
+  hostsWhere(
+    root.root,
+    (node) => node.props.role === 'menuitem' && textIn(node) === 'connectPage.export.gpxTrack'
+  )[0]!;
+
+async function chooseGpx(root: ReactTestRenderer) {
+  await openExport(root);
+  await act(async () => {
+    gpxItem(root).props.onClick();
+  });
+}
+
+/** The toasts after the one saying the file is being prepared. */
+const toasts = (root: ReactTestRenderer) =>
+  hostsWhere(root.root, (node) => node.props['data-kit'] === 'toast').filter(
+    (node) => !textIn(node).includes('connectPage.singleExport.preparing')
+  );
+
+async function mount(exportAnswer: () => Promise<unknown>, facts: object = {}) {
   const stand = fakePhone((method) => {
-    if (method === 'activity.preview') return ACTIVITY;
+    if (method === 'activity.preview') return { ...ACTIVITY, ...facts };
     if (method === 'export.activityGpx') return exportAnswer();
     return undefined;
   });
@@ -116,15 +141,13 @@ describe('a single export pressed in the preview', () => {
           })
         : Promise.resolve({ outcome: 'ready', file: { filename: 'a.gpx', content: '<gpx/>' } });
     });
-    await act(async () => {
-      exportButton(root).props.onClick();
-    });
-    expect(exportButton(root).props['aria-busy']).toBe(true);
+    await chooseGpx(root);
+    expect(exportTrigger(root).props['aria-busy']).toBe(true);
     await act(async () => {
       reject(new Error('timed out'));
     });
     await settle();
-    expect(exportButton(root).props['aria-busy']).toBeUndefined();
+    expect(exportTrigger(root).props['aria-busy']).toBeUndefined();
     expect(toasts(root)).toHaveLength(1);
     const retry = hostsWhere(
       toasts(root)[0]!,
@@ -142,12 +165,44 @@ describe('a single export pressed in the preview', () => {
 
   it('toasts when the trim removed the track instead of saving nothing in silence', async () => {
     const { root } = await mount(async () => ({ outcome: 'trimmedAway', file: null }));
-    await act(async () => {
-      exportButton(root).props.onClick();
-    });
+    await chooseGpx(root);
     await settle();
     expect(toasts(root)).toHaveLength(1);
-    expect(exportButton(root).props['aria-busy']).toBeUndefined();
+    expect(exportTrigger(root).props['aria-busy']).toBeUndefined();
+    root.unmount();
+  });
+
+  it('disables GPX with its reason and keeps FIT for samples with no track, asking the phone for neither', async () => {
+    const { root, stand } = await mount(async () => ({ outcome: 'noTrack', file: null }), {
+      hasGpsTrack: false,
+    });
+    await openExport(root);
+    const gpx = gpxItem(root);
+    expect(
+      gpx.props['aria-disabled'] ?? gpx.props['data-disabled'] ?? gpx.props.disabled
+    ).toBeTruthy();
+    expect(JSON.stringify(root.toJSON())).toContain('connectPage.activity.exportNoTrack');
+    expect(JSON.stringify(root.toJSON())).not.toContain('connectPage.activity.exportNoSamples');
+    expect(stand.callsOf('export.activityGpx')).toHaveLength(0);
+    root.unmount();
+  });
+
+  it('offers the Export menu button and sends the FIT export when FIT is chosen', async () => {
+    const { root, stand } = await mount(async () => ({ outcome: 'noFile', file: null }), {
+      hasSamples: true,
+    });
+    await openExport(root);
+    const fit = hostsWhere(
+      root.root,
+      (node) => node.props.role === 'menuitem' && textIn(node) === 'connectPage.export.fitActivity'
+    )[0]!;
+    await act(async () => {
+      fit.props.onClick();
+    });
+    await settle();
+    expect(stand.callsOf('export.activityFit').map((call) => call.params)).toEqual([
+      { id: 'act-1' },
+    ]);
     root.unmount();
   });
 });

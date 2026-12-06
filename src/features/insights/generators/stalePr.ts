@@ -279,7 +279,6 @@ function sheetSection(
       date: formatFullDate(wallClockSecondsToLocalDate(prDate)),
       metric,
       previous: fitnessText(opportunity, 'previous', isMetric),
-      current: fitnessText(opportunity, 'current', isMetric),
       gain: gainText(opportunity.gainPercent),
     }),
     effort: effortText(opportunity, t, isMetric),
@@ -373,13 +372,6 @@ export function stalePROpportunityToInsight(
     ),
     icon: 'lightning-bolt',
     iconTone: 'opportunity',
-    body: t('insights.stalePr.body', {
-      section: sectionWithSport(opportunity.sectionName, opportunity.sportType, t),
-      visited: visitedText(opportunity, t),
-      metric: metricLabel,
-      previous: displayedPrevious,
-      current: displayedCurrent,
-    }),
     navigationTarget: `/section/${opportunity.sectionId}`,
     timestamp,
     // The dot is the fingerprint diff's to set, so a card the athlete has seen

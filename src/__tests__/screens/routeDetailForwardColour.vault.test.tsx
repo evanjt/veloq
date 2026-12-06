@@ -114,7 +114,7 @@ const mockEngine = {
       customName: 'Ridge Loop',
     },
     activityCount: 4,
-    excludedActivityIds: [],
+    excludedAttempts: [],
     mapSignatures: [],
     missingTimeStreamIds: [],
   })),

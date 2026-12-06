@@ -619,6 +619,134 @@ fn a_synced_ride_keeps_the_fuller_file_as_its_original() {
     assert!(keys(install).is_empty());
 }
 
+/// Store a page of synced activities, each `(id, start offset from the
+/// synthetic ride in seconds, type)`, as the sync stores it.
+fn store_page(install: u64, page: &[(&str, i64, &str)]) {
+    let base = outdoor_ride().start_unix + 7_200;
+    test_engine(install, |e| {
+        let rows: Vec<(String, i64, String)> = page
+            .iter()
+            .map(|(id, offset, sport)| {
+                (
+                    id.to_string(),
+                    base + offset,
+                    format!("{{\"id\":\"{id}\",\"type\":\"{sport}\",\"name\":\"Server {id}\"}}"),
+                )
+            })
+            .collect();
+        let ids: Vec<String> = page.iter().map(|(id, _, _)| id.to_string()).collect();
+        let metrics = rows
+            .iter()
+            .map(|(id, date, _)| crate::ActivityMetrics {
+                activity_id: id.clone(),
+                date: *date,
+                sport_type: "Ride".to_string(),
+                ..Default::default()
+            })
+            .collect();
+        e.store_synced_activity_bodies("i1", &rows, &ids, metrics)
+            .unwrap();
+    })
+    .unwrap();
+}
+
+fn body_keys(install: u64) -> Vec<(String, Option<String>)> {
+    test_engine(install, |e| {
+        let mut stmt =
+            e.db.prepare(
+                "SELECT b.activity_id, COALESCE(a.intervals_id, b.intervals_id)
+                 FROM activity_bodies b LEFT JOIN activities a ON a.id = b.activity_id
+                 ORDER BY b.activity_id",
+            )
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    })
+    .unwrap()
+}
+
+/// Scenario: a ride is imported from a file, then the sync brings the same
+/// ride from intervals.icu.
+///
+/// Expected behaviour: the library holds one ride, the file's row, which takes
+/// the server id and the server's body and keeps the file's track. A page entry
+/// 61 s away is a ride of its own, a second page changes nothing, and two file
+/// rows within a minute of one start link neither.
+#[test]
+fn a_synced_page_links_to_the_file_row_of_the_same_ride() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_then_sync.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "a.fit", &outdoor_ride().to_fit());
+    assert_eq!(run(install, files.path()).stored, 1);
+    let file_key = keys(install).remove(0);
+    let points = track_points(install, &file_key);
+    assert!(points.is_some());
+
+    store_page(install, &[("i501", 0, "Ride"), ("i502", 61, "Ride")]);
+
+    assert_eq!(
+        body_keys(install),
+        vec![
+            ("i502".to_string(), None),
+            (file_key.clone(), Some("i501".to_string())),
+        ]
+    );
+    assert_eq!(track_points(install, &file_key), points);
+    let name: String = test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT json_extract(raw, '$.name') FROM activity_bodies WHERE activity_id = ?1",
+            [&file_key],
+            |row| row.get(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(name, "Server i501");
+    let owed = test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT COUNT(*) FROM activities WHERE id LIKE 'src-%' AND intervals_id IS NULL",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(owed, 0);
+
+    let before = body_keys(install);
+    store_page(install, &[("i501", 0, "Ride"), ("i502", 61, "Ride")]);
+    assert_eq!(body_keys(install), before);
+}
+
+/// Scenario: the page's ride has another sport, or two file rows both match it.
+///
+/// Expected behaviour: the page entry is stored on its own and no file row is
+/// linked.
+#[test]
+fn a_synced_page_links_to_no_file_row_it_may_not_be() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_then_sync_ambiguous.db");
+    let install = crate::persistence::engine_install();
+    let held = TempDir::new().unwrap();
+    write(held.path(), "a.fit", &ride_at(-50));
+    write(held.path(), "b.fit", &ride_at(50));
+    assert_eq!(run(install, held.path()).stored, 2);
+
+    store_page(install, &[("i601", 0, "Ride"), ("i602", 0, "Run")]);
+
+    let rows = body_keys(install);
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!(
+        rows.iter().filter(|(_, id)| id.is_some()).count(),
+        0,
+        "{rows:?}"
+    );
+}
+
 /// A ride synced from intervals.icu: its body and metrics stored under `id`,
 /// the census saying a track exists upstream, and no track or series held.
 /// The start is the synthetic ride's, on the wall clock.

@@ -361,7 +361,7 @@ const compare: Arrangement = async () => {
 };
 
 const mapPage: Arrangement = async () => {
-  byText('button', 'Fit all activities').click();
+  take('#map-stage .map-cluster [data-action="fit"]').click();
   await wait(1500);
   document.querySelector('#map-bottom')?.classList.add('mock-hidden');
   document.querySelector('#map-timeline')?.classList.add('mock-hidden');

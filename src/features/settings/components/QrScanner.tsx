@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, View, StyleSheet, Text } from 'react-native';
+import { AppState, View, StyleSheet } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +16,7 @@ import {
   stroke,
 } from '@/theme';
 import { permissionOutcome } from '@/shared/app/permissions';
-import { Button, IconButton, PermissionNotice } from '@/shared/ui';
+import { Button, IconButton, PermissionNotice, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 /** How long a code that is not wanted stays named before the camera reads again. */
@@ -128,7 +128,9 @@ export function QrScanner({
         <IconButton accessibilityLabel={t('common.close')} onPress={onClose}>
           <Icon name="close" size={iconSize.lg} color={chrome.text} />
         </IconButton>
-        <Text style={styles.headerTitle}>{title}</Text>
+        <Txt role="bodyBold" style={styles.headerTitle}>
+          {title}
+        </Txt>
         <IconButton
           accessibilityLabel={torchOn ? t('backup.torchOff') : t('backup.torchOn')}
           accessibilityState={{ checked: torchOn }}
@@ -144,7 +146,7 @@ export function QrScanner({
 
       {/* Instructions */}
       <View style={[styles.instructions, { paddingBottom: insets.bottom + spacing.lg }]}>
-        <Text style={styles.instructionText}>{instructions}</Text>
+        <Txt style={styles.instructionText}>{instructions}</Txt>
       </View>
 
       {/* Viewfinder overlay */}
@@ -155,9 +157,9 @@ export function QrScanner({
         <View style={[styles.corner, styles.cornerBR]} />
         {mismatch ? (
           <View style={styles.mismatch} accessibilityLiveRegion="polite">
-            <Text style={styles.mismatchText} accessibilityRole="alert">
+            <Txt style={styles.mismatchText} accessibilityRole="alert">
               {mismatchText}
-            </Text>
+            </Txt>
           </View>
         ) : null}
       </View>
@@ -196,7 +198,6 @@ const styles = StyleSheet.create({
     backgroundColor: chrome.strip,
   },
   headerTitle: {
-    ...typography.bodyBold,
     color: chrome.text,
   },
   instructions: {

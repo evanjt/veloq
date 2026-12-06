@@ -1,16 +1,14 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { useTheme } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { TodayRows } from '@/features/routes';
 import { InsightListCard } from './InsightListCard';
-import { EmptyState, ErrorState, useScrollEndInset, PressTarget } from '@/shared/ui';
+import { EmptyState, ErrorState, useScrollEndInset, PressTarget, Txt } from '@/shared/ui';
 import { Card } from '@/shared/ui/Card';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { formatRelativeDate } from '@/shared/format/format';
-import { colors, darkColors, spacing, layout, typography } from '@/theme';
+import { spacing, layout } from '@/theme';
 import type { Insight, TodayForm } from '@/types';
 import { CONFIRM_HOLD_MS } from '@/shared/ui/holdDurations';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
@@ -57,7 +55,6 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   refreshing = false,
   routesNotice,
 }: InsightsPanelProps) {
-  const { isDark } = useTheme();
   const scrollEndInset = useScrollEndInset();
   const scrollRef = useRef<ScrollViewInstance>(null);
   useScrollToTopOnReselect('/insights', scrollRef);
@@ -111,14 +108,11 @@ export const InsightsPanel = React.memo(function InsightsPanel({
           )}
           {hrvWithheldSince ? (
             <Card variant="raised" padding="sm" testID="insights-stale-row">
-              <Text
-                style={[styles.staleWellness, isDark && styles.secondaryDark]}
-                testID="insights-stale-wellness"
-              >
+              <Txt role="caption" tone="secondary" testID="insights-stale-wellness">
                 {t('insights.wellnessFromLastSync', {
                   date: formatRelativeDate(hrvWithheldSince),
                 })}
-              </Text>
+              </Txt>
             </Card>
           ) : null}
           {insights.length > 0 ? (
@@ -163,12 +157,5 @@ const styles = StyleSheet.create({
   },
   cardList: {
     gap: spacing.xxs,
-  },
-  secondaryDark: {
-    color: darkColors.textSecondary,
-  },
-  staleWellness: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
 });

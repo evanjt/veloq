@@ -1,4 +1,4 @@
-import { colors, sportFamilyColours } from '@/theme';
+import { sportFamilyColours, themePalette } from '@/theme';
 import type { MaterialIconName } from '@/shared/activity/activityUtils';
 import {
   SPORT_FAMILY_MEMBERS,
@@ -60,8 +60,11 @@ export function getActivityCategory(type: string): SportFamily {
   return FAMILY_OF.get(type) ?? 'Other';
 }
 
-/** Fill and label ink of a selected period or distance chip. */
-export const FILTER_CHIP = { fill: colors.actionPrimary, ink: colors.textOnFill } as const;
+/** Fill and label ink of a selected period or distance chip, in the given theme. */
+export function filterChip(isDark: boolean): { fill: string; ink: string } {
+  const palette = themePalette(isDark);
+  return { fill: palette.actionPrimary, ink: palette.textOnFill };
+}
 
 const SHADE_OF: ReadonlyMap<string, number> = new Map(
   Object.entries(SPORT_SHADES).flatMap(([shade, types]) =>

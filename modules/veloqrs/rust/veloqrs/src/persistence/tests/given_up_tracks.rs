@@ -120,3 +120,99 @@ fn lists_only_tracks_at_the_limit_for_the_current_version() {
     assert_eq!(ids(&engine, "me"), ["newer"]);
     crate::persistence::read_cache::close();
 }
+
+/// Scenario: Retry now reopens the tracks the engine gave up on.
+///
+/// Expected behaviour: each given-up track's failure count, mark and job row
+/// go, and the days they span come back. A refused track, a track under the
+/// limit, another athlete's track and an edited one's job row are left alone,
+/// and with no athlete signed in nothing is reopened.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn reopening_clears_only_the_given_up_tracks_of_the_signed_in_athlete() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("reopen.db");
+    let engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    add(&engine, "me", "gone", "Lunch loop", "2023-11-14T12:00:00");
+    add(
+        &engine,
+        "me",
+        "older",
+        "Morning loop",
+        "2023-11-02T08:00:00",
+    );
+    add(&engine, "me", "short", "Short spin", "2023-11-12T09:00:00");
+    add(&engine, "me", "trying", "Second run", "2023-11-11T09:00:00");
+    add(
+        &engine,
+        "you",
+        "theirs",
+        "Their ride",
+        "2023-11-10T09:00:00",
+    );
+    for id in ["gone", "older", "short", "theirs"] {
+        fail(&engine, id, TRACK_FAILURE_LIMIT);
+    }
+    fail(&engine, "trying", TRACK_FAILURE_LIMIT - 1);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_census
+             SET track_refusal = 'too_short', track_refused_sync_date = icu_sync_date
+             WHERE intervals_id = 'short'",
+            [],
+        )
+        .expect("refusal");
+    for id in ["gone", "older", "short", "trying", "theirs"] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO job_attempts (key, attempts, last_attempt_at, lease_gen)
+                 VALUES (?1, 3, 1, 0)",
+                [crate::objects::tracks::track_key(id).as_str()],
+            )
+            .expect("job row");
+    }
+    let job_rows = |engine: &PersistentEngine| -> Vec<String> {
+        let mut stmt = engine
+            .db
+            .prepare("SELECT key FROM job_attempts ORDER BY key")
+            .expect("prepare");
+        stmt.query_map([], |row| row.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows")
+    };
+
+    assert_eq!(engine.reopen_given_up_tracks().expect("no athlete"), None);
+    assert_eq!(job_rows(&engine).len(), 5);
+
+    engine
+        .set_setting(crate::persistence::settings_keys::ATHLETE_ID, "me")
+        .expect("athlete");
+    let reopened = engine.reopen_given_up_tracks().expect("reopened");
+
+    assert_eq!(
+        reopened,
+        Some(crate::persistence::ReopenedTracks {
+            oldest: "2023-11-02".to_string(),
+            newest: "2023-11-14".to_string(),
+        })
+    );
+    assert!(ids(&engine, "me").is_empty());
+    assert_eq!(engine.unavailable_track_ids("me"), ["short"]);
+    assert_eq!(engine.refused_track_ids("me"), ["short"]);
+    assert_eq!(ids(&engine, "you"), ["theirs"]);
+    let kept: Vec<String> = ["short", "theirs", "trying"]
+        .iter()
+        .map(|id| crate::objects::tracks::track_key(id).as_str().to_string())
+        .collect();
+    assert_eq!(job_rows(&engine), kept);
+    assert_eq!(
+        engine.reopen_given_up_tracks().expect("second call"),
+        None,
+        "a second press has nothing left to reopen"
+    );
+    crate::persistence::read_cache::close();
+}

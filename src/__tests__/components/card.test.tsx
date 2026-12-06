@@ -13,7 +13,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { Card, type CardProps } from '@/shared/ui/Card';
 import { initialiseI18n } from '@/i18n';
 import { CardHeader } from '@/shared/ui/CardHeader';
-import { colors, darkColors, layout, shadows, spacing, typography } from '@/theme';
+import { colors, darkColors, layout, opacity, shadows, spacing, stroke, typography } from '@/theme';
 
 let mockIsDark = false;
 jest.mock('@/shared/app', () => ({
@@ -242,5 +242,55 @@ describe('CardHeader', () => {
     expect(flat(button).minWidth).toBeGreaterThanOrEqual(layout.minTapTarget);
     fireEvent.press(button);
     expect(onValuePress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Card tinted and outline variants', () => {
+  it('draws a tinted card as a wash over the page, with no shadow', async () => {
+    const { getByTestId } = await render(
+      <Card variant="tinted" testID="c">
+        <Text>x</Text>
+      </Card>
+    );
+    const style = flat(getByTestId('c'));
+    expect(style.backgroundColor).toBe(opacity.overlay.subtle);
+    expect(style.borderRadius).toBe(layout.borderRadius);
+    expect(style.shadowOpacity).toBeUndefined();
+    expect(style.elevation).toBeUndefined();
+  });
+
+  it('draws the tinted wash in white over the dark page', async () => {
+    mockIsDark = true;
+    const { getByTestId } = await render(
+      <Card variant="tinted" testID="c">
+        <Text>x</Text>
+      </Card>
+    );
+    expect(flat(getByTestId('c')).backgroundColor).toBe(opacity.overlayDark.light);
+  });
+
+  it('draws an outline card on the surface with a hairline border and no shadow', async () => {
+    const { getByTestId } = await render(
+      <Card variant="outline" testID="c">
+        <Text>x</Text>
+      </Card>
+    );
+    const style = flat(getByTestId('c'));
+    expect(style.backgroundColor).toBe(colors.surface);
+    expect(style.borderColor).toBe(colors.border);
+    expect(style.borderWidth).toBe(stroke.hairline);
+    expect(style.shadowOpacity).toBeUndefined();
+  });
+
+  it('takes the dark border on an outline card in dark', async () => {
+    mockIsDark = true;
+    const { getByTestId } = await render(
+      <Card variant="outline" testID="c">
+        <Text>x</Text>
+      </Card>
+    );
+    const style = flat(getByTestId('c'));
+    expect(style.backgroundColor).toBe(darkColors.surface);
+    expect(style.borderColor).toBe(darkColors.border);
   });
 });

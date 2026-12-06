@@ -43,7 +43,6 @@ jest.mock('@/features/maps', () => ({
     .ATTRIBUTION_CLEARANCE,
   AttributionOverlay: jest.requireActual('@/features/maps/components/AttributionOverlay')
     .AttributionOverlay,
-  FILTER_CHIP: { fill: 'teal', ink: 'black' },
   DEFAULT_MAP_PERIOD: 'all',
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   getPeriodStart: () => new Date('2026-01-01'),

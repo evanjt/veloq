@@ -1,3 +1,5 @@
+import { iconTokens } from './tokens.generated';
+
 /**
  * The six sizes an icon is drawn at.
  *
@@ -8,12 +10,12 @@
  * fits its pill, the pill changes rather than the glyph.
  */
 export const iconSize = {
-  xs: 12,
-  sm: 16,
-  md: 20,
-  lg: 24,
-  xl: 32,
-  xxl: 48,
+  xs: iconTokens['icon-xs'],
+  sm: iconTokens['icon-sm'],
+  md: iconTokens['icon-md'],
+  lg: iconTokens['icon-lg'],
+  xl: iconTokens['icon-xl'],
+  xxl: iconTokens['icon-xxl'],
 } as const;
 
 export type IconSize = (typeof iconSize)[keyof typeof iconSize];

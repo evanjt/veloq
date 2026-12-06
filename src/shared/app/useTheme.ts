@@ -1,4 +1,4 @@
-import { brand, colors, darkColors, themePalette, type Palette } from '@/theme';
+import { colors, darkColors, themePalette, type Palette } from '@/theme';
 
 import { useOpaqueChromeStore, useResolvedColorScheme } from './ThemeProvider';
 
@@ -7,9 +7,6 @@ export interface ThemeColors {
   primary: string;
   primaryDark: string;
   primaryLight: string;
-  secondary: string;
-  secondaryDark: string;
-  secondaryLight: string;
 
   // Surfaces
   background: string;
@@ -61,13 +58,10 @@ export function useTheme(): Theme {
   const palette = themePalette(isDark);
 
   const themeColors: ThemeColors = {
-    // Core brand: the theme's primary, Blue secondary, Gold for achievements
+    // Core brand: the theme's primary
     primary: palette.actionPrimary,
     primaryDark: palette.actionPrimaryHover,
     primaryLight: palette.actionSecondary,
-    secondary: brand.blue,
-    secondaryDark: brand.blueDark,
-    secondaryLight: brand.blueLight,
 
     // Surfaces
     background: isDark ? darkColors.surfacePage : colors.surfacePage,

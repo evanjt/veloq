@@ -228,7 +228,7 @@ describe('applyEdit', () => {
       expect.objectContaining({ method: 'route.detail', args: { id: 'r1' } }),
     ]);
     const shown = options.optimistic[0].update(
-      { group: { customName: 'Lap' }, excludedActivityIds: [] } as never,
+      { group: { customName: 'Lap' }, excludedAttempts: [] } as never,
       undefined as never
     ) as { group: { customName: string } };
     expect(shown.group.customName).toBe('Loop');
@@ -270,10 +270,16 @@ describe('applyEdit', () => {
     const options = calls[0][2] as { optimistic: Optimistic[] };
     expect(options.optimistic[0].method).toBe('route.detail');
     const shown = options.optimistic[0].update(
-      { group: { customName: 'Loop' }, excludedActivityIds: ['a1', 'gone'] } as never,
+      {
+        group: { customName: 'Loop' },
+        excludedAttempts: [
+          { activityId: 'a1', name: 'One', date: 1, movingTime: 2 },
+          { activityId: 'gone', name: 'Two', date: 3, movingTime: 4 },
+        ],
+      } as never,
       undefined as never
-    ) as { excludedActivityIds: string[] };
-    expect(shown.excludedActivityIds).toEqual(['gone']);
+    ) as { excludedAttempts: { activityId: string }[] };
+    expect(shown.excludedAttempts.map((row) => row.activityId)).toEqual(['gone']);
   });
 
   it('sends no undo for an edit nothing reverts', async () => {

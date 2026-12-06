@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { useIsFocused } from 'expo-router';
 
 import { navigateTo } from '@/shared/app/navigation';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { useBottomClearance } from '@/shared/ui';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { useFootCover } from '@/shared/ui/bottomPills';
 import { useTheme } from '@/shared/app';
-import { colors, floatingLayers, iconSize, layout, raised, recording, spacing } from '@/theme';
+import { colors, floatingLayers, iconSize, layout, recording, spacing } from '@/theme';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 
 const FAB_OFFSET = spacing.md;
@@ -33,11 +34,8 @@ function RecordFABInner() {
       testID="record-fab"
       style={[
         styles.fab,
-        raised('fab', isDark),
-        {
-          bottom: bottomClearance + FAB_OFFSET,
-          backgroundColor: isDark ? recording.dark : recording.light,
-        },
+        elevatedGround('fab', isDark, isDark ? recording.dark : recording.light),
+        { bottom: bottomClearance + FAB_OFFSET },
       ]}
       onPress={() => navigateTo('/record')}
       accessibilityRole="button"

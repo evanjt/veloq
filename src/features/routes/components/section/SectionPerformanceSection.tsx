@@ -19,7 +19,7 @@ import type {
 } from '@/features/routes/lib/performanceTypes';
 import { SECTION_TIME_RANGES, type SectionTimeRange } from '@/features/routes/constants';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
-import { spacing } from '@/theme';
+import { PERFORMANCE_PLACEHOLDER_HEIGHT, spacing } from '@/theme';
 import type {
   FfiAttemptHistograms,
   FfiRecordProgressions,
@@ -55,8 +55,6 @@ export function sectionStreamsState(
   if (sync.outstanding > 0) return { status: 'partial', outstanding: sync.outstanding, onRetry };
   return { status: 'ready', onRetry };
 }
-
-export const PERFORMANCE_PLACEHOLDER_HEIGHT = 120;
 
 /**
  * What the chart's attempts are: a section's laps, timed over the section, or

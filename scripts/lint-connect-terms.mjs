@@ -9,9 +9,10 @@
 //
 // Usage: node scripts/lint-connect-terms.mjs [--root DIR]
 
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { trackedText } from './lib/indexedSources.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -40,7 +41,13 @@ export function termFailures(node, prefix = '') {
   return found;
 }
 
-const bundle = JSON.parse(readFileSync(join(root, 'src/i18n/locales/en-GB.json'), 'utf8'));
+// The strings as the tree records them, so a locale another session has open here is not judged.
+const bundleText = trackedText(root, 'src/i18n/locales/en-GB.json');
+if (bundleText === undefined) {
+  console.error('src/i18n/locales/en-GB.json is not in the tree, so no term was checked.');
+  process.exit(1);
+}
+const bundle = JSON.parse(bundleText);
 const failures = termFailures(bundle.connectPage ?? {}).map(
   ({ path, term }) =>
     `connectPage.${path} says "${term}", a retired Connect term. Use the glossary word in web/connect/AGENTS.md.`

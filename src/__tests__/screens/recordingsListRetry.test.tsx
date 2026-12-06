@@ -78,6 +78,21 @@ beforeEach(() => {
 });
 
 describe('the recordings list', () => {
+  it.each<RecordingUploadStatus>(['uploaded', 'failed'])(
+    'draws a %s recording as a navigation row',
+    async (status) => {
+      mockLibrary.entries = [entry('r1', status)];
+
+      await render(<RecordingsLibraryScreen />);
+
+      expect(
+        within(screen.getByTestId('recording-entry-r1')).getByTestId('row-chevron', {
+          hidden: true,
+        })
+      ).toBeTruthy();
+    }
+  );
+
   it.each<RecordingUploadStatus>(['localOnly', 'failed', 'permissionBlocked', 'pending'])(
     'offers a retry on a %s row',
     async (status) => {
@@ -177,42 +192,41 @@ describe('the recordings list', () => {
 });
 
 /**
- * The retry is drawn inside the row's own button, so on iOS a screen reader
- * never stops on it. The row offers it as an action and names itself.
+ * The retry sits beside the row's target, not inside it, so a screen reader
+ * stops on the row and on the retry as two controls.
  */
 describe('a recordings row for a screen reader', () => {
   function row(id: string) {
     return screen.getByTestId(`recording-entry-${id}`);
   }
 
-  it('offers upload now as an action that requeues through the library', async () => {
+  it('offers upload now as its own control that requeues through the library', async () => {
     mockLibrary.entries = [entry('r1', 'failed')];
 
     await render(<RecordingsLibraryScreen />);
-    expect(row('r1').props.accessibilityActions).toEqual([
-      { name: 'uploadNow', label: 'Upload now' },
-    ]);
-    await fireEvent(row('r1'), 'accessibilityAction', { nativeEvent: { actionName: 'uploadNow' } });
+    const retry = screen.getByRole('button', { name: 'Upload now' });
+    expect(within(row('r1')).queryByRole('button', { name: 'Upload now' })).toBeNull();
+    await fireEvent.press(retry);
 
     expect(mockUploadNow).toHaveBeenCalledWith('r1');
     expect(mockUploadNow).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt('offers no upload while the upload is in flight', async () => {
+  vaultIt('offers no upload control while the upload is in flight', async () => {
     mockLibrary.entries = [entry('r1', 'failed')];
     mockLibrary.uploadingId = 'r1';
 
     await render(<RecordingsLibraryScreen />);
 
-    expect(row('r1').props.accessibilityActions).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Upload now' })).toBeNull();
   });
 
-  vaultIt('offers no upload once the recording is uploaded', async () => {
+  vaultIt('offers no upload control once the recording is uploaded', async () => {
     mockLibrary.entries = [entry('r1', 'uploaded')];
 
     await render(<RecordingsLibraryScreen />);
 
-    expect(row('r1').props.accessibilityActions).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Upload now' })).toBeNull();
   });
 
   vaultIt('names itself by recording, distance, duration and upload status', async () => {

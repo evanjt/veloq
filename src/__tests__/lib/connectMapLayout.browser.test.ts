@@ -9,6 +9,7 @@
  */
 
 import { LIST_PANE_REM } from '../../../web/connect/ui/listPane';
+import { SHOWN_ACTIVITY } from '../__shared__/connectDemoLibrary';
 import { phoneScript } from '../__shared__/connectPhoneScripts';
 import {
   buildPage,
@@ -183,4 +184,144 @@ describeWithChromium('the map page at 1920 by 1080', () => {
     },
     TIMEOUT_MS
   );
+
+  describe('the Layers panel', () => {
+    const PAGES = [
+      ['activity', `#/activity/${SHOWN_ACTIVITY}`, '#activity-map'],
+      ['routes', '#/routes', '#routes-page'],
+      ['sections', '#/sections', '#sections-page'],
+      ['map', '#/map', '#map-stage'],
+    ] as const;
+
+    const open = async (hash: string, host: string) => {
+      await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+      await connect.until(
+        `document.querySelector(${JSON.stringify(`${host} #map-layers button[aria-expanded]`)}) !== null`,
+        TIMEOUT_MS
+      );
+      await connect.evaluate(
+        `document.querySelector(${JSON.stringify(`${host} #map-layers button[aria-expanded]`)}).click()`
+      );
+      await connect.until(
+        `document.querySelector(${JSON.stringify(`${host} #map-layers [data-group="base"]`)}) !== null`,
+        TIMEOUT_MS
+      );
+    };
+
+    it.each(PAGES)(
+      'offers a base map choice on the %s page, and Satellite changes the style',
+      async (_name, hash, host) => {
+        await open(hash, host);
+        const credit = `document.querySelector(${JSON.stringify(`${host} .map-attribution`)}).textContent`;
+        const before = await connect.evaluate<string>(credit);
+        await connect.evaluate(`(() => {
+          const group = document.querySelector(${JSON.stringify(`${host} #map-layers [data-group="base"]`)});
+          Array.from(group.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Satellite').click();
+        })()`);
+        await connect.until(`${credit} !== ${JSON.stringify(before)}`, TIMEOUT_MS);
+        expect(await connect.evaluate<string>(credit)).not.toBe(before);
+      },
+      TIMEOUT_MS
+    );
+
+    it.each(PAGES)(
+      'puts zoom, fit, north and a scale on the %s page, and zoom in raises the zoom',
+      async (_name, hash, host) => {
+        await open(hash, host);
+        const control = (name: string) =>
+          JSON.stringify(`${host} .map-cluster [data-action="${name}"]`);
+        for (const name of ['zoom-in', 'zoom-out', 'fit', 'reset-north']) {
+          expect(
+            await connect.evaluate<boolean>(`document.querySelector(${control(name)}) !== null`)
+          ).toBe(true);
+        }
+        await connect.until(
+          `document.querySelector(${JSON.stringify(`${host} .map-pane .map-scale`)}) !== null`,
+          TIMEOUT_MS
+        );
+        const zoom = `Number(document.querySelector(${JSON.stringify(`${host} .map-pane`)}).dataset.zoom)`;
+        await connect.until(`${zoom} >= 0`, TIMEOUT_MS);
+        const before = await connect.evaluate<number>(zoom);
+        await connect.evaluate(`document.querySelector(${control('zoom-in')}).click()`);
+        await connect.until(`${zoom} > ${before}`, TIMEOUT_MS);
+      },
+      TIMEOUT_MS
+    );
+
+    it.each(PAGES)(
+      'keeps every control on the %s page clear of the attribution, panel open or shut',
+      async (_name, hash, host) => {
+        await open(hash, host);
+        const meets = await connect.evaluate<boolean>(`(() => {
+          const host = document.querySelector(${JSON.stringify(host)});
+          const credit = host.querySelector('.map-attribution').getBoundingClientRect();
+          return Array.from(host.querySelectorAll('.map-float, #map-colour-key, .map-cluster, .map-scale')).some((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.left < credit.right && credit.left < r.right && r.top < credit.bottom && credit.top < r.bottom;
+          });
+        })()`);
+        expect(meets).toBe(false);
+      },
+      TIMEOUT_MS
+    );
+
+    it.each(PAGES)(
+      'fits every Satellite segment on the %s page without clipping',
+      async (_name, hash, host) => {
+        await open(hash, host);
+        const clipped = await connect.evaluate<string[]>(`Array.from(
+          document.querySelectorAll(${JSON.stringify(`${host} #map-layers [data-group="base"] button`)})
+        ).filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent)`);
+        expect(clipped).toEqual([]);
+      },
+      TIMEOUT_MS
+    );
+
+    it(
+      'gives each layer of the map page one toggle, with its own swatch',
+      async () => {
+        await open('#/map', '#map-stage');
+        const counts = await connect.evaluate<Record<string, number>>(`(() => {
+          const out = {};
+          // A chip that is on draws a check mark before its name, which is not part of the name.
+          const name = (b) => Array.from(b.childNodes)
+            .filter((n) => !(n instanceof Element && n.matches('[data-kit=chip-mark]')))
+            .map((n) => n.textContent)
+            .join('')
+            .trim();
+          for (const layer of ['Activities', 'Heatmap', 'Routes', 'Sections']) {
+            out[layer] = Array.from(document.querySelectorAll('#map-stage button, #map-stage [role=switch]'))
+              .filter((b) => name(b) === layer).length;
+          }
+          return out;
+        })()`);
+        expect(counts).toEqual({ Activities: 1, Heatmap: 1, Routes: 1, Sections: 1 });
+        expect(
+          await connect.evaluate(`document.querySelector('#map-legend button') === null`)
+        ).toBe(true);
+      },
+      TIMEOUT_MS
+    );
+
+    it(
+      'draws a key with values on the activity map once Grade is chosen',
+      async () => {
+        await open(`#/activity/${SHOWN_ACTIVITY}`, '#activity-map');
+        expect(await connect.evaluate(`document.querySelector('#map-colour-key') === null`)).toBe(
+          true
+        );
+        await connect.evaluate(`(() => {
+          const group = document.querySelector('#activity-map #map-layers [data-group="colour"]');
+          Array.from(group.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Grade').click();
+        })()`);
+        await connect.until(`document.querySelector('#map-colour-key li') !== null`, TIMEOUT_MS);
+        const items = await connect.evaluate<string[]>(
+          `Array.from(document.querySelectorAll('#map-colour-key li')).map((li) => li.textContent.trim())`
+        );
+        expect(items.length).toBe(7);
+        expect(items[0]).toContain('10');
+      },
+      TIMEOUT_MS
+    );
+  });
 });

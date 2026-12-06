@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { RoundedRect, Path, Circle, Line, vec, DashPathEffect } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
+import { Stack } from '@/shared/ui/Stack';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import {
@@ -244,14 +245,14 @@ export function HeatmapSlide() {
 
       {/* Sparkline labels */}
       <View style={styles.labels}>
-        <View style={styles.labelRow}>
+        <Stack row gap="xsPlus">
           <View style={[styles.dot, { backgroundColor: hrvColor }]} />
           <Text style={[styles.labelText, { color: mutedColor }]}>{t('metrics.hrv')}</Text>
           <Text style={[styles.valueText, { color: valueColor }]}>
             {HRV_VALUES[SELECTED_DATA_INDEX]} {t('units.ms')}
           </Text>
-        </View>
-        <View style={styles.labelRow}>
+        </Stack>
+        <Stack row gap="xsPlus">
           <View style={[styles.dot, { backgroundColor: rhrColor }]} />
           <Text style={[styles.labelText, { color: mutedColor }]}>
             {t('wellness.restingHR' as never)}
@@ -259,7 +260,7 @@ export function HeatmapSlide() {
           <Text style={[styles.valueText, { color: valueColor }]}>
             {RHR_VALUES[SELECTED_DATA_INDEX]} {t('units.bpm')}
           </Text>
-        </View>
+        </Stack>
       </View>
     </View>
   );
@@ -275,11 +276,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     alignSelf: 'stretch',
     paddingHorizontal: spacing.md,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
   dot: {
     width: 6,

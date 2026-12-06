@@ -7,16 +7,7 @@ import { composeAccessibilityLabel } from './accessibilityLabel';
 import { ChangeChip } from './ChangeChip';
 import { Row } from './Row';
 import { Shimmer, SkeletonGroup } from './Shimmer';
-import {
-  spacing,
-  themePalette,
-  typography,
-  colorWithOpacity,
-  ink,
-  stroke,
-  layout,
-  opacity,
-} from '@/theme';
+import { spacing, themePalette, typography, stroke, layout } from '@/theme';
 import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
 import { NameText } from './NameText';
 
@@ -167,7 +158,7 @@ export function ValueRowsSkeleton({ rows, testID }: { rows: number; testID?: str
                 />
                 <Shimmer
                   width="40%"
-                  height={typography.micro.lineHeight}
+                  height={typography.caption.lineHeight}
                   borderRadius={layout.borderRadiusXs}
                   style={styles.secondaryPlaceholder}
                 />
@@ -184,7 +175,7 @@ export function ValueRowsSkeleton({ rows, testID }: { rows: number; testID?: str
 function rowBorder(isDark: boolean) {
   return {
     borderBottomWidth: stroke.hairline,
-    borderBottomColor: colorWithOpacity(isDark ? ink.white : ink.black, opacity.tint1),
+    borderBottomColor: themePalette(isDark).rowDivider,
   };
 }
 
@@ -207,7 +198,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   secondary: {
-    ...typography.micro,
+    ...typography.caption,
     marginTop: spacing.xxs,
     fontVariant: ['tabular-nums'],
   },

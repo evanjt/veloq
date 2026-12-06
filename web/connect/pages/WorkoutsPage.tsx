@@ -7,6 +7,8 @@ import type { ParseKeys } from 'i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { muscleName } from '../../../src/features/strength/lib/muscleNames';
+import { BodyFigure } from '../BodyFigure';
 import { refusalText } from '../link';
 import { go, replaceRoute, write, type Route } from '../router';
 import type { ReadError } from '../query';
@@ -34,10 +36,12 @@ import {
   Skeleton,
   SplitPane,
   TextField,
+  useToast,
   type Column,
 } from '../ui';
 import {
   blankDraft,
+  clearedBody,
   editedSet,
   exerciseKey,
   fromGroup,
@@ -52,8 +56,10 @@ import {
   pickerAsk,
   reorderStep,
   replaceDraft,
+  restoredExercise,
   restoreAsk,
   saveAsk,
+  tappedBody,
   setsOfSame,
   toggledEquipment,
   typedNumber,
@@ -172,6 +178,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
   const queries = useQueries();
   const batch = useBatch(queries, t('connectPage.workouts.failed'), WORKOUT_READS);
   const labels = useTableLabels();
+  const toast = useToast();
   const editing = route.screen === 'workout' ? route.id : null;
   // Held for the visit, so the picker's key does not move on every render.
   const now = useMemo(() => Math.floor(wallSeconds(settledNow())), []);
@@ -313,19 +320,19 @@ export function WorkoutsPage({ route }: { route: Route }) {
     }
   };
 
-  const rename = async () => {
-    if (draft.id === null || draft.name.trim() === '') return;
-    setRefused(null);
-    try {
-      await sendWrite(
-        'strength.renameWorkout',
-        { id: draft.id, name: draft.name.trim() },
-        { invalidates: ['strength.workouts', 'strength.workout'] }
-      );
-      setStarted((held) => ({ ...held, name: draft.name.trim() }));
-    } catch (error) {
-      setRefused(refusalText(error, t));
-    }
+  const removeExercise = (at: number) => {
+    const gone = draft.exercises[at];
+    if (!gone) return;
+    const next = withoutExercise(draft, at);
+    const goneGroups = draft.groups.filter((group) => !next.groups.includes(group));
+    setDraft(next);
+    toast(
+      t('connectPage.workouts.exerciseRemoved', { exercise: nameFor(gone.category, gone.name) }),
+      {
+        label: t('connectPage.workouts.undo'),
+        run: () => setDraft((held) => restoredExercise(held, at, gone, goneGroups)),
+      }
+    );
   };
 
   // A move keeps the keyboard on the card that moved, so the next key press moves it again.
@@ -367,6 +374,8 @@ export function WorkoutsPage({ route }: { route: Route }) {
       go({ screen: 'workouts', id: null, query: [] });
     }
   };
+
+  const savedRow = editing === null ? undefined : workouts.value?.find((row) => row.id === editing);
 
   const sources = (groups.value ?? []).map((group) => ({ exercises: group.exercises }));
 
@@ -414,7 +423,14 @@ export function WorkoutsPage({ route }: { route: Route }) {
       key: 'name',
       header: t('connectPage.workouts.picker'),
       clip: true,
-      cell: (row) => row.displayName,
+      cell: (row) =>
+        row.usuallyNext ? (
+          <>
+            {row.displayName} <span className="meta">{t('strength.picker.usuallyNext')}</span>
+          </>
+        ) : (
+          row.displayName
+        ),
     },
     {
       key: 'last',
@@ -505,15 +521,6 @@ export function WorkoutsPage({ route }: { route: Route }) {
                   value={draft.name}
                   onChange={(name) => setDraft({ ...draft, name })}
                 />
-                {draft.id === null ? null : (
-                  <Button
-                    variant="secondary"
-                    disabled={draft.name.trim() === ''}
-                    onClick={() => void rename()}
-                  >
-                    {t('connectPage.routes.actionRename')}
-                  </Button>
-                )}
                 <Button
                   variant="primary"
                   busy={saving}
@@ -522,6 +529,19 @@ export function WorkoutsPage({ route }: { route: Route }) {
                 >
                   {t('connectPage.workouts.save')}
                 </Button>
+                {savedRow === undefined ? null : (
+                  <Menu
+                    label={t('connectPage.workouts.more')}
+                    trigger={t('connectPage.workouts.more')}
+                    items={[
+                      {
+                        id: 'delete',
+                        label: t('connectPage.workouts.delete'),
+                        onSelect: () => setDeleting([savedRow]),
+                      },
+                    ]}
+                  />
+                )}
               </div>
               {tried && missing.length > 0 ? (
                 <Alert tone="error" id="workout-missing">
@@ -615,11 +635,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                         >
                           {'\u2193'}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => setDraft(withoutExercise(draft, at))}
-                        >
+                        <Button size="sm" variant="ghost" onClick={() => removeExercise(at)}>
                           {t('connectPage.workouts.removeExercise')}
                         </Button>
                       </div>
@@ -686,26 +702,32 @@ export function WorkoutsPage({ route }: { route: Route }) {
                       <Button size="sm" onClick={() => setDraft(withSet(draft, at))}>
                         {t('connectPage.workouts.addSet')}
                       </Button>
-                      {sources.some((source) => setsOfSame(source.exercises, exercise).length > 0) ? (
-                      <Menu
-                        size="sm"
-                        label={t('connectPage.workouts.chooseSession')}
-                        trigger={t('connectPage.workouts.copyFrom')}
-                        items={sources.flatMap((source, index) =>
-                          setsOfSame(source.exercises, exercise).length > 0
-                            ? [
-                                {
-                                  id: String(index),
-                                  label: groupName(source),
-                                  onSelect: () =>
-                                    setDraft(
-                                      withSetsFrom(draft, at, setsOfSame(source.exercises, exercise))
-                                    ),
-                                },
-                              ]
-                            : []
-                        )}
-                      />
+                      {sources.some(
+                        (source) => setsOfSame(source.exercises, exercise).length > 0
+                      ) ? (
+                        <Menu
+                          size="sm"
+                          label={t('connectPage.workouts.chooseSession')}
+                          trigger={t('connectPage.workouts.copyFrom')}
+                          items={sources.flatMap((source, index) =>
+                            setsOfSame(source.exercises, exercise).length > 0
+                              ? [
+                                  {
+                                    id: String(index),
+                                    label: groupName(source),
+                                    onSelect: () =>
+                                      setDraft(
+                                        withSetsFrom(
+                                          draft,
+                                          at,
+                                          setsOfSame(source.exercises, exercise)
+                                        )
+                                      ),
+                                  },
+                                ]
+                              : []
+                          )}
+                        />
                       ) : null}
                     </div>
                   </li>
@@ -721,10 +743,29 @@ export function WorkoutsPage({ route }: { route: Route }) {
                     selected={picker.equipment.includes(slug)}
                     onToggle={() => setPicker(toggledEquipment(picker, slug))}
                   >
-                    {slug}
+                    {t(`strength.picker.equipment.${slug}` as ParseKeys)}
                   </Chip>
                 ))}
               </ChipGroup>
+              <BodyFigure
+                legend={false}
+                volumes={(shownList?.muscles ?? []).map((muscle) => ({
+                  slug: muscle.slug,
+                  shade: muscle.region === picker.region ? 3 : 1,
+                }))}
+                shadeCeilings={[]}
+                sex={null}
+                names={(slug) => muscleName(slug, t)}
+                chosen={picker.muscle}
+                onChoose={(slug) => setPicker(tappedBody(picker, slug, shownList?.muscles ?? []))}
+              />
+              {picker.region === null ? (
+                <p className="meta">{t('strength.picker.bodyHint')}</p>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => setPicker(clearedBody(picker))}>
+                  {t('strength.picker.clearFilter')}
+                </Button>
+              )}
               {list.failed ? <Failed error={list.error} retry={list.retry} /> : null}
               <DataTable
                 className="workouts-picker-frame"

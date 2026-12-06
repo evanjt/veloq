@@ -3,7 +3,6 @@ import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import { Stack, useIsFocused } from 'expo-router';
 import type { SearchBarCommands } from 'react-native-screens';
 import { View, FlatList, Platform, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import {
   ActivityCardSkeleton,
   ComponentErrorBoundary,
@@ -14,6 +13,7 @@ import {
   useScrollEndInset,
   Spinner,
 } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { logScreenRender, PERF_DEBUG } from '@/shared/debug/renderTimer';
 import { useDashboardPreferences } from '@/features/settings';
 import { navigateTo } from '@/shared/app/navigation';
@@ -60,7 +60,7 @@ import {
   TerrainSnapshotWebView,
   type TerrainSnapshotWebViewRef,
 } from '@/features/maps';
-import { colors, darkColors, iconSize, spacing, themePalette, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing, themePalette } from '@/theme';
 import { Icon } from '@/shared/ui/Icon';
 import {
   CARD_MARGIN,
@@ -426,6 +426,13 @@ function FeedScreenContent() {
     [rawPreviewTracks]
   );
   const previewTracks = useStableBy(rawPreviewTracks, previewTracksKey);
+  // Every read answers a new list, and a card redraws only when the arrangement moved.
+  const rawStatLayout = startupData?.feedCardBlocks;
+  const statLayoutKey = useMemo(
+    () => (rawStatLayout ? JSON.stringify(rawStatLayout) : 'none'),
+    [rawStatLayout]
+  );
+  const statLayout = useStableBy(rawStatLayout, statLayoutKey);
   const renderActivity = useCallback(
     ({ item, index }: { item: FeedCard; index: number }) => (
       <ActivityCard
@@ -438,6 +445,8 @@ function FeedScreenContent() {
         sectionHighlights={sectionHighlightsMap.get(item.id)}
         routeHighlight={routeHighlightsMap.get(item.id)}
         strengthData={strengthCards.get(item.id)}
+        statLayout={statLayout}
+        onStatLayoutChanged={refreshStartupData}
       />
     ),
     [
@@ -447,6 +456,8 @@ function FeedScreenContent() {
       routeHighlightsMap,
       strengthCards,
       previewTracks,
+      statLayout,
+      refreshStartupData,
     ]
   );
 
@@ -611,15 +622,15 @@ function FeedScreenContent() {
         {loadingMore ? (
           <View style={styles.footerLoader}>
             <Spinner label={t('common.loadingMore')} />
-            <Text style={[styles.footerText, isDark && styles.textDark]}>
+            <Txt role="bodySmall" tone="secondary">
               {t('common.loadingMore')}
-            </Text>
+            </Txt>
           </View>
         ) : null}
         <FeedRemoteSearch filter={filter} offered={remoteOffered} />
       </>
     ),
-    [loadingMore, isDark, t, filter, remoteOffered]
+    [loadingMore, t, filter, remoteOffered]
   );
 
   // Track what changes between renders to identify unnecessary re-renders
@@ -780,9 +791,6 @@ const styles = StyleSheet.create({
     paddingBottom: CARD_MARGIN,
     gap: spacing.sm,
   },
-  textDark: {
-    color: darkColors.textSecondary,
-  },
 
   footerLoader: {
     flexDirection: 'row',
@@ -790,10 +798,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: spacing.md,
     gap: spacing.sm,
-  },
-  footerText: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
   },
 });
 

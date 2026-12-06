@@ -135,7 +135,7 @@ describe('the activities table selection', () => {
     );
     expect(checked.length).toBeGreaterThan(MAX_COMPARED);
     await act(async () => {
-      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+      buttonNamed(root, 'connectPage.export.bulkGpxCount').props.onClick();
     });
     await settle();
     expect(

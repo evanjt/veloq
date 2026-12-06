@@ -10,6 +10,9 @@ export const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
+  hiddenBlocks: {
+    alignSelf: 'flex-start',
+  },
   listFooterContainer: {
     marginTop: spacing.md,
   },

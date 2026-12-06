@@ -267,6 +267,27 @@
   background: var(--colour-state-hover);
 }
 
+/* The status row an empty table shows is a message, not a record: it grows to its text, sits
+   centred under the header and takes no hover, since nothing opens from it. */
+[data-kit='table'] tbody tr[data-empty] {
+  height: auto;
+  cursor: default;
+}
+
+[data-kit='table'] tbody tr[data-empty]:hover {
+  background: none;
+}
+
+[data-kit='table'] tr[data-empty] td {
+  padding: var(--space-md);
+  text-align: center;
+  color: var(--colour-text-secondary);
+}
+
+[data-kit='table'] tr[data-empty] strong {
+  color: var(--colour-text-primary);
+}
+
 [data-kit='table'] tbody tr[aria-selected='true'] {
   background: var(--colour-state-pressed);
   box-shadow: inset 0.1875rem 0 0 var(--colour-control-on);

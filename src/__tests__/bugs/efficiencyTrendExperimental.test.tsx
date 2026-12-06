@@ -93,6 +93,7 @@ function efficiencyTrend(): EfficiencyTrend {
 
 function bundle(): InsightsData {
   return {
+    blocks: [],
     form: null,
     currentWeek: EMPTY_PERIOD,
     previousWeek: EMPTY_PERIOD,

@@ -289,16 +289,6 @@ export function monthLabel(month: string, locale: string, crowded: boolean): str
   });
 }
 
-/** A `YYYY-MM-DD` day in the page's locale. */
-export function dayLabel(day: string, locale: string): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString(locale, {
-    timeZone: 'UTC',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
 export const DAY_SECONDS = 86_400;
 
 /** A mark for each month the timeline spans, solid where an activity falls and muted where none does. */

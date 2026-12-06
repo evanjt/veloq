@@ -195,6 +195,15 @@ if ! own_install_current; then
   fi
 fi
 
+# An install of the tree's own that lacks a package the tree declares is made
+# again from the lockfile, which is where the package comes from. The landing
+# step below refuses the tree, naming the package, when the install is still
+# short after that.
+if own_install && [ -n "$(declared_missing "$TREE/node_modules")" ]; then
+  say "this tree's install lacks packages package.json declares, so it installs again: $(declared_missing "$TREE/node_modules" | paste -sd' ' -)"
+  install_own
+fi
+
 "$SCRIPTS/provision-landing-tree.sh" "$TREE" "$MAIN"
 
 # `tsc` reads the generated bindings through the declarations this builds and

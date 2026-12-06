@@ -1,4 +1,5 @@
-import { colorWithOpacity, opacity, zoneColorsLight, zoneColorsDark } from './colors';
+import { colorWithOpacity, zoneColorsLight, zoneColorsDark } from './colors';
+import { themedTokens } from './tokens.generated';
 
 const LADDERS: Record<'light' | 'dark', readonly string[]> = {
   light: Object.values(zoneColorsLight),
@@ -24,5 +25,6 @@ export function zoneColour(zone: number, isDark: boolean): string {
  * fainter.
  */
 export function zoneTint(zone: number, isDark: boolean): string {
-  return colorWithOpacity(zoneColour(zone, isDark), isDark ? opacity.tint3 : opacity.tint2);
+  const alpha = themedTokens[isDark ? 'dark' : 'light']['opacity-zone-tint'];
+  return colorWithOpacity(zoneColour(zone, isDark), alpha);
 }

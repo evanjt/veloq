@@ -11,6 +11,7 @@ import { Button, EmptyState, Icon, Row, SheetHeader } from '@/shared/ui';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { linkedDeviceState } from '../lib/linkedDeviceState';
+import { scopeSummary } from '../lib/linkedDeviceScope';
 import { disconnectRemoteLink } from '../lib/remoteLinkSession';
 
 /**
@@ -65,13 +66,20 @@ function LinkedBrowserList({ connected }: { connected: number }) {
             testID={`linked-browser-${device.id}`}
             behaviour="navigate"
             onPress={() => open(device)}
-            accessibilityLabel={composeAccessibilityLabel(device.name, stateOf(device))}
+            accessibilityLabel={composeAccessibilityLabel(
+              device.name,
+              stateOf(device),
+              scopeSummary(device.scope, t)
+            )}
           >
             <Icon name="laptop" size={iconSize.lg} color={palette.textSecondary} />
             <View style={styles.fill}>
               <Text style={[styles.name, { color: palette.textPrimary }]}>{device.name}</Text>
               <Text style={[styles.detail, { color: palette.textSecondary }]}>
                 {stateOf(device)}
+              </Text>
+              <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                {scopeSummary(device.scope, t)}
               </Text>
             </View>
           </Row>

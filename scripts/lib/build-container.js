@@ -12,8 +12,9 @@
 //   warm       the toolchain plus `node_modules`, a built Rust `target/` and
 //              Gradle's caches from main, tagged by the native fingerprint
 //              (`computeNativeFingerprint`) of the tree it was built from
-// A tree whose fingerprint has no warm image starts from the toolchain layer
-// and builds what it needs, as a cold tree would.
+// A tree whose fingerprint has no warm image starts from the newest warm image
+// the host holds and rebuilds what its branch moved; only a host with none
+// starts from the toolchain layer and builds everything, as a cold tree would.
 
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -40,18 +41,57 @@ function warmTag(fingerprint) {
 
 /**
  * The image a tree's build starts from. `localImages` are the `repository:tag`
- * names the host holds. A warm image is used only for the fingerprint it was
- * built for, because another fingerprint's `target/` and Gradle caches belong
- * to other inputs; anything else starts from the toolchain layer, the one this
- * host built (`localToolchain`) or else the published one (`toolchain`).
+ * names the host holds, newest first. The warm image of the tree's own
+ * fingerprint comes first. Failing that, the newest warm image of another
+ * fingerprint: the entry script brings its tree to the worktree's sources and
+ * reinstalls a changed lockfile, so cargo and Gradle rebuild only what the
+ * branch moved, where a toolchain layer builds everything. Only a host with no
+ * warm image starts from the toolchain layer, the one this host built
+ * (`localToolchain`) or else the published one (`toolchain`).
  */
 function chooseImage({ fingerprint, localImages, toolchain, localToolchain = null }) {
   const warm = warmTag(fingerprint);
   if (localImages.includes(warm)) return { image: warm, layer: 'warm' };
+  const nearby = localImages.find((image) => image.startsWith(`${WARM_REPOSITORY}:warm-`));
+  if (nearby) return { image: nearby, layer: 'warm, another fingerprint' };
   if (localToolchain && localImages.includes(localToolchain)) {
     return { image: localToolchain, layer: 'toolchain' };
   }
   return { image: toolchain, layer: 'toolchain' };
+}
+
+// Warm images are about 41 GB each, so a host holds one unless told otherwise.
+const DEFAULT_WARM_KEEP = 1;
+
+/**
+ * The warm tags to remove so the host holds `keep` of them. `images` are
+ * `{ tag, createdAt }` for what the host holds; the one just built (`current`)
+ * always stays and counts toward `keep`, and the rest of the room goes to the
+ * newest. Toolchain layers are never listed.
+ */
+function warmTagsToRemove(images, current, keep = DEFAULT_WARM_KEEP) {
+  if (!Number.isInteger(keep) || keep < 1) {
+    throw new BuildContainerError(`keep takes a whole number of at least 1, not ${keep}`);
+  }
+  const prefix = `${WARM_REPOSITORY}:warm-`;
+  return images
+    .filter((image) => image.tag.startsWith(prefix) && image.tag !== current)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+    .slice(keep - 1)
+    .map((image) => image.tag);
+}
+
+/** The tags of `docker image ls` lines of `createdAt|tag`, newest first. */
+function newestFirst(listing) {
+  return listing
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const bar = line.indexOf('|');
+      return { createdAt: line.slice(0, bar), tag: line.slice(bar + 1) };
+    })
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+    .map((image) => image.tag);
 }
 
 /**
@@ -101,6 +141,23 @@ function readLimits(env, settingText) {
   return { memory: String(memory), cpus: String(cpus) };
 }
 
+/**
+ * The cores a build is pinned to: a block the size of its CPU cap, rounded up,
+ * the `running`-th such block on a host of `hostCpus` cores, wrapping round.
+ * A CPU quota alone leaves every core visible, and the tools that size their
+ * parallelism by counting cores (the ninja Gradle runs for each native
+ * library, `nproc`) then start one compiler per host core inside a cap meant
+ * for a few: on a 32-core host a 16 GB build was killed for memory with 38
+ * compilers running. Builds started side by side take the next block, so
+ * they do not share cores while the host has room.
+ */
+function cpusetFor(cpus, hostCpus, running) {
+  const size = Math.min(Math.ceil(Number(cpus)), hostCpus);
+  const blocks = Math.floor(hostCpus / size);
+  const start = (running % blocks) * size;
+  return `${start}-${start + size - 1}`;
+}
+
 function settingPath(env) {
   if (env.VELOQ_BUILD_CONTAINER_SETTING) return env.VELOQ_BUILD_CONTAINER_SETTING;
   const home = env.XDG_CONFIG_HOME || path.join(env.HOME || '', '.config');
@@ -120,8 +177,11 @@ function insideWorktree(output) {
  * copies the named outputs into. The git directory is read-only so a build
  * can read the commit it is made from, and a corpus is a runtime mount.
  *
- * `user` is `uid:gid`: the container writes the worktree as the host's user, so
- * what it copies back is not root's. The images are writable by any user.
+ * `owner` is the host user's `uid:gid`. The build runs as the image's own
+ * user, root, because the tools that warmed the image (Gradle's build cache,
+ * cargo's build scripts, the native project generator) write files with modes
+ * of their own that no other user may change; the entry script hands what it
+ * copies back to `owner`, so nothing it leaves on the host is root's.
  *
  * `passEnv` names the variables taken from `env`; nothing else of the host's
  * environment is passed.
@@ -130,10 +190,12 @@ function dockerArgs({
   image,
   worktree,
   limits,
-  user = null,
+  owner = null,
+  cpuset = null,
   outputs = [],
   command,
   gitCommon = null,
+  gitDir = null,
   env = {},
   passEnv = [],
   entry = ENTRY,
@@ -164,7 +226,13 @@ function dockerArgs({
     '-e',
     `VELOQ_BUILD_WORK=${WORK}`,
   ];
-  if (user) args.push('--user', user);
+  if (cpuset) args.push('--cpuset-cpus', cpuset);
+  if (owner !== null) {
+    if (!/^[0-9]+:[0-9]+$/.test(owner)) {
+      throw new BuildContainerError(`owner ${JSON.stringify(owner)} is not a uid:gid`);
+    }
+    args.push('-e', `VELOQ_BUILD_OWNER=${owner}`);
+  }
   if (gitCommon) {
     // The mounted git directory is not the container user's, which git refuses to read otherwise.
     args.push(
@@ -178,6 +246,7 @@ function dockerArgs({
       'GIT_CONFIG_VALUE_0=*'
     );
   }
+  if (gitDir) args.push('-e', `VELOQ_BUILD_GITDIR=${gitDir}`);
   if (env.TRACEMATCH_CORPUS) {
     args.push('-v', `${env.TRACEMATCH_CORPUS}:${CORPUS}:ro`, '-e', `TRACEMATCH_CORPUS=${CORPUS}`);
   }
@@ -199,11 +268,13 @@ const REGISTRY = 'ghcr.io/evanjt/veloq';
 function usage() {
   return [
     'usage: scripts/in-build-container.sh [--out PATH]... [--pass NAME]... -- COMMAND [ARG]...',
+    '       scripts/in-build-container.sh --check',
     '',
     "Runs COMMAND in a fresh container from the warm image of this tree's native fingerprint,",
     'or from the toolchain layer when the host holds none, and copies each --out PATH',
     '(relative to the worktree) back before the container is removed.',
     `The caps come from ${SETTING} under the config home, or VELOQ_BUILD_MEMORY and VELOQ_BUILD_CPUS.`,
+    '--check exits 0 when this host sets the caps and Docker answers, and 1 otherwise.',
   ].join('\n');
 }
 
@@ -219,18 +290,41 @@ function parseArguments(argv) {
   return { outputs, passEnv, command: argv.slice(i + 1) };
 }
 
+function readSetting(env) {
+  try {
+    return fs.readFileSync(settingPath(env), 'utf8');
+  } catch {
+    // Absent: the environment may still carry both caps.
+    return null;
+  }
+}
+
+/**
+ * Whether this host is set up for build containers: it sets the caps and
+ * Docker answers. A host that sets no caps has not chosen containers, and a
+ * caller then builds as it did before them.
+ */
+function setUp(
+  env,
+  docker = () =>
+    require('node:child_process').spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0
+) {
+  try {
+    readLimits(env, readSetting(env));
+  } catch (error) {
+    if (error instanceof BuildContainerError) return false;
+    throw error;
+  }
+  return docker();
+}
+
 /** Runs the command in a build container and returns its exit status. */
 function main(argv = process.argv.slice(2), env = process.env) {
+  if (argv.length === 1 && argv[0] === '--check') return setUp(env) ? 0 : 1;
   const { spawnSync, execFileSync } = require('node:child_process');
   const root = path.resolve(__dirname, '..', '..');
   const { outputs, passEnv, command } = parseArguments(argv);
-  let settingText = null;
-  try {
-    settingText = fs.readFileSync(settingPath(env), 'utf8');
-  } catch {
-    // Absent: the environment may still carry both caps.
-  }
-  const limits = readLimits(env, settingText);
+  const limits = readLimits(env, readSetting(env));
   const fingerprint = execFileSync(
     process.execPath,
     [path.join(root, 'scripts', 'native-build-cache.js'), 'fingerprint'],
@@ -238,11 +332,11 @@ function main(argv = process.argv.slice(2), env = process.env) {
   ).trim();
   const held = spawnSync(
     'docker',
-    ['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', WARM_REPOSITORY],
+    ['image', 'ls', '--format', '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}', WARM_REPOSITORY],
     { encoding: 'utf8' }
   );
   if (held.status !== 0) throw new BuildContainerError(`docker image ls failed: ${held.stderr}`);
-  const localImages = held.stdout.split('\n').filter(Boolean);
+  const localImages = newestFirst(held.stdout);
   const registry = env.VELOQ_BUILD_REGISTRY || REGISTRY;
   const pins = toolchainTag(root, TOOLCHAIN_PINS);
   const toolchain = `${registry}/build-toolchain:${pins}`;
@@ -268,14 +362,24 @@ function main(argv = process.argv.slice(2), env = process.env) {
       encoding: 'utf8',
     }
   ).trim();
+  const gitDir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  const others = spawnSync('docker', ['ps', '--format', '{{.Image}}'], { encoding: 'utf8' });
+  const running = (others.stdout || '')
+    .split('\n')
+    .filter((image) => image.startsWith(`${WARM_REPOSITORY}:`) || image.includes('/build-')).length;
   const args = dockerArgs({
     image: chosen.image,
     worktree: root,
     limits,
-    user: `${process.getuid()}:${process.getgid()}`,
+    cpuset: cpusetFor(limits.cpus, require('node:os').cpus().length, running),
+    owner: `${process.getuid()}:${process.getgid()}`,
     outputs,
     command,
     gitCommon,
+    gitDir,
     env,
     passEnv,
   });
@@ -296,11 +400,16 @@ module.exports = {
   TOOLCHAIN_PINS,
   BuildContainerError,
   SETTING,
+  DEFAULT_WARM_KEEP,
+  warmTagsToRemove,
   chooseImage,
+  cpusetFor,
+  newestFirst,
   dockerArgs,
   readLimits,
   settingPath,
   parseArguments,
+  setUp,
   toolchainTag,
   warmTag,
 };

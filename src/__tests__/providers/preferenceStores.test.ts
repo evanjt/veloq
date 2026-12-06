@@ -16,6 +16,7 @@ import React from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Localization from 'expo-localization';
+import { settings } from 'veloqrs';
 import { eachCorruptPayloadRecovers } from '../__shared__/storeCorruptionHelper';
 
 // UnitPreferenceStore
@@ -59,7 +60,6 @@ import {
 const UNIT_PREFERENCE_KEY = 'veloq-unit-preference';
 const ROUTE_SETTINGS_KEY = 'veloq-route-settings';
 const SPORT_PREFERENCE_KEY = 'veloq-primary-sport';
-const SUMMARY_CARD_STORAGE_KEY = 'dashboard_summary_card';
 const MAP_PREFS_KEY = 'veloq-map-preferences';
 
 const DEFAULT_ROUTE_SETTINGS = {
@@ -433,70 +433,49 @@ describe('summaryCardPreferences', () => {
   });
 
   describe('initialisation', () => {
-    vaultIt('reads only the summary card key', async () => {
-      await initialiseDashboardPreferences();
-      const reads = (AsyncStorage.getItem as jest.Mock).mock.calls.map(([key]) => key);
-      expect(reads).not.toContain('dashboard_preferences');
-      expect(reads).toContain(SUMMARY_CARD_STORAGE_KEY);
-      expect(useDashboardPreferences.getState().isInitialised).toBe(true);
-    });
-
-    it('falls back to summary card defaults on a mismatched stored value', async () => {
-      const payloads = [
-        JSON.stringify({ heroMetric: 'notAMetric' }),
-        JSON.stringify({ supportingMetrics: 'ftp' }),
-        JSON.stringify({ enabled: 'yes' }),
-        JSON.stringify(['fitness']),
-        'not valid json',
-      ];
-      for (const payload of payloads) {
-        await AsyncStorage.clear();
-        await AsyncStorage.setItem(SUMMARY_CARD_STORAGE_KEY, payload);
-        useDashboardPreferences.setState({ isInitialised: false });
-        await initialiseDashboardPreferences();
-        expect(useDashboardPreferences.getState().summaryCard).toEqual(DEFAULT_SUMMARY_CARD);
-      }
-    });
-
-    vaultIt('keeps a stored summary card that matches the current shape', async () => {
+    it("draws the engine's choice", async () => {
       const stored: SummaryCardPreferences = {
         enabled: false,
         heroMetric: 'hrv',
         showSparkline: false,
         supportingMetrics: ['hrv', 'rhr'],
       };
-      await AsyncStorage.setItem(SUMMARY_CARD_STORAGE_KEY, JSON.stringify(stored));
+      (settings.getSummaryCardChoice as jest.Mock).mockReturnValueOnce(stored);
       await initialiseDashboardPreferences();
       expect(useDashboardPreferences.getState().summaryCard).toEqual(stored);
+      expect(useDashboardPreferences.getState().isInitialised).toBe(true);
     });
-    it.each(['rhr', 'weekHours', 'weight'])(
-      'rewrites a stored %s hero to fitness, keeps the rest, and persists it',
-      async (hero) => {
-        const supportingMetrics = ['hrv', 'rhr', 'ftp'];
-        await AsyncStorage.setItem(
-          SUMMARY_CARD_STORAGE_KEY,
-          JSON.stringify({
-            enabled: true,
-            heroMetric: hero,
-            showSparkline: false,
-            supportingMetrics,
-          })
-        );
+
+    it('draws the default card when the engine has no answer', async () => {
+      for (const answer of [
+        () => null,
+        () => {
+          throw new Error('closed');
+        },
+      ]) {
+        (settings.getSummaryCardChoice as jest.Mock).mockImplementationOnce(answer);
         useDashboardPreferences.setState({ isInitialised: false });
         await initialiseDashboardPreferences();
-
-        const expected = {
-          enabled: true,
-          heroMetric: 'fitness',
-          showSparkline: false,
-          supportingMetrics,
-        };
-        expect(useDashboardPreferences.getState().summaryCard).toEqual(expected);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        const persisted = await AsyncStorage.getItem(SUMMARY_CARD_STORAGE_KEY);
-        expect(JSON.parse(persisted!)).toEqual(expected);
+        expect(useDashboardPreferences.getState().summaryCard).toEqual(DEFAULT_SUMMARY_CARD);
+        expect(useDashboardPreferences.getState().isInitialised).toBe(true);
       }
-    );
+    });
+
+    vaultIt('reads no preference blob of its own', async () => {
+      await initialiseDashboardPreferences();
+      const reads = (AsyncStorage.getItem as jest.Mock).mock.calls.map(([key]) => key);
+      expect(reads).not.toContain('dashboard_summary_card');
+    });
+  });
+
+  describe('persistence', () => {
+    it('stores an edit through the engine', () => {
+      useDashboardPreferences.getState().setSummaryCardPreferences({ heroMetric: 'form' });
+      expect(settings.setSummaryCardChoice).toHaveBeenCalledWith({
+        ...DEFAULT_SUMMARY_CARD,
+        heroMetric: 'form',
+      });
+    });
   });
 });
 

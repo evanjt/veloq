@@ -1,5 +1,4 @@
 import React from 'react';
-import { View } from 'react-native';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { spacing } from '@/theme';
@@ -8,9 +7,9 @@ import {
   CutoverStatus,
   ElevationBackfillStatus,
   GarminPullRow,
-  settingsStyles,
   StreamBackfillRow,
   StreamHistoryRow,
+  SettingsCard,
 } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
@@ -25,13 +24,13 @@ function BackgroundJobsScreenContent() {
         <BackgroundJobsActivityBar />
 
         {/* Every pipeline's status lives here, not beside the setting that starts it. */}
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <CutoverStatus />
           <ElevationBackfillStatus />
           <StreamHistoryRow isDark={isDark} />
           <StreamBackfillRow isDark={isDark} />
           <GarminPullRow isDark={isDark} />
-        </View>
+        </SettingsCard>
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

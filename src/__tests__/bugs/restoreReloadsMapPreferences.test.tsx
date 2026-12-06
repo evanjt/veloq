@@ -161,3 +161,51 @@ describe('a restore reloads the map preferences provider', () => {
     expect(probe.current().getActivityOverride('a1')).toBeUndefined();
   });
 });
+
+describe('the smart style and its fallback basemap are stored preferences', () => {
+  async function loaded(stored: unknown): Promise<MapPreferencesValue> {
+    await AsyncStorage.setItem(PREFERENCES_KEY, JSON.stringify(stored));
+    const probe = mountProvider();
+    await waitFor(() => expect(probe.current().isLoaded).toBe(true));
+    return probe.current();
+  }
+
+  it('reads smart and its fallback back', async () => {
+    const value = await loaded({ defaultStyle: 'smart', smartFallback: 'dark' });
+    expect(value.preferences.defaultStyle).toBe('smart');
+    expect(value.preferences.smartFallback).toBe('dark');
+  });
+
+  it('leaves a stored satellite as satellite and the fallback at theme', async () => {
+    const value = await loaded({ defaultStyle: 'satellite' });
+    expect(value.preferences.defaultStyle).toBe('satellite');
+    expect(value.preferences.smartFallback).toBe('theme');
+  });
+
+  it('reads a junk fallback as theme', async () => {
+    const value = await loaded({ defaultStyle: 'smart', smartFallback: 'satellite' });
+    expect(value.preferences.smartFallback).toBe('theme');
+  });
+
+  it('reads smart for per-sport styles, the Explore Map and an activity override', async () => {
+    await AsyncStorage.setItem(OVERRIDES_KEY, JSON.stringify({ a1: { style: 'smart' } }));
+    const value = await loaded({
+      defaultStyle: 'light',
+      activityTypeStyles: { Ride: 'smart' },
+      globalMapStyle: 'smart',
+    });
+    expect(value.getStyleForActivity('Ride')).toBe('smart');
+    expect(value.getStyleForActivity('Run', 'a1')).toBe('smart');
+    expect(value.getGlobalMapStyle()).toBe('smart');
+  });
+
+  it('writes a chosen fallback and keeps it through the next change', async () => {
+    const value = await loaded({ defaultStyle: 'smart' });
+    await act(async () => {
+      await value.setSmartFallback('light');
+    });
+    const stored = JSON.parse((await AsyncStorage.getItem(PREFERENCES_KEY)) as string);
+    expect(stored.smartFallback).toBe('light');
+    expect(stored.defaultStyle).toBe('smart');
+  });
+});

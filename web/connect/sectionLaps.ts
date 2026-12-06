@@ -4,6 +4,7 @@
 // take it back. Pure, so a test drives it without a browser.
 
 import type { Methods } from './schema';
+import type { OrderValue } from './tableOrder';
 
 type PerformanceRecord = Methods['section.performance']['result']['lapRecords'][number];
 
@@ -107,3 +108,17 @@ export const undoOf = (writes: readonly LapWrite[]): LapWrite[] =>
     .slice()
     .reverse()
     .map((write) => ({ ...write, method: INVERSE[write.method] }));
+
+/** The laps table's sortable columns. */
+export const LAP_COLUMNS = ['date', 'time', 'speed'] as const;
+export type LapColumn = (typeof LAP_COLUMNS)[number];
+
+/** Newest first, the order the rows are built in. */
+export const LAP_DEFAULT = { column: 'date', descending: true } as const;
+
+/** Date and speed open largest first; the shortest time is the best. */
+export const lapFirstDescending = (column: string) => column !== 'time';
+
+/** What a lap row holds in a sortable column. */
+export const lapValue = (row: LapRow, column: LapColumn): OrderValue =>
+  column === 'date' ? row.date : column === 'time' ? row.time : row.pace;

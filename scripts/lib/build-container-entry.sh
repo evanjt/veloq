@@ -12,7 +12,7 @@
 #
 # Then it runs the command, and copies the outputs named in VELOQ_BUILD_OUTPUTS
 # (one worktree-relative path a line) back to the worktree, whatever the
-# command's status. Nothing else is written to the worktree, and the status is
+# command's status, owned by VELOQ_BUILD_OWNER (`uid:gid`) when it is set. Nothing else is written to the worktree, and the status is
 # the command's own.
 set -u
 
@@ -31,19 +31,76 @@ fi
 # runs as the host's user, who owns none of it, and an unchanged file keeps the
 # time cargo and Gradle compared it by.
 #
-# The `.git` directory is the host's and stays there; a worktree's `.git` is a
-# file naming the host's git directory, which the runner mounts read-only at
-# the same path, and that file is copied.
-rsync -rlD --checksum --delete \
+# The git directory is the host's and stays there: the runner mounts it
+# read-only at its own path and names it in VELOQ_BUILD_GITDIR, and the warm
+# tree's `.git` is a file naming it, whether the worktree's own `.git` is a
+# directory (a main checkout) or such a file (a linked worktree).
+#
+# What is ignored is git's answer, not rsync's reading of the ignore files:
+# rsync takes a `!` line for a pattern rather than a re-include, and so drops
+# tracked files such as the app icons under `*.png`. The worktree's ignored
+# paths are hidden from the copy, and the warm tree's are protected from the
+# deletion, which is how its `target/`, Gradle caches and generated project
+# stay. The one ignored file brought in is `google-services.json`: it is per
+# developer, the Android project reads it, and the image holds none.
+gitdir=$(git -C "$src" rev-parse --absolute-git-dir 2>/dev/null) || {
+  echo "build container: $src is not a git checkout, so its ignore rules cannot be read" >&2
+  exit 70
+}
+# The warm tree takes the worktree's ignore files first, so what it protects
+# is what the branch's own rules call build output.
+rsync -rlD --checksum --prune-empty-dirs \
   --exclude '/.git/' --exclude 'node_modules/' --exclude 'target/' \
+  --include '*/' --include '.gitignore' --exclude '*' \
+  "$src/" "$work/" || {
+  echo "build container: could not bring the worktree's ignore files" >&2
+  exit 70
+}
+rules=$(mktemp)
+ignored() {
+  tr '\0' '\n' | grep -vx 'google-services.json' | sed 's/[][*?\\]/\\&/g; s#^#'"$1"' /#'
+}
+{
+  git -C "$src" ls-files -z --others --ignored --exclude-standard --directory | ignored H
+  git --git-dir="$gitdir" --work-tree="$work" ls-files -z --others --ignored --exclude-standard \
+    --directory | ignored P
+} >"$rules" || {
+  echo "build container: could not list the ignored files" >&2
+  exit 70
+}
+
+lock_before=
+[ -f "$work/package-lock.json" ] && lock_before=$(cksum <"$work/package-lock.json")
+
+rsync -rlD --checksum --delete \
+  --exclude '/.git' --exclude 'node_modules/' --exclude 'target/' \
   --exclude '.jest-cache/' --exclude '.tsbuild/' \
-  --filter=':- .gitignore' \
+  --filter="merge $rules" \
   "$src/" "$work/" || {
   echo "build container: could not bring the warm tree to the worktree's sources" >&2
   exit 70
 }
+rm -f "$rules"
+if [ -n "${VELOQ_BUILD_GITDIR:-}" ]; then
+  rm -rf "$work/.git"
+  printf 'gitdir: %s\n' "$VELOQ_BUILD_GITDIR" >"$work/.git"
+fi
 
 cd "$work" || exit 70
+
+# The warm installation is the lockfile's it was built from. A branch that
+# changed the lockfile, or a layer that holds no installation, gets the
+# installation the image's own build makes, before the command reads it.
+if [ -f package-lock.json ]; then
+  lock_after=$(cksum <package-lock.json)
+  if [ ! -d node_modules ] || [ "$lock_before" != "$lock_after" ]; then
+    echo "build container: installing the dependencies of this tree's lockfile" >&2
+    { npm ci --no-audit --no-fund --ignore-scripts && npm run postinstall; } || {
+      echo "build container: could not install the dependencies of this tree's lockfile" >&2
+      exit 71
+    }
+  fi
+fi
 "$@"
 status=$?
 
@@ -52,8 +109,20 @@ if [ -n "${VELOQ_BUILD_OUTPUTS:-}" ]; then
     [ -n "$output" ] || continue
     [ -e "$work/$output" ] || continue
     parent=$(dirname "$output")
+    # The topmost directory this creates, handed to the owner with what it holds.
+    created=
+    dir=$parent
+    while [ "$dir" != . ] && [ ! -e "$src/$dir" ]; do
+      created=$dir
+      dir=$(dirname "$dir")
+    done
     mkdir -p "$src/$parent"
-    rsync -a --no-owner --no-group "$work/$output" "$src/$parent/" || echo "build container: could not copy $output back" >&2
+    if [ -n "${VELOQ_BUILD_OWNER:-}" ]; then
+      rsync -a --chown="$VELOQ_BUILD_OWNER" "$work/$output" "$src/$parent/" &&
+        { [ -z "$created" ] || chown -R "$VELOQ_BUILD_OWNER" "$src/$created"; }
+    else
+      rsync -a --no-owner --no-group "$work/$output" "$src/$parent/"
+    fi || echo "build container: could not copy $output back" >&2
   done
 fi
 exit "$status"

@@ -6,12 +6,19 @@ import WatchConnectivity
 /// `VeloqWatchSessionSubscriber` activates it from `didFinishLaunching`.
 ///
 /// A watch's request is a link request. The engine answers it through
-/// `veloq_watch_answer`, version refusals included, so nothing here decides
-/// what a version means. While the switch is off the answer is `off`.
+/// `veloq_watch_answer_at`, version refusals included, so nothing here decides
+/// what a version means. The answer is made on a background queue, over the
+/// database in the App Group container, opening the engine when the request
+/// woke the app. The reply to a `nearby.places` request is also written as the
+/// application context, so the watch holds the newest list when it is next out
+/// of reach. While the switch is off the answer is `off`.
 public final class VeloqWatchSession: NSObject, WCSessionDelegate {
   public static let shared = VeloqWatchSession()
 
   private static let enabledKey = "veloq.watch.enabled"
+  private static let appGroup = "group.com.veloq.app"
+  private static let databaseName = "routes.db"
+  private static let nearbyMethod = "nearby.places"
   private let queue = DispatchQueue(label: "veloq.watch.answer", qos: .userInitiated)
   private let lock = NSLock()
   private var lastHello: String?
@@ -138,9 +145,10 @@ public final class VeloqWatchSession: NSObject, WCSessionDelegate {
       return replyHandler(["reply": Self.off(request)])
     }
     queue.async {
-      let reply = Self.engine({ request.withCString { veloq_watch_answer($0) } })
-        ?? Self.error("engine unavailable")
+      let answered = self.answer(request)
+      let reply = answered ?? Self.error("engine unavailable")
       self.noteHello(request, reply)
+      if answered != nil { self.noteNearby(request, reply) }
       replyHandler(["reply": reply])
     }
   }
@@ -148,10 +156,42 @@ public final class VeloqWatchSession: NSObject, WCSessionDelegate {
   public func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
     guard enabled, let request = message["request"] as? String else { return }
     queue.async {
-      if let reply = Self.engine({ request.withCString { veloq_watch_answer($0) } }) {
+      if let reply = self.answer(request) {
         self.noteHello(request, reply)
+        self.noteNearby(request, reply)
       }
     }
+  }
+
+  /// The engine's answer to one link request, opened over the shared database
+  /// when it is closed. Nil when the database is not there yet or the engine
+  /// will not open. Runs on the answer queue, never the main thread.
+  private func answer(_ request: String) -> String? {
+    guard let database = Self.databasePath else { return nil }
+    return Self.engine({
+      database.withCString { path in request.withCString { veloq_watch_answer_at(path, $0) } }
+    })
+  }
+
+  /// The database file in the App Group container. A path with nothing at it
+  /// is nil, since opening it would create an empty database.
+  private static var databasePath: String? {
+    guard
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: appGroup)
+    else { return nil }
+    let path = container.appendingPathComponent(databaseName).path
+    return FileManager.default.fileExists(atPath: path) ? path : nil
+  }
+
+  /// Write the reply to a nearby request as the application context, the
+  /// reply text unchanged. A reply that is an error is not written: the
+  /// context keeps the last list the watch holds.
+  private func noteNearby(_ request: String, _ reply: String) {
+    guard Self.object(request)?["method"] as? String == Self.nearbyMethod,
+      Self.object(reply)?["error"] == nil
+    else { return }
+    try? updateNearby(reply)
   }
 
   private func noteHello(_ request: String, _ reply: String) {

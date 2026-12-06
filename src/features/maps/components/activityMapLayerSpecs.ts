@@ -31,6 +31,12 @@ import {
 } from '@/features/maps/lib/sectionCreationPaint';
 import { buildEndpointLayers, ENDPOINT_IMAGES } from '@/features/maps/lib/endpointLayers';
 import { BUNDLED_TEXT_FONT } from '@/features/maps/lib/bundledGlyphs';
+import {
+  FULLSCREEN_ROUTE_OVERLAY_LAYER_ID,
+  FULLSCREEN_SECTION_LINE_LAYER_ID,
+  ROUTE_OVERLAY_HIT_LAYER_ID,
+  SECTION_LINE_HIT_LAYER_ID,
+} from '@/features/maps/lib/mapTapTarget';
 import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
 import {
   MAP_3D_SCALE,
@@ -145,7 +151,11 @@ export function activityMapSpecs(input: {
     sources: buildActivitySources(input.sources),
     layers,
     images: ACTIVITY_MAP_IMAGES,
-    interactiveLayers: SECTION_MARKER_LAYER_IDS,
+    interactiveLayers: [
+      ...SECTION_MARKER_LAYER_IDS,
+      SECTION_LINE_HIT_LAYER_ID,
+      ROUTE_OVERLAY_HIT_LAYER_ID,
+    ],
     bounds,
   };
 }
@@ -245,13 +255,13 @@ export function buildActivityLayers(input: ActivityLayerInput): MapLayerSpec[] {
       },
     },
     {
-      id: 'portion-line',
+      id: SECTION_LINE_HIT_LAYER_ID,
       type: 'line',
       source: 'portions',
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
         'line-color': highlighted
-          ? ['case', isHighlightedSection, palette.ink, palette.muted]
+          ? ['case', isHighlightedSection, portionColor, palette.muted]
           : portionColor,
         'line-width': highlighted ? ['case', isHighlightedSection, size(5), size(3)] : size(4),
         // Dashed over its casing, so a portion reads as the track with the
@@ -382,7 +392,7 @@ function overlayLayers(
   const roundLine = { 'line-cap': 'round', 'line-join': 'round' };
   return [
     {
-      id: `${prefix}overlay-line`,
+      id: `${prefix}${ROUTE_OVERLAY_HIT_LAYER_ID}`,
       type: 'line',
       source: 'overlay',
       layout: roundLine,
@@ -472,4 +482,11 @@ export function buildFullscreenSectionLayers(
   ];
 }
 
-export const FULLSCREEN_SECTION_MARKER_LAYER_IDS = ['fullscreen-pr-icon'];
+const FULLSCREEN_SECTION_MARKER_LAYER_IDS = ['fullscreen-pr-icon'];
+
+/** The fullscreen layers a tap is hit-tested on, markers first so a marker wins over a line. */
+export const FULLSCREEN_INTERACTIVE_LAYER_IDS = [
+  ...FULLSCREEN_SECTION_MARKER_LAYER_IDS,
+  FULLSCREEN_SECTION_LINE_LAYER_ID,
+  FULLSCREEN_ROUTE_OVERLAY_LAYER_ID,
+];

@@ -1,7 +1,3 @@
 {
-  "web/connect/map/view.ts": 2,
-  "web/connect/pages/InsightsPane.tsx": 1,
-  "web/connect/pages/RouteDetail.tsx": 1,
-  "web/connect/pages/SectionDetailPage.tsx": 1,
-  "web/connect/pages/Strength.tsx": 1
+  "web/connect/map/view.ts": 2
 }

@@ -383,6 +383,10 @@
   order: -1;
 }
 
+.workouts-picker .body-figure-view {
+  height: clamp(10rem, 12vw, 16rem);
+}
+
 .workouts-picker-frame {
   max-height: var(--web-size-table-max);
   overflow: auto;

@@ -10,6 +10,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -62,11 +63,11 @@ const DENSE_SURFACES = [
   'src/features/maps/components/timeline/TimelineSlider.tsx',
   'src/features/maps/components/regional/ClusterCountOverlay.tsx',
   'src/features/strength/components/ExerciseTable.tsx',
+  'src/features/activity/components/IntervalsTable.tsx',
   'src/features/home/components/SummaryCardSparkline.tsx',
   'src/features/home/components/SummaryCardHRVSparkline.tsx',
   'src/shared/charts/Sparkline.tsx',
   'src/features/stats/components/PowerCurveChart.tsx',
-  'src/features/stats/components/PaceCurveChart.tsx',
   'src/features/maps/components/AttributionOverlay.tsx',
   'src/shared/ui/Button.tsx',
   'src/shared/ui/Badge.tsx',
@@ -111,6 +112,22 @@ function capsOf(tree: Awaited<ReturnType<typeof render>>): (number | undefined)[
     .UNSAFE_getAllByType(Text)
     .filter((node) => !links.has(node))
     .map((node) => node.props.maxFontSizeMultiplier as number | undefined);
+}
+
+/** Whether a file reaches for the text cap, rather than another component's `dense` prop. */
+function capsText(file: string): boolean {
+  const source = readFileSync(file, 'utf8');
+  if (/DenseText|DENSE_TEXT_SCALE|<Txt[^>]*\sdense\b/.test(source)) return true;
+  const lines = source.split('\n');
+  return lines.some((line, at) => {
+    if (!/^\s*dense\s*$/.test(line)) return false;
+    const opener = lines
+      .slice(0, at)
+      .reverse()
+      .map((before) => /<([A-Za-z][\w.]*)/.exec(before))
+      .find(Boolean);
+    return opener?.[1] === 'Txt';
+  });
 }
 
 describe('the dense text cap', () => {
@@ -293,6 +310,9 @@ describe('the dense text cap', () => {
       .split('\n')
       .filter(Boolean)
       .filter((f) => !f.startsWith('src/__tests__/'))
+      // A bare `dense` line is the cap only on a Txt: Row takes a `dense` of its own, for
+      // spacing, which leaves the text scale alone.
+      .filter(capsText)
       // The cap's own modules: where it is defined, re-exported, and read as
       // the large-text threshold, none of which draws text under it.
       .filter(

@@ -1,14 +1,12 @@
 import { listCountLabel, SECTION_COUNT_KEYS } from '@/features/routes/lib/listCountLabel';
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button, InlineNotice, type SelectOption } from '@/shared/ui';
+import { Button, InlineNotice, Txt, type SelectOption } from '@/shared/ui';
 import type { NoticeTone } from '@/shared/ui/noticePalette';
-import { useTheme } from '@/shared/app';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 import { isElevationHold, type DetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import {
   changedFromDefault,
@@ -177,7 +175,6 @@ export function SectionsListHeader({
   onFilterPress,
 }: SectionsListHeaderProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const lines = sectionStatusLines(t, { detectionHold, cutoverFailure, elevationBackfill });
@@ -229,9 +226,9 @@ export function SectionsListHeader({
             />
           ) : null}
           {acceptAllResult !== null ? (
-            <Text style={[styles.result, isDark && styles.resultDark]}>
+            <Txt role="caption" tone="secondary">
               {t('sections.acceptedCount', { count: acceptAllResult })}
-            </Text>
+            </Txt>
           ) : null}
         </>
       }
@@ -255,12 +252,5 @@ const styles = StyleSheet.create({
   notice: {
     marginHorizontal: spacing.md,
     marginBottom: spacing.xs,
-  },
-  result: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-  },
-  resultDark: {
-    color: darkColors.textSecondary,
   },
 });

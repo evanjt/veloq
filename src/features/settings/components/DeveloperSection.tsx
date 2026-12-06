@@ -8,11 +8,10 @@ import { navigateTo } from '@/shared/app/navigation';
 import { offerCrashLog } from '@/shared/app/supportLinks';
 import { buildCommit, formatVersionLine } from '@/shared/format/buildStamp';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { Row, RowGroup, SwitchRow } from '@/shared/ui';
+import { Row, RowGroup, SwitchRow, Txt } from '@/shared/ui';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { Icon } from '@/shared/ui/Icon';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
-import { settingsStyles } from './settingsStyles';
 
 const UNLOCK_TAPS = 5;
 const UNLOCK_WINDOW_MS = 2000;
@@ -74,9 +73,7 @@ export function DeveloperRows() {
         onPress={() => navigateTo('/experimental')}
       >
         <View style={styles.rowInfo}>
-          <Text style={[styles.rowLabel, isDark && settingsStyles.textLight]}>
-            {t('settings.experimentalFeatures')}
-          </Text>
+          <Txt role="bodyBold">{t('settings.experimentalFeatures')}</Txt>
           <Text style={[styles.rowDescription, isDark && styles.rowDescriptionDark]}>
             {t('settings.experimentalDashboardDescription')}
           </Text>
@@ -101,9 +98,7 @@ export function DeveloperRows() {
           onPress={() => navigateTo('/debug')}
         >
           <View style={styles.rowInfo}>
-            <Text style={[styles.rowLabel, isDark && settingsStyles.textLight]}>
-              {t('settings.developerDashboard')}
-            </Text>
+            <Txt role="bodyBold">{t('settings.developerDashboard')}</Txt>
             <Text style={[styles.rowDescription, isDark && styles.rowDescriptionDark]}>
               {t('settings.developerDashboardDescription')}
             </Text>
@@ -132,10 +127,6 @@ const styles = StyleSheet.create({
   rowInfo: {
     flex: 1,
     marginRight: spacing.md,
-  },
-  rowLabel: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
   },
   rowDescription: {
     ...typography.bodyCompact,

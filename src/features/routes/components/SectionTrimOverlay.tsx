@@ -1,7 +1,7 @@
 /**
  * The edit bounds tool: the shared map tool bar over the foot of the map with the
  * kept length, Reset, Cancel and Save, and above its row the handles, the step
- * buttons and the expand toggle.
+ * buttons.
  *
  * Performance: slider handles and track run entirely on the UI thread via
  * Reanimated SharedValues at 60fps. Map updates are throttled to ~100ms
@@ -9,7 +9,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
+import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, runOnJS } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +37,7 @@ import {
   type TrimBound,
 } from '@/shared/math/trimRange';
 import { useMetricSystem, useTheme } from '@/shared/app';
-import { COMPACT_ICON_BUTTON_GAP, IconButton, ToggleButton } from '@/shared/ui';
+import { COMPACT_ICON_BUTTON_GAP, IconButton, Stack } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { MapToolBar, mapToolTitle } from '@/features/maps';
 import {
@@ -46,6 +46,7 @@ import {
   shouldMarkCrossing,
   type PrecisionLevel,
 } from '@/features/routes/lib/trimPrecision';
+import { Txt } from '@/shared/ui/Txt';
 
 const HANDLE_SIZE = 28;
 const TRACK_HEIGHT = 4;
@@ -64,28 +65,26 @@ interface TrimRange {
   pointCount: number;
   startIndex: number;
   endIndex: number;
-  isExpandMode: boolean;
-  sectionStartInWindow?: number | undefined;
-  sectionEndInWindow?: number | undefined;
+  /** The stored bounds within the range, when the range is the whole track. */
+  storedStartIndex?: number | undefined;
+  storedEndIndex?: number | undefined;
 }
 
 /**
  * Whether the handles have moved off the stored bounds, and whether what they
- * keep is enough to save. In expand mode the stored bounds sit inside the window.
+ * keep is enough to save. Over a whole track the stored bounds sit inside the range.
  */
 function trimEdit({
   pointCount,
   startIndex,
   endIndex,
-  isExpandMode,
-  sectionStartInWindow,
-  sectionEndInWindow,
+  storedStartIndex,
+  storedEndIndex,
 }: TrimRange): { isTrimmed: boolean; tooShort: boolean; canSave: boolean } {
   const maxIndex = Math.max(pointCount - 1, 1);
-  const hasWindowMarkers =
-    isExpandMode && sectionStartInWindow != null && sectionEndInWindow != null;
+  const hasWindowMarkers = storedStartIndex != null && storedEndIndex != null;
   const isTrimmed = hasWindowMarkers
-    ? startIndex !== sectionStartInWindow || endIndex !== sectionEndInWindow
+    ? startIndex !== storedStartIndex || endIndex !== storedEndIndex
     : startIndex > 0 || endIndex < maxIndex;
   const tooShort = !keepsEnoughPoints(startIndex, endIndex);
   return { isTrimmed, tooShort, canSave: isTrimmed && !tooShort };
@@ -149,23 +148,18 @@ export function SectionTrimToolBar({
 }
 
 interface SectionTrimOverlayProps extends TrimRange {
-  isSaving: boolean;
   onStartChange: (index: number) => void;
   onEndChange: (index: number) => void;
-  onToggleExpand: () => void;
 }
 
 export function SectionTrimOverlay({
   pointCount,
   startIndex,
   endIndex,
-  isSaving,
-  isExpandMode,
-  sectionStartInWindow,
-  sectionEndInWindow,
+  storedStartIndex,
+  storedEndIndex,
   onStartChange,
   onEndChange,
-  onToggleExpand,
 }: SectionTrimOverlayProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -176,10 +170,9 @@ export function SectionTrimOverlay({
 
   const maxIndex = Math.max(pointCount - 1, 1);
 
-  const hasWindowMarkers =
-    isExpandMode && sectionStartInWindow != null && sectionEndInWindow != null;
-  const sectionStartFraction = hasWindowMarkers ? (sectionStartInWindow ?? 0) / maxIndex : 0;
-  const sectionEndFraction = hasWindowMarkers ? (sectionEndInWindow ?? maxIndex) / maxIndex : 1;
+  const hasWindowMarkers = storedStartIndex != null && storedEndIndex != null;
+  const sectionStartFraction = hasWindowMarkers ? (storedStartIndex ?? 0) / maxIndex : 0;
+  const sectionEndFraction = hasWindowMarkers ? (storedEndIndex ?? maxIndex) / maxIndex : 1;
 
   // ── UI-thread state (SharedValues - 60fps, no bridge) ──
   const startFrac = useSharedValue(startIndex / maxIndex);
@@ -188,7 +181,7 @@ export function SectionTrimOverlay({
   const lastEmitTime = useSharedValue(0);
   const isDragging = useSharedValue(false);
 
-  // Sync SharedValues when props change (e.g. step buttons, expand toggle)
+  // Sync SharedValues when props change (e.g. step buttons)
   // Skip during active drag - the gesture owns the SharedValues then.
   useEffect(() => {
     if (!isDragging.value) startFrac.value = startIndex / maxIndex;
@@ -398,9 +391,8 @@ export function SectionTrimOverlay({
     pointCount,
     startIndex,
     endIndex,
-    isExpandMode,
-    sectionStartInWindow,
-    sectionEndInWindow,
+    storedStartIndex,
+    storedEndIndex,
   });
 
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -412,24 +404,16 @@ export function SectionTrimOverlay({
   return (
     <View testID="section-trim-overlay" style={styles.container}>
       {/* Info row */}
-      <View style={styles.infoRow}>
+      <Stack row gap="sm">
         <Icon
-          name={isExpandMode ? 'arrow-expand-horizontal' : 'content-cut'}
+          name="content-cut"
           size={iconSize.sm}
           color={isTrimmed ? palette.actionPrimary : mutedColor}
         />
-        <Text style={[styles.infoMuted, { color: mutedColor }]}>
+        <Txt style={[styles.infoMuted, { color: mutedColor }]}>
           {endIndex - startIndex + 1} / {t('sections.pointsCount', { count: pointCount })}
-        </Text>
-        <View style={{ flex: 1 }} />
-        <ToggleButton
-          testID="section-expand-toggle"
-          label={isExpandMode ? t('sections.trimMode', 'Trim') : t('sections.expandMode', 'Expand')}
-          selected={isExpandMode}
-          onPress={onToggleExpand}
-          disabled={isSaving}
-        />
-      </View>
+        </Txt>
+      </Stack>
 
       {/* Full-width slider - handles + track driven by SharedValues (60fps) */}
       <View testID="section-trim-track" style={styles.sliderContainer} onLayout={onTrackLayout}>
@@ -464,7 +448,7 @@ export function SectionTrimOverlay({
       </View>
 
       {/* Step buttons */}
-      <View style={styles.stepRow}>
+      <Stack row justify="between">
         <View style={styles.stepGroup}>
           <IconButton
             compact
@@ -505,18 +489,13 @@ export function SectionTrimOverlay({
             <IconButton.Glyph name="chevron-right" size={iconSize.sm} />
           </IconButton>
         </View>
-      </View>
+      </Stack>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.sm,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.sm,
   },
   infoMuted: {
@@ -568,11 +547,6 @@ const styles = StyleSheet.create({
     width: 8,
     height: 2,
     borderRadius: layout.borderRadiusFull,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   stepGroup: {
     flexDirection: 'row',

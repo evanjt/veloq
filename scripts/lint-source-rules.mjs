@@ -795,6 +795,11 @@ const DYNAMIC_KEYS = [
   'connectPage.sections.range_90d',
   'connectPage.sections.range_1y',
   'connectPage.sections.range_all',
+  // `maps.keyBy.${colour.stream}` in web/connect/map/ActivityMap.tsx, over TrackColour's streams.
+  'maps.keyBy.power',
+  'maps.keyBy.heartrate',
+  'maps.keyBy.speed',
+  'maps.keyBy.grade',
   // `connectPage.sections.${row.direction}` in SectionDetailPage.tsx, over Direction.
   'connectPage.sections.forward',
   'connectPage.sections.reverse',
@@ -1812,7 +1817,7 @@ const RULES = {
         'src/features/maps/components/timeline/SyncProgressBanner.tsx',
         'src/shared/ui/SyncErrorBanner.tsx',
         'src/shared/ui/StartupErrorBanner.tsx',
-        'src/shared/ui/TrackFetchNotice.tsx',
+        'src/shared/ui/TrackFetchPill.tsx',
         'src/shared/app/EngineInitBanner.tsx',
         'src/shared/app/DemoBanner.tsx',
         'src/features/maps/components/TerrainUnavailableNotice.tsx',

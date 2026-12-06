@@ -79,6 +79,7 @@ jest.mock('@/features/stats', () => {
 jest.mock('@/features/fitness', () => {
   const { View } = require('react-native');
   return {
+    ...jest.requireActual('@/features/fitness/lib/fitnessLayout'),
     FitnessChartCard: (props: unknown) => {
       mockCardProps.push(props);
       return <View testID="fitness-chart-canvas" />;

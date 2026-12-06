@@ -3,30 +3,28 @@ import { StyleSheet, View } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 
-import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { Button, NameText, Row, SignalStatus, type SignalLevel } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
-import { formatCadence, formatHeartRate, formatPower } from '@/shared/format/format';
+import { Button, SignalStatus, type SignalLevel } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { formatPercent } from '@/shared/format';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 import { useRecordingStore } from '@/features/recording';
 
 import { useSensorStore } from '../store';
+import { FORMAT_SAMPLE } from '../lib/sensorDisplay';
+import { SensorRow } from './SensorRow';
 import {
   distinctLabels,
   isUnnamed,
   sessionSensorRows,
   type SessionSensorRow,
   type SessionSensorState,
-  type SignalLevel as SignalBars,
 } from '../lib/sensorRows';
 import {
   connectSensorForSession,
   dropSensorForSession,
   reconnectSensor,
 } from '../lib/sensorManager';
-import type { SensorMetric } from '../types';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -38,18 +36,6 @@ const STATE_SIGNAL: Record<SessionSensorState, { level: SignalLevel; icon: IconN
   off: { level: 'idle', icon: 'bluetooth-off' },
 };
 
-const SIGNAL_ICONS: Record<SignalBars, IconName> = {
-  1: 'signal-cellular-1',
-  2: 'signal-cellular-2',
-  3: 'signal-cellular-3',
-};
-
-const FORMAT_SAMPLE: Record<SensorMetric, (value: number) => string> = {
-  heartRate: formatHeartRate,
-  power: formatPower,
-  cadence: formatCadence,
-};
-
 /**
  * The paired sensors before a ride: one row each with its kind, link state,
  * live value, battery and signal, and a way to disconnect it for this session,
@@ -58,7 +44,6 @@ const FORMAT_SAMPLE: Record<SensorMetric, (value: number) => string> = {
  */
 export function SessionSensorList() {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const knownSensors = useSensorStore((s) => s.knownSensors);
   const connections = useSensorStore((s) => s.connections);
   const activeSources = useSensorStore((s) => s.activeSources);
@@ -83,8 +68,6 @@ export function SessionSensorList() {
     );
   }
 
-  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const readableName = (row: SessionSensorRow) =>
     isUnnamed(row.sensor)
       ? t('sensors.unnamed', { kind: t(`sensors.kinds.${row.sensor.kinds[0] ?? 'heartRate'}`) })
@@ -114,12 +97,21 @@ export function SessionSensorList() {
           .filter((part): part is string => !!part)
           .join(' · ');
         return (
-          <Row
+          <SensorRow
             key={row.id}
             testID={`entry-sensor-${row.id}`}
-            inset="none"
+            name={name}
+            signal={
+              row.signal != null
+                ? {
+                    level: row.signal,
+                    label: t('sensors.signal', { dbm: Math.round(row.rssi ?? 0) }),
+                    testID: `entry-sensor-signal-${row.id}`,
+                  }
+                : undefined
+            }
             accessory={
-              <View style={styles.actions}>
+              <Stack row gap="xs">
                 {row.canReconnect ? (
                   <Button
                     testID={`entry-sensor-reconnect-${row.id}`}
@@ -146,30 +138,16 @@ export function SessionSensorList() {
                     onPress={() => void dropSensorForSession(row.id)}
                   />
                 )}
-              </View>
+              </Stack>
             }
           >
-            <View style={styles.body}>
-              <View style={styles.titleLine}>
-                <NameText style={[styles.name, { color: textPrimary }]}>{name}</NameText>
-                {row.signal != null ? (
-                  <Icon
-                    testID={`entry-sensor-signal-${row.id}`}
-                    name={SIGNAL_ICONS[row.signal]}
-                    size={iconSize.sm}
-                    color={textSecondary}
-                    accessibilityLabel={t('sensors.signal', { dbm: Math.round(row.rssi ?? 0) })}
-                  />
-                ) : null}
-              </View>
-              <SignalStatus
-                testID={`entry-sensor-status-${row.id}`}
-                level={level}
-                icon={icon}
-                label={status}
-              />
-            </View>
-          </Row>
+            <SignalStatus
+              testID={`entry-sensor-status-${row.id}`}
+              level={level}
+              icon={icon}
+              label={status}
+            />
+          </SensorRow>
         );
       })}
       <Button
@@ -186,23 +164,5 @@ export function SessionSensorList() {
 const styles = StyleSheet.create({
   list: {
     gap: spacing.xxs,
-  },
-  body: {
-    flex: 1,
-    gap: spacing.xxs,
-  },
-  titleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  name: {
-    ...typography.bodyBold,
-    flexShrink: 1,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
 });

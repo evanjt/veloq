@@ -23,7 +23,7 @@ export interface FullscreenOrientation {
   lockOnClose: OrientationLock | null;
 }
 
-export interface FullscreenSurfaceProps {
+interface FullscreenSurfaceProps {
   visible: boolean;
   onRequestClose: () => void;
   orientation?: FullscreenOrientation;

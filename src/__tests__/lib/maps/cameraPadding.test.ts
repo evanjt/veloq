@@ -144,6 +144,12 @@ describe('selection frame', () => {
     ).toEqual({ sw: [6.92, 46.21], ne: [6.96, 46.23] });
   });
 
+  it('is the bounds of the points in an effort lap range', () => {
+    expect(
+      selectionFrame({ kind: 'effort', id: 'a1', range: { start: 2, end: 4 } }, track)
+    ).toEqual({ sw: [6.94, 46.22], ne: [6.98, 46.24] });
+  });
+
   it('is the whole geometry for a selection with no range', () => {
     expect(selectionFrame({ kind: 'route', id: 'g_ridge' }, track)).toEqual(bounds);
   });

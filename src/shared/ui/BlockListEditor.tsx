@@ -1,7 +1,7 @@
 /**
  * The list a screen's blocks are arranged in: one row per block, each with a switch that shows or
- * hides it and a pair of buttons that move it up or down. The buttons are the accessible path to
- * an order a drag would give, and they are the only one.
+ * hides it and, where the athlete sets the order, a pair of buttons that move it up or down. The
+ * buttons are the accessible path to an order a drag would give, and they are the only one.
  *
  * An anchor block is always drawn, so its switch is off the table: it reads on and is disabled,
  * and the row says why. The list is controlled. It reports the whole arrangement after each
@@ -12,9 +12,10 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { iconSize, spacing } from '@/theme';
+import { iconSize } from '@/theme';
 import { IconButton } from './IconButton';
 import { RowDivider } from './RowGroup';
+import { Stack } from './Stack';
 import { SwitchRow } from './SwitchRow';
 
 export interface BlockListItem {
@@ -36,6 +37,11 @@ interface BlockListEditorProps {
   onChange: (next: BlockListChoice[]) => void;
   /** Prefixes each row's testID: `<testID>-<id>`, with `-up` and `-down` on its buttons. */
   testID?: string | undefined;
+  /**
+   * Whether the athlete arranges the order. Off, each row is its switch alone: the screen draws
+   * its blocks in an order the engine decides, so a move button would change nothing.
+   */
+  reorder?: boolean | undefined;
 }
 
 function choices(items: readonly BlockListItem[]): BlockListChoice[] {
@@ -55,7 +61,12 @@ export function moveBlock(
   return next;
 }
 
-export function BlockListEditor({ items, onChange, testID = 'block-list' }: BlockListEditorProps) {
+export function BlockListEditor({
+  items,
+  onChange,
+  testID = 'block-list',
+  reorder = true,
+}: BlockListEditorProps) {
   const { t } = useTranslation();
   const last = items.length - 1;
 
@@ -64,7 +75,7 @@ export function BlockListEditor({ items, onChange, testID = 'block-list' }: Bloc
       {items.map((item, index) => (
         <React.Fragment key={item.id}>
           {index > 0 ? <RowDivider inset="edge" /> : null}
-          <View style={styles.item}>
+          <Stack row gap="xs">
             <View style={styles.toggle}>
               <SwitchRow
                 testID={`${testID}-${item.id}`}
@@ -77,27 +88,31 @@ export function BlockListEditor({ items, onChange, testID = 'block-list' }: Bloc
                 }
               />
             </View>
-            <IconButton
-              testID={`${testID}-${item.id}-up`}
-              variant="ghost"
-              compact
-              accessibilityLabel={t('layout.moveUp', { name: item.label })}
-              disabled={index === 0}
-              onPress={() => onChange(moveBlock(items, index, index - 1))}
-            >
-              <IconButton.Glyph name="arrow-up" size={iconSize.md} />
-            </IconButton>
-            <IconButton
-              testID={`${testID}-${item.id}-down`}
-              variant="ghost"
-              compact
-              accessibilityLabel={t('layout.moveDown', { name: item.label })}
-              disabled={index === last}
-              onPress={() => onChange(moveBlock(items, index, index + 1))}
-            >
-              <IconButton.Glyph name="arrow-down" size={iconSize.md} />
-            </IconButton>
-          </View>
+            {reorder ? (
+              <>
+                <IconButton
+                  testID={`${testID}-${item.id}-up`}
+                  variant="ghost"
+                  compact
+                  accessibilityLabel={t('layout.moveUp', { name: item.label })}
+                  disabled={index === 0}
+                  onPress={() => onChange(moveBlock(items, index, index - 1))}
+                >
+                  <IconButton.Glyph name="arrow-up" size={iconSize.md} />
+                </IconButton>
+                <IconButton
+                  testID={`${testID}-${item.id}-down`}
+                  variant="ghost"
+                  compact
+                  accessibilityLabel={t('layout.moveDown', { name: item.label })}
+                  disabled={index === last}
+                  onPress={() => onChange(moveBlock(items, index, index + 1))}
+                >
+                  <IconButton.Glyph name="arrow-down" size={iconSize.md} />
+                </IconButton>
+              </>
+            ) : null}
+          </Stack>
         </React.Fragment>
       ))}
     </View>
@@ -105,6 +120,5 @@ export function BlockListEditor({ items, onChange, testID = 'block-list' }: Bloc
 }
 
 const styles = StyleSheet.create({
-  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   toggle: { flex: 1 },
 });

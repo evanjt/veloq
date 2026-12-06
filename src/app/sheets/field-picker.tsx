@@ -7,21 +7,9 @@ import { useMetricSystem, useTheme } from '@/shared/app';
 import { formatWeight } from '@/shared/format/weight';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { SheetHeader, PressTarget, sheetScrollProps } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { ALL_DATA_FIELDS, CALORIES_ASSUMED_AGE, useCaloriesWeight } from '@/features/recording';
-import {
-  colors,
-  colorWithOpacity,
-  darkColors,
-  iconSize,
-  layout,
-  spacing,
-  typography,
-  stroke,
-  themePalette,
-  opacity,
-} from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import type { DataFieldType } from '@/types';
 import { goBack } from '@/shared/app/navigation';
 
@@ -39,7 +27,6 @@ export interface FieldPickerSheetInput {
 function FieldPickerSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const { input, resolve } = useSheetRequest<FieldPickerSheetInput, DataFieldType>();
   const selectedField = input?.selectedField ?? null;
   const fields = ALL_DATA_FIELDS.filter((f) => !input?.excludedFields?.includes(f));
@@ -49,7 +36,6 @@ function FieldPickerSheetContent() {
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const accentText = isDark ? darkColors.actionLink : colors.actionLink;
-  const border = isDark ? darkColors.border : colors.border;
 
   return (
     <View style={styles.sheet}>
@@ -68,17 +54,11 @@ function FieldPickerSheetContent() {
         renderItem={({ item }) => {
           const isSelected = item === selectedField;
           return (
-            <PressTarget
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
+            <Row
+              behaviour="select"
+              selected={isSelected}
+              accessibilityLabel={t(`recording.fields.${item}`)}
               testID={`field-option-${item}`}
-              style={[
-                styles.row,
-                { borderBottomColor: border },
-                isSelected && {
-                  backgroundColor: colorWithOpacity(palette.actionPrimary, opacity.tint1),
-                },
-              ]}
               onPress={() => resolve(item)}
             >
               <View style={styles.rowLabel}>
@@ -94,10 +74,7 @@ function FieldPickerSheetContent() {
                   </Text>
                 ) : null}
               </View>
-              {isSelected ? (
-                <Icon name="check" size={iconSize.md} color={palette.actionPrimary} />
-              ) : null}
-            </PressTarget>
+            </Row>
           );
         }}
       />
@@ -114,14 +91,6 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingHorizontal: spacing.md,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-    borderBottomWidth: stroke.hairline,
-    minHeight: layout.minTapTarget,
   },
   rowLabel: {
     flex: 1,

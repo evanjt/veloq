@@ -5,8 +5,9 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
-import { Card, EmptyState, ScreenSafeAreaView, ScreenScrollView, signalColor } from '@/shared/ui';
+import { EmptyState, ScreenSafeAreaView, ScreenScrollView, signalColor } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
+import { Stack } from '@/shared/ui/Stack';
 import { Button, ToggleButton } from '@/shared/ui/Button';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
@@ -14,7 +15,6 @@ import { useTheme } from '@/shared/app';
 import { useForeground } from '@/shared/app/useRetryTriggers';
 import { openAppSettings } from '@/shared/app/permissions';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { formatCadence, formatHeartRate, formatPower } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
 import { useClock, useRecordingStore } from '@/features/recording';
 import {
@@ -35,6 +35,8 @@ import {
   isUnnamed,
   nearestFirst,
   signalLevel,
+  SensorRow,
+  FORMAT_SAMPLE,
 } from '@/features/sensors';
 import type {
   DiscoveredSensor,
@@ -42,10 +44,8 @@ import type {
   SensorAvailability,
   SensorKind,
   SensorMetric,
-  SignalLevel,
 } from '@/features/sensors';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { NameText } from '@/shared/ui/NameText';
 
 const KIND_ICONS: Record<SensorKind, React.ComponentProps<typeof MaterialCommunityIcons>['name']> =
   {
@@ -55,22 +55,7 @@ const KIND_ICONS: Record<SensorKind, React.ComponentProps<typeof MaterialCommuni
     runningCadence: 'run',
   };
 
-const SIGNAL_ICONS: Record<
-  SignalLevel,
-  React.ComponentProps<typeof MaterialCommunityIcons>['name']
-> = {
-  1: 'signal-cellular-1',
-  2: 'signal-cellular-2',
-  3: 'signal-cellular-3',
-};
-
 const RECORDING_KIND = { heartRate: 'heartrate', power: 'power', cadence: 'cadence' } as const;
-
-const FORMAT_SAMPLE: Record<SensorMetric, (value: number) => string> = {
-  heartRate: formatHeartRate,
-  power: formatPower,
-  cadence: formatCadence,
-};
 
 interface Notice {
   testID: string;
@@ -269,10 +254,10 @@ function SensorSettingsScreenContent() {
   useAnnounceOnAppear(notice ? `${notice.title}. ${notice.description}` : null);
 
   const kindItem = (kind: SensorKind, color: string) => (
-    <View key={kind} style={styles.kindItem}>
+    <Stack key={kind} row gap="xs">
       <Icon name={KIND_ICONS[kind]} size={iconSize.sm} color={color} />
       <Text style={[styles.kindLabel, { color }]}>{t(`sensors.kinds.${kind}`)}</Text>
-    </View>
+    </Stack>
   );
 
   const renderKinds = (kinds: SensorKind[], color: string) => (
@@ -334,52 +319,53 @@ function SensorSettingsScreenContent() {
                     : textSecondary;
               return (
                 <View key={sensor.id} style={styles.frame}>
-                  <Card variant="flat" padding="none" testID={`sensor-paired-${sensor.id}`}>
-                    <View style={styles.cardRow}>
-                      <View style={styles.cardBody}>
-                        <NameText style={[styles.cardTitle, { color: textPrimary }]}>
-                          {pairedLabels.get(sensor.id)}
-                        </NameText>
-                        {renderSources(sensor)}
-                        {liveSamples(sensor).map(({ kind, sample }) => (
-                          <Text
-                            key={kind}
-                            testID={`sensor-live-${sensor.id}-${kind}`}
-                            style={[styles.liveText, { color: textPrimary }]}
-                          >
-                            {t('sensors.lastSample', {
-                              value: FORMAT_SAMPLE[kind](sample.value),
-                              seconds: Math.max(0, Math.round((now - sample.at) / 1000)),
-                            })}
-                          </Text>
-                        ))}
-                        <Text style={[styles.statusText, { color: statusColor }]}>
-                          {connection
-                            ? t(`sensors.status.${connection.status}`)
-                            : t('sensors.status.disconnected', 'Not connected')}
-                          {connection?.batteryPercent != null
-                            ? ` · ${formatPercent(connection.batteryPercent)}`
-                            : ''}
-                        </Text>
-                      </View>
-                      {canReconnect(connection?.status) ? (
+                  <SensorRow
+                    framed
+                    testID={`sensor-paired-${sensor.id}`}
+                    name={pairedLabels.get(sensor.id) ?? sensor.name}
+                    accessory={
+                      <Stack row gap="xs">
+                        {canReconnect(connection?.status) ? (
+                          <Button
+                            testID={`sensor-reconnect-${sensor.id}`}
+                            onPress={() => void reconnectSensor(sensor.id)}
+                            label={t('sensors.reconnect', 'Reconnect')}
+                            variant="ghost"
+                            size="sm"
+                          />
+                        ) : null}
                         <Button
-                          testID={`sensor-reconnect-${sensor.id}`}
-                          onPress={() => void reconnectSensor(sensor.id)}
-                          label={t('sensors.reconnect', 'Reconnect')}
-                          variant="ghost"
+                          testID={`sensor-forget-${sensor.id}`}
+                          onPress={() => handleForget(sensor)}
+                          label={t('sensors.forget', 'Forget')}
+                          variant="destructive"
                           size="sm"
                         />
-                      ) : null}
-                      <Button
-                        testID={`sensor-forget-${sensor.id}`}
-                        onPress={() => handleForget(sensor)}
-                        label={t('sensors.forget', 'Forget')}
-                        variant="destructive"
-                        size="sm"
-                      />
-                    </View>
-                  </Card>
+                      </Stack>
+                    }
+                  >
+                    {renderSources(sensor)}
+                    {liveSamples(sensor).map(({ kind, sample }) => (
+                      <Text
+                        key={kind}
+                        testID={`sensor-live-${sensor.id}-${kind}`}
+                        style={[styles.liveText, { color: textPrimary }]}
+                      >
+                        {t('sensors.lastSample', {
+                          value: FORMAT_SAMPLE[kind](sample.value),
+                          seconds: Math.max(0, Math.round((now - sample.at) / 1000)),
+                        })}
+                      </Text>
+                    ))}
+                    <Text style={[styles.statusText, { color: statusColor }]}>
+                      {connection
+                        ? t(`sensors.status.${connection.status}`)
+                        : t('sensors.status.disconnected', 'Not connected')}
+                      {connection?.batteryPercent != null
+                        ? ` · ${formatPercent(connection.batteryPercent)}`
+                        : ''}
+                    </Text>
+                  </SensorRow>
                 </View>
               );
             })
@@ -436,42 +422,29 @@ function SensorSettingsScreenContent() {
                   level == null ? null : t('sensors.signal', { dbm: Math.round(sensor.rssi ?? 0) });
                 return (
                   <View key={sensor.id} style={styles.frame}>
-                    <Card
-                      variant="flat"
-                      padding="none"
-                      accessibilityRole="button"
-                      accessibilityLabel={[`${t('sensors.pair')}: ${label}`, signalLabel]
-                        .filter(Boolean)
-                        .join(', ')}
+                    <SensorRow
+                      framed
                       testID={`sensor-discovered-${sensor.id}`}
-                      onPress={() => handlePair(sensor)}
+                      name={label}
+                      signal={
+                        level != null && signalLabel != null
+                          ? { level, label: signalLabel, testID: `sensor-signal-${sensor.id}` }
+                          : undefined
+                      }
+                      press={{
+                        accessibilityLabel: [`${t('sensors.pair')}: ${label}`, signalLabel]
+                          .filter(Boolean)
+                          .join(', '),
+                        onPress: () => handlePair(sensor),
+                        trailing: (
+                          <Text style={[styles.pairText, { color: accentText }]}>
+                            {t('sensors.pair', 'Pair')}
+                          </Text>
+                        ),
+                      }}
                     >
-                      <View style={styles.cardRow}>
-                        <View style={styles.cardBody}>
-                          <NameText style={[styles.cardTitle, { color: textPrimary }]}>
-                            {label}
-                          </NameText>
-                          {renderKinds(sensor.kinds, textSecondary)}
-                        </View>
-                        {level != null && (
-                          <View
-                            testID={`sensor-signal-${sensor.id}`}
-                            accessible
-                            accessibilityLabel={signalLabel ?? undefined}
-                            style={styles.signal}
-                          >
-                            <Icon
-                              name={SIGNAL_ICONS[level]}
-                              size={iconSize.md}
-                              color={textSecondary}
-                            />
-                          </View>
-                        )}
-                        <Text style={[styles.pairText, { color: accentText }]}>
-                          {t('sensors.pair', 'Pair')}
-                        </Text>
-                      </View>
-                    </Card>
+                      {renderKinds(sensor.kinds, textSecondary)}
+                    </SensorRow>
                   </View>
                 );
               })}
@@ -504,19 +477,6 @@ const styles = StyleSheet.create({
   frame: {
     marginBottom: spacing.sm,
   },
-  cardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-  },
-  cardBody: {
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  cardTitle: {
-    ...typography.bodyBold,
-  },
   sourceHint: {
     ...typography.bodySmall,
     paddingBottom: spacing.sm,
@@ -526,11 +486,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.xxs,
-  },
-  kindItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   kindLabel: {
     ...typography.caption,
@@ -543,9 +498,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontVariant: ['tabular-nums'],
     marginTop: spacing.xxs,
-  },
-  signal: {
-    marginRight: spacing.sm,
   },
   pairText: {
     ...typography.pillValue,

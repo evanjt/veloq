@@ -3,7 +3,6 @@ import {
   filterSheetMaxHeight,
   filterSheetPadding,
   mapControlColumnBottom,
-  mapTopControlsBottom,
 } from '../filterSheet';
 import { spacing } from '@/theme';
 
@@ -39,11 +38,11 @@ describe('the sheet with the keyboard up', () => {
     );
   });
 
-  it('reaches up to the top controls, so the field clears the keyboard on a short screen', () => {
+  it('stays under the control column with the keyboard up, and the field clears the keyboard', () => {
     const lift = filterSheetKeyboardLift('android', 349, 16);
     const cap = filterSheetMaxHeight(screen, insetTop, lift) ?? 0;
-    expect(cap).toBe(screen - mapTopControlsBottom(insetTop) - lift);
-    expect(lift + cap).toBeLessThanOrEqual(screen - mapTopControlsBottom(insetTop));
+    expect(cap).toBe(screen - mapControlColumnBottom(insetTop) - lift);
+    expect(lift + cap).toBeLessThanOrEqual(screen - mapControlColumnBottom(insetTop));
     const handleCreditAndDetail = 100;
     const searchField = 48;
     const padding = filterSheetPadding(120, lift);

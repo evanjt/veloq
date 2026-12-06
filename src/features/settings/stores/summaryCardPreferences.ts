@@ -1,8 +1,12 @@
-/** Store for the home summary card: its hero metric, sparkline and supporting metrics. */
+/**
+ * The home summary card's hero metric, sparkline and supporting metrics, as the
+ * engine stores them. The engine owns the choice: it decodes it, holds it to
+ * what the card can draw, and adopts the shape older builds stored. This store
+ * holds what the engine answered so the card and its settings page redraw on a
+ * change.
+ */
 import { create } from 'zustand';
-import { getSetting, setSetting } from '@/shared/storage';
-
-const SUMMARY_CARD_STORAGE_KEY = 'dashboard_summary_card';
+import { settings } from 'veloqrs';
 
 // Available metric types
 export type MetricId =
@@ -96,45 +100,9 @@ export const useDashboardPreferences = create<DashboardPreferencesState>((set) =
   },
 }));
 
-const METRIC_IDS = new Set<string>(AVAILABLE_METRICS.map((m) => m.id));
-
-function isMetricId(value: unknown): value is MetricId {
-  return typeof value === 'string' && METRIC_IDS.has(value);
-}
-
-/** A stored card as read, before its hero is held to the ones the card draws. */
-type StoredSummaryCard = Omit<SummaryCardPreferences, 'heroMetric'> & { heroMetric: MetricId };
-
-function parseStoredSummaryCard(raw: string): StoredSummaryCard | null {
-  let parsed: unknown;
+function persistSummaryCard(summaryCard: SummaryCardPreferences): void {
   try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return null;
-  }
-  const merged: StoredSummaryCard = {
-    ...DEFAULT_SUMMARY_CARD,
-    ...(parsed as Partial<StoredSummaryCard>),
-  };
-  if (typeof merged.enabled !== 'boolean' || typeof merged.showSparkline !== 'boolean') {
-    return null;
-  }
-  if (!isMetricId(merged.heroMetric)) {
-    return null;
-  }
-  if (!Array.isArray(merged.supportingMetrics) || !merged.supportingMetrics.every(isMetricId)) {
-    return null;
-  }
-  return merged;
-}
-
-// Persistence helpers
-async function persistSummaryCard(summaryCard: SummaryCardPreferences): Promise<void> {
-  try {
-    await setSetting(SUMMARY_CARD_STORAGE_KEY, JSON.stringify(summaryCard));
+    settings.setSummaryCardChoice(summaryCard);
   } catch (error) {
     if (__DEV__) {
       console.warn('[DashboardPreferences] Failed to persist summary card:', error);
@@ -142,36 +110,37 @@ async function persistSummaryCard(summaryCard: SummaryCardPreferences): Promise<
   }
 }
 
+function fromEngine(choice: {
+  enabled: boolean;
+  heroMetric: string;
+  showSparkline: boolean;
+  supportingMetrics: string[];
+}): SummaryCardPreferences {
+  return {
+    enabled: choice.enabled,
+    heroMetric: isHeroMetricId(choice.heroMetric) ? choice.heroMetric : 'fitness',
+    showSparkline: choice.showSparkline,
+    supportingMetrics: choice.supportingMetrics.filter(isMetricId),
+  };
+}
+
+const METRIC_IDS = new Set<string>(AVAILABLE_METRICS.map((m) => m.id));
+
+function isMetricId(value: unknown): value is MetricId {
+  return typeof value === 'string' && METRIC_IDS.has(value);
+}
+
 export async function initialiseDashboardPreferences(): Promise<void> {
+  let summaryCard = DEFAULT_SUMMARY_CARD;
   try {
-    const storedSummaryCard = await getSetting(SUMMARY_CARD_STORAGE_KEY);
-
-    const stored = storedSummaryCard ? parseStoredSummaryCard(storedSummaryCard) : null;
-    let summaryCard: SummaryCardPreferences = DEFAULT_SUMMARY_CARD;
-    if (stored) {
-      const { heroMetric, ...rest } = stored;
-      if (isHeroMetricId(heroMetric)) {
-        summaryCard = { ...rest, heroMetric };
-      } else {
-        // A metric without a hero renderer becomes fitness.
-        summaryCard = { ...rest, heroMetric: 'fitness' };
-        persistSummaryCard(summaryCard);
-      }
-    }
-
-    useDashboardPreferences.setState({
-      summaryCard,
-      isInitialised: true,
-    });
+    const choice = settings.getSummaryCardChoice();
+    if (choice) summaryCard = fromEngine(choice);
   } catch (error) {
     if (__DEV__) {
       console.warn('[DashboardPreferences] Failed to initialise:', error);
     }
-    useDashboardPreferences.setState({
-      summaryCard: DEFAULT_SUMMARY_CARD,
-      isInitialised: true,
-    });
   }
+  useDashboardPreferences.setState({ summaryCard, isInitialised: true });
 }
 
 // Helper to get metric definition by ID

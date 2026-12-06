@@ -1,20 +1,10 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  insightToneColor,
-  layout,
-  opacity,
-  spacing,
-  typography,
-} from '@/theme';
-import { ChartErrorBoundary } from '@/shared/ui';
+import { iconSize, insightToneColor, spacing } from '@/theme';
+import { Card, ComponentErrorBoundary, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { InsightSeriesChart } from '../InsightSeriesChart';
 import { markedSpan } from '../InsightHistoryChart';
@@ -48,22 +38,24 @@ export const HrvTrendContent = React.memo(function HrvTrendContent({
   return (
     <View style={styles.container}>
       {/* The average the latest reading, the sheet's figure, is read against */}
-      <View style={[styles.statCard, isDark && styles.statCardDark]}>
-        <View style={styles.trendRow}>
+      <Card variant="tinted" padding="md" style={{ alignItems: 'center' }}>
+        <Stack row gap="xs">
           <Icon name={insight.icon as never} size={iconSize.sm} color={trendColor} />
           {avgPoint && avgValue != null && (avgValue !== latestValue || latestValue == null) ? (
-            <Text style={[styles.avgText, isDark && styles.avgTextDark]}>
+            <Txt role="bodyCompact" tone="secondary">
               {avgPoint.label}: {avgValue} {t('units.ms')}
-            </Text>
+            </Txt>
           ) : avgPoint && avgValue != null ? (
-            <Text style={[styles.avgText, isDark && styles.avgTextDark]}>{avgPoint.label}</Text>
+            <Txt role="bodyCompact" tone="secondary">
+              {avgPoint.label}
+            </Txt>
           ) : null}
-        </View>
-      </View>
+        </Stack>
+      </Card>
 
       {series && series.points.length >= 2 ? (
-        <ChartErrorBoundary height={CHART_HEIGHT}>
-          <View style={[styles.chartCard, isDark && styles.chartCardDark]}>
+        <ComponentErrorBoundary part="chart" height={CHART_HEIGHT}>
+          <Card variant="tinted" padding="sm">
             <InsightSeriesChart
               samples={series.points}
               title={series.label}
@@ -71,8 +63,8 @@ export const HrvTrendContent = React.memo(function HrvTrendContent({
               formatValue={formatHrv}
               band={band}
             />
-          </View>
-        </ChartErrorBoundary>
+          </Card>
+        </ComponentErrorBoundary>
       ) : null}
     </View>
   );
@@ -81,34 +73,5 @@ export const HrvTrendContent = React.memo(function HrvTrendContent({
 const styles = StyleSheet.create({
   container: {
     gap: spacing.sm,
-  },
-  statCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.md,
-    alignItems: 'center',
-  },
-  statCardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  trendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  avgText: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-  },
-  avgTextDark: {
-    color: darkColors.textSecondary,
-  },
-  chartCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
-  },
-  chartCardDark: {
-    backgroundColor: opacity.overlayDark.light,
   },
 });

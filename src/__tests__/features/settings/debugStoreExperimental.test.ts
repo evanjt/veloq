@@ -56,6 +56,17 @@ describe('the experimental choices in the debug store', () => {
     expect(useDebugStore.getState().experimentalFeatures).toEqual({ efficiencyTrends: true });
   });
 
+  it('drops the choice of a feature that left the experimental page and rewrites the row', async () => {
+    stored({ features: { strengthRecorder: true, garminUpdate: true } });
+    await initialiseDebugStore();
+
+    expect(useDebugStore.getState().experimentalFeatures).toEqual({ garminUpdate: true });
+    expect(setSetting).toHaveBeenLastCalledWith(
+      'veloq-experimental',
+      JSON.stringify({ features: { garminUpdate: true } })
+    );
+  });
+
   it('reads a choice stored under a master that was on as on', async () => {
     stored({ enabled: true, features: { garminUpdate: true, efficiencyTrends: false } });
     await initialiseDebugStore();

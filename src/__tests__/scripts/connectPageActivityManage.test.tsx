@@ -74,14 +74,25 @@ function session(refuse?: string, methods?: readonly string[]) {
       return { ok: true };
     }
     if (method === 'activity.detail') {
-      return { hasGpsTrack: true, intervalsId: 'i42', heatmapHidden: state.hidden, ...state };
+      return {
+        hasGpsTrack: true,
+        hasSamples: true,
+        intervalsId: 'i42',
+        heatmapHidden: state.hidden,
+        ...state,
+      };
     }
     return { text: '', ok: true };
   }, methods);
   return { phone, writes };
 }
 
-const DETAIL = { hasGpsTrack: true, intervalsId: 'i42', heatmapHidden: false } as DetailData;
+const DETAIL = {
+  hasGpsTrack: true,
+  hasSamples: true,
+  intervalsId: 'i42',
+  heatmapHidden: false,
+} as DetailData;
 
 beforeEach(() => {
   (globalThis as { document?: unknown }).document = {
@@ -139,8 +150,14 @@ const hosts = (node: ReactTestRenderer | ReactTestInstance, type: string) =>
 const textOf = (node: ReactTestInstance): string =>
   node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('');
 const header = (root: ReactTestRenderer) => root.root.findAllByProps({ id: 'activity-header' })[0]!;
+const menuButtonLabelled = (root: ReactTestRenderer, label: string) =>
+  hosts(header(root), 'button').find(
+    (b) => b.props['aria-haspopup'] === 'menu' && textOf(b) === label
+  )!;
 const menuButton = (root: ReactTestRenderer) =>
-  hosts(header(root), 'button').find((b) => b.props['aria-haspopup'] === 'menu')!;
+  menuButtonLabelled(root, 'connectPage.activity.more');
+const exportButton = (root: ReactTestRenderer) =>
+  menuButtonLabelled(root, 'connectPage.exportMenu.label');
 
 async function openManage(root: ReactTestRenderer) {
   await act(async () => menuButton(root).props.onClick());
@@ -170,40 +187,60 @@ async function undo(root: ReactTestRenderer) {
 }
 
 describe('the activity header', () => {
-  it('holds at most two primary actions and one menu, with the exports and Manage in the menu', async () => {
+  it('holds at most two primary actions, an Export menu and the More menu, with Manage in More', async () => {
     const { phone } = session();
     const root = await mount(phone);
     const buttons = hosts(header(root), 'button');
     const links = hosts(header(root), 'a');
-    expect(buttons.filter((b) => b.props['aria-haspopup'] === 'menu')).toHaveLength(1);
-    expect(buttons.length + links.length - 1).toBeLessThanOrEqual(2);
-    expect(buttons.map(textOf)).not.toContain('connectPage.activity.exportGpx');
+    expect(buttons.filter((b) => b.props['aria-haspopup'] === 'menu')).toHaveLength(2);
+    expect(buttons.length + links.length - 2).toBeLessThanOrEqual(2);
+    expect(buttons.map(textOf)).not.toContain('connectPage.export.gpxTrack');
     expect(hosts(header(root), 'input')).toHaveLength(0);
 
     await act(async () => menuButton(root).props.onClick());
     const items = hosts(root, 'button')
       .filter((b) => b.props.role === 'menuitem')
       .map(textOf);
-    expect(items).toEqual([
-      'connectPage.activity.exportGpx',
-      'connectPage.activity.exportFit',
-      'connectPage.activity.manage',
+    expect(items).toEqual(['connectPage.activity.manage']);
+  });
+
+  it('chooses GPX from the Export menu, which asks the phone for the activity file and leaves More without it', async () => {
+    const { phone } = session();
+    const root = await mount(phone);
+    await act(async () => menuButton(root).props.onClick());
+    expect(
+      hosts(root, 'button')
+        .filter((b) => b.props.role === 'menuitem')
+        .map(textOf)
+    ).not.toContain('connectPage.export.gpxTrack');
+    await act(async () => exportButton(root).props.onClick());
+    const gpx = hosts(root, 'button').find(
+      (b) => b.props.role === 'menuitem' && textOf(b) === 'connectPage.export.gpxTrack'
+    )!;
+    await act(async () => gpx.props.onClick());
+    await settle();
+    expect(phone.callsOf('export.activityGpx').map((call) => call.params)).toEqual([
+      { id: 'ride-3' },
     ]);
   });
 
-  it('leaves the export out of its menu on a phone that does not list the GPX method', async () => {
+  it('disables the export in its menu, naming the update, on a phone that does not list the GPX method', async () => {
     const { phone } = session(undefined, WITHOUT_GPX);
     const root = await mount(phone);
-    await act(async () => menuButton(root).props.onClick());
-    const items = hosts(root, 'button')
-      .filter((b) => b.props.role === 'menuitem')
-      .map(textOf);
-    expect(items).toEqual(['connectPage.activity.exportFit', 'connectPage.activity.manage']);
+    await act(async () => exportButton(root).props.onClick());
+    const items = hosts(root, 'button').filter((b) => b.props.role === 'menuitem');
+    expect(items.map(textOf)).toEqual([
+      'connectPage.export.gpxTrack',
+      'connectPage.export.fitActivity',
+    ]);
+    expect(items[0]!.props.title).toBe('connectPage.routes.exportNeedsUpdate');
+    expect(items[0]!.props.disabled).toBe(true);
+    expect(items[1]!.props.disabled).toBeFalsy();
   });
 });
 
 describe('the activity header without a track', () => {
-  it('lists Manage alone in its menu, as there is no track to export', async () => {
+  it('offers FIT and disables GPX with its reason, for samples with no track', async () => {
     const { phone } = session();
     let root!: ReactTestRenderer;
     await act(async () => {
@@ -221,11 +258,15 @@ describe('the activity header without a track', () => {
       );
     });
     await settle();
-    await act(async () => menuButton(root).props.onClick());
-    const items = hosts(root, 'button')
-      .filter((b) => b.props.role === 'menuitem')
-      .map(textOf);
-    expect(items).toEqual(['connectPage.activity.manage']);
+    await act(async () => exportButton(root).props.onClick());
+    const items = hosts(root, 'button').filter((b) => b.props.role === 'menuitem');
+    expect(items.map(textOf)).toEqual([
+      'connectPage.export.gpxTrack',
+      'connectPage.export.fitActivity',
+    ]);
+    expect(items[0]!.props.disabled).toBe(true);
+    expect(items[0]!.props.title).toBe('connectPage.activity.exportNoTrack');
+    expect(items[1]!.props.disabled).toBeFalsy();
   });
 });
 

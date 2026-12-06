@@ -55,6 +55,8 @@ jest.mock('@/features/sensors', () => {
     disconnectSensor: jest.fn(),
     requestBlePermissions: jest.fn(),
     isBleAvailable: () => true,
+    SensorRow: jest.requireActual('@/features/sensors/components/SensorRow').SensorRow,
+    FORMAT_SAMPLE: jest.requireActual('@/features/sensors/lib/sensorDisplay').FORMAT_SAMPLE,
   };
 });
 
@@ -82,7 +84,7 @@ it.each([
 ])('draws the Pair label at 4.5:1 on the %s card', async (_theme, isDark) => {
   mockIsDark = isDark;
   await render(<SensorSettingsScreen />);
-  const card = flat(screen.getByTestId('sensor-discovered-strap-1').props.style);
+  const card = flat(screen.getByTestId('card-sensor-discovered-strap-1').props.style);
   expect(card.backgroundColor).toBe(isDark ? darkColors.surfaceRaised : colors.surface);
   const label = flat(screen.getByText('Pair').props.style);
   expect(contrast(label.color as string, card.backgroundColor as string)).toBeGreaterThanOrEqual(

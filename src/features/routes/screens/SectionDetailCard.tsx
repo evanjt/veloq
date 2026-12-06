@@ -9,7 +9,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useFocusEffect, router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { logScreenRender } from '@/shared/debug/renderTimer';
@@ -44,7 +43,8 @@ import { RANGE_DAYS } from '../constants';
 import { hasPartialExclusion } from '../hooks/useSectionLaps';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
 import { rescanRefusalKey } from '../lib/rescanRefusal';
-import { BLOCK_LABEL_KEYS, hiddenCount, linkRowsAround } from '../lib/sectionLayout';
+import { hiddenCount, linkRowsAround } from '../lib/sectionLayout';
+import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { sectionActionChips } from '../lib/sectionActionChips';
 import { detailCardWriter } from '../lib/detailCardState';
 import { useDebugStore } from '@/features/settings';
@@ -60,12 +60,13 @@ import {
 } from '@/shared/app/mapSheetStop';
 import type { ShowAttemptRequest } from '@/features/routes/components/section/PerformanceChartPanel';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
+import { focusOnMap } from '@/shared/app/mapSelection';
 import { returnTo } from '@/shared/app/navigation';
 import { sectionOpenRange } from '@/shared/app/sectionOrigin';
 import { isWatchLinkEnabled, sendSectionGuide } from '@/shared/native/watchLink';
 import { useReadRetry } from '@/shared/native/useEngineSubscription';
 import { useFFITimer } from '@/shared/debug/useFFITimer';
-import { Button, EmptyState, ErrorState, useBottomClearance } from '@/shared/ui';
+import { Button, EmptyState, ErrorState, Txt, useBottomClearance } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
@@ -317,9 +318,14 @@ function SectionDetailCardContent({
   const startTrim = canEditBounds ? enterTool : undefined;
   // The page is a sheet over the map, so it is popped: a plain tab navigation leaves it up on iOS,
   // covering the popup the link opens.
-  const showOnMap = useCallback(
+  const openInMap = useCallback(
     () => returnTo({ pathname: '/map', params: { section: id } }),
     [id]
+  );
+  // Show on map keeps the page and lowers its sheet to Peek over the section's own line.
+  const showOnMap = useCallback(
+    () => focusOnMap(hostKey, cardIndex, { kind: 'section', id }),
+    [hostKey, cardIndex, id]
   );
 
   // The header floats over the map the sheet leaves, named after the section. Its overflow menu
@@ -339,14 +345,11 @@ function SectionDetailCardContent({
   const editLayout = useMemo(() => {
     if (!layoutBlocks) return undefined;
     return () => {
-      const labels = Object.fromEntries(
-        Object.entries(BLOCK_LABEL_KEYS).map(([block, key]) => [block, t(key)])
-      );
       void openLayoutSheet({
         screen: 'section',
         title: t('layout.editTitle'),
         blocks: layoutBlocks,
-        labels,
+        labels: layoutBlockLabels('section', t),
       }).then((changed) => {
         if (changed) bumpSectionRefresh();
       });
@@ -375,6 +378,7 @@ function SectionDetailCardContent({
           onToggleDisable={handleToggleDisable}
           onRematch={handleRematchActivities}
           onShowOnMap={showOnMap}
+          onOpenInMap={openInMap}
           onEditBounds={startTrim}
           onSendToWatch={sendToWatch}
           onEditLayout={editLayout}
@@ -395,6 +399,7 @@ function SectionDetailCardContent({
     handleToggleDisable,
     handleRematchActivities,
     showOnMap,
+    openInMap,
     sendToWatch,
     editLayout,
     startTrim,
@@ -509,9 +514,9 @@ function SectionDetailCardContent({
               size={iconSize.xs}
               color={isDark ? darkColors.textSecondary : colors.textSecondary}
             />
-            <Text style={[styles.rescanRefusalText, isDark && styles.rescanRefusalTextDark]}>
+            <Txt role="caption" tone="secondary">
               {t(refusalKey)}
-            </Text>
+            </Txt>
           </View>
         )}
 

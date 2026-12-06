@@ -12,6 +12,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MapScreen } from '../../../web/connect/map/MapScreen';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
+import { installHashWindow } from '../__shared__/connectHashWindow';
 
 const METHODS = ['map.screen'];
 
@@ -46,6 +47,8 @@ const SCREEN = {
 };
 
 const mockPane = jest.fn();
+installHashWindow('#/map');
+
 jest.mock('../../../web/connect/map/MapPane', () => ({
   MapPane: (props: unknown) => {
     mockPane(props);

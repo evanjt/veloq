@@ -366,28 +366,6 @@ pub(crate) mod pooled {
         places
     }
 
-    /// The nearby read at a watch's own fix, as the link's reply text: `{"id":0,"result":
-    /// {"places":[...]}}`, each place as [`NearbyPlace`] serialises. The watch carries its fix, so
-    /// no followed route is named and nothing depends on the phone's location. The reply is text,
-    /// never framed, for the transport module to carry verbatim.
-    pub(crate) fn watch_nearby_json(
-        conn: &Connection,
-        latitude: f64,
-        longitude: f64,
-        sport: &str,
-    ) -> String {
-        let places = nearby_places(
-            conn,
-            latitude,
-            longitude,
-            sport,
-            ALL_KINDS,
-            None,
-            LineAsk::default(),
-        );
-        crate::remote::protocol::reply(0, Ok(serde_json::json!({ "places": places })))
-    }
-
     /// Every visible section whose start lies within the radius of the point, as (metres, id).
     fn section_starts(conn: &Connection, latitude: f64, longitude: f64) -> Vec<(f64, String)> {
         let lat_pad = NEARBY_RADIUS_METRES / METRES_PER_DEGREE;

@@ -202,6 +202,8 @@ describe('the sections list over a collection longer than one page', () => {
     encodedPolyline: '',
     avgGradePercent: null,
     trend: null,
+    bestTimeSecs: null,
+    lastAttempt: null,
     isUserDefined: false,
     disabled: false,
     isLift: false,
@@ -302,5 +304,48 @@ describe('the sections list over a collection longer than one page', () => {
     act(() => root.root.findByType(RoutesMap).props.onHoverRow(null));
     expect(rows()[0]?.props['data-lit']).toBeUndefined();
     root.unmount();
+  });
+});
+
+describe('a routes list the search leaves empty', () => {
+  const EMPTY = {
+    ...LIST,
+    groups: [],
+    filteredGroupCount: 0,
+    sections: [],
+    filteredSectionCount: 0,
+    groupCount: 3,
+    sectionCount: 3,
+  };
+
+  it('keeps the search field and the table, and one clear control puts the address back', async () => {
+    const stand = { hash: '' };
+    (globalThis as { location?: unknown }).location = stand;
+    try {
+      const session = fakePhone(async (method: string) => {
+        if (method === 'routes.screen') return EMPTY;
+        throw new Error(`unexpected read ${method}`);
+      });
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(session.wrap(<RoutesPage route={parse('#/routes?q=zzz')} />));
+      });
+      await settle();
+      const list = root.root.findByProps({ id: 'routes-list' });
+      expect(list.findAll((node) => node.props['data-kit'] === 'list-filter')).not.toHaveLength(0);
+      expect(list.findAll((node) => node.type === 'table')).not.toHaveLength(0);
+      expect(
+        list.findAll((node) => node.type === 'tr' && node.props.role === 'status')
+      ).toHaveLength(1);
+      const clear = list.findAll(
+        (node) => typeof node.type === 'string' && node.props['data-clear-filters'] !== undefined
+      );
+      expect(clear).toHaveLength(1);
+      act(() => clear[0]!.props.onClick());
+      expect(stand.hash).not.toContain('q=');
+      root.unmount();
+    } finally {
+      delete (globalThis as { location?: unknown }).location;
+    }
   });
 });

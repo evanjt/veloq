@@ -41,6 +41,8 @@ jest.mock('@/shared/ui', () => {
   const { View } = require('react-native');
   return {
     Card: jest.requireActual('@/shared/ui/Card').Card,
+    Button: jest.requireActual('@/shared/ui/Button').Button,
+    Spinner: View,
     ScreenSafeAreaView: View,
     useBottomClearance: () => 0,
     useScrollEndInset: () => 0,
@@ -77,6 +79,7 @@ jest.mock('@/features/stats', () => {
 jest.mock('@/features/fitness', () => {
   const { View } = require('react-native');
   return {
+    ...jest.requireActual('@/features/fitness/lib/fitnessLayout'),
     FitnessChartCard: () => <View testID="fitness-chart-canvas" />,
     PerformanceCurveSection: () => <View testID="performance-curves" />,
     FitnessTrendSections: () => <View testID="fitness-trends" />,
@@ -89,6 +92,7 @@ jest.mock('@/features/fitness', () => {
     CalendarDayReadout: () => null,
     useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
     useFitnessScreenData: () => ({
+      blocks: require('../__shared__/fitnessScreenRead').DEFAULT_FITNESS_BLOCKS,
       training: {
         retry: jest.fn(),
         windows: {

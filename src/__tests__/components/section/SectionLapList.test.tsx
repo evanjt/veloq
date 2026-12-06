@@ -111,6 +111,15 @@ describe('SectionLapList', () => {
     expect(mockNavigateTo).toHaveBeenCalledWith('/activity/old');
   });
 
+  it('opens the activity from a lap row on a card with no map to show it on', async () => {
+    mockNavigateTo.mockClear();
+    const { getByTestId } = await render(
+      <SectionLapList isDark={false} records={[record('old', [10, 40])]} {...noop} />
+    );
+    await fireEvent.press(getByTestId('section-lap-row-old-40'));
+    expect(mockNavigateTo).toHaveBeenCalledWith('/activity/old');
+  });
+
   vaultIt('draws each heading as a full-height row with the disclosure chevron', async () => {
     const { getByTestId } = await render(
       <SectionLapList isDark={false} records={[record('a', [10, 40])]} {...noop} />

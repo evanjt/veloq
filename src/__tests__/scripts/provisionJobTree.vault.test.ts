@@ -351,6 +351,31 @@ it('reports a declared package the tree’s install lacks until the main checkou
   expect(provision(first, '--stale').status).toBe(0);
 });
 
+it('installs again a tree’s own install that lacks a package the tree declares, and refuses when still absent', () => {
+  const { first } = fixture();
+  write(first, 'package-lock.json', '{ "lockfileVersion": 3, "packages": { "x": {} } }\n');
+  expect(provision(first).status).toBe(0);
+  write(first, 'package.json', declaringProbe());
+
+  const { status, output } = provision(first);
+
+  expect(status).not.toBe(0);
+  expect(output).toContain('probe-pkg');
+  expect(count(npmLog())).toBe(2);
+});
+
+it('leaves an install of its own alone when it holds every package the tree declares', () => {
+  const { first } = fixture();
+  write(first, 'package-lock.json', '{ "lockfileVersion": 3, "packages": { "x": {} } }\n');
+  expect(provision(first).status).toBe(0);
+  write(first, 'package.json', declaringProbe());
+  write(first, 'node_modules/probe-pkg/package.json', '{ "name": "probe-pkg" }\n');
+
+  expect(provision(first).status).toBe(0);
+
+  expect(count(npmLog())).toBe(1);
+});
+
 it('refuses the main checkout’s own install when it lacks a package the main checkout declares', () => {
   const { main } = fixture();
   write(main, 'package.json', declaringProbe());

@@ -20,11 +20,14 @@ import { controlKeyLabel } from '../keySheet';
 import { inField } from '../router';
 import { registerShortcut } from '../shortcuts';
 import { toastLifetime, type ToastEntry } from './behaviour';
-import { Button } from './Button';
+import { ActionLink, Button } from './Button';
 
 type Tone = 'success' | 'error';
 
-type Notify = (message: string, undo?: ToastEntry['undo'], tone?: Tone) => void;
+/** A link a toast offers beside its message, to what the action made. */
+export type ToastOpen = { label: string; href: string };
+
+type Notify = (message: string, undo?: ToastEntry['undo'], tone?: Tone, open?: ToastOpen) => void;
 const ToastContext = createContext<Notify>(() => {});
 
 /** Marks the toast's root so a test or a page script can find it; the notification's data type names no data attribute. */
@@ -84,6 +87,7 @@ function ToastBody(props: {
   message: string;
   tone: Tone;
   undo?: ToastEntry['undo'];
+  open?: ToastOpen | undefined;
   onUndo: () => void;
 }) {
   const mark = MARK[props.tone];
@@ -93,6 +97,11 @@ function ToastBody(props: {
         {mark.glyph}
       </Box>
       <span>{props.message}</span>
+      {props.open ? (
+        <ActionLink size="sm" variant="ghost" href={props.open.href}>
+          {props.open.label}
+        </ActionLink>
+      ) : null}
       {props.undo ? (
         <Button
           size="sm"
@@ -161,7 +170,7 @@ export function ToastProvider({
   }, [undoLive, t]);
 
   const notify = useCallback<Notify>(
-    (message, undo, tone = 'success') => {
+    (message, undo, tone = 'success', open) => {
       const id = `toast-${next.current++}`;
       let used = false;
       const onUndo = () => {
@@ -177,7 +186,9 @@ export function ToastProvider({
       notifications.show({
         id,
         role: tone === 'error' ? 'alert' : 'status',
-        message: <ToastBody message={message} tone={tone} undo={undo} onUndo={onUndo} />,
+        message: (
+          <ToastBody message={message} tone={tone} undo={undo} open={open} onUndo={onUndo} />
+        ),
         autoClose: false,
         onClose: () => {
           clock.cancel();

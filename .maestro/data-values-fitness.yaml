@@ -15,7 +15,7 @@ tags:
 # Verify CTL value is present
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 10000
 
 # Assert no NaN or undefined text on screen
@@ -31,7 +31,7 @@ tags:
     optional: true
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 5000
 - assertNotVisible:
     text: "NaN"
@@ -45,7 +45,7 @@ tags:
     optional: true
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 5000
 - assertNotVisible:
     text: "NaN"
@@ -59,7 +59,7 @@ tags:
     optional: true
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 5000
 - assertNotVisible:
     text: "NaN"

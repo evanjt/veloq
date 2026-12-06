@@ -50,11 +50,11 @@ tags:
     file: helpers/navigate-to-fitness.yaml
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 10000
 - extendedWaitUntil:
     visible:
-      id: "fitness-atl-value"
+      id: "fitness-atl"
     timeout: 5000
 
 - takeScreenshot: "screenshots/data-verification-fitness"

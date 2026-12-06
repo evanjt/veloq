@@ -10,7 +10,8 @@
  *
  * `footer` draws below the scroll view rather than inside it, so a sheet's actions stay in view at
  * any detent while only the body scrolls. It is a sibling in a fragment, not a wrapper, so the
- * scroll view is still the first view of the content.
+ * scroll view is still the first view of the content. On Android the sheet draws no sibling after
+ * the scroll view, so the footer is the last child of the scroll content there.
  *
  * Where the shared sheet frame draws no view, on iOS, the scroll view paints the frame's fill and
  * ends its content, or its footer, clear of the home indicator by the frame's padding.
@@ -23,6 +24,7 @@
 
 import React, { forwardRef, useContext } from 'react';
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -44,13 +46,16 @@ export const SheetScrollView = forwardRef<ScrollViewInstance, SheetScrollViewPro
     const frame = useContext(SheetFrameContext);
     const fill = frame?.backgroundColor ? { backgroundColor: frame.backgroundColor } : null;
     const inset = frame && frame.paddingBottom > 0 ? { paddingBottom: frame.paddingBottom } : null;
+    // Android's sheet draws nothing after its scroll view, so the footer ends the scroll content.
+    const footerInside = footer != null && Platform.OS === 'android';
     const scroll = (
       <ScrollView ref={ref} style={[styles.sheet, fill]} {...sheetScrollProps} {...props}>
         {children}
+        {footerInside ? footer : null}
         {inset && footer == null ? <View style={inset} /> : null}
       </ScrollView>
     );
-    if (footer == null) return scroll;
+    if (footer == null || footerInside) return scroll;
     return (
       <>
         {scroll}

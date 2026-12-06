@@ -369,7 +369,7 @@ it('holds the backup action as Cancel until its run finishes, starting no second
         finishBackup = resolve;
       })
   );
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   void fireEvent.press(screen.getByRole('button', { name: 'backup.backupNow' }));
   void fireEvent.press(screen.getByRole('button', { name: 'common.cancel' }));
@@ -382,7 +382,7 @@ it('holds the backup action as Cancel until its run finishes, starting no second
 });
 
 it('reports the archive destination and an import path after Back Up Now', async () => {
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   await act(async () => {
     await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -404,7 +404,7 @@ it('stores the WebDAV details the form shows before Back Up Now runs', async () 
     order.push('backup');
     return { wroteZip: true, carriers: { webdav: { status: 'written' } } };
   });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   await act(async () => {
     await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -415,7 +415,7 @@ it('stores the WebDAV details the form shows before Back Up Now runs', async () 
 
 it("shows the form's refusal and runs no backup when the WebDAV details cannot be stored", async () => {
   mockCommit.mockResolvedValueOnce({ kind: 'refused', message: 'backup.webdavSchemeRequired' });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   await act(async () => {
     await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -432,7 +432,7 @@ it('stores the WebDAV details the form shows before the history opens', async ()
     mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
     return { kind: 'stored' };
   });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   await act(async () => {
     await fireEvent.press(screen.getByTestId('backup-history-button'));
@@ -448,7 +448,7 @@ it('names the WebDAV server as the destination after Back Up Now', async () => {
     wroteZip: true,
     carriers: { webdav: { status: 'written' } },
   });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   await act(async () => {
     await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -467,7 +467,7 @@ it('shows records still waiting for placement as one line with their count', asy
       reason: 'ground_not_detected',
     }))
   );
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
   expect(screen.getAllByText('backup.unplacedRecords:{"count":114}')).toHaveLength(1);
@@ -477,7 +477,7 @@ it('shows records still waiting for placement as one line with their count', asy
 
 it('says what the latest restore gave up on after its notice has gone', async () => {
   mockScreen.mockReturnValue({ notRestored: 26, namesNotRestored: 19 });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   const row = await screen.findByTestId('backup-restore-drops');
   expect(within(row).getByText('backup.namesNotRestored:{"count":19}')).toBeTruthy();
@@ -485,14 +485,14 @@ it('says what the latest restore gave up on after its notice has gone', async ()
 });
 
 it('shows no restore drops line when the latest restore gave up on nothing', async () => {
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
   expect(screen.queryByTestId('backup-restore-drops')).toBeNull();
 });
 
 it('names no waiting record on its own line', async () => {
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
   expect(screen.getAllByText('backup.unplacedRecords:{"count":2}')).toHaveLength(1);
@@ -506,7 +506,7 @@ it('collapses restored records waiting on an activity into one line, never one p
     { kind: 'sections', name: 'Mill road', reason: 'activity_pending' },
     { kind: 'sections', name: null, reason: 'activity_pending' },
   ]);
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(await screen.findByTestId('backup-restore-fetch')).toHaveTextContent(
     'backup.unplacedActivityPending'
@@ -524,7 +524,7 @@ it('shows the shared sync step count as a progress bar while the restore fetch r
     stepItemsDone: 3,
     stepItemsTotal: 40,
   };
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   const bar = await screen.findByTestId('backup-restore-fetch-progress');
   expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 40, now: 3 });
@@ -538,19 +538,19 @@ it('shows no bar when the sync is on another step', async () => {
     stepItemsDone: 3,
     stepItemsTotal: 40,
   };
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   await screen.findByTestId('backup-restore-fetch');
   expect(screen.queryByTestId('backup-restore-fetch-progress')).toBeNull();
 });
 
 it('clears the waiting list after detection places the records', async () => {
-  const view = await render(<BackupSection />);
+  const view = await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
 
   mockUnplaced.mockReturnValue([]);
   mockGeneration += 1;
-  await view.rerender(<BackupSection />);
+  await view.rerender(<BackupSection part="all" />);
 
   await act(async () => {
     await Promise.resolve();
@@ -562,7 +562,7 @@ it('reports when the waiting list cannot be read', async () => {
   mockUnplaced.mockImplementationOnce(() => {
     throw new Error('read failed');
   });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(await screen.findByTestId('backup-unplaced-read-error')).toHaveTextContent(
     'backup.unplacedReadError'
@@ -570,7 +570,7 @@ it('reports when the waiting list cannot be read', async () => {
 });
 
 it('refreshes the waiting list after importing a record archive', async () => {
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
   expect(mockUnplaced).toHaveBeenCalledTimes(1);
 
@@ -583,7 +583,7 @@ it('refreshes the waiting list after importing a record archive', async () => {
 
 it('refreshes the waiting list after an import that failed', async () => {
   mockImportBackup.mockResolvedValueOnce(null as never);
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
 
   await act(async () => {
@@ -600,7 +600,7 @@ it('shows a paused import apart from the waiting records, with Try again', async
     PAUSED,
     { kind: 'section_pins', name: 'Alpine climb', reason: 'activity_unavailable' },
   ]);
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(await screen.findByTestId('backup-import-paused')).toHaveTextContent(
     'backup.importPaused'
@@ -612,7 +612,7 @@ it('shows a paused import apart from the waiting records, with Try again', async
 it('resumes the paused import on Try again and reads the list again', async () => {
   mockUnplaced.mockReturnValue([PAUSED]);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-import-paused')).toBeTruthy();
   expect(screen.queryByTestId('backup-unplaced-records')).toBeNull();
 
@@ -633,7 +633,7 @@ it('keeps the import paused when Try again fails', async () => {
   mockUnplaced.mockReturnValue([PAUSED]);
   (resumeRecordImport as jest.Mock).mockRejectedValueOnce(new Error('database or disk is full'));
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-import-paused')).toBeTruthy();
 
   await act(async () => {
@@ -684,7 +684,7 @@ function discardButtons(alert: jest.SpyInstance): AlertButtons {
 it('discards the paused import only once the athlete confirms', async () => {
   mockUnplaced.mockReturnValue([PAUSED]);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-import-paused')).toBeTruthy();
 
   await act(async () => {
@@ -706,7 +706,7 @@ it('discards the paused import only once the athlete confirms', async () => {
 it('keeps the paused import when Discard is declined', async () => {
   mockUnplaced.mockReturnValue([PAUSED]);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-import-paused')).toBeTruthy();
 
   await act(async () => {
@@ -723,7 +723,7 @@ it('says so when the discard fails, and keeps the import paused', async () => {
   mockUnplaced.mockReturnValue([PAUSED]);
   (discardRecordImport as jest.Mock).mockRejectedValueOnce(new Error('disk I/O error'));
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-import-paused')).toBeTruthy();
 
   await act(async () => {
@@ -750,7 +750,7 @@ function discardWaitingButtons(alert: jest.SpyInstance): AlertButtons {
 
 it('discards the waiting records only once the athlete confirms, then reads the list again', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
 
   await act(async () => {
@@ -771,7 +771,7 @@ it('discards the waiting records only once the athlete confirms, then reads the 
 
 it('keeps the waiting records when their discard is declined', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
 
   await act(async () => {
@@ -787,7 +787,7 @@ it('keeps the waiting records when their discard is declined', async () => {
 it('says so when discarding the waiting records fails, and keeps them', async () => {
   (discardUnplacedRecords as jest.Mock).mockRejectedValueOnce(new Error('disk I/O error'));
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(await screen.findByTestId('backup-unplaced-records')).toBeTruthy();
 
   await act(async () => {
@@ -941,7 +941,7 @@ it.each(['veloq-2026-09-30.zip', 'older.veloqdb'])(
 describe('the restore history', () => {
   it('has a History row on the backup screen, with no restore point listed inline', async () => {
     mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.getByTestId('backup-history-button')).toHaveTextContent(/^backup\.history$/);
     expect(restorePointRowIds()).toEqual([]);
@@ -949,7 +949,7 @@ describe('the restore history', () => {
   });
 
   it('opens the history screen from its row', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-history-button'));
@@ -961,7 +961,7 @@ describe('the restore history', () => {
   it('opens no history while the WebDAV details it was given are refused', async () => {
     mockCommit.mockResolvedValueOnce({ kind: 'refused', message: 'backup.webdavSchemeRequired' });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-history-button'));
@@ -1043,7 +1043,7 @@ describe('the history screen', () => {
 
 describe('carriers', () => {
   it('shows the WebDAV and folder rows with no destination picker and no device backup row', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.queryByText('backup.selectBackend')).toBeNull();
     expect(screen.queryByTestId('backup-carrier-device')).toBeNull();
@@ -1052,14 +1052,14 @@ describe('carriers', () => {
   });
 
   it('names the automatic backup switch', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.getByRole('switch', { name: 'backup.autoBackup' })).toBeTruthy();
   });
 
   it('leaves the switch on when WebDAV is removed', async () => {
     mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('webdav-remove'));
@@ -1071,7 +1071,7 @@ describe('carriers', () => {
 
   it('turns automatic backup on through the path that writes the first backup at once', async () => {
     mockAutoEnabled = false;
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-auto-switch'));
@@ -1089,7 +1089,7 @@ describe('carriers', () => {
       wroteZip: true,
       carriers: { webdav: { status: 'written' }, folder: { status: 'written' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1110,7 +1110,7 @@ describe('carriers', () => {
         folder: { status: 'failed', kind: 'folder_unavailable' },
       },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1133,7 +1133,7 @@ describe('carriers', () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
     announce.mockClear();
     try {
-      await render(<BackupSection />);
+      await render(<BackupSection part="all" />);
       await act(async () => {
         await fireEvent.press(screen.getByTestId('backup-now-button'));
       });
@@ -1163,7 +1163,7 @@ describe('carriers', () => {
       wroteZip: true,
       carriers: { webdav: { status: 'skipped', reason: 'no-radio' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1182,7 +1182,7 @@ describe('carriers', () => {
       wroteZip: true,
       carriers: { folder: { status: 'skipped', reason: 'unavailable' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1197,7 +1197,7 @@ describe('carriers', () => {
       mockFolderName = 'Records';
       return 'Records';
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-folder-choose'));
@@ -1213,7 +1213,7 @@ describe('carriers', () => {
   });
 
   it('keeps the folder when the picker is dismissed', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-folder-choose'));
@@ -1229,7 +1229,7 @@ describe('carriers', () => {
       webdav: { kind: 'auth', status: 401, at: Date.now() },
       folder: { kind: 'folder_unavailable', status: null, at: Date.now() },
     };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.getByTestId('backup-carrier-webdav')).toHaveTextContent(
       /backup\.backupFailedAuth/
@@ -1243,7 +1243,7 @@ describe('carriers', () => {
     mockIsDark = true;
     mockFolderName = 'Records';
     mockFailures = { folder: { kind: 'folder_unavailable', status: null, at: Date.now() } };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     const failure = screen.getByTestId('backup-carrier-failure-folder');
     expect(StyleSheet.flatten(failure.props.style).color).toBe(darkColors.errorText);
@@ -1251,7 +1251,7 @@ describe('carriers', () => {
 
   it('shows the device failure on the headline row beside the last backup', async () => {
     mockFailures = { device: { kind: 'device', status: null, at: Date.now() } };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.getByTestId('backup-device-failure')).toHaveTextContent(
       /backup\.backupFailedDevice/
@@ -1321,7 +1321,7 @@ describe('each destination shows when it last received a backup', () => {
       webdav: Date.parse('2026-05-03T06:30:00Z'),
       folder: Date.parse('2026-05-02T06:30:00Z'),
     };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     const stamps = { webdav: '2026-05-03T06:30:00Z', folder: '2026-05-02T06:30:00Z' };
     for (const id of ['webdav', 'folder'] as const) {
@@ -1344,7 +1344,7 @@ describe('each destination shows when it last received a backup', () => {
       order.push('read');
       return { notRestored: 0, namesNotRestored: 0, destinations: [] };
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(order).toContain('prune');
     expect(order[order.indexOf('prune') + 1]).toBe('read');
@@ -1356,7 +1356,7 @@ describe('each destination shows when it last received a backup', () => {
   it('says a set up destination has not received one yet', async () => {
     mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
     mockFolderName = 'Records';
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     for (const id of ['webdav', 'folder']) {
       expect(screen.getByTestId(`backup-carrier-last-${id}`)).toHaveTextContent(
@@ -1366,7 +1366,7 @@ describe('each destination shows when it last received a backup', () => {
   });
 
   it('shows no date on a destination that is not set up', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.queryByTestId('backup-carrier-last-webdav')).toBeNull();
     expect(screen.queryByTestId('backup-carrier-last-folder')).toBeNull();
@@ -1386,7 +1386,7 @@ describe('on Android, where the app carries nothing in the device backup', () =>
 
   it('shows no device backup row among the destinations', async () => {
     mockDestinationStamps = { device: Date.parse('2026-05-04T06:30:00Z') };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.queryByTestId('backup-carrier-device')).toBeNull();
     expect(screen.queryByTestId('backup-carrier-last-device')).toBeNull();
@@ -1404,14 +1404,14 @@ describe('on Android, where the app carries nothing in the device backup', () =>
   });
 
   vaultIt('has no explanation sheet on the automatic switch, its line sits under it', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.queryByTestId('backup-info-auto')).toBeNull();
     expect(screen.getByTestId('backup-holds')).toHaveTextContent(/^backup\.autoBackupScope$/);
   });
 
   vaultIt('has no destinations explanation on any row', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.queryByTestId('backup-info-destinations')).toBeNull();
   });
@@ -1421,7 +1421,7 @@ describe('one layout', () => {
   const explanations = ['backup.restoreInfo', 'backup.exportInfo'];
 
   vaultIt('draws no explanation inline, only labels and states', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     for (const key of explanations) {
       expect(screen.queryByText(new RegExp(`^${key}`))).toBeNull();
@@ -1434,7 +1434,7 @@ describe('one layout', () => {
   vaultIt(
     'says at the top of the section what automatic backup keeps, under the switch',
     async () => {
-      await render(<BackupSection />);
+      await render(<BackupSection part="all" />);
 
       expect(screen.getByTestId('backup-holds')).toHaveTextContent(/^backup\.autoBackupScope$/);
       expect(screen.getByTestId('backup-auto-switch').props.accessibilityHint).toBe(
@@ -1449,7 +1449,7 @@ describe('one layout', () => {
   ])('keeps the explanation behind %s', async (testID, keys) => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockOpenExplainer.mockClear();
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await fireEvent.press(screen.getByTestId(testID));
 
@@ -1460,7 +1460,7 @@ describe('one layout', () => {
   });
 
   vaultIt('names every info button after its topic, each one a control of its own', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     const names = ['restore', 'export'].map((id) => {
       const name = screen.getByTestId(`backup-info-${id}`).props.accessibilityLabel as string;
@@ -1481,14 +1481,14 @@ describe('one layout', () => {
 
 describe('the Google Drive destination', () => {
   it('is not offered where the build cannot reach Google Drive', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
     expect(screen.queryByTestId('backup-carrier-google-drive')).toBeNull();
   });
 
   it('signs in from its row, names the account and sends a copy it was owed', async () => {
     mockDriveSupported = true;
     mockDriveSignIn.mockResolvedValue('rider@example.org');
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
     expect(screen.getByTestId('backup-google-drive-account')).toHaveTextContent(
       'backup.carrierGoogleDriveNone'
     );
@@ -1507,7 +1507,7 @@ describe('the Google Drive destination', () => {
 
   it('keeps the row signed out when the athlete dismisses the picker', async () => {
     mockDriveSupported = true;
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-google-drive-sign-in'));
@@ -1523,7 +1523,7 @@ describe('the Google Drive destination', () => {
     mockDriveSupported = true;
     mockDriveAccount = 'rider@example.org';
     mockFailures = { googleDrive: { kind: 'signin', status: 401, at: Date.now() } };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(await screen.findByTestId('backup-carrier-failure-google-drive')).toBeTruthy();
     expect(screen.getByTestId('backup-google-drive-sign-in')).toBeTruthy();
@@ -1551,7 +1551,7 @@ describe('the Google Drive destination', () => {
   it('signs out and forgets the account, which leaves the row signed out', async () => {
     mockDriveSupported = true;
     mockDriveAccount = 'rider@example.org';
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
     await act(async () => {});
 
     await act(async () => {
@@ -1567,7 +1567,7 @@ describe('the Google Drive destination', () => {
 
 it('marks the legacy import row busy while it imports', async () => {
   mockImporting = true;
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   expect(screen.getByTestId('backup-import-button').props.accessibilityState).toEqual(
     expect.objectContaining({ disabled: true, busy: true })
@@ -1575,7 +1575,7 @@ it('marks the legacy import row busy while it imports', async () => {
 });
 
 it('leaves the legacy import row neither busy nor disabled at rest', async () => {
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
 
   const state = screen.getByTestId('backup-import-button').props.accessibilityState;
   expect(state?.busy).toBeFalsy();
@@ -1584,14 +1584,14 @@ it('leaves the legacy import row neither busy nor disabled at rest', async () =>
 
 describe('the iCloud Drive destination', () => {
   it('is not offered off iPhone', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
     expect(screen.queryByTestId('backup-carrier-icloud')).toBeNull();
   });
 
   it('is on with nothing set up, and shows when it last took a backup', async () => {
     mockIcloudSupported = true;
     mockDestinationStamps = { icloud: Date.parse('2026-10-03T06:00:00.000Z') };
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
     await act(async () => {});
 
     expect(screen.getByTestId('backup-icloud-switch').props.accessibilityState.checked).toBe(true);
@@ -1604,7 +1604,7 @@ describe('the iCloud Drive destination', () => {
   it('says why when the iPhone cannot write to iCloud, rather than skipping in silence', async () => {
     mockIcloudSupported = true;
     mockIcloudState = 'unavailable';
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(await screen.findByTestId('backup-icloud-unavailable')).toHaveTextContent(
       'backup.backupFailedIcloud'
@@ -1614,7 +1614,7 @@ describe('the iCloud Drive destination', () => {
   it('turns off from its switch and leaves the backups to be listed', async () => {
     mockIcloudSupported = true;
     acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-icloud-switch'));
@@ -1658,7 +1658,7 @@ describe('the iCloud Drive destination', () => {
 
   it("names iCloud Drive as the one cloud backup, with no row for the phone's own backup", async () => {
     mockIcloudSupported = true;
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(screen.queryByTestId('backup-carrier-device')).toBeNull();
     expect(screen.queryByText(/^backup\.carrierDevice/)).toBeNull();
@@ -1667,7 +1667,7 @@ describe('the iCloud Drive destination', () => {
 
   vaultIt('puts no explanation on the iCloud Drive row', async () => {
     mockIcloudSupported = true;
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     expect(
       within(screen.getByTestId('backup-carrier-icloud')).queryByTestId('backup-info-destinations')
@@ -1680,7 +1680,7 @@ describe('the iCloud Drive destination', () => {
       wroteZip: true,
       carriers: { icloud: { status: 'written' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1706,7 +1706,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
   });
 
   it('names Documents/Veloq on the Folder row, with Change and Stop, before anything is picked', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     const row = screen.getByTestId('backup-carrier-folder');
     expect(row).toHaveTextContent(/Documents\/Veloq/);
@@ -1717,7 +1717,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
   });
 
   it('turns the device copy off with Stop and offers Choose in its place', async () => {
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-folder-stop'));
@@ -1734,7 +1734,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
   it('stops a picked folder too, rather than removing it back to the default', async () => {
     mockFolderName = 'Records';
     mockSharedFolder = false;
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-folder-stop'));
@@ -1751,7 +1751,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
       wroteZip: true,
       carriers: { folder: { status: 'written' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1772,7 +1772,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
       wroteZip: true,
       carriers: { folder: { status: 'written' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));
@@ -1790,7 +1790,7 @@ describe('on Android the device copy goes to Documents/Veloq', () => {
       wroteZip: true,
       carriers: { folder: { status: 'skipped', reason: 'unavailable' } },
     });
-    await render(<BackupSection />);
+    await render(<BackupSection part="all" />);
 
     await act(async () => {
       await fireEvent.press(screen.getByTestId('backup-now-button'));

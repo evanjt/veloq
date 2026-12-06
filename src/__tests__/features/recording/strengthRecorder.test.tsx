@@ -190,6 +190,15 @@ function renderRecorder() {
 }
 
 describe('the start screen', () => {
+  it('opens the past-session form from its own action, without starting a session', () => {
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-start-log-past'));
+
+    expect(screen.getByTestId('review-form')).toBeTruthy();
+    expect(strength.startLiveStrengthSession).not.toHaveBeenCalled();
+  });
+
   it('offers past sessions grouped by their exercises and starts the latest of one', () => {
     strength.startLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
     renderRecorder();

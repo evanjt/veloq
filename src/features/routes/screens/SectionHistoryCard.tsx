@@ -2,12 +2,15 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { useMapSheetCard } from '@/shared/app/MapSheetHost';
+import { focusOnMap } from '@/shared/app/mapSelection';
 import { confirmAction } from '@/shared/ui/dialog';
 import { DetailFallback } from '../components';
 import { SectionHistoryPanel } from '../components/section';
 import { useLedgerActivityNames } from '../hooks/useLedgerActivityNames';
 import { useSectionDetailData } from '../hooks/useSectionDetailData';
 import { useSectionLedger } from '../hooks/useSectionLedger';
+import { versionSelection } from '../lib/sectionFocusSubject';
 import { type CardPlacement } from './cardPlacement';
 import { SheetCardScroll } from './SheetCardScroll';
 
@@ -59,12 +62,18 @@ export function SectionHistoryCard({ id, placement = 'sheet' }: SectionHistoryCa
     if (ledger.unpin()) refresh();
   }, [ledger, refresh]);
   const openDetail = useOpenDetail();
+  const mapCard = useMapSheetCard();
+  // Over a map the version is shown on it from where History sits; with no map it opens a card.
   const showVersion = useCallback(
     (version: number | null) => {
       if (version === null) return;
+      if (mapCard) {
+        focusOnMap(mapCard.hostKey, mapCard.index, versionSelection(version));
+        return;
+      }
       openDetail({ kind: 'section', id, params: { previewVersion: String(version) } });
     },
-    [id, openDetail]
+    [id, openDetail, mapCard]
   );
 
   if (!detail?.section) {

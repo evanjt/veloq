@@ -77,6 +77,7 @@ export function sectionFiltersFor(hidden: SectionHideFlags): SectionHiddenFilter
     hideAuto: hidden.auto,
     hideDisabled: hidden.disabled,
     hideUnaccepted: hidden.unaccepted,
+    onlyUnaccepted: false,
     recentRecordDays: 0,
     recentRecordMinOutings: 0,
   };

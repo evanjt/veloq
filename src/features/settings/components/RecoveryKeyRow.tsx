@@ -4,7 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { router } from 'expo-router';
 
-import { Button, Row } from '@/shared/ui';
+import { Button, Row, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize } from '@/theme';
@@ -93,12 +93,9 @@ export function RecoveryKeyRow() {
           {state}
         </Text>
         {consequence ? (
-          <Text
-            testID="backup-recovery-key-consequence"
-            style={[settingsStyles.scopeText, isDark && settingsStyles.textSecondary]}
-          >
+          <Txt testID="backup-recovery-key-consequence" role="caption" tone="secondary">
             {consequence}
-          </Text>
+          </Txt>
         ) : null}
       </View>
     </Row>

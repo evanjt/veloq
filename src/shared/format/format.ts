@@ -117,6 +117,7 @@ function roundTo(value: number, decimals: number): number {
  * Format duration in hours:minutes:seconds or minutes:seconds.
  *
  * Shows HH:MM:SS format for durations >= 1 hour, MM:SS for shorter durations.
+ * Seconds are rounded to the nearest, never truncated.
  * A value that is missing or cannot be a duration prints the absent mark.
  *
  * ```ts
@@ -127,9 +128,10 @@ function roundTo(value: number, decimals: number): number {
  */
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_DURATION_SECONDS) return ABSENT;
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
 
   if (hours > 0) {
     return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;

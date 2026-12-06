@@ -102,18 +102,19 @@ struct Listed {
 fn list_months(
     conn: &Connection,
     since: Option<f64>,
+    until: Option<f64>,
 ) -> Result<BTreeMap<Month, Vec<Listed>>, String> {
     let mut statement = conn
         .prepare(
             "SELECT b.activity_id, b.date, b.intervals_id IS NOT NULL, o.source
              FROM activity_bodies b
              LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
-             WHERE (?1 IS NULL OR b.date >= ?1)
+             WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
              ORDER BY b.date, b.activity_id",
         )
         .map_err(sql)?;
     let rows = statement
-        .query_map([since], |row| {
+        .query_map([since, until], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,
@@ -269,7 +270,7 @@ fn pack_months(
     stop: &dyn Fn() -> Option<String>,
     written: &mut Vec<PathBuf>,
 ) -> Result<PackRun, String> {
-    let listed = held_read(|| list_months(conn, None))?;
+    let listed = held_read(|| list_months(conn, None, None))?;
     let previous = held_read(|| read_state(conn))?;
     let mut staged = Vec::new();
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
@@ -425,7 +426,14 @@ pub(crate) struct SealedObjects {
     pub originals: u32,
 }
 
-/// Seal the rides from `since` on into one pack per month and a manifest,
+/// The start times, in Unix seconds, a pass keeps rides between; an unset end keeps all of it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct RideWindow {
+    pub since: Option<f64>,
+    pub until: Option<f64>,
+}
+
+/// Seal the rides inside `window` into one pack per month and a manifest,
 /// handing each object to `emit` as it is written, the manifest last.
 ///
 /// This is the writer of [`run_pack_backup`] without its state: every month in
@@ -441,12 +449,12 @@ pub(crate) fn seal_objects(
     conn: &Connection,
     sealing: &Sealing,
     rng: &mut dyn Randomness,
-    since: Option<f64>,
+    window: RideWindow,
     stop: &dyn Fn() -> Option<String>,
     visit: &dyn Fn(),
     emit: &mut EmitObject<'_>,
 ) -> Result<SealedObjects, String> {
-    let listed = held_read(|| list_months(conn, since))?;
+    let listed = held_read(|| list_months(conn, window.since, window.until))?;
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
     let mut originals = 0u32;
 

@@ -9,7 +9,7 @@ import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { ChartKey } from '@/shared/charts';
-import { Card, IconButton, PressTarget } from '@/shared/ui';
+import { Card, Row, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Text } from 'react-native-paper';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
@@ -26,7 +26,6 @@ import {
   colors,
   darkColors,
   iconSize,
-  layout,
   mapPalette,
   spacing,
   typography,
@@ -155,61 +154,47 @@ export function RoutePerformanceSection({
         </Text>
       ) : null}
       <Card variant="flat" padding="none">
-        <PressTarget
-          onPress={handleRoutePress}
-          accessibilityRole="button"
-          accessibilityLabel={routeGroup.name}
-          style={[styles.header, routeMarked && styles.headerMarked]}
-          testID="route-row"
-        >
-          <Icon
-            name="map-marker-path"
-            size={iconSize.sm}
-            color={activityColor}
-            style={styles.leadingIcon}
-          />
-          <View style={styles.headerInfo}>
-            <NameText style={[styles.routeName, isDark && styles.textLight]}>
-              {routeGroup.name}
-            </NameText>
-            <View style={styles.metaRow}>
-              <Text style={[styles.meta, isDark && styles.textSecondary]}>
-                {t('maps.activitiesCount', { count: attemptCount })}
-              </Text>
-              {bestTimeDisplay ? (
-                <>
-                  <Text style={[styles.meta, isDark && styles.textSecondary]}> · </Text>
-                  <Text style={[styles.timeValue, isDark && styles.textLight]}>
-                    {bestTimeDisplay}
-                  </Text>
-                  {isCurrentBest ? (
-                    <Icon
-                      name="trophy"
-                      size={iconSize.xs}
-                      color={themePalette(isDark).achievement}
-                      style={{ marginLeft: spacing.xxs }}
-                    />
-                  ) : null}
-                </>
-              ) : null}
+        <View style={routeMarked ? styles.headerMarked : undefined}>
+          <Row
+            behaviour="navigate"
+            onPress={handleRoutePress}
+            accessibilityLabel={routeGroup.name}
+            testID="route-row"
+          >
+            <Icon
+              name="map-marker-path"
+              size={iconSize.sm}
+              color={activityColor}
+              style={styles.leadingIcon}
+            />
+            <View style={styles.headerInfo}>
+              <NameText style={[styles.routeName, isDark && styles.textLight]}>
+                {routeGroup.name}
+              </NameText>
+              <View style={styles.metaRow}>
+                <Txt role="caption" tone="secondary">
+                  {t('maps.activitiesCount', { count: attemptCount })}
+                </Txt>
+                {bestTimeDisplay ? (
+                  <>
+                    <Txt role="caption" tone="secondary">
+                      {' · '}
+                    </Txt>
+                    <Txt role="badge">{bestTimeDisplay}</Txt>
+                    {isCurrentBest ? (
+                      <Icon
+                        name="trophy"
+                        size={iconSize.xs}
+                        color={themePalette(isDark).achievement}
+                        style={{ marginLeft: spacing.xxs }}
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+              </View>
             </View>
-          </View>
-          {/* A screen reader reaches the card alone. Its second activation opens the card. */}
-          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-            <IconButton
-              compact
-              onPress={handleRouteOpen}
-              accessibilityLabel={t('insights.graphic.openSection', { name: routeGroup.name })}
-              testID="route-row-open"
-            >
-              <Icon
-                name="chevron-right"
-                size={iconSize.md}
-                color={isDark ? darkColors.iconMuted : colors.iconMuted}
-              />
-            </IconButton>
-          </View>
-        </PressTarget>
+          </Row>
+        </View>
 
         <ChartKey
           isDark={isDark}
@@ -258,11 +243,6 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     marginBottom: spacing.md,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.sm,
-  },
   headerMarked: {
     backgroundColor: colorWithOpacity(colors.markCyan, opacity.tint2),
   },
@@ -282,14 +262,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
   },
-  meta: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-  },
-  timeValue: {
-    ...typography.badge,
-    color: colors.textPrimary,
-  },
   lineKey: {
     paddingHorizontal: spacing.sm,
     paddingBottom: spacing.sm,
@@ -305,8 +277,5 @@ const styles = StyleSheet.create({
   },
   textLight: {
     color: darkColors.textPrimary,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
 });

@@ -7,7 +7,8 @@ import { decodeCoords, type FfiMergeCandidate } from 'veloqrs';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { SelectionRow, SheetActions, SheetHeader, SheetScrollView } from '@/shared/ui';
+import { Row, SheetActions, SheetHeader, SheetScrollView } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { formatDistance, formatFullDate } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
@@ -109,7 +110,8 @@ function MergeConfirmSheetContent() {
   if (!primary) return null;
 
   const renderCandidate = (candidate: FfiMergeCandidate) => (
-    <SelectionRow
+    <Row
+      behaviour="select"
       key={candidate.sectionId}
       testID={`merge-candidate-${candidate.sectionId}`}
       selected={chosen?.sectionId === candidate.sectionId}
@@ -133,11 +135,12 @@ function MergeConfirmSheetContent() {
           })}
         </Text>
       </View>
-    </SelectionRow>
+    </Row>
   );
 
   const renderKept = (section: MergeSectionInfo, isPrimary: boolean) => (
-    <SelectionRow
+    <Row
+      behaviour="select"
       key={section.id}
       testID={`merge-keep-${section.id}`}
       selected={section.id === kept?.id}
@@ -146,7 +149,7 @@ function MergeConfirmSheetContent() {
     >
       <View style={styles.optionContent}>
         <NameText style={[styles.optionName, { color: textPrimary }]}>{section.name}</NameText>
-        <View style={styles.optionStats}>
+        <Stack row gap="xsPlus">
           <SportIcons sportTypes={section.sportTypes} size={iconSize.sm} color={textSecondary} />
           <Text style={[styles.optionStat, { color: textSecondary }]}>
             {t('sections.traversalsCount', { count: section.visitCount })}
@@ -154,9 +157,9 @@ function MergeConfirmSheetContent() {
           <Text style={[styles.optionStat, { color: textSecondary }]}>
             {formatDistance(section.distanceMeters, isMetric)}
           </Text>
-        </View>
+        </Stack>
       </View>
-    </SelectionRow>
+    </Row>
   );
 
   const actions = {
@@ -244,11 +247,6 @@ const styles = StyleSheet.create({
   optionName: {
     ...typography.bodyMedium,
     marginBottom: spacing.xxs,
-  },
-  optionStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
   optionStat: {
     ...typography.bodySmall,

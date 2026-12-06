@@ -157,6 +157,7 @@ pub(super) fn export(
 pub(super) fn all() -> LibraryExportOptions {
     LibraryExportOptions {
         since: None,
+        until: None,
         form: LibraryExportForm::Decrypted,
     }
 }
@@ -383,6 +384,7 @@ fn a_start_date_keeps_the_rides_from_then_on_and_the_record_whole() {
     let dir = tempfile::tempdir().unwrap();
     let options = LibraryExportOptions {
         since: Some(1_700_000_000.0),
+        until: None,
         form: LibraryExportForm::Decrypted,
     };
     let path = export(&seeded(), dir.path(), "since.zip", options);
@@ -399,6 +401,50 @@ fn a_start_date_keeps_the_rides_from_then_on_and_the_record_whole() {
     assert!(entries.contains(&format!("rides/{IMPORTED}/streams.bin")));
     assert!(entries.contains(&"tables/wellness.jsonl".to_string()));
     assert!(entries.contains(&"record.json".to_string()));
+}
+
+/// Scenario: a period that ended before the newest ride.
+/// Expected behaviour: both archive forms keep the rides up to its last moment and drop later
+/// ones, with the record whole.
+#[test]
+fn an_end_date_keeps_the_rides_up_to_then_and_the_record_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = seeded();
+    let path = export(
+        &engine,
+        dir.path(),
+        "until.zip",
+        LibraryExportOptions {
+            since: None,
+            until: Some(1_700_000_000.0),
+            form: LibraryExportForm::Decrypted,
+        },
+    );
+    let rides = rides_in(&index(&path));
+    assert_eq!(rides.len(), 1);
+    assert_eq!(rides[0].0, SYNCED);
+    let entries = names(&path);
+    assert!(
+        !entries
+            .iter()
+            .any(|e| e.starts_with(&format!("rides/{IMPORTED}/")))
+    );
+    assert!(entries.contains(&"record.json".to_string()));
+
+    let sealed = dir.path().join("until.sealed.zip");
+    let result = write_library_export(
+        &engine.db,
+        sealed.to_str().unwrap(),
+        LibraryExportOptions {
+            since: None,
+            until: Some(1_700_000_000.0),
+            form: LibraryExportForm::Encrypted,
+        },
+        Some(&sealing()),
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+    assert_eq!(result.rides, 1);
 }
 
 #[test]
@@ -751,6 +797,7 @@ pub(super) fn export_sealed(
         path.to_str().unwrap(),
         LibraryExportOptions {
             since,
+            until: None,
             form: LibraryExportForm::Encrypted,
         },
         Some(sealing),
@@ -959,6 +1006,7 @@ fn an_encrypted_export_with_no_backup_key_is_refused_and_writes_nothing() {
         path.to_str().unwrap(),
         LibraryExportOptions {
             since: None,
+            until: None,
             form: LibraryExportForm::Encrypted,
         },
         None,
@@ -984,6 +1032,7 @@ fn a_stopped_encrypted_export_leaves_no_file_and_no_scratch() {
         path.to_str().unwrap(),
         LibraryExportOptions {
             since: None,
+            until: None,
             form: LibraryExportForm::Encrypted,
         },
         Some(&sealing()),

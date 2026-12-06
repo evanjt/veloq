@@ -2763,7 +2763,9 @@ pub fn start_elevation_backfill() -> FfiStartOutcome {
 /// which starts once its newest slice is decided. The
 /// stored climb rows owed to a library that predates them start first, on a
 /// thread of their own, and so do the load and zone times owed to the source
-/// rows that have streams and no figures. The series of tracks fetched before
+/// rows that have streams and no figures, and so do the curve figures owed to
+/// the intervals.icu activities whose streams were stored before those were
+/// kept. The series of tracks fetched before
 /// the engine recorded it is settled last, by the pass when one runs and on a
 /// thread of its own when none does.
 pub fn start_owed_work() -> FfiStartOutcome {
@@ -2771,6 +2773,7 @@ pub fn start_owed_work() -> FfiStartOutcome {
     // credential and Route Matching say.
     crate::persistence::climb_bests::start_backfill();
     crate::persistence::fitness::ride_metrics::start_backfill();
+    crate::persistence::fitness::curve_backfill::start_backfill();
     crate::persistence::new_ground::start_pass();
     let outcome = match with_persistent_engine(|engine| engine.detection_enabled()) {
         None => return FfiStartOutcome::NotReady,

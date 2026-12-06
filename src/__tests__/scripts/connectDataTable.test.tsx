@@ -686,3 +686,64 @@ describe('offering every matching row', () => {
     expect(offerMatching(0, 0, 109)).toBe(false);
   });
 });
+
+describe('a table with no rows', () => {
+  const statusRow = (root: ReactTestRenderer) =>
+    root.root.findAll((node) => node.type === 'tr' && node.props.role === 'status');
+  const clearControls = (root: ReactTestRenderer) =>
+    root.root.findAll(
+      (node) => typeof node.type === 'string' && node.props['data-clear-filters'] !== undefined
+    );
+
+  it('spans the columns with the filtered copy and one clear control, keeping the toolbar', () => {
+    const onClear = jest.fn();
+    const root = mount({
+      rows: [],
+      labels,
+      filter: {
+        label: 'Filter items',
+        clearLabel: 'Clear text',
+        value: 'zzz',
+        onChange: () => undefined,
+        count: { shown: 0, total: 10 },
+        countText: () => '0 of 10',
+      },
+      empty: {
+        title: 'Nothing here yet',
+        action: <span data-fills="" />,
+        filtered: { title: 'No match', clearLabel: 'Clear filters', onClear },
+      },
+    });
+    const rows = statusRow(root);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.findByType('td').props.colSpan).toBe(2);
+    expect(root.root.findAll((node) => node.props['data-fills'] !== undefined)).toHaveLength(0);
+    expect(
+      root.root.findAll((node) => node.props['data-kit'] === 'list-filter').length
+    ).toBeGreaterThan(0);
+    const controls = clearControls(root);
+    expect(controls).toHaveLength(1);
+    act(() => controls[0]!.props.onClick());
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the page empty content and no clear control when nothing is filtering', () => {
+    const root = mount({
+      rows: [],
+      empty: {
+        title: 'Nothing here yet',
+        action: <span data-fills="" />,
+      },
+    });
+    expect(statusRow(root)).toHaveLength(1);
+    expect(
+      root.root.findAll((node) => node.props['data-fills'] !== undefined).length
+    ).toBeGreaterThan(0);
+    expect(clearControls(root)).toHaveLength(0);
+  });
+
+  it('draws no status row while there are rows', () => {
+    const root = mount({ empty: { title: 'Nothing here yet' } });
+    expect(statusRow(root)).toHaveLength(0);
+  });
+});

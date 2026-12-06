@@ -585,19 +585,19 @@ describe('ActivityMapView', () => {
 
     describe('taps', () => {
       it('open the section whose marker is under the finger, in 3D as in 2D', async () => {
-        const onSectionMarkerPress = jest.fn();
+        const onMapTap = jest.fn();
         await renderActivityMap({
           initial3DCamera: CAMERA_3D,
           activeTab: 'sections',
           sectionOverlays: [SECTION],
-          onSectionMarkerPress,
+          onMapTap,
         });
         await post({ type: 'mapReady' });
         expect(lastTerrain()).toBeTruthy();
 
         await tapOnSection('s1');
 
-        expect(onSectionMarkerPress).toHaveBeenCalledWith('s1');
+        expect(onMapTap).toHaveBeenCalledWith({ kind: 'section', id: 's1' });
       });
 
       it('place a section creation point in 3D', async () => {

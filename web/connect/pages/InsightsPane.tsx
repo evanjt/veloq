@@ -15,12 +15,11 @@ import { useTranslation } from 'react-i18next';
 import type { InsightHistory } from '@/features/insights/types';
 
 import { LineChart, clock } from './FitnessPane';
+import { dayText } from '../format';
 import { go, write } from '../router';
 import { useTableLabels } from '../tableLabels';
 import { hasHistory, insightHref, seeAllRoute, type PlannedEvent } from '../insightsPage';
 import { insightsOf, insightsSettings, type Insight, type InsightsParts } from '../insights';
-
-const dayLabel = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 /** The series a card's history draws, or none for a map line or a card without one. */
 function seriesOf(history: InsightHistory | undefined) {
@@ -42,7 +41,7 @@ function CardSeries({ insight }: { insight: Insight }) {
   };
   return (
     <LineChart
-      labels={longest.points.map((point) => dayLabel(point.date))}
+      labels={longest.points.map((point) => dayText(point.date))}
       lines={series.map((each, n) => ({
         className: n === 0 ? 'line-a' : 'line-b',
         values: longest.points.map((_, at) => each.points[at]?.value ?? null),

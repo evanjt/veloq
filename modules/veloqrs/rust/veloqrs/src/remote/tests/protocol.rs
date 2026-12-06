@@ -378,6 +378,67 @@ fn logged(engine: &PersistentEngine) -> Vec<crate::persistence::linked_devices::
     crate::persistence::linked_devices::recent_writes(&engine.db, &device, 500).expect("writes")
 }
 
+fn engine_linked_with(scope: &[&str]) -> PersistentEngine {
+    let engine = engine_with_a_section();
+    crate::persistence::linked_devices::add_with_scope(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        1_700_000_000,
+        "computer",
+        crate::remote::scope::Scopes::parse(scope.iter().copied()).expect("scope words"),
+    )
+    .expect("link with a scope");
+    engine
+}
+
+fn writes_logged(engine: &PersistentEngine) -> i64 {
+    engine
+        .db
+        .query_row("SELECT COUNT(*) FROM remote_writes", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_read_only_device_is_refused_a_rename_and_nothing_is_logged() {
+    let mut engine = engine_linked_with(&["read"]);
+    let got = written(&mut engine, &rename_request(1, "s_a", "Col"));
+    assert_eq!(got["id"], 1);
+    assert_eq!(got["error"], "not permitted: this device has no edit scope");
+    assert_eq!(name_of(&engine, "s_a").as_deref(), Some("Climb 1"));
+    assert_eq!(writes_logged(&engine), 0);
+}
+
+#[test]
+fn a_device_with_edit_may_rename_but_not_delete() {
+    let mut engine = engine_linked_with(&["read", "edit"]);
+    let renamed = written(&mut engine, &rename_request(1, "s_a", "Col"));
+    assert_eq!(renamed["result"], json!({ "ok": true }));
+    let deleted = written(
+        &mut engine,
+        r#"{"id":2,"method":"section.delete","params":{"id":"never-existed"}}"#,
+    );
+    assert_eq!(
+        deleted["error"],
+        "not permitted: this device has no delete scope"
+    );
+    assert_eq!(writes_logged(&engine), 1);
+}
+
+#[test]
+fn a_device_linked_with_the_plain_add_keeps_every_right() {
+    let mut engine = engine_with_a_section();
+    let renamed = written(&mut engine, &rename_request(1, "s_a", "Col"));
+    assert_eq!(renamed["result"], json!({ "ok": true }));
+    let deleted = written(
+        &mut engine,
+        r#"{"id":2,"method":"section.delete","params":{"id":"never-existed"}}"#,
+    );
+    let error = deleted["error"].as_str().expect("the delete is answered");
+    assert!(!error.starts_with("not permitted"), "{error}");
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rename_over_the_link_is_logged_under_the_browser_that_made_it() {
@@ -458,11 +519,7 @@ fn a_write_from_an_unlinked_peer_is_logged_nowhere() {
     )
     .reply;
     assert!(reply.contains("result"));
-    let left: i64 = engine
-        .db
-        .query_row("SELECT COUNT(*) FROM remote_writes", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(left, 0);
+    assert_eq!(writes_logged(&engine), 0);
 }
 
 #[test]
@@ -2063,6 +2120,7 @@ fn the_stored_preference_objects_are_not_readable_as_settings() {
         "veloq-map-preferences",
         "veloq-notification-preferences",
         "dashboard_summary_card",
+        "veloq-summary-card",
     ] {
         assert!(!SETTING_KEYS.contains(&key), "{key}");
     }
@@ -2084,6 +2142,19 @@ fn preferences_answer_named_fields_and_no_stored_json() {
     let got = reply(&engine, r#"{"id":1,"method":"settings.preferences"}"#);
     assert_eq!(got["result"]["maps"]["defaultStyle"], "dark");
     assert_eq!(got["result"]["summaryCard"]["heroMetric"], "fitness");
+    assert_eq!(
+        got["result"]["summaryCard"]["supportingMetrics"],
+        json!(["ftp", "weekHours", "weight"]),
+        "the card the phone draws with nothing chosen"
+    );
+    engine
+        .set_setting(
+            "veloq-summary-card",
+            r#"{"enabled":true,"heroMetric":"hrv","showSparkline":false,"supportingMetrics":["rhr"]}"#,
+        )
+        .unwrap();
+    let got = reply(&engine, r#"{"id":1,"method":"settings.preferences"}"#);
+    assert_eq!(got["result"]["summaryCard"]["heroMetric"], "hrv");
     assert_eq!(
         got["result"]["notifications"],
         json!({"enabled": true, "sectionPr": true, "fitnessMilestone": false})
@@ -2147,8 +2218,8 @@ fn the_linked_devices_mark_the_browser_that_asked() {
     let connections = vec![("sha-256 BB".to_string(), 30)];
     let caller = Caller {
         browser: "sha-256 BB",
-        athlete: None,
         connections: &connections,
+        ..Caller::default()
     };
     let got = reply_from(
         &engine,
@@ -2165,8 +2236,8 @@ fn the_linked_devices_mark_the_browser_that_asked() {
 
     let stranger = Caller {
         browser: "sha-256 CC",
-        athlete: None,
         connections: &connections,
+        ..Caller::default()
     };
     let got = reply_from(
         &engine,
@@ -3870,7 +3941,11 @@ fn excluded_in_section(engine: &PersistentEngine, id: &str) -> Vec<String> {
 }
 
 fn excluded_in_route(engine: &PersistentEngine, id: &str) -> Vec<String> {
-    crate::persistence::screens::pooled::route_detail_data(&engine.db, id).excluded_activity_ids
+    crate::persistence::screens::pooled::route_detail_data(&engine.db, id)
+        .excluded_attempts
+        .into_iter()
+        .map(|row| row.activity_id)
+        .collect()
 }
 
 #[test]
@@ -5964,6 +6039,26 @@ fn a_standings_trend_covers_the_window_the_caller_names() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_standings_window_that_ends_before_the_attempts_holds_none_of_them() {
+    let engine = engine_with_a_climb_ridden(40, 12);
+    let open_ended = result_of(
+        &engine,
+        "section.standing",
+        r#"{"id":"s1","timeRangeDays":36500,"timeRangeEnd":4102444800}"#,
+    );
+    assert_eq!(open_ended["trend"]["forward"]["count"], 40);
+    let ended_early = result_of(
+        &engine,
+        "section.standing",
+        r#"{"id":"s1","timeRangeDays":36500,"timeRangeEnd":86400}"#,
+    );
+    assert!(ended_early["trend"]["forward"].is_null());
+    assert_eq!(ended_early["recent"].as_array().map(Vec::len), Some(0));
+    assert_eq!(ended_early["traversalCount"], 40);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_nobody_has_ridden_answers_its_own_fields_and_an_unknown_id_is_an_error() {
     let engine = engine_with_a_climb_ridden(0, 0);
     let got = result_of(
@@ -6062,6 +6157,32 @@ fn an_activity_preview_is_its_figures_sections_route_and_a_bounded_profile_in_on
     assert_eq!(flat["profile"], json!([]));
     assert_eq!(flat["route"]["rank"], 2);
     assert!(error_of(&engine, "activity.preview", r#"{"id":"nope"}"#).contains("unknown activity"));
+}
+
+#[test]
+fn an_activity_preview_says_whether_its_route_leaves_it_out() {
+    let mut engine = engine_with_a_route_and_a_section();
+    engine
+        .db
+        .execute_batch(
+            "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction, excluded)
+             VALUES ('g1', 'r1', 100.0, 'same', 0), ('g1', 'r2', 100.0, 'same', 0)",
+        )
+        .expect("matches");
+    let before = result_of(&engine, "activity.preview", r#"{"id":"r1"}"#);
+    assert_eq!(before["route"]["excluded"], false);
+
+    send(
+        &mut engine,
+        "route.excludeActivity",
+        r#"{"id":"g1","activityId":"r1"}"#,
+    );
+    let after = result_of(&engine, "activity.preview", r#"{"id":"r1"}"#);
+    assert_eq!(after["route"]["id"], "g1");
+    assert_eq!(after["route"]["excluded"], true);
+
+    let other = result_of(&engine, "activity.preview", r#"{"id":"r2"}"#);
+    assert_eq!(other["route"]["excluded"], false);
 }
 
 #[test]
@@ -6165,6 +6286,11 @@ fn export_begin_maps_its_form_to_the_one_writer() {
     let decrypted = export_options(json!({"since": null, "form": "decrypted"})).unwrap();
     assert_eq!(decrypted.form, LibraryExportForm::Decrypted);
     assert_eq!(decrypted.since, None);
+    assert_eq!(decrypted.until, None);
+    let bounded =
+        export_options(json!({"since": 12.0, "until": 20.0, "form": "encrypted"})).unwrap();
+    assert_eq!(bounded.until, Some(20.0));
+    assert!(export_options(json!({"until": "soon", "form": "encrypted"})).is_err());
 }
 
 #[test]
@@ -6330,4 +6456,68 @@ fn a_pound_athletes_workout_is_read_and_saved_in_pounds() {
         r#"{"id":34,"method":"strength.picker","params":{"query":"","nowWallSeconds":1737050000}}"#,
     );
     assert_eq!(picker["result"]["weightSymbol"], "lb");
+}
+
+fn watch_caller() -> Caller<'static> {
+    Caller {
+        reach: Reach::Watch,
+        ..Caller::default()
+    }
+}
+
+#[test]
+fn a_watch_reads_the_hello_and_a_section_line() {
+    let engine = engine_with_a_section();
+    let hello = reply_from(
+        &engine,
+        &watch_caller(),
+        r#"{"id":1,"method":"link.hello","params":{"protocol":3,"minProtocol":2,"page":"watch"}}"#,
+    );
+    assert_eq!(hello["result"]["protocol"], PROTOCOL_VERSION);
+    let line = reply_from(
+        &engine,
+        &watch_caller(),
+        r#"{"id":2,"method":"geo.section","params":{"sectionId":"s_a"}}"#,
+    );
+    assert!(line.get("error").is_none(), "{line}");
+    assert!(line["result"].to_string().contains("46.2"), "{line}");
+}
+
+#[test]
+fn a_watch_is_refused_every_method_outside_its_reads() {
+    let engine = engine_with_a_section();
+    for (id, request) in [
+        (
+            3,
+            r#"{"id":3,"method":"section.rename","params":{"id":"s_a","name":"Nope"}}"#,
+        ),
+        (4, r#"{"id":4,"method":"feed.page","params":{"limit":1}}"#),
+    ] {
+        let got = reply_from(&engine, &watch_caller(), request);
+        assert_eq!(got["id"], id);
+        assert!(
+            got["error"].as_str().unwrap().starts_with("unknown method"),
+            "{got}"
+        );
+    }
+    assert_eq!(writes_logged(&engine), 0);
+    assert_eq!(name_of(&engine, "s_a").as_deref(), Some("Climb 1"));
+}
+
+#[test]
+fn the_same_read_is_still_answered_to_a_caller_that_is_not_a_watch() {
+    let engine = engine_with_rides();
+    let got = reply_from(
+        &engine,
+        &Caller::default(),
+        r#"{"id":4,"method":"feed.page","params":{"limit":1}}"#,
+    );
+    assert!(got.get("error").is_none(), "{got}");
+}
+
+#[test]
+fn the_watch_scope_names_only_methods_the_table_holds() {
+    for name in WATCH_METHODS {
+        assert!(method(name).is_some(), "{name} is not a method");
+    }
 }

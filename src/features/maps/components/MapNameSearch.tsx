@@ -1,13 +1,14 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { composeAccessibilityLabel, Row, SearchBar } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 import { formatDistance, formatShortDateWithYear } from '@/shared/format/format';
 import { spokenDistance } from '@/shared/format/spoken';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import {
   getActivityCategory,
   sportFamilyLabel,
@@ -66,25 +67,27 @@ export function MapNameSearch({
                 )}
                 onPress={() => onChoose(a.id)}
               >
-                <Icon
+                <SportIcon
                   testID={`map-search-result-${a.id}-icon`}
-                  name={getActivityIcon(a.type)}
+                  type={a.type}
                   size={iconSize.md}
                   color={sportMarkColour(a.type, isDark)}
                 />
                 <NameText style={[styles.resultName, isDark && styles.textOnDark]}>
                   {a.name}
                 </NameText>
-                <Text style={[styles.resultDetail, isDark && styles.secondaryDark]}>
+                <Txt role="bodyCompact" tone="secondary">
                   {distance}
-                </Text>
-                <Text style={[styles.resultDetail, isDark && styles.secondaryDark]}>{date}</Text>
+                </Txt>
+                <Txt role="bodyCompact" tone="secondary">
+                  {date}
+                </Txt>
               </Row>
             );
           })}
         </View>
       )}
-      <View style={styles.fieldRow}>
+      <Stack row gap="sm">
         <View style={styles.field}>
           <SearchBar
             value={needle}
@@ -94,7 +97,7 @@ export function MapNameSearch({
           />
         </View>
         {fieldAccessory}
-      </View>
+      </Stack>
     </View>
   );
 }
@@ -105,11 +108,6 @@ const styles = StyleSheet.create({
   },
   textOnDark: {
     color: colors.textOnFill,
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   // The field keeps its share whatever the accessory reads, so a choice there does not move it.
   field: {
@@ -124,12 +122,5 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     flex: 1,
     color: colors.textPrimary,
-  },
-  resultDetail: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-  },
-  secondaryDark: {
-    color: darkColors.textSecondary,
   },
 });

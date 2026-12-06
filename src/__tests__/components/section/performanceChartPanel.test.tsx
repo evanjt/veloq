@@ -21,7 +21,12 @@ import type {
   FfiSectionLapCurves,
   FfiSplitSummary,
 } from 'veloqrs';
-import { colourTokens, PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLOT_HEIGHT } from '@/theme';
+import {
+  colourTokens,
+  PERFORMANCE_BELOW_PLOT_HEIGHT,
+  PERFORMANCE_PLACEHOLDER_HEIGHT,
+  PERFORMANCE_PLOT_HEIGHT,
+} from '@/theme';
 import { layoutViews } from '../../__shared__/layoutViews';
 import { chooseView, shownView, viewOffered } from '../../__shared__/performanceViewMenu';
 
@@ -594,9 +599,32 @@ describe('PerformanceChartPanel compare', () => {
     expect(onSetAsReference).not.toHaveBeenCalled();
   });
 
+  it('draws the chosen attempt as the flat line where no activity is highlighted', async () => {
+    const curves = forwardCurves(true);
+    const forward = curves.forward!;
+    forward.laps.push({ ...forward.laps[1]!, activityId: 'act-4' });
+    const tree = await render(panel({ curves }));
+    await chooseView(tree, 'delta');
+    await fireEvent.press(tree.getByTestId('selected-attempt-compare'));
+
+    expect(tree.queryByTestId('section-delta-summary-plot')).toBeNull();
+    expect(tree.getByTestId('section-delta-chart')).toBeTruthy();
+    expect(tree.getByTestId('section-delta-reference-name').props.children).toBe(
+      'sections.deltaReferenceAttempt'
+    );
+  });
+
   it('offers Compare only for an attempt the engine gave a curve', async () => {
     const tree = await render(panel({ highlightedActivityId: 'act-0' }));
 
     expect(tree.queryByTestId('selected-attempt-compare')).toBeNull();
+  });
+});
+
+describe('performance loading placeholder', () => {
+  it('holds the height the panel plot and its reserve take', () => {
+    expect(PERFORMANCE_PLACEHOLDER_HEIGHT).toBe(
+      PERFORMANCE_PLOT_HEIGHT + PERFORMANCE_BELOW_PLOT_HEIGHT
+    );
   });
 });

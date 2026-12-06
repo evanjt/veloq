@@ -7,6 +7,7 @@
 
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { dayText } from '../../../web/connect/format';
 import { MapScreen } from '../../../web/connect/map/MapScreen';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -124,7 +125,9 @@ describe('the Map list panel columns', () => {
     );
     const body = rows(root);
     expect(body).toHaveLength(2);
-    expect(body[0]).toEqual(expect.arrayContaining(['12.3 km', '9', '2026-11-03']));
+    expect(body[0]).toEqual(
+      expect.arrayContaining(['12.3 km', '9', dayText(Date.UTC(2026, 10, 3) / 1000)])
+    );
     expect(body[1]).toEqual(expect.arrayContaining(['5.0 km', '0', '']));
   });
 
@@ -137,6 +140,8 @@ describe('the Map list panel columns', () => {
         'connectPage.workouts.colLastDone',
       ])
     );
-    expect(rows(root)[0]).toEqual(expect.arrayContaining(['0.8 km', '4', '2026-10-20']));
+    expect(rows(root)[0]).toEqual(
+      expect.arrayContaining(['0.8 km', '4', dayText(Date.UTC(2026, 9, 20) / 1000)])
+    );
   });
 });

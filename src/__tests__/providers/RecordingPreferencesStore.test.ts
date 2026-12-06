@@ -240,7 +240,7 @@ describe('RecordingPreferencesStore', () => {
         'calories',
         'power',
         'cadence',
-        'timer',
+        'movingTime',
       ]);
     });
 

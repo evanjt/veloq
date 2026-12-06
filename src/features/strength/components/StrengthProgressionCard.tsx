@@ -1,21 +1,11 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { formatSignedPercentage } from '@/shared/format';
 import { trendVerdict, verdictRung } from '@/shared/format/trend';
-import {
-  colors,
-  colourTokens,
-  darkColors,
-  spacing,
-  opacity,
-  layout,
-  typography,
-  stroke,
-} from '@/theme';
+import { colors, colourTokens, darkColors, spacing, layout, stroke } from '@/theme';
 import type { ExerciseSummary, MuscleVolume, StrengthProgression } from '@/types';
 
 import { muscleName as nameOf } from '../lib/muscleNames';
@@ -24,6 +14,8 @@ import { formatWeightRounded as formatWeight } from '@/shared/format/weight';
 import { Badge, verdictTone } from '@/shared/ui/Badge';
 import { Card } from '@/shared/ui/Card';
 import { StatTile } from '@/shared/ui/StatTile';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 
 interface StrengthProgressionCardProps {
   selectedVolume: MuscleVolume;
@@ -63,15 +55,15 @@ export const StrengthProgressionCard = React.memo(function StrengthProgressionCa
   return (
     <View testID="strength-progression-card" style={styles.progressFrame}>
       <Card variant="flat">
-        <View style={styles.titleRow}>
+        <Stack row gap="sm">
           <View style={styles.titleColumn}>
-            <Text style={[styles.progressTitle, isDark && styles.progressTitleDark]}>
+            <Txt role="bodyBold">
               {progression ? t('strength.progression', { muscle: muscleName }) : muscleName}
-            </Text>
+            </Txt>
             {progression ? (
-              <Text style={[styles.progressSubtitle, isDark && styles.progressSubtitleDark]}>
+              <Txt role="caption" tone="secondary" style={styles.progressSubtitle}>
                 {t('strength.last4Weeks')}
-              </Text>
+              </Txt>
             ) : null}
           </View>
 
@@ -107,7 +99,7 @@ export const StrengthProgressionCard = React.memo(function StrengthProgressionCa
               isDark={isDark}
             />
           )}
-        </View>
+        </Stack>
 
         {/* Period-driven stats row. The bars above are always 4 weeks; this row
           changes with the period selector (7d / 4w / 3m / 6m). */}
@@ -139,35 +131,35 @@ export const StrengthProgressionCard = React.memo(function StrengthProgressionCa
             />
           ) : null}
           {periodLabel ? (
-            <Text style={[styles.periodHint, isDark && styles.periodHintDark]}>
+            <Txt role="caption" tone="secondary" style={styles.periodHint}>
               {`(${periodLabel})`}
-            </Text>
+            </Txt>
           ) : null}
         </View>
 
         {progression ? (
           <View style={styles.metaRow}>
-            <View style={[styles.metaBox, isDark && styles.metaBoxDark]}>
+            <Card variant="tinted" padding="sm" style={styles.metaBox}>
               <StatTile
                 align="center"
                 label={t('strength.recentAvg')}
                 value={formatSetCount(progression.recentAverage)}
               />
-            </View>
-            <View style={[styles.metaBox, isDark && styles.metaBoxDark]}>
+            </Card>
+            <Card variant="tinted" padding="sm" style={styles.metaBox}>
               <StatTile
                 align="center"
                 label={t('strength.earlierAvg')}
                 value={formatSetCount(progression.baselineAverage)}
               />
-            </View>
-            <View style={[styles.metaBox, isDark && styles.metaBoxDark]}>
+            </Card>
+            <Card variant="tinted" padding="sm" style={styles.metaBox}>
               <StatTile
                 align="center"
                 label={t('strength.peakWeek')}
                 value={formatSetCount(progression.peakWeightedSets)}
               />
-            </View>
+            </Card>
           </View>
         ) : null}
 
@@ -183,28 +175,11 @@ const styles = StyleSheet.create({
   progressFrame: {
     marginBottom: spacing.sm,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   titleColumn: {
     flex: 1,
   },
-  progressTitle: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  progressTitleDark: {
-    color: darkColors.textPrimary,
-  },
   progressSubtitle: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     marginTop: spacing.xxs,
-  },
-  progressSubtitleDark: {
-    color: darkColors.textSecondary,
   },
   miniBars: {
     flexDirection: 'row',
@@ -224,12 +199,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   periodHint: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     marginLeft: 'auto',
-  },
-  periodHintDark: {
-    color: darkColors.textSecondary,
   },
   metaRow: {
     flexDirection: 'row',
@@ -238,13 +208,7 @@ const styles = StyleSheet.create({
   },
   metaBox: {
     flex: 1,
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
     alignItems: 'center',
-  },
-  metaBoxDark: {
-    backgroundColor: opacity.overlayDark.light,
   },
   childrenSlot: {
     marginTop: spacing.md,

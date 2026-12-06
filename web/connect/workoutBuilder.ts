@@ -4,6 +4,7 @@
 // workout is; this only edits the list the athlete is building and says which
 // question to ask.
 
+import { tapBody } from '../../src/features/strength/lib/pickerFilter';
 import { leavesPage, type Route } from './router';
 import type { Methods } from './schema';
 
@@ -77,6 +78,23 @@ export function toggledEquipment(picker: PickerState, slug: string): PickerState
   return { ...picker, equipment };
 }
 
+/** A tap on the figure: the first tap in a region chooses it, a second one inside it chooses a muscle. */
+export function tappedBody(
+  picker: PickerState,
+  slug: string,
+  muscles: readonly { slug: string; region: string }[]
+): PickerState {
+  const { region, muscle } = tapBody(picker, slug, muscles);
+  return { ...picker, region, muscle };
+}
+
+/** The picker without a region or muscle, keeping its equipment and query. */
+export const clearedBody = (picker: PickerState): PickerState => ({
+  ...picker,
+  region: null,
+  muscle: null,
+});
+
 /** The draft with the exercise at the end, carrying the sets the engine gave it, or one blank set. */
 export function withExercise(
   draft: Draft,
@@ -102,6 +120,26 @@ export function withoutExercise(draft: Draft, index: number): Draft {
   const exercises = draft.exercises.filter((_, at) => at !== index);
   const used = new Set(exercises.map((exercise) => exercise.groupNo));
   return { ...draft, exercises, groups: draft.groups.filter((group) => used.has(group.groupNo)) };
+}
+
+/**
+ * The draft with a removed exercise back at `index` (or at the end when the list is now shorter),
+ * with the groups its removal left empty, so an undo puts back what the removal took.
+ */
+export function restoredExercise(
+  draft: Draft,
+  index: number,
+  exercise: DraftExercise,
+  groups: Draft['groups']
+): Draft {
+  const exercises = [...draft.exercises];
+  exercises.splice(Math.min(index, exercises.length), 0, exercise);
+  const kept = new Set(draft.groups.map((group) => group.groupNo));
+  return {
+    ...draft,
+    exercises,
+    groups: [...draft.groups, ...groups.filter((g) => !kept.has(g.groupNo))],
+  };
 }
 
 /** The exercise at `index` moved one place up or down; at an end it stays. */

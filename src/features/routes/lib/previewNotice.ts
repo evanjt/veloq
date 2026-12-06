@@ -31,7 +31,7 @@ type PreviewNoticeKey =
   | 'settings.previewMigrating'
   | 'settings.previewStaleCatalogue';
 
-export interface PreviewNotice {
+interface PreviewNotice {
   testID: string;
   key: PreviewNoticeKey;
   tone: PreviewNoticeTone;

@@ -6,10 +6,8 @@
  */
 
 import React, { memo } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { spacing } from '@/theme';
-import { getActivityIcon } from './activityUtils';
-import { Icon } from '@/shared/ui/Icon';
+import { SportIcon } from './SportIcon';
+import { Stack } from '@/shared/ui/Stack';
 
 interface SportIconsProps {
   sportTypes: readonly string[];
@@ -20,18 +18,10 @@ interface SportIconsProps {
 export const SportIcons = memo(function SportIcons({ sportTypes, size, color }: SportIconsProps) {
   if (sportTypes.length === 0) return null;
   return (
-    <View style={styles.row}>
+    <Stack row gap="xxs">
       {sportTypes.map((sport) => (
-        <Icon key={sport} name={getActivityIcon(sport)} size={size} color={color} />
+        <SportIcon key={sport} type={sport} size={size} color={color} />
       ))}
-    </View>
+    </Stack>
   );
-});
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
 });

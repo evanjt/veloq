@@ -13,6 +13,7 @@ import { Platform, StyleSheet, Text } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
 import { SCREEN_HEADERS } from '@/shared/app/screenHeaders';
+import { rootScreenLayout as sharedRootScreenLayout } from '@/shared/ui/rootScreenLayout';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
@@ -97,8 +98,10 @@ describe('rootScreenLayout', () => {
     Platform.OS = 'android';
     spyOnNativeView();
 
+    // The suite's own registry, since the sheet frame's hooks need the renderer's React and a
+    // sheet route never reaches the native view the isolated copies exist to reset.
     await render(
-      rootScreenLayout({ route: { name: 'sheets/insight' }, children: <Text>body</Text> })
+      sharedRootScreenLayout({ route: { name: 'sheets/insight' }, children: <Text>body</Text> })
     );
 
     expect(screen.getByTestId('sheet-frame')).toBeTruthy();

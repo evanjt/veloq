@@ -572,6 +572,6 @@ pub fn read_manifest(bytes: &[u8], dek: &Dek) -> Result<Manifest, PackError> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(veloq_unseal)))]
 #[path = "pack_tests.rs"]
 mod tests;

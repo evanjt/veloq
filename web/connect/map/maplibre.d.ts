@@ -91,8 +91,18 @@ declare namespace maplibregl {
     on(event: 'dragstart' | 'drag' | 'dragend', listener: () => void): this;
   }
 
+  /** The scale bar. The pane places its element, so it never sits in the renderer's corners. */
+  class ScaleControl {
+    constructor(options?: { maxWidth?: number; unit?: 'metric' | 'imperial' | 'nautical' });
+    onAdd(map: Map): HTMLElement;
+    onRemove(): void;
+  }
+
   class Map {
     constructor(options: MapOptions);
+    zoomIn(options?: { duration?: number }): this;
+    zoomOut(options?: { duration?: number }): this;
+    resetNorthPitch(options?: { duration?: number }): this;
     remove(): void;
     resize(): void;
     isStyleLoaded(): boolean;

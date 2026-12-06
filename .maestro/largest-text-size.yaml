@@ -70,22 +70,19 @@ tags:
     timeout: 3000
 - takeScreenshot: "screenshots/largest-text-03-activity"
 
-# The stats grid sits below the fold, past the charts, closed behind the All
-# figures disclosure. The sheet's header stays put and only the tab content
-# under the strip scrolls, which at the largest display size is the bottom
-# tenth of the screen, so the swipe starts there.
+# The stats grid sits below the fold, past the charts. The sheet's header stays
+# put and only the tab content under the strip scrolls, which at the largest
+# display size is the bottom tenth of the screen, so the swipe starts there.
 - repeat:
     while:
       notVisible:
-        id: "activity-all-figures"
+        id: "activity-stats-grid"
     times: 12
     commands:
       - swipe:
           start: 50%, 92%
           end: 50%, 25%
           duration: 500
-- tapOn:
-    id: "activity-all-figures"
 - extendedWaitUntil:
     visible:
       id: "activity-stats-grid"

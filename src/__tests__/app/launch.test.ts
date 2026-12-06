@@ -18,6 +18,7 @@ import { inBackupSlot } from '@/features/settings/lib/backupSlot';
 import { shareExistingFile } from '@/features/settings/lib/shareFile';
 
 import { PREFERENCE_KEYS } from '@/shared/storage/migrateSettingsToSqlite';
+import { satelliteProviders } from '@/features/maps/components/mapStyles';
 import { initialiseApp, retryStartupAreas } from '@/shared/app/launch';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useLanguageStore } from '@/shared/app/LanguageStore';
@@ -65,7 +66,7 @@ const mockEngine = {
     return { placed: 1, unplaced: 0, missingActivityIds: [] };
   }),
   syncNow: jest.fn(),
-  runRecordBackup: jest.fn(async (path: string) => {
+  runLibraryExport: jest.fn(async (path: string) => {
     mockFiles.add(`file://${path}`);
   }),
 };
@@ -340,6 +341,28 @@ describe('initialiseApp', () => {
     expect(basemap.setBudget).toHaveBeenCalledWith(50 * 1_000_000);
     expect(basemap.setPath.mock.invocationCallOrder[0]).toBeLessThan(
       basemap.setBudget.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('registers the satellite composites with their members at launch, before any map is opened', async () => {
+    keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
+
+    await initialiseApp();
+
+    const basemap = jest.requireMock('veloqrs').basemapStore();
+    const composites = new Map<string, { source: string }[]>(
+      basemap.setCompositeSource.mock.calls.map(
+        ([source, members]: [string, { source: string }[]]) => [source, members]
+      )
+    );
+    expect([...composites.keys()]).toEqual(
+      expect.arrayContaining(['satellite-global', 'satellite-regions'])
+    );
+    expect(composites.get('satellite-regions')?.map((member) => member.source)).toEqual(
+      satelliteProviders('satellite-regions').map((provider) => provider.source)
+    );
+    expect(basemap.setCompositeSource.mock.invocationCallOrder[0]).toBeGreaterThan(
+      basemap.setPath.mock.invocationCallOrder[0]
     );
   });
 
@@ -626,16 +649,20 @@ describe('backup temporary files', () => {
   it('keeps only the second export across different dates, until another sweep', async () => {
     jest.useFakeTimers({ doNotFake: CLOCK_ONLY, now: new Date('2026-09-01T09:30:05') });
     try {
-      await exportRecordBackup();
-      expect(mockFiles.has('file:///cache/exports/veloq-backup-2026-09-01-093005.zip')).toBe(true);
+      await exportRecordBackup('encrypted');
+      expect(mockFiles.has('file:///cache/exports/veloq-export-2026-09-01-0930.sealed.zip')).toBe(
+        true
+      );
 
       jest.setSystemTime(new Date('2026-09-02T18:04:00'));
-      await exportRecordBackup();
+      await exportRecordBackup('encrypted');
     } finally {
       jest.useRealTimers();
     }
 
-    expect([...mockFiles]).toEqual(['file:///cache/exports/veloq-backup-2026-09-02-180400.zip']);
+    expect([...mockFiles]).toEqual([
+      'file:///cache/exports/veloq-export-2026-09-02-1804.sealed.zip',
+    ]);
     expect(shareExistingFile).toHaveBeenLastCalledWith([...mockFiles][0], 'zip', {
       anchor: undefined,
     });
@@ -649,7 +676,7 @@ describe('backup temporary files', () => {
       opened.resolve();
       return sharing.promise;
     });
-    const exporting = exportRecordBackup();
+    const exporting = exportRecordBackup('encrypted');
     await opened.promise;
     const sharedUri = jest.mocked(shareExistingFile).mock.calls[0][0];
     try {
@@ -666,7 +693,7 @@ describe('backup temporary files', () => {
   it('sweeps after a rejected share releases the slot', async () => {
     keychain({});
     jest.mocked(shareExistingFile).mockRejectedValueOnce(new Error('share unavailable'));
-    await expect(exportRecordBackup()).rejects.toThrow('share unavailable');
+    await expect(exportRecordBackup('encrypted')).rejects.toThrow('share unavailable');
     expect(mockFiles.size).toBe(1);
 
     await initialiseApp();
@@ -687,7 +714,7 @@ describe('backup temporary files', () => {
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
       if (trigger === 'launch') await expect(initialiseApp()).resolves.toBeNull();
-      else await expect(exportRecordBackup()).resolves.toBe('complete');
+      else await expect(exportRecordBackup('encrypted')).resolves.toBe('complete');
       await finishBackupWork();
 
       const swept = trigger === 'launch' ? [...staleBackups, sharedBulkArchive] : staleBackups;

@@ -7,16 +7,26 @@ import { muscleName } from '../../../src/features/strength/lib/muscleNames';
 import { Chart } from '../charts/Chart';
 import type { Methods } from '../schema';
 import { strengthPeriodDays } from '../link';
-import { write } from '../router';
+import { go, write, type Route } from '../router';
 import { Reading } from '../shell/StatePanes';
 import { usePageName } from '../shell/pageName';
 import { settledNow, wallSeconds } from '../fitness';
-import { exerciseMuscles, exerciseOf } from '../strengthView';
+import {
+  exerciseMuscles,
+  exerciseOf,
+  SESSION_COLUMNS,
+  SESSION_DEFAULT,
+  sessionFirstDescending,
+  sessionValue,
+  type SessionColumn,
+} from '../strengthView';
+import { nextOrder, orderRows, readTableOrder, sortProp, writeTableOrder } from '../tableOrder';
 import { useTableLabels } from '../tableLabels';
-import { Card, CardHeader, DataTable, EmptyState, type Column } from '../ui';
+import { Card, CardHeader, DataTable, DetailHeader, EmptyState, type Column } from '../ui';
+import { writeSelection } from '../compare';
 import { tableFileName } from '../ui/tableCsv';
 import { useRead } from '../useRead';
-import { dayOf } from './Strength';
+import { dayText, groupedNumber, plainNumber } from '../format';
 import type { PageProps } from './types';
 
 type Session = Methods['strength.exercise']['result']['sessions'][number];
@@ -27,7 +37,7 @@ export function bestSetText(
   reps: (count: number) => string,
   symbol: string
 ): string {
-  const weight = set.weight == null ? null : `${set.weight} ${symbol}`;
+  const weight = set.weight == null ? null : `${plainNumber(set.weight)} ${symbol}`;
   const count = set.repetitions == null ? null : reps(set.repetitions);
   return [weight, count].filter(Boolean).join(' × ');
 }
@@ -37,7 +47,11 @@ function ExercisePane({
   known,
   detail,
   muscles,
+  route,
+  category,
 }: {
+  route: Route;
+  category: number | null;
   known: boolean;
   detail: Methods['strength.exercise']['result'] | undefined;
   muscles: { slug: string; primary: boolean }[];
@@ -47,9 +61,15 @@ function ExercisePane({
   const symbol = detail?.weightSymbol ?? '';
   // The engine lists the newest session first; the chart reads oldest to newest.
   const sessions = known ? (detail?.sessions ?? []) : [];
+  const order = readTableOrder(route, 'exercise-sessions', SESSION_COLUMNS, SESSION_DEFAULT);
   const oldestFirst = [...sessions].reverse();
   const columns: Column<Session>[] = [
-    { key: 'date', header: t('connectPage.strength.colDate'), cell: (row) => dayOf(row.date) },
+    {
+      key: 'date',
+      header: t('connectPage.strength.colDate'),
+      sortable: true,
+      cell: (row) => dayText(row.date),
+    },
     {
       key: 'activity',
       header: t('connectPage.strength.colActivity'),
@@ -59,6 +79,7 @@ function ExercisePane({
     {
       key: 'best',
       header: t('connectPage.strength.colBestSet'),
+      sortable: true,
       cell: (row) =>
         bestSetText(
           row.bestSet,
@@ -70,8 +91,9 @@ function ExercisePane({
       key: 'max',
       header: t('connectPage.strength.colOneRepMax'),
       numeric: true,
+      sortable: true,
       cell: (row) =>
-        row.estimatedOneRepMax == null ? '' : `${Math.round(row.estimatedOneRepMax)} ${symbol}`,
+        row.estimatedOneRepMax == null ? '' : `${groupedNumber(row.estimatedOneRepMax)} ${symbol}`,
     },
   ];
   const records: [string, string][] = [];
@@ -88,21 +110,54 @@ function ExercisePane({
   if (held?.oneRepMax)
     records.push([
       t('strength.estimatedOneRepMax'),
-      `${Math.round(held.oneRepMax.value)} ${symbol}`,
+      `${groupedNumber(held.oneRepMax.value)} ${symbol}`,
     ]);
   if (held?.bestVolume)
-    records.push([t('strength.bestVolume'), `${Math.round(held.bestVolume.value)} ${symbol}`]);
+    records.push([t('strength.bestVolume'), `${groupedNumber(held.bestVolume.value)} ${symbol}`]);
+  const facts = [
+    sessions.length === 0 ? null : `${t('connectPage.strength.colSessions')}: ${sessions.length}`,
+    sessions[0] ? dayText(sessions[0].date) : null,
+    held?.bestSet
+      ? `${t('strength.bestSet')}: ${bestSetText(
+          held.bestSet.bestSet,
+          (count) => t('connectPage.strength.bestSetReps', { count }),
+          symbol
+        )}`
+      : null,
+  ];
+  const compareIds = writeSelection(category === null ? [] : [String(category)]);
   return (
     <section id="exercise">
+      {known && category !== null && sessions.length > 0 ? (
+        <DetailHeader
+          id="exercise-header"
+          glyph={null}
+          meta={facts.filter(Boolean).join(' · ')}
+          actionsLabel={t('connectPage.activity.actions')}
+          menu={{
+            label: t('connectPage.activity.actions'),
+            trigger: t('connectPage.activity.more'),
+            groups: {
+              open: [
+                {
+                  id: 'compare-with',
+                  label: t('connectPage.compare.open'),
+                  href: `#/compare?kind=exercises&ids=${compareIds}`,
+                  onSelect: () => {},
+                },
+              ],
+            },
+          }}
+        />
+      ) : null}
       {known ? null : <EmptyState title={t('connectPage.strength.unknownExercise')} />}
       {oldestFirst.length > 0 ? (
         <div id="exercise-overview">
           <Card label={detail?.exerciseName ?? t('connectPage.strength.exercise')}>
-            <CardHeader title={detail?.exerciseName ?? t('connectPage.strength.exercise')} />
             <div id="exercise-chart">
               <Chart
                 kind="line"
-                categories={oldestFirst.map((entry) => dayOf(entry.date))}
+                categories={oldestFirst.map((entry) => dayText(entry.date))}
                 series={[
                   {
                     name: t('connectPage.strength.colBestSet'),
@@ -158,7 +213,18 @@ function ExercisePane({
         exportName={tableFileName('exercise-sessions', detail?.exerciseName)}
         labels={labels}
         columns={columns}
-        rows={sessions}
+        rows={orderRows(sessions, order, sessionValue)}
+        sort={sortProp(order)}
+        onSort={(key) =>
+          go(
+            writeTableOrder(
+              route,
+              'exercise-sessions',
+              nextOrder(order, key as SessionColumn, sessionFirstDescending(key)),
+              SESSION_DEFAULT
+            )
+          )
+        }
         rowKey={(row) => row.activityId}
         rowAction="open"
         href={(row) => write({ screen: 'activity', id: row.activityId, query: [] })}
@@ -182,12 +248,31 @@ export function ExercisePage({ route }: PageProps) {
     category === null ? null : { nowWallSeconds, periodDays: strengthPeriodDays('1y') }
   );
   const muscles = category === null ? [] : exerciseMuscles(screen.data?.exercises ?? [], category);
-  if (category === null) return <ExercisePane known={false} detail={undefined} muscles={[]} />;
+  if (category === null)
+    return (
+      <ExercisePane
+        route={route}
+        category={category}
+        known={false}
+        detail={undefined}
+        muscles={[]}
+      />
+    );
   return (
     <>
-      {read.data === undefined ? <ExercisePane known detail={undefined} muscles={muscles} /> : null}
+      {read.data === undefined ? (
+        <ExercisePane
+          route={route}
+          category={category}
+          known
+          detail={undefined}
+          muscles={muscles}
+        />
+      ) : null}
       <Reading read={read} subject="connectPage.read.subject.exercise">
-        {(detail) => <ExercisePane known detail={detail} muscles={muscles} />}
+        {(detail) => (
+          <ExercisePane route={route} category={category} known detail={detail} muscles={muscles} />
+        )}
       </Reading>
     </>
   );

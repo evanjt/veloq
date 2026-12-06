@@ -63,7 +63,12 @@ function EditLayoutSheetContent() {
       footer={<SheetActions {...actions} />}
     >
       <SheetHeader title={input.title} {...actions} />
-      <BlockListEditor testID="edit-layout" items={items} onChange={setDraft} />
+      <BlockListEditor
+        testID="edit-layout"
+        items={items}
+        onChange={setDraft}
+        reorder={input.reorder ?? true}
+      />
       <Button
         testID="edit-layout-reset"
         label={t('layout.reset')}

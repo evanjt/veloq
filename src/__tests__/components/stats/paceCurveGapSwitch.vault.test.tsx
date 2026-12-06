@@ -2,8 +2,8 @@
  * Scenario: the running pace curve's grade adjusted pace switch carried the abbreviation as its
  * accessible name, so a screen reader announced the word "gap".
  *
- * Expected behaviour: the switch is announced by the expanded name while the label beside it
- * keeps the abbreviation.
+ * Expected behaviour: the switch is one shared switch row named, and labelled beside it, by the
+ * expanded name.
  */
 
 import React from 'react';
@@ -40,6 +40,7 @@ beforeAll(async () => {
 it('announces the grade adjusted pace switch by its full name', async () => {
   await render(<PaceCurveChart sport="Run" />);
 
-  expect(screen.getByText('GAP')).toBeTruthy();
-  expect(screen.getByRole('switch').props.accessibilityLabel).toBe('Grade adjusted pace');
+  expect(screen.getByText('Grade adjusted pace')).toBeTruthy();
+  expect(screen.queryByText('GAP')).toBeNull();
+  expect(screen.getAllByRole('switch')[0]?.props.accessibilityLabel).toBe('Grade adjusted pace');
 });

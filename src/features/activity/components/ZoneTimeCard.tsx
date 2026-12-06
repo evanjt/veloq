@@ -1,9 +1,9 @@
 import React from 'react';
-import { View, StyleSheet, Text } from 'react-native';
-import { useTheme } from '@/shared/app';
-import { colors, darkColors, typography, spacing } from '@/theme';
+import { View, StyleSheet } from 'react-native';
+import { spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
-import { ChartErrorBoundary, ChartCard } from '@/shared/ui';
+import { ComponentErrorBoundary, ChartCard } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { formatDurationHuman } from '@/shared/format/format';
 
 /** One zone as the engine resolved it, in the unit the card's formatter prints. */
@@ -44,8 +44,6 @@ export function ZoneTimeCard({
   formatRange,
   chartName,
 }: ZoneTimeCardProps) {
-  const { isDark } = useTheme();
-
   if (bands.length === 0) return null;
 
   const zoneTotal = bands.reduce((total, band) => total + band.seconds, 0);
@@ -60,7 +58,7 @@ export function ZoneTimeCard({
   }));
 
   return (
-    <ChartErrorBoundary height={200} chartName={chartName}>
+    <ComponentErrorBoundary part="chart" height={200} debugName={chartName}>
       <View style={styles.container}>
         <ChartCard
           blockId={blockId}
@@ -68,41 +66,36 @@ export function ZoneTimeCard({
           title={title}
           accessory={
             headerLabel != null ? (
-              <Text style={[styles.label, isDark && styles.labelDark]}>{headerLabel}</Text>
+              <Txt role="caption" tone="secondary">
+                {headerLabel}
+              </Txt>
             ) : null
           }
         >
           {notes != null && notes.length > 0 && (
             <View style={styles.notes}>
               {notes.map((note) => (
-                <Text key={note} style={[styles.label, isDark && styles.labelDark]}>
+                <Txt key={note} role="caption" tone="secondary">
                   {note}
-                </Text>
+                </Txt>
               ))}
             </View>
           )}
           <View style={styles.totalsRow}>
-            <Text style={[styles.label, isDark && styles.labelDark]}>
+            <Txt role="caption" tone="secondary">
               {zoneTotalLabel(formatDurationHuman(zoneTotal))}
-            </Text>
+            </Txt>
           </View>
           <ZoneHistogram title={title} bands={histogram} />
         </ChartCard>
       </View>
-    </ChartErrorBoundary>
+    </ComponentErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     paddingVertical: spacing.sm,
-  },
-  label: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-  },
-  labelDark: {
-    color: darkColors.textSecondary,
   },
   notes: {
     marginBottom: spacing.sm,

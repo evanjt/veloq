@@ -21,6 +21,7 @@ import type { RecordingStatus, RecordingMode } from '@/types';
 import { mainButtonRole, type MainButtonRole } from '../lib/mainButtonRole';
 import { Icon } from '@/shared/ui/Icon';
 import { PressTarget } from '@/shared/ui/PressTarget';
+import { Stack } from '@/shared/ui/Stack';
 
 interface ControlBarProps {
   status: RecordingStatus;
@@ -118,7 +119,7 @@ function ControlBarInner({
   if (status === 'paused') {
     return (
       <View style={[styles.bar, style]}>
-        <View style={styles.buttonGroup}>
+        <Stack row align="start" style={styles.buttonGroup}>
           <PrimaryButton
             testID="control-resume"
             label={t('recording.controls.resume')}
@@ -133,7 +134,7 @@ function ControlBarInner({
             icon="stop"
             onPress={() => changeState(onStop)}
           />
-        </View>
+        </Stack>
       </View>
     );
   }
@@ -141,7 +142,7 @@ function ControlBarInner({
   // Recording: [LAP] [PAUSE] [FINISH]
   return (
     <View style={[styles.bar, style]}>
-      <View style={styles.buttonGroup}>
+      <Stack row align="start" style={styles.buttonGroup}>
         <SideButton
           testID="control-lap"
           label={t('recording.controls.lap')}
@@ -163,7 +164,7 @@ function ControlBarInner({
           icon="stop"
           onPress={() => changeState(onStop)}
         />
-      </View>
+      </Stack>
     </View>
   );
 }
@@ -257,10 +258,9 @@ const styles = StyleSheet.create({
   centerGroup: {
     alignItems: 'center',
   },
+  // Stack names no evenly spaced justification, so the row keeps its own.
   buttonGroup: {
-    flexDirection: 'row',
     justifyContent: 'space-evenly',
-    alignItems: 'flex-start',
   },
   buttonContainer: {
     alignItems: 'center',

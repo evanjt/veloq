@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { DENSE_TEXT_SCALE } from './DenseText';
-import { FIT_MIN_FONT_SCALE } from './FitText';
+import { FIT_MIN_FONT_SCALE, FitText } from './FitText';
 
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, layout, spacing, typography, stroke } from '@/theme';
@@ -66,16 +66,13 @@ export function DataTable({ columns, rows, rowTestIDPrefix, columnWeights }: Dat
           style={[styles.tableRow, { borderBottomColor: divider }]}
         >
           {row.cells.map((cell, i) => (
-            <Text
+            <FitText
               key={i}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={FIT_MIN_FONT_SCALE}
               maxFontSizeMultiplier={DENSE_TEXT_SCALE}
               style={[styles.cell, weight(i), i > 0 && styles.numeric, { color: textPrimary }]}
             >
               {cell}
-            </Text>
+            </FitText>
           ))}
         </View>
       ))}

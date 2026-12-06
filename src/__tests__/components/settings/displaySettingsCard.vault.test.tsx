@@ -7,11 +7,10 @@
  */
 
 import React from 'react';
-import { View } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 
+import { Card } from '@/shared/ui/Card';
 import { DisplaySettings } from '@/features/settings/components/DisplaySettings';
-import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { navigateTo } from '@/shared/app/navigation';
 import { languageLabel } from '@/shared/app/LanguageStore';
 
@@ -41,10 +40,7 @@ function renderDisplay(language = 'en-GB') {
 describe('DisplaySettings', () => {
   it('puts the theme picker, sport picker and language row in one card', async () => {
     const screen = await renderDisplay();
-    const cards = screen.UNSAFE_getAllByType(View).filter((v) => {
-      const style = ([] as unknown[]).concat(v.props.style);
-      return style.includes(settingsStyles.sectionCard);
-    });
+    const cards = screen.UNSAFE_getAllByType(Card);
     expect(cards).toHaveLength(1);
     const card = within(cards[0]);
     expect(card.getByTestId('theme-button-system')).toBeTruthy();

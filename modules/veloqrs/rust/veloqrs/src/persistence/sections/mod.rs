@@ -69,7 +69,7 @@ use interest::IS_LIFT_UNLESS_UNFLAGGED;
 pub(crate) use named::is_section_handle;
 pub use named::{NamedCorridor, NamedOverlay};
 pub use naming::SectionNameError;
-pub(crate) use ranking::{chart_from_cutoff, range_cutoff};
+pub(crate) use ranking::{chart_from_window, range_cutoff};
 
 pub use detection::detection_workers_started;
 pub(crate) use detection::rank_off_lock;
@@ -147,7 +147,7 @@ pub const CATALOGUE_CONFIG_DIGEST_KEY: &str = "catalogue_config_digest";
 /// evidence cache and records an algorithm change for the stored catalogue.
 /// Revision 0 hashes the config alone, which keeps every digest written before
 /// this constant existed valid.
-pub const DETECTOR_REVISION: u32 = 6;
+pub const DETECTOR_REVISION: u32 = 7;
 
 /// Stable fingerprint of a detection config under the live detector revision,
 /// as 16 lowercase hex digits.
@@ -2869,6 +2869,61 @@ pub(crate) mod pooled {
         stmt.query_map(params.as_slice(), |row| row.get::<_, String>(0))
             .map(|rows| rows.filter_map(Result::ok).collect())
             .unwrap_or_default()
+    }
+
+    /// Each section's fastest timed pass and the start of its newest, over the
+    /// complete, timed, included traversals, in `sport` when one is selected.
+    /// `section_ids` of `None` reads every section. A section with no such
+    /// pass is absent.
+    pub(crate) fn section_best_and_last(
+        conn: &Connection,
+        section_ids: Option<&[&str]>,
+        sport: Option<&str>,
+    ) -> std::collections::HashMap<String, (f64, i64)> {
+        let mut out = std::collections::HashMap::new();
+        let scope = match section_ids {
+            Some([]) => return out,
+            Some(ids) => format!(
+                "AND sa.section_id IN ({})",
+                crate::persistence::sql::question_marks(ids.len())
+            ),
+            None => String::new(),
+        };
+        let sport_param = section_ids.map_or(0, <[&str]>::len) + 1;
+        let query = format!(
+            "SELECT sa.section_id, MIN(sa.lap_time), MAX(a.start_date)
+             FROM section_activities sa
+             JOIN activities a ON a.id = sa.activity_id
+             JOIN sections s ON s.id = sa.section_id
+             WHERE sa.excluded = 0
+               AND sa.lap_time IS NOT NULL
+               {scope}
+               AND (?{sport_param} IS NULL OR a.sport_type = ?{sport_param})
+               {complete}
+             GROUP BY sa.section_id",
+            complete = crate::persistence::records::complete_traversal_clause("sa", "s"),
+        );
+        let Ok(mut stmt) = conn.prepare(&query) else {
+            return out;
+        };
+        let mut params: Vec<&dyn rusqlite::types::ToSql> = section_ids
+            .unwrap_or(&[])
+            .iter()
+            .map(|id| id as &dyn rusqlite::types::ToSql)
+            .collect();
+        params.push(&sport);
+        if let Ok(rows) = stmt.query_map(params.as_slice(), |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, f64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        }) {
+            for (id, best, last) in rows.flatten() {
+                out.insert(id, (best, last));
+            }
+        }
+        out
     }
 
     /// Stored catalogue rows and their portions, narrowed by sport and distinct

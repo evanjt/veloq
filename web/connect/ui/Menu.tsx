@@ -3,7 +3,7 @@
 // focus to what opened it.
 
 import { Menu as KitMenu } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import { Button, type ButtonSize } from './Button';
 import { Icon } from './IconButton';
@@ -20,32 +20,36 @@ export type MenuItem = {
   hint?: string;
   /** Makes the item a check: on or off, announced as such and marked with a tick when on. */
   checked?: boolean;
+  /** Draws a divider above the item, where a group of items begins. */
+  dividerBefore?: boolean;
 };
 
 function Items(props: { items: readonly MenuItem[] }) {
   return props.items.map((item) => (
-    <KitMenu.Item
-      key={item.id}
-      {...(item.disabled === undefined ? {} : { disabled: item.disabled })}
-      {...(item.href === undefined || item.disabled
-        ? {}
-        : { component: 'a' as const, href: item.href })}
-      {...(item.hint === undefined ? {} : { title: item.hint })}
-      {...(item.checked === undefined
-        ? {}
-        : {
-            role: 'menuitemcheckbox',
-            'aria-checked': item.checked,
-            leftSection: (
-              <span data-kit="menu-check" aria-hidden="true">
-                {item.checked ? '✓' : ''}
-              </span>
-            ),
-          })}
-      onClick={() => item.onSelect()}
-    >
-      {item.label}
-    </KitMenu.Item>
+    <Fragment key={item.id}>
+      {item.dividerBefore ? <KitMenu.Divider /> : null}
+      <KitMenu.Item
+        {...(item.disabled === undefined ? {} : { disabled: item.disabled })}
+        {...(item.href === undefined || item.disabled
+          ? {}
+          : { component: 'a' as const, href: item.href })}
+        {...(item.hint === undefined ? {} : { title: item.hint })}
+        {...(item.checked === undefined
+          ? {}
+          : {
+              role: 'menuitemcheckbox',
+              'aria-checked': item.checked,
+              leftSection: (
+                <span data-kit="menu-check" aria-hidden="true">
+                  {item.checked ? '✓' : ''}
+                </span>
+              ),
+            })}
+        onClick={() => item.onSelect()}
+      >
+        {item.label}
+      </KitMenu.Item>
+    </Fragment>
   ));
 }
 
@@ -54,12 +58,19 @@ export function Menu(props: {
   trigger: ReactNode;
   items: readonly MenuItem[];
   size?: ButtonSize;
+  /** The button shows it is working. */
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <KitMenu opened={open} onChange={setOpen} position="bottom-start" returnFocus>
       <KitMenu.Target>
-        <Button size={props.size ?? 'md'} aria-haspopup="menu" aria-expanded={open}>
+        <Button
+          size={props.size ?? 'md'}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          {...(props.busy ? { busy: true } : {})}
+        >
           {props.trigger}
           <Icon name="caret" size={16} data-kit="menu-caret" />
         </Button>

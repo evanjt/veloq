@@ -128,6 +128,38 @@ describe('the worktree module links', () => {
     expect(fs.existsSync(path.join(tree, 'node_modules', '@ubjs'))).toBe(false);
   });
 
+  it('refuses an installation of its own that lacks a package the tree declares, naming it', () => {
+    const { main, tree } = trees(['react', '@ubjs/core'], []);
+    fs.mkdirSync(path.join(tree, 'node_modules', 'react'));
+    fs.writeFileSync(path.join(tree, 'node_modules', '.package-lock.json'), '{}');
+    fs.writeFileSync(
+      path.join(tree, 'package.json'),
+      JSON.stringify({ dependencies: { 'expo-clipboard': '~58.0.4' } })
+    );
+
+    const result = run(tree, main);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('expo-clipboard');
+    expect(fs.existsSync(path.join(tree, 'node_modules', '@ubjs'))).toBe(false);
+  });
+
+  it('leaves an installation of its own alone when it holds every declared package', () => {
+    const { main, tree } = trees(['react', '@ubjs/core'], []);
+    fs.mkdirSync(path.join(tree, 'node_modules', 'expo-clipboard'), { recursive: true });
+    fs.writeFileSync(path.join(tree, 'node_modules', 'expo-clipboard', 'package.json'), '{}');
+    fs.writeFileSync(path.join(tree, 'node_modules', '.package-lock.json'), '{}');
+    fs.writeFileSync(
+      path.join(tree, 'package.json'),
+      JSON.stringify({ dependencies: { 'expo-clipboard': '~58.0.4' } })
+    );
+
+    const result = run(tree, main);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('installation of its own');
+  });
+
   it('still levels a per-entry set, whose lockfile record is a link like the rest', () => {
     const { main, tree } = trees(['react', '@ubjs/core'], ['react']);
     fs.writeFileSync(path.join(main, 'node_modules', '.package-lock.json'), '{}');

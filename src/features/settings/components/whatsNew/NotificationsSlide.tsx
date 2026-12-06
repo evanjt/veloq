@@ -17,14 +17,15 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
-import { PermissionNotice, TextLink } from '@/shared/ui';
+import { Card, PermissionNotice, TextLink } from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { requestNotificationPermission } from '../../lib/notificationService';
 import { useNotificationPreferences } from '../../stores/NotificationPreferencesStore';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
-import { tourPanelColour } from './tourPanel';
+
+const exampleLayout = { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm } as const;
 
 /** What the engine puts between the finding and the activity's name in a notification body. */
 const BODY_SEPARATOR = ' - ';
@@ -82,7 +83,6 @@ export function NotificationsSlide() {
 
   const canPush = sourceFor({ authMethod, isDemoMode })?.can.push === true;
   const palette = isDark ? darkColors : colors;
-  const panel = tourPanelColour(isDark);
 
   // Turning on registers the athlete id and a push token on our server, so the
   // disclosure is one tap away here and the tap that turns on is the consent.
@@ -117,9 +117,11 @@ export function NotificationsSlide() {
           ? `${finding}${BODY_SEPARATOR}${translate(example.activityKey)}`
           : finding;
         return (
-          <View
+          <Card
             key={example.titleKey}
-            style={[styles.example, { backgroundColor: panel }]}
+            variant="tinted"
+            padding="sm"
+            style={exampleLayout}
             testID="tour-notification-example"
           >
             <Icon name="bell-outline" size={iconSize.md} color={palette.actionPrimary} />
@@ -137,7 +139,7 @@ export function NotificationsSlide() {
                 {body}
               </Text>
             </View>
-          </View>
+          </Card>
         );
       })}
 
@@ -204,13 +206,6 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'stretch',
     paddingVertical: spacing.sm,
-    gap: spacing.sm,
-  },
-  example: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
     gap: spacing.sm,
   },
   exampleText: {

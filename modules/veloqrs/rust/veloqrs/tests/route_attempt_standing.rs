@@ -64,8 +64,8 @@ fn test_get_route_performances_counts_attempts_and_ranks_the_current_one() {
 
     let result = engine.get_route_performances(&group_id, Some("activity_0"), None);
     assert_eq!(result.attempt_count, 5);
-    // 4 of the 5 are slower
-    assert_eq!(result.percentile_rank, Some(80.0));
+    // All 4 of the other attempts are slower.
+    assert_eq!(result.percentile_rank, Some(100.0));
 
     let slowest = engine.get_route_performances(&group_id, Some("activity_4"), None);
     assert_eq!(slowest.attempt_count, 5);
@@ -83,8 +83,8 @@ fn test_get_route_performances_drops_an_excluded_attempt() {
 
     let result = engine.get_route_performances(&group_id, Some("activity_0"), None);
     assert_eq!(result.attempt_count, 4);
-    // 3 of the remaining 4 are slower
-    assert_eq!(result.percentile_rank, Some(75.0));
+    // Four attempts are under the five a percentile needs.
+    assert_eq!(result.percentile_rank, None);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn test_route_standing_separates_directions_and_prefers_forward_best() {
     );
     assert_eq!(forward.current_rank, Some(1));
     assert_eq!(forward.attempt_count, 5);
-    assert_eq!(forward.percentile_rank, Some(80.0));
+    assert_eq!(forward.percentile_rank, Some(100.0));
 
     let reverse = engine.get_route_performances(&group_id, Some("attempt_5"), None);
     assert_eq!(reverse.current_rank, None);

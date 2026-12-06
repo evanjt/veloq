@@ -509,6 +509,19 @@ export function visibleInsetScript(): string {
         map.jumpTo({ zoom: map.getZoom() - 0.25 });
       }
     };
+    // Relief under the subject loads while and after the camera flies there, and a fit worked out
+    // before it is off by what it lifts. When the map next goes idle the fit is worked out again
+    // from where the camera came to rest, once, unless a later fit has taken over.
+    window._veloqRefitOnIdle = function(points, inset, maxZoom) {
+      var map = window.map;
+      var token = window._veloqFitToken = (window._veloqFitToken || 0) + 1;
+      map.once('idle', function() {
+        if (window._veloqFitToken !== token) return;
+        var rest = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), padding: window._veloqInset };
+        var refined = window._veloqRefineFit(points, inset, rest, maxZoom);
+        map.jumpTo(refined || rest);
+      });
+    };
     // Fits 'points' (a bounds pair, or the route) to the part of the map 'inset' leaves, at the map's
     // bearing unless one is given and at the map's own pitch.
     window._veloqFitInset = function(points, inset, duration, options) {
@@ -549,6 +562,7 @@ export function visibleInsetScript(): string {
       if (!target) return;
       window._veloqInset = inset;
       window._veloqMoveTo(target, duration);
+      if (before.pitch) window._veloqRefitOnIdle(fitPoints, inset, options.maxZoom);
     };
   `;
 }

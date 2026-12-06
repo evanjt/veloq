@@ -112,6 +112,16 @@ export function CreateSectionPanel(props: {
           : [];
       },
       t("connectPage.sections.undo"),
+      (answers) => {
+        const made = (answers[0] as { sectionId?: string } | undefined)
+          ?.sectionId;
+        return made
+          ? {
+              label: t("connectPage.sections.open"),
+              href: `#/section/${encodeURIComponent(made)}`,
+            }
+          : undefined;
+      },
     );
     setSaving(false);
     if (ok) props.onClose();

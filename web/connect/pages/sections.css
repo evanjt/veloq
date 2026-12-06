@@ -44,6 +44,14 @@
   margin-bottom: var(--space-sm);
 }
 
+.review-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
 .section-badges {
   display: inline-flex;
   flex-wrap: wrap;

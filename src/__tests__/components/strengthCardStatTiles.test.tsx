@@ -66,7 +66,7 @@ describe('the strength feed card stats', () => {
       const figures = StyleSheet.flatten(value.props.style as never) as {
         fontVariant?: string[];
       };
-      expect(figures.fontVariant).toBeUndefined();
+      expect(figures.fontVariant ?? []).toEqual([]);
     }
     expect(screen.getByText('4 / 12', hidden)).toBeTruthy();
     expect(screen.getByText('Exercises / Sets', hidden)).toBeTruthy();

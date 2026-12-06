@@ -11,6 +11,7 @@ import React from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { Path } from 'react-native-svg';
 import { render, screen } from '@testing-library/react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 
 import { CompassArrow, StaticCompassArrow } from '@/shared/ui/CompassArrow';
 import { MapControlButton } from '@/features/maps/components/MapControlButton';
@@ -25,6 +26,15 @@ jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: mockIsDark }),
 }));
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysOnly());
+
+/** The card drawn inside a placed overlay: the host view carrying the raised ground. */
+function cardIn(placed: ReactTestInstance, ground: string) {
+  const [card] = placed.findAll(
+    (node) => typeof node.type === 'string' && flat(node).backgroundColor === ground
+  );
+  if (!card) throw new Error('no raised card inside the overlay');
+  return flat(card);
+}
 
 function flat(node: { props: { style?: unknown } }) {
   return StyleSheet.flatten(node.props.style as never) ?? {};
@@ -88,11 +98,11 @@ describe.each(THEMES)('map chrome in the $name theme', ({ isDark, palette }) => 
 
   it('draws a key as the raised card with the map-overlay shadow and caption rows', async () => {
     await render(
-      <MapKey isDark={isDark} testID="key">
+      <MapKey testID="key">
         <MapKeySwatch swatch="#123456" label="Tide line" isDark={isDark} />
       </MapKey>
     );
-    const card = flat(screen.getByTestId('key'));
+    const card = cardIn(screen.getByTestId('key'), palette.surfaceRaised);
     expect(card.backgroundColor).toBe(palette.surfaceRaised);
     expect(card).toMatchObject(raised('mapOverlay', isDark));
     const swatch = flat(screen.getByTestId('map-key-swatch'));
@@ -100,6 +110,20 @@ describe.each(THEMES)('map chrome in the $name theme', ({ isDark, palette }) => 
     const label = flat(screen.getByText('Tide line'));
     expect(label.fontSize).toBe(typography.caption.fontSize);
     expect(label.lineHeight).toBe(typography.caption.lineHeight);
+  });
+
+  it('draws an edged line swatch on the same 16 by 4 bar as a plain one', async () => {
+    await render(
+      <MapKey testID="key">
+        <MapKeySwatch swatch="#123456" edge="#654321" label="Selected" isDark={isDark} />
+      </MapKey>
+    );
+    expect(flat(screen.getByTestId('map-key-swatch')).backgroundColor).toBe('#654321');
+    const [bar] = screen.UNSAFE_root.findAll(
+      (node: ReactTestInstance) => typeof node.type === 'string' && flat(node).height === 4
+    );
+    expect(bar).toBeDefined();
+    expect(flat(bar as ReactTestInstance).width).toBe(16);
   });
 
   it('fills the column a stretched key swatch sits in, plain or dashed', async () => {
@@ -147,6 +171,8 @@ describe.each(THEMES)('map chrome in the $name theme', ({ isDark, palette }) => 
         onClose={() => {}}
       />
     );
-    expect(flat(screen.getByTestId('popup')).backgroundColor).toBe(palette.surfaceRaised);
+    expect(cardIn(screen.getByTestId('popup'), palette.surfaceRaised)).toMatchObject(
+      raised('modal', isDark)
+    );
   });
 });

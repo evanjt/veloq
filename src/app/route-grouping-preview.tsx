@@ -35,6 +35,7 @@ import {
   useBottomClearance,
   Spinner,
 } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { attemptEngineRead } from '@/shared/native/engineError';
 import {
@@ -111,6 +112,7 @@ function readRoutes(): RoutesRead {
         hideAuto: false,
         hideDisabled: false,
         hideUnaccepted: false,
+        onlyUnaccepted: false,
         recentRecordDays: 0,
         recentRecordMinOutings: 0,
       },
@@ -359,7 +361,7 @@ function RouteGroupingPreviewScreenContent() {
         </View>
       ) : null}
 
-      <View style={styles.statusRow}>
+      <Stack row gap="xs">
         {status === 'running' && <Spinner label={statusText} />}
         <Text
           style={[styles.statusText, { color: status === 'running' ? textSecondary : textPrimary }]}
@@ -367,7 +369,7 @@ function RouteGroupingPreviewScreenContent() {
         >
           {statusText}
         </Text>
-      </View>
+      </Stack>
 
       {changed && !routesFailed ? (
         <ButtonRow
@@ -423,7 +425,6 @@ const styles = StyleSheet.create({
   areaLine: { ...typography.bodyMedium },
   elsewhere: { gap: spacing.xs },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   statusText: { ...typography.bodySmall },
   note: { ...typography.caption },
 });

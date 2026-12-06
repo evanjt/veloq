@@ -33,7 +33,7 @@ import {
 import { Txt } from '@/shared/ui/Txt';
 
 const BAR_PADDING_VERTICAL = spacing.xxs;
-const BAR_LINE_HEIGHT = typography.micro.lineHeight;
+const BAR_LINE_HEIGHT = typography.caption.lineHeight;
 
 /**
  * Vertical space a one-line bar claims above the map's bottom edge. Map

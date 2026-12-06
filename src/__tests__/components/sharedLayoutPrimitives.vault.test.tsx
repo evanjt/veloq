@@ -12,11 +12,11 @@ import { StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle } from
 import { render } from '@testing-library/react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import * as sharedUi from '@/shared/ui';
 import {
   DENSE_TEXT_SCALE,
   Divider,
   Dot,
-  KeyDot,
   ScreenSafeAreaView,
   Stack,
   TEXT_TONES,
@@ -161,11 +161,15 @@ describe('Divider and Dot', () => {
     });
   });
 
-  it('keeps a key dot at half a small icon', async () => {
-    const view = await render(<KeyDot color={colors.textPrimary} testID="key" />);
+  it('draws a series key at half a small icon by default', async () => {
+    const view = await render(<Dot color={colors.textPrimary} testID="key" />);
     const style = flat(view.getByTestId('key').props.style);
     expect(style.width).toBe(dotDiameter('sm'));
     expect(style.height).toBe(dotDiameter('sm'));
+  });
+
+  it('exports one dot from the shared barrel', () => {
+    expect(sharedUi).not.toHaveProperty('KeyDot');
   });
 
   it('sizes a dot from the icon ladder', async () => {

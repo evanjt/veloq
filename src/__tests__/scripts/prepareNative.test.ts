@@ -180,6 +180,26 @@ describe('prepare-native', () => {
     expect(calls).toEqual([GENERATE_ANDROID]);
   });
 
+  it('copies a changed services file into the project rather than generating it again', () => {
+    write('app.json', '{"expo":{"android":{"googleServicesFile":"./google-services.json"}}}\n');
+    write('google-services.json', '{"project_info":{"project_id":"placeholder"}}');
+    generated();
+    write('google-services.json', '{"project_info":{"project_id":"orchard"}}');
+    const { result, calls } = prepare('android');
+    expect(result.status).toBe(0);
+    expect(calls).toEqual([]);
+    expect(read('android/app/google-services.json')).toBe(
+      '{"project_info":{"project_id":"orchard"}}'
+    );
+  });
+
+  vaultIt('generates again when the services file appears, since generation wires it in', () => {
+    write('app.json', '{"expo":{"android":{"googleServicesFile":"./google-services.json"}}}\n');
+    generated();
+    write('google-services.json', '{"project_info":{"project_id":"orchard"}}');
+    expect(prepare('android').calls).toEqual([GENERATE_ANDROID]);
+  });
+
   vaultIt('regenerates iOS when a source its extensions copy changed, and Android not', () => {
     write('push/ios/Orchard/Service.swift', 'let a = 1\n');
     generated('ios');

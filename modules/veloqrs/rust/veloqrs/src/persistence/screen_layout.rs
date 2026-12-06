@@ -22,6 +22,15 @@ pub enum Screen {
     Section,
     /// The fitness tab: its cards, spread over its four pages.
     Fitness,
+    /// An activity's detail: its cards and the chart lanes it draws.
+    Activity,
+    /// A route's detail: its hero figures, its performance chart and the rows that open its pages.
+    Route,
+    /// An activity's card in the feed: the stats along its primary row.
+    FeedCard,
+    /// The Insights tab's categories. The athlete hides them; the engine ranks
+    /// the cards, and the order a layout lists them in is not used to draw them.
+    Insights,
 }
 
 /// One block a screen can draw.
@@ -30,17 +39,49 @@ pub struct BlockSpec {
     pub id: &'static str,
     /// An anchor is always shown. It can still be moved.
     pub anchor: bool,
+    /// Hidden until the athlete shows it. A block the stored list lacks takes this.
+    pub hidden_by_default: bool,
 }
 
 const fn block(id: &'static str) -> BlockSpec {
-    BlockSpec { id, anchor: false }
+    BlockSpec {
+        id,
+        anchor: false,
+        hidden_by_default: false,
+    }
 }
 
-const SECTION_BLOCKS: &[BlockSpec] = &[
+/// A chart lane. No lane shown draws the sport's own default lane, so a lane
+/// is shown only once the athlete has chosen one.
+const fn lane(id: &'static str) -> BlockSpec {
     BlockSpec {
-        id: "performance",
+        id,
+        anchor: false,
+        hidden_by_default: true,
+    }
+}
+
+const fn anchor(id: &'static str) -> BlockSpec {
+    BlockSpec {
+        id,
         anchor: true,
-    },
+        hidden_by_default: false,
+    }
+}
+
+/// A route's detail. `stats` is the hero's headline figures and `directions` its
+/// per-direction averages; `performance` is the chart, and `calendar` and `export`
+/// the rows that open those pages.
+const ROUTE_BLOCKS: &[BlockSpec] = &[
+    block("stats"),
+    block("directions"),
+    anchor("performance"),
+    block("calendar"),
+    block("export"),
+];
+
+const SECTION_BLOCKS: &[BlockSpec] = &[
+    anchor("performance"),
     block("calendar"),
     block("laps"),
     block("history"),
@@ -50,10 +91,7 @@ const SECTION_BLOCKS: &[BlockSpec] = &[
 /// The fitness tab's cards. The tab draws each page's cards in this order, so an
 /// order chosen here arranges the cards within the page each belongs to.
 const FITNESS_BLOCKS: &[BlockSpec] = &[
-    BlockSpec {
-        id: "chart",
-        anchor: true,
-    },
+    anchor("chart"),
     block("wellness"),
     block("definitions"),
     block("week"),
@@ -63,15 +101,70 @@ const FITNESS_BLOCKS: &[BlockSpec] = &[
     block("trends"),
 ];
 
+/// An activity's detail. `chart` is the card holding the lanes, `zones` the row
+/// that opens the zone charts and `stats` the stat cards. Each `lane_` block is
+/// one chart lane, in the order the lanes stack, shown when the athlete chose it.
+const ACTIVITY_BLOCKS: &[BlockSpec] = &[
+    anchor("chart"),
+    block("zones"),
+    block("stats"),
+    lane("lane_power"),
+    lane("lane_heartrate"),
+    lane("lane_cadence"),
+    lane("lane_speed"),
+    lane("lane_pace"),
+    lane("lane_gap"),
+    lane("lane_elevation"),
+    lane("lane_grade"),
+    lane("lane_wbal"),
+    lane("lane_distance"),
+    lane("lane_temp"),
+    lane("lane_moving_time"),
+    lane("lane_elapsed_time"),
+];
+
+/// The feed card's primary stats: distance, moving time and climb. Every
+/// activity has a time, so it is the anchor and no card's row is empty.
+const FEED_CARD_BLOCKS: &[BlockSpec] = &[block("distance"), anchor("duration"), block("elevation")];
+
+/// The Insights tab's categories, one block each. The engine ranks the cards,
+/// so the order here only sets the order of the list the editor shows. The
+/// period comparison is the anchor, since it is drawn from the week totals the
+/// engine always returns, while a section record is drawn only when one is set.
+const INSIGHTS_BLOCKS: &[BlockSpec] = &[
+    block("section_pr"),
+    block("section_trend"),
+    block("route"),
+    block("stale_pr"),
+    block("fitness_milestone"),
+    anchor("period_comparison"),
+    block("strength_progression"),
+    block("strength_balance"),
+    block("hrv_trend"),
+    block("efficiency_trend"),
+    block("section_changed"),
+];
+
 impl Screen {
     /// The screens the engine knows, for a caller that lists them.
-    pub const ALL: &'static [Screen] = &[Screen::Section, Screen::Fitness];
+    pub const ALL: &'static [Screen] = &[
+        Screen::Section,
+        Screen::Fitness,
+        Screen::Activity,
+        Screen::Route,
+        Screen::FeedCard,
+        Screen::Insights,
+    ];
 
     /// The name a caller refers to the screen by.
     pub fn name(self) -> &'static str {
         match self {
             Screen::Section => "section",
             Screen::Fitness => "fitness",
+            Screen::Activity => "activity",
+            Screen::Route => "route",
+            Screen::FeedCard => "feed_card",
+            Screen::Insights => "insights",
         }
     }
 
@@ -84,6 +177,10 @@ impl Screen {
         match self {
             Screen::Section => crate::persistence::settings::settings_keys::LAYOUT_SECTION,
             Screen::Fitness => crate::persistence::settings::settings_keys::LAYOUT_FITNESS,
+            Screen::Activity => crate::persistence::settings::settings_keys::LAYOUT_ACTIVITY,
+            Screen::Route => crate::persistence::settings::settings_keys::LAYOUT_ROUTE,
+            Screen::FeedCard => crate::persistence::settings::settings_keys::LAYOUT_FEED_CARD,
+            Screen::Insights => crate::persistence::settings::settings_keys::LAYOUT_INSIGHTS,
         }
     }
 
@@ -92,6 +189,10 @@ impl Screen {
         match self {
             Screen::Section => SECTION_BLOCKS,
             Screen::Fitness => FITNESS_BLOCKS,
+            Screen::Activity => ACTIVITY_BLOCKS,
+            Screen::Route => ROUTE_BLOCKS,
+            Screen::FeedCard => FEED_CARD_BLOCKS,
+            Screen::Insights => INSIGHTS_BLOCKS,
         }
     }
 }
@@ -136,7 +237,7 @@ pub fn resolve(screen: Screen, stored: Option<&str>) -> Vec<FfiLayoutBlock> {
             place,
             FfiLayoutBlock {
                 id: spec.id.to_string(),
-                shown: true,
+                shown: !spec.hidden_by_default,
                 anchor: spec.anchor,
             },
         );
@@ -257,7 +358,8 @@ const fn section_preset(purpose: Purpose) -> &'static [(&'static str, bool)] {
 }
 
 /// The choices a preset makes for `screen`. Every purpose draws all the fitness
-/// tab's cards in the registry's order.
+/// tab's cards in the registry's order, every activity card with no lane
+/// chosen, and every feed card stat.
 pub fn preset_choices(purpose: Purpose, screen: Screen) -> Vec<FfiLayoutChoice> {
     let choose = |id: &str, shown: bool| FfiLayoutChoice {
         id: id.to_string(),
@@ -268,10 +370,14 @@ pub fn preset_choices(purpose: Purpose, screen: Screen) -> Vec<FfiLayoutChoice> 
             .iter()
             .map(|&(id, shown)| choose(id, shown))
             .collect(),
-        Screen::Fitness => screen
+        Screen::Fitness
+        | Screen::Activity
+        | Screen::Route
+        | Screen::FeedCard
+        | Screen::Insights => screen
             .registry()
             .iter()
-            .map(|spec| choose(spec.id, true))
+            .map(|spec| choose(spec.id, !spec.hidden_by_default))
             .collect(),
     }
 }
@@ -517,6 +623,95 @@ mod tests {
     }
 
     #[test]
+    fn the_activity_registry_shows_its_cards_and_no_lane_by_default() {
+        let layout = resolve(Screen::Activity, None);
+
+        let shown: Vec<&str> = layout
+            .iter()
+            .filter(|b| b.shown)
+            .map(|b| b.id.as_str())
+            .collect();
+        assert_eq!(shown, ["chart", "zones", "stats"]);
+        assert_eq!(layout.iter().filter(|b| b.anchor).count(), 1);
+        assert_eq!(Screen::Activity.settings_key(), "veloq-layout-activity");
+        assert!(
+            preset_choices(Purpose::Lean, Screen::Activity)
+                .iter()
+                .all(|c| c.shown == !c.id.starts_with("lane_"))
+        );
+    }
+
+    #[test]
+    fn the_route_registry_shows_every_block_and_anchors_the_chart() {
+        let layout = resolve(Screen::Route, None);
+
+        assert_eq!(
+            ids(&layout),
+            ["stats", "directions", "performance", "calendar", "export"]
+        );
+        assert!(layout.iter().all(|b| b.shown));
+        assert_eq!(layout.iter().filter(|b| b.anchor).count(), 1);
+        assert!(
+            layout
+                .iter()
+                .find(|b| b.id == "performance")
+                .unwrap()
+                .anchor
+        );
+        assert_eq!(Screen::from_name("route"), Some(Screen::Route));
+        assert_eq!(Screen::Route.settings_key(), "veloq-layout-route");
+    }
+
+    #[test]
+    fn the_insights_registry_has_every_category_and_anchors_the_comparison() {
+        let layout = resolve(Screen::Insights, None);
+
+        assert_eq!(layout.len(), 11);
+        assert!(layout.iter().all(|b| b.shown));
+        let anchors: Vec<&str> = layout
+            .iter()
+            .filter(|b| b.anchor)
+            .map(|b| b.id.as_str())
+            .collect();
+        assert_eq!(anchors, ["period_comparison"]);
+        assert_eq!(Screen::from_name("insights"), Some(Screen::Insights));
+        assert_eq!(Screen::Insights.settings_key(), "veloq-layout-insights");
+    }
+
+    #[test]
+    fn a_hidden_insight_category_is_flagged_and_the_others_keep_their_order() {
+        let stored = encode(
+            Screen::Insights,
+            &[choice("section_pr", false), choice("route", true)],
+        );
+
+        let layout = resolve(Screen::Insights, Some(&stored));
+
+        let hidden = layout.iter().find(|b| b.id == "section_pr").unwrap();
+        assert!(!hidden.shown);
+        let default_layout = resolve(Screen::Insights, None);
+        let rest: Vec<&str> = ids(&layout)
+            .into_iter()
+            .filter(|id| *id != "section_pr")
+            .collect();
+        let default_rest: Vec<&str> = ids(&default_layout)
+            .into_iter()
+            .filter(|id| *id != "section_pr")
+            .collect();
+        assert_eq!(rest, default_rest);
+    }
+
+    #[test]
+    fn the_insights_anchor_cannot_be_hidden() {
+        let stored = encode(Screen::Insights, &[choice("period_comparison", false)]);
+
+        let layout = resolve(Screen::Insights, Some(&stored));
+
+        let anchor = layout.iter().find(|b| b.id == "period_comparison").unwrap();
+        assert!(anchor.shown);
+    }
+
+    #[test]
     fn an_anchor_cannot_be_hidden() {
         let stored = encode(
             Screen::Section,
@@ -623,6 +818,42 @@ mod tests {
         assert!(!layout.iter().find(|b| b.id == "laps").unwrap().shown);
     }
 
+    /// Scenario: the athlete hides the climb from the feed card and puts the
+    /// time first.
+    ///
+    /// Expected behaviour: the read returns the time, the distance and the
+    /// hidden climb, in that order, and the time cannot be hidden.
+    #[test]
+    fn the_feed_card_stats_are_read_in_the_stored_order() {
+        assert_eq!(
+            ids(&resolve(Screen::FeedCard, None)),
+            ["distance", "duration", "elevation"]
+        );
+        assert_eq!(Screen::from_name("feed_card"), Some(Screen::FeedCard));
+        assert_eq!(Screen::FeedCard.settings_key(), "veloq-layout-feed-card");
+
+        let conn = library();
+        let stored = encode(
+            Screen::FeedCard,
+            &[
+                choice("duration", false),
+                choice("distance", true),
+                choice("elevation", false),
+            ],
+        );
+        crate::persistence::settings::set_settings_on(
+            &conn,
+            &[(Screen::FeedCard.settings_key().to_string(), stored)],
+        )
+        .unwrap();
+
+        let layout = read(&conn, Screen::FeedCard);
+        assert_eq!(ids(&layout), ["duration", "distance", "elevation"]);
+        let shown: Vec<bool> = layout.iter().map(|b| b.shown).collect();
+        assert_eq!(shown, [true, true, false]);
+        assert!(layout[0].anchor);
+    }
+
     #[test]
     fn a_screen_is_found_by_its_name() {
         assert_eq!(Screen::from_name("section"), Some(Screen::Section));
@@ -704,9 +935,12 @@ mod tests {
         assert_eq!(Purpose::from_name("lean"), Some(Purpose::Lean));
     }
 
+    /// Writes one library shape into a fresh connection.
+    type Shape = Box<dyn Fn(&Connection)>;
+
     #[test]
     fn each_purpose_is_inferred_from_a_library_of_that_shape() {
-        let cases: [(&str, Box<dyn Fn(&Connection)>); 6] = [
+        let cases: [(&str, Shape); 6] = [
             (
                 "racer",
                 Box::new(|c| {

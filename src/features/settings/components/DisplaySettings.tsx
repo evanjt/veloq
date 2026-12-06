@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
@@ -13,9 +13,10 @@ import {
   type IntervalsUnitPreferences,
   getIntervalsUnitSystem,
 } from '@/shared/app/UnitPreferenceStore';
-import { NavRow, ToggleButtonRow } from '@/shared/ui';
+import { NavRow, ToggleButtonRow, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
+import { SettingsCard } from './SettingsCard';
 
 // LanguageChoice from useLanguageStore: 'system' or an explicit locale
 type LanguageChoice = string;
@@ -45,7 +46,7 @@ function DisplaySettingsComponent({
   const { isDark } = useTheme();
 
   return (
-    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+    <SettingsCard>
       {/* Appearance */}
       <View style={styles.subsectionHeader}>
         <Icon
@@ -53,9 +54,9 @@ function DisplaySettingsComponent({
           size={iconSize.md}
           color={isDark ? darkColors.textSecondary : colors.textSecondary}
         />
-        <Text style={[styles.subsectionLabel, isDark && settingsStyles.textSecondary]}>
+        <Txt role="captionBold" tone="secondary">
           {t('settings.appearance')}
-        </Text>
+        </Txt>
       </View>
       <View testID="settings-theme-toggle" style={styles.themePickerContainer}>
         <ToggleButtonRow
@@ -90,9 +91,9 @@ function DisplaySettingsComponent({
           size={iconSize.md}
           color={isDark ? darkColors.textSecondary : colors.textSecondary}
         />
-        <Text style={[styles.subsectionLabel, isDark && settingsStyles.textSecondary]}>
+        <Txt role="captionBold" tone="secondary">
           {t('settings.units')}
-        </Text>
+        </Txt>
       </View>
       <View testID="settings-unit-toggle" style={styles.themePickerContainer}>
         <ToggleButtonRow
@@ -106,7 +107,7 @@ function DisplaySettingsComponent({
         />
       </View>
       {unitPreference === 'auto' ? (
-        <Text style={[styles.subsectionHint, isDark && settingsStyles.textSecondary]}>
+        <Txt style={[styles.subsectionHint, isDark && settingsStyles.textSecondary]}>
           {intervalsUnitPreference
             ? t('settings.unitsAutoHintWithIntervals', {
                 setting:
@@ -115,7 +116,7 @@ function DisplaySettingsComponent({
                     : t('settings.unitsImperial'),
               })
             : t('settings.unitsAutoHint')}
-        </Text>
+        </Txt>
       ) : null}
 
       <RowDivider inset="edge" />
@@ -127,9 +128,9 @@ function DisplaySettingsComponent({
           size={iconSize.md}
           color={isDark ? darkColors.textSecondary : colors.textSecondary}
         />
-        <Text style={[styles.subsectionLabel, isDark && settingsStyles.textSecondary]}>
+        <Txt role="captionBold" tone="secondary">
           {t('settings.primarySport')}
-        </Text>
+        </Txt>
       </View>
       <View style={styles.themePickerContainer}>
         <ToggleButtonRow
@@ -153,7 +154,7 @@ function DisplaySettingsComponent({
         onPress={() => navigateTo('/sheets/language')}
         testID="settings-language-row"
       />
-    </View>
+    </SettingsCard>
   );
 }
 
@@ -172,10 +173,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     gap: spacing.xs,
-  },
-  subsectionLabel: {
-    ...typography.captionBold,
-    color: colors.textSecondary,
   },
   subsectionHint: {
     ...typography.label,

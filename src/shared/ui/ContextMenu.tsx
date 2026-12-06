@@ -26,17 +26,16 @@ import { useTheme } from '@/shared/app';
 import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { useHardwareBackDismiss } from '@/shared/app/useBackDismiss';
 import {
-  brand,
   colors,
   darkColors,
   iconSize,
   layout,
   MIN_TAP_TARGET,
-  raised,
   spacing,
   typography,
   stroke,
 } from '@/theme';
+import { elevatedGround } from './elevatedGround';
 import { Icon } from './Icon';
 import * as haptics from './haptics';
 import { PressTarget } from './PressTarget';
@@ -175,6 +174,7 @@ function MenuRow({
   textColor,
   mutedColor,
   destructiveColor,
+  checkColor,
 }: {
   item: MenuPopupAction;
   onDismiss: () => void;
@@ -182,6 +182,7 @@ function MenuRow({
   textColor: string;
   mutedColor: string;
   destructiveColor: string;
+  checkColor: string;
 }) {
   const checkable = item.checked !== undefined;
   const labelColor = item.destructive ? destructiveColor : textColor;
@@ -200,7 +201,7 @@ function MenuRow({
     >
       {item.icon ? <Icon name={item.icon} size={iconSize.md} color={glyphColor} /> : null}
       <Text style={[styles.rowLabel, { color: labelColor }]}>{item.label}</Text>
-      {checkable ? <MenuCheck checked={!!item.checked} color={brand.blue550} /> : null}
+      {checkable ? <MenuCheck checked={!!item.checked} color={checkColor} /> : null}
     </PressTarget>
   );
 }
@@ -238,6 +239,7 @@ export function MenuPopup({
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
   const hairline = isDark ? darkColors.border : colors.border;
   const destructiveColor = isDark ? darkColors.errorText : colors.errorText;
+  const checkColor = isDark ? darkColors.actionPrimary : colors.actionPrimary;
   const openAllowed = useOpenAllowed(visible);
   useCloseWithScreen(visible, onDismiss);
 
@@ -250,9 +252,8 @@ export function MenuPopup({
       mode="flat"
       contentStyle={[
         styles.surface,
-        raised('elevated', isDark),
+        elevatedGround('elevated', isDark, surface),
         {
-          backgroundColor: surface,
           maxWidth: Math.min(MAX_WIDTH, window.width - 2 * spacing.md),
         },
       ]}
@@ -282,6 +283,7 @@ export function MenuPopup({
                   textColor={textColor}
                   mutedColor={mutedColor}
                   destructiveColor={destructiveColor}
+                  checkColor={checkColor}
                 />
               ))}
             </View>
@@ -294,6 +296,7 @@ export function MenuPopup({
               textColor={textColor}
               mutedColor={mutedColor}
               destructiveColor={destructiveColor}
+              checkColor={checkColor}
             />
           )
         )}

@@ -1,0 +1,92 @@
+import type { ParseKeys } from 'i18next';
+
+/**
+ * The names the layout editor gives a screen's blocks, by the engine's screen name and then the
+ * block id. Every editor that opens a screen's layout reads its names here, so a block carries one
+ * name wherever it is edited. A lane's name is not in this table: a lane is named by its chart.
+ */
+export const LAYOUT_BLOCK_LABEL_KEYS = {
+  section: {
+    performance: 'sections.performanceOverTime',
+    calendar: 'sections.calendarLink',
+    laps: 'sections.laps',
+    history: 'sectionHistory.title',
+    export: 'export.title',
+  },
+  route: {
+    stats: 'routeDetail.heroStats',
+    directions: 'routeDetail.directionAverages',
+    performance: 'sections.performanceOverTime',
+    calendar: 'sections.calendarLink',
+    export: 'export.title',
+  },
+  fitness: {
+    chart: 'fitnessScreen.fitnessAndFatigue',
+    wellness: 'wellnessScreen.trends',
+    definitions: 'fitnessScreen.understandingMetrics',
+    week: 'stats.thisWeek',
+    calendar: 'stats.activityCalendar',
+    season: 'stats.seasonComparison',
+    performance: 'fitnessScreen.places.performance',
+    trends: 'fitnessScreen.places.trends',
+  },
+  activity: {
+    chart: 'activityDetail.tabs.charts',
+    zones: 'activityDetail.zones.title',
+    stats: 'activityDetail.statCards',
+  },
+  feed_card: {
+    distance: 'activity.distance',
+    duration: 'activity.stats.movingTime',
+    elevation: 'sections.elevationGain',
+  },
+} as const satisfies Record<string, Record<string, ParseKeys>>;
+
+/**
+ * The screens whose blocks the athlete hides but does not order. The engine ranks the Insights
+ * cards and draws them in its own order, so an order set here would change nothing on screen.
+ */
+const HIDE_ONLY_SCREENS: ReadonlySet<string> = new Set(['insights']);
+
+/** Whether the athlete can set the order of `screen`'s blocks, or only which of them show. */
+export function layoutReorders(screen: string): boolean {
+  return !HIDE_ONLY_SCREENS.has(screen);
+}
+
+/** The title each screen is listed under when the athlete picks the screen to edit. */
+const LAYOUT_SCREEN_TITLE_KEYS = {
+  section: 'layout.screenTitle.section',
+  route: 'layout.screenTitle.route',
+  fitness: 'layout.screenTitle.fitness',
+  activity: 'layout.screenTitle.activity',
+  feed_card: 'layout.screenTitle.feed_card',
+  insights: 'insights.title',
+} as const satisfies Record<string, ParseKeys>;
+
+type LabelTable = Readonly<Record<string, Readonly<Record<string, ParseKeys>>>>;
+
+/**
+ * The name of each block of `screen`, in the athlete's language, keyed by block id. `lanes` names
+ * the activity's chart lanes, which the caller takes from the charts it draws. A screen the table
+ * does not know names nothing, and the editor falls back to each block's id.
+ */
+export function layoutBlockLabels(
+  screen: string,
+  t: (key: ParseKeys) => string,
+  lanes: Readonly<Record<string, string>> = {}
+): Record<string, string> {
+  const keys = (LAYOUT_BLOCK_LABEL_KEYS as LabelTable)[screen];
+  if (!keys) return {};
+  const labels: Record<string, string> = {};
+  for (const [block, key] of Object.entries(keys)) labels[block] = t(key);
+  return { ...labels, ...lanes };
+}
+
+/**
+ * The title of `screen` in the athlete's language. A screen the app has no title
+ * for is named by its engine name.
+ */
+export function layoutScreenTitle(screen: string, t: (key: ParseKeys) => string): string {
+  const key = (LAYOUT_SCREEN_TITLE_KEYS as Readonly<Record<string, ParseKeys>>)[screen];
+  return key ? t(key) : screen;
+}

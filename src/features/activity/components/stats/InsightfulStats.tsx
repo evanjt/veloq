@@ -7,11 +7,10 @@
  * - StatDetailSheet: the detail of one stat, shown in the stat sheet route
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import { useTranslation } from 'react-i18next';
 import { spacing } from '@/theme';
 import type { WellnessData } from '@/types';
 import type {
@@ -23,8 +22,6 @@ import type {
 } from 'veloqrs';
 import { useActivityStats } from './useActivityStats';
 import { StatCard } from './StatCard';
-import { Card } from '@/shared/ui/Card';
-import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
 import type { StatDetail } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
 
@@ -54,10 +51,8 @@ export function InsightfulStats({
   summary,
   heldBack,
 }: InsightfulStatsProps) {
-  const { t } = useTranslation();
   const { isDark } = useTheme();
   const openSheet = useSheetOpener();
-  const [allFiguresOpen, setAllFiguresOpen] = useState(false);
 
   // Use extracted hook for stats computation
   const isMetric = useMetricSystem();
@@ -83,21 +78,10 @@ export function InsightfulStats({
   if (stats.length === 0) return null;
 
   return (
-    <View style={styles.frame}>
-      <Card variant="raised" padding="none">
-        <CollapsibleSection
-          testID="activity-all-figures"
-          title={t('activity.allFigures')}
-          expanded={allFiguresOpen}
-          onToggle={setAllFiguresOpen}
-        >
-          <View style={styles.statsGrid} testID="activity-stats-grid">
-            {stats.map((stat, index) => (
-              <StatCard key={index} stat={stat} isDark={isDark} onPress={handleStatPress} />
-            ))}
-          </View>
-        </CollapsibleSection>
-      </Card>
+    <View style={[styles.frame, styles.statsGrid]} testID="activity-stats-grid">
+      {stats.map((stat, index) => (
+        <StatCard key={index} stat={stat} isDark={isDark} onPress={handleStatPress} />
+      ))}
     </View>
   );
 }
@@ -111,7 +95,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
   },
 });

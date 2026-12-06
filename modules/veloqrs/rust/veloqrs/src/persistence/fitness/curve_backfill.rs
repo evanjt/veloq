@@ -1,0 +1,128 @@
+//! The per-ride curve figures owed to activities whose streams were stored
+//! before the figures were kept as the streams were written.
+//!
+//! A window that closed before today is worked out from those figures, so an
+//! intervals.icu activity with streams and no row is missing from it.
+//! [`start_backfill`] works the owed activities off on a thread of its own, in
+//! pages, each under its own hold of the engine lock. The count and the pass
+//! read only what is stored, so neither needs a credential, and asking at
+//! every open costs one query when nothing is owed.
+
+use rusqlite::{Connection, Result as SqlResult};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::curves_local::{curve_kinds_for, is_garmin_only, summarise_streamed};
+use crate::objects::start::FfiStartOutcome;
+use crate::persistence::{PersistentEngine, with_persistent_engine_for};
+
+/// Activities summarised under one hold of the engine lock.
+const PAGE: usize = 25;
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The activities that hold the streams a curve is made from and have no
+/// figures for it, newest first. A Garmin-only library is left to the refresh
+/// that works its curves out.
+pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
+    if is_garmin_only(conn)? {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT a.id, COALESCE(am.sport_type, a.sport_type),
+                EXISTS (SELECT 1 FROM activity_streams s
+                         WHERE s.activity_id = a.id AND s.kind = 'watts'),
+                EXISTS (SELECT 1 FROM activity_streams s
+                         WHERE s.activity_id = a.id
+                           AND s.kind IN ('distance', 'velocity_smooth'))
+           FROM activities a LEFT JOIN activity_metrics am ON am.activity_id = a.id
+          ORDER BY a.start_date DESC",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, bool>(2)?,
+                row.get::<_, bool>(3)?,
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let mut held = conn.prepare("SELECT 1 FROM activity_curves WHERE activity_id = ?1 LIMIT 1")?;
+    let mut owed = Vec::new();
+    for (id, sport, watts, pace) in rows {
+        let Some(sport) = sport else { continue };
+        let has_streams = curve_kinds_for(&sport).iter().any(|kind| match *kind {
+            "power" => watts,
+            _ => pace,
+        });
+        if has_streams && !held.exists([&id])? {
+            owed.push(id);
+        }
+    }
+    Ok(owed)
+}
+
+impl PersistentEngine {
+    /// Summarise up to `limit` owed activities not in `attempted`, and add
+    /// them to it, so an activity whose streams hold nothing to summarise is
+    /// tried once per pass. Returns how many it tried.
+    pub(crate) fn backfill_curve_figures_page(
+        &mut self,
+        attempted: &mut HashSet<String>,
+        limit: usize,
+    ) -> SqlResult<usize> {
+        let ids: Vec<String> = owed_ids(&self.db)?
+            .into_iter()
+            .filter(|id| !attempted.contains(id))
+            .take(limit)
+            .collect();
+        for id in &ids {
+            attempted.insert(id.clone());
+            summarise_streamed(&self.db, id)?;
+        }
+        Ok(ids.len())
+    }
+}
+
+fn run_pass(install: u64) {
+    let mut attempted = HashSet::new();
+    loop {
+        match with_persistent_engine_for(install, |engine| {
+            engine.backfill_curve_figures_page(&mut attempted, PAGE)
+        }) {
+            Some(Ok(0)) | None => return,
+            Some(Ok(_)) => {}
+            Some(Err(error)) => {
+                log::warn!("[Curves] ride curve figures backfill stopped: {error}");
+                return;
+            }
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// Start a pass on a thread of its own when activities are owed figures.
+pub fn start_backfill() -> FfiStartOutcome {
+    match crate::objects::error::with_reader(|conn| owed_ids(conn).map(|ids| ids.len())) {
+        Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
+        Ok(Ok(_)) => {}
+        _ => return FfiStartOutcome::NotReady,
+    }
+    if RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return FfiStartOutcome::Busy;
+    }
+    let install = crate::persistence::engine_install();
+    crate::threads::spawn_named("veloq-curvefigs", move || {
+        run_pass(install);
+        RUNNING.store(false, Ordering::SeqCst);
+    });
+    FfiStartOutcome::Started
+}
+
+#[cfg(test)]
+#[path = "tests/curve_backfill.rs"]
+mod tests;

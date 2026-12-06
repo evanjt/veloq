@@ -11,7 +11,7 @@ import type { FfiSectionLink } from 'veloqrs';
 import { formatDuration, formatFullDate } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app';
 import { colors, darkColors, spacing, typography, stroke } from '@/theme';
-import { Button, Card, EmptyState } from '@/shared/ui';
+import { Button, Card, EmptyState, Txt } from '@/shared/ui';
 import type {
   SectionGeometryVersion,
   SectionHistoryEvent,
@@ -39,26 +39,18 @@ interface SectionHistoryPanelProps {
   showTitle?: boolean;
 }
 
-function SplitTarget({
-  link,
-  isDark,
-  direction,
-}: {
-  link: FfiSectionLink;
-  isDark: boolean;
-  direction: 'from' | 'into';
-}) {
+function SplitTarget({ link, direction }: { link: FfiSectionLink; direction: 'from' | 'into' }) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
   const name = link.name?.trim() || link.id;
   const testID = `section-history-split-${direction}-${link.id}`;
   if (!link.available) {
     return (
-      <Text testID={testID} style={[styles.meta, isDark && styles.textSecondaryDark]}>
+      <Txt role="bodySmall" tone="secondary" testID={testID}>
         {link.name
           ? `${link.name} · ${t('sectionHistory.unavailable')}`
           : t('sectionHistory.unavailable')}
-      </Text>
+      </Txt>
     );
   }
   return (
@@ -254,32 +246,23 @@ export function SectionHistoryPanel({
               style={[styles.event, isDark && styles.eventDark]}
               testID={`section-history-event-${e.kind}`}
             >
-              <Text style={[styles.date, isDark && styles.textSecondaryDark]}>
+              <Txt role="caption" tone="secondary">
                 {formatFullDate(ledgerDate(e.at))}
-              </Text>
-              <Text
-                style={
-                  isMuted
-                    ? [styles.meta, isDark && styles.textSecondaryDark]
-                    : [styles.kind, isDark && styles.textDark]
-                }
-              >
+              </Txt>
+              <Txt role={isMuted ? 'bodySmall' : 'body'} tone={isMuted ? 'secondary' : 'primary'}>
                 {headline}
-              </Text>
+              </Txt>
               {copy.reason != null && (
-                <Text
-                  testID={`section-history-reason-${e.id}`}
-                  style={[styles.meta, isDark && styles.textSecondaryDark]}
-                >
+                <Txt role="bodySmall" tone="secondary" testID={`section-history-reason-${e.id}`}>
                   {copy.reason}
-                </Text>
+                </Txt>
               )}
               {e.kind === 'formed' && d.splitFrom ? (
                 <View style={styles.block}>
                   <Text style={[styles.label, isDark && styles.textSecondaryDark]}>
                     {t('sectionHistory.splitFrom')}
                   </Text>
-                  <SplitTarget link={d.splitFrom} isDark={isDark} direction="from" />
+                  <SplitTarget link={d.splitFrom} direction="from" />
                 </View>
               ) : null}
               {e.kind === 'split' && d.splitInto.length > 0 && (
@@ -289,13 +272,13 @@ export function SectionHistoryPanel({
                   </Text>
                   <View style={styles.chips}>
                     {d.splitInto.map((link) => (
-                      <SplitTarget key={link.id} link={link} isDark={isDark} direction="into" />
+                      <SplitTarget key={link.id} link={link} direction="into" />
                     ))}
                   </View>
                 </View>
               )}
               {e.kind === 'pr_rebased' && !folded && d.prFrom != null && d.prTo != null && (
-                <Text style={[styles.meta, isDark && styles.textSecondaryDark]}>
+                <Txt role="bodySmall" tone="secondary">
                   {inSport(
                     d.prSport,
                     d.prDirection,
@@ -304,12 +287,13 @@ export function SectionHistoryPanel({
                       to: formatDuration(d.prTo),
                     })
                   )}
-                </Text>
+                </Txt>
               )}
               {records.map((record) => (
-                <Text
+                <Txt
+                  role="bodySmall"
+                  tone="secondary"
                   key={`${record.sport ?? ''}-${record.direction ?? ''}`}
-                  style={[styles.meta, isDark && styles.textSecondaryDark]}
                 >
                   {inSport(
                     record.sport ?? undefined,
@@ -319,7 +303,7 @@ export function SectionHistoryPanel({
                       to: formatDuration(record.to ?? 0),
                     })
                   )}
-                </Text>
+                </Txt>
               ))}
               {d.around.length > 0 && (
                 <>
@@ -369,18 +353,6 @@ const styles = StyleSheet.create({
   },
   eventDark: {
     borderTopColor: darkColors.border,
-  },
-  date: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  kind: {
-    ...typography.body,
-    color: colors.textPrimary,
-  },
-  meta: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
   },
   chips: {
     flexDirection: 'row',

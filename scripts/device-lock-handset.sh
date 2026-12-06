@@ -13,7 +13,12 @@
 # and released when the command ends, whatever its exit code.
 #
 # A holder is abandoned when it is older than VELOQ_DEVICE_LOCK_MAX_AGE seconds
-# (default 14400), or when it names this host and a process that no longer runs.
+# (default 14400), or when it names this host and a process that no longer runs
+# and nothing on this host still holds the serial's gate. The gate is a flock on
+# `$VELOQ_DEVICE_LOCK_PATH.handset` that the holder keeps for as long as its
+# command runs, and the command inherits it. A holder's pid can read dead while
+# its command lives on (another pid namespace, a launcher that exited), so the
+# pid alone never licenses removing the directory.
 # A directory with no holder line yet is abandoned once it is older than 30
 # seconds. VELOQ_DEVICE_LOCK_WAIT is how many seconds to wait for a live holder
 # before refusing (default 0, refuse at once).
@@ -34,6 +39,7 @@ host="${VELOQ_DEVICE_HOST:-$(hostname 2>/dev/null || echo unknown)}"
 item="${VELOQ_DEVICE_ITEM:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}"
 max_age="${VELOQ_DEVICE_LOCK_MAX_AGE:-14400}"
 wait_for="${VELOQ_DEVICE_LOCK_WAIT:-0}"
+gate="${VELOQ_DEVICE_LOCK_PATH:+$VELOQ_DEVICE_LOCK_PATH.handset}"
 mine="host=$host pid=$$ item=$item since=$(date +%s)"
 
 # The holder is written two round trips after the directory, so an empty hold is
@@ -54,6 +60,13 @@ hold_age() {
   echo "$secs"
 }
 
+# Whether a process on this host still holds the gate. Without a gate path or
+# flock there is nothing to ask, and the pid decides as it did before.
+gate_held() {
+  [ -n "$gate" ] && command -v flock >/dev/null 2>&1 || return 1
+  ! flock -n "$gate" true 2>/dev/null
+}
+
 # Whether the holder line names a lock nobody is using any more. With no holder
 # line, the directory's age decides instead.
 abandoned() {
@@ -66,6 +79,7 @@ abandoned() {
   [ -n "$since" ] || return 0
   [ $(($(date +%s) - since)) -gt "$max_age" ] && return 0
   if [ "$(field host "$1")" = "$host" ] && [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+    gate_held && return 1
     return 0
   fi
   return 1
@@ -107,6 +121,16 @@ while :; do
   sleep 2
   waited=$((waited + 2))
 done
+
+# The gate stays open on descriptor 9 for the command, which inherits it.
+if [ -n "$gate" ] && command -v flock >/dev/null 2>&1; then
+  exec 9>"$gate"
+  if ! flock -n 9; then
+    handset "rm -r $dir" >/dev/null
+    echo "device-lock-handset: $VELOQ_DEVICE_SERIAL is in use by a process on this host that holds $gate" >&2
+    exit 75
+  fi
+fi
 
 handset "echo '$mine' > $dir/holder" >/dev/null
 

@@ -8,17 +8,26 @@
 //
 // Usage: node scripts/check-connect-write-policy.mjs [--root <repo>]
 
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+
+import { trackedText } from './lib/indexedSources.mjs';
 
 const rootIndex = process.argv.indexOf('--root');
 const root = resolve(rootIndex === -1 ? process.cwd() : process.argv[rootIndex + 1]);
 
-const methods = JSON.parse(readFileSync(join(root, 'web/connect/methods.json'), 'utf8'));
+// Both files as the tree records them, so one another session has open here is not judged.
+const methodsText = trackedText(root, 'web/connect/methods.json');
+const source = trackedText(root, 'web/connect/routesEdits.ts');
+if (methodsText === undefined || source === undefined) {
+  console.error(
+    'check:connect-write-policy: web/connect/methods.json or routesEdits.ts is not in the tree'
+  );
+  process.exit(1);
+}
+const methods = JSON.parse(methodsText);
 const list = Array.isArray(methods) ? methods : methods.methods;
 const writes = list.filter((method) => method.write === true).map((method) => method.name);
 
-const source = readFileSync(join(root, 'web/connect/routesEdits.ts'), 'utf8');
 const start = source.indexOf('export const WRITE_POLICY');
 const table = start === -1 ? '' : source.slice(start, source.indexOf('\n};', start));
 const entries = [

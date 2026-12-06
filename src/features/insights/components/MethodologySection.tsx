@@ -5,10 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { fromInsightsPath } from '@/shared/app/sectionOrigin';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import type { DataPoint, Insight } from '@/types';
-import { PressTarget } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Card, Row, Txt } from '@/shared/ui';
 import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
 import { DataPointRow } from './DataPointRow';
 import { RankingFactorsGroup } from './RankingFactorsGroup';
@@ -78,25 +77,22 @@ export const MethodologySection = React.memo(function MethodologySection({
       >
         <View style={styles.body}>
           {algorithmDescription ? (
-            <Text style={[styles.algorithmText, isDark && styles.algorithmTextDark]}>
+            <Txt role="bodyCompact" tone="secondary">
               {algorithmDescription}
-            </Text>
+            </Txt>
           ) : description ? (
-            <Text style={[styles.algorithmText, isDark && styles.algorithmTextDark]}>
+            <Txt role="bodyCompact" tone="secondary">
               {description}
-            </Text>
+            </Txt>
           ) : null}
 
           {timeMethod ? (
-            <Text
-              testID="insight-time-method"
-              style={[styles.algorithmText, isDark && styles.algorithmTextDark]}
-            >
+            <Txt role="bodyCompact" tone="secondary" testID="insight-time-method">
               {t(timeMethod)}
-            </Text>
+            </Txt>
           ) : null}
 
-          {formula ? <FormulaBlock formula={formula} isDark={isDark} /> : null}
+          {formula ? <FormulaBlock formula={formula} /> : null}
 
           {dataPoints ? (
             <View>
@@ -124,17 +120,11 @@ export const MethodologySection = React.memo(function MethodologySection({
 });
 
 /** Renders a formula in a monospace styled box */
-const FormulaBlock = React.memo(function FormulaBlock({
-  formula,
-  isDark,
-}: {
-  formula: string;
-  isDark: boolean;
-}) {
+const FormulaBlock = React.memo(function FormulaBlock({ formula }: { formula: string }) {
   return (
-    <View style={[styles.formulaContainer, isDark && styles.formulaContainerDark]}>
-      <Text style={[styles.formulaText, isDark && styles.formulaTextDark]}>{formula}</Text>
-    </View>
+    <Card variant="tinted" padding="compact">
+      <Txt role="code">{formula}</Txt>
+    </Card>
   );
 });
 
@@ -156,20 +146,15 @@ const DataLink = React.memo(function DataLink({
   }, [onLeave, target]);
 
   return (
-    <PressTarget
+    <Row
       testID="insight-data-link"
-      accessibilityRole="button"
+      behaviour="navigate"
+      inset="none"
       accessibilityLabel={label}
-      style={[styles.linkRow, isDark && styles.linkRowDark]}
       onPress={handlePress}
     >
       <Text style={[styles.linkText, isDark && styles.linkTextDark]}>{label}</Text>
-      <Icon
-        name="chevron-right"
-        size={iconSize.md}
-        color={isDark ? darkColors.textSecondary : colors.textSecondary}
-      />
-    </PressTarget>
+    </Row>
   );
 });
 
@@ -186,43 +171,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   // Formula
-  formulaContainer: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusSm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  formulaContainerDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  formulaText: {
-    ...typography.code,
-    color: colors.textPrimary,
-  },
-  formulaTextDark: {
-    color: darkColors.textPrimary,
-  },
-  // Algorithm description
-  algorithmText: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-  },
-  algorithmTextDark: {
-    color: darkColors.textSecondary,
-  },
   // Data link
-  linkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderRadius: layout.borderRadiusSm,
-    backgroundColor: opacity.overlay.subtle,
-  },
-  linkRowDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
   linkText: {
     ...typography.bodySmallBold,
     flex: 1,

@@ -45,7 +45,14 @@ jest.mock('@/features/settings/lib/remoteLinkSession', () => ({
 
 const mockRemote = jest.requireMock('veloqrs').remote as Record<string, jest.Mock>;
 
-const LAPTOP = { id: '7', name: 'Firefox on Linux', createdAt: 1_700_000_000, lastSeenAt: null };
+const LAPTOP = {
+  id: '7',
+  name: 'Firefox on Linux',
+  createdAt: 1_700_000_000,
+  lastSeenAt: null,
+  kind: 'browser',
+  scope: ['read'],
+};
 const RENAME = {
   deviceId: '7',
   method: 'section.rename',

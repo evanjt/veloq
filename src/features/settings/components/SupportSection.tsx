@@ -15,7 +15,7 @@ import {
   outsideTipUrl,
 } from '@/shared/app/supportLinks';
 import { colors, darkColors, iconSize, layout, spacing, typography, themePalette } from '@/theme';
-import { Button, Card, ExternalLinkRow, SectionTitle } from '@/shared/ui';
+import { Button, Card, ExternalLinkRow, Row, SectionTitle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 export function SupportSection() {
@@ -78,12 +78,12 @@ export function SupportSection() {
           {offersTip ? (
             <>
               {/* Tips */}
-              <View style={styles.row}>
+              <Row inset="none">
                 <Icon name="wrench-outline" size={iconSize.md} color={palette.actionPrimary} />
                 <Text style={[styles.rowText, { color: textColor }]}>
                   {purchaseSuccess ? t('support.thankYou') : t('support.tipTitle')}
                 </Text>
-              </View>
+              </Row>
               {!purchaseSuccess &&
                 (isAvailable ? (
                   <View testID="support-tip-buttons" style={styles.tipContent}>
@@ -142,13 +142,6 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flexGrow: 1,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-    minHeight: layout.minTapTarget,
   },
   rowText: {
     ...typography.bodySmallBold,

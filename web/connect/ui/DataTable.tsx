@@ -130,11 +130,18 @@ export type BulkAction<Row> = {
   belowMinHint?: string;
   /** The label once more rows are selected than `max`, given how many are used. */
   pastMaxLabel?: (used: number) => string;
+  /** The label given how many rows a run acts on, for an action whose name carries the count. */
+  countLabel?: (count: number) => string;
   /** Listed in the bar's More menu rather than beside the others. */
   secondary?: boolean;
 };
 
 type ResolvedAction = { label: string; href: string | null; hint?: string };
+
+/** The label a run action shows for the rows it would act on: its count form when it has one. */
+function bulkLabel<Row>(action: BulkAction<Row>, count: number): string {
+  return action.countLabel ? action.countLabel(count) : action.label;
+}
 
 /** What a navigating bulk action shows for the rows selected: its label, address and why not. */
 function resolveLink<Row>(
@@ -347,6 +354,18 @@ export function DataTable<Row>(props: {
    * the toolbar's row count, and the toolbar stays while the filter leaves no rows.
    */
   filter?: ListFilterProps;
+  /**
+   * What the body says when `rows` is empty: one full-width status row, the toolbar kept. `filtered`
+   * is given only while a filter (text or chips) is on; it replaces the page's own copy and offers
+   * one control that clears every filter together.
+   */
+  empty?: {
+    title: string;
+    detail?: string;
+    /** The action that fills the list, shown when no filter is on. */
+    action?: ReactNode;
+    filtered?: { title: string; detail?: string; clearLabel: string; onClear: () => void };
+  };
   /** Controls the page puts in the toolbar, after the filter, so the list has one bar. */
   toolbar?: ReactNode;
   /** A one-line toolbar and a shorter header row, for a page whose list is the page. */
@@ -919,6 +938,24 @@ export function DataTable<Row>(props: {
     saveText(props.exportName, "text/csv", tableCsv(columns, rows, hidden));
   };
   const leading = (props.marker ? 1 : 0) + (props.selectable ? 1 : 0);
+  const emptyRow = (empty: NonNullable<typeof props.empty>) => {
+    const copy = empty.filtered ?? empty;
+    return (
+      <tr role="status" data-empty="">
+        <td colSpan={shown.length + leading + (more ? 1 : 0)}>
+          <strong>{copy.title}</strong>
+          {copy.detail ? <p>{copy.detail}</p> : null}
+          {empty.filtered ? (
+            <Button data-clear-filters="" onClick={empty.filtered.onClear}>
+              {empty.filtered.clearLabel}
+            </Button>
+          ) : (
+            empty.action
+          )}
+        </td>
+      </tr>
+    );
+  };
   const spacer = (height: number, where: string) =>
     height > 0 ? (
       <tr aria-hidden="true" data-spacer={where} style={{ height }}>
@@ -962,7 +999,7 @@ export function DataTable<Row>(props: {
         if (!action.href) {
           return {
             id: action.key,
-            label: action.label,
+            label: bulkLabel(action, menuRows.length),
             onSelect: () => void action.run?.(menuRows),
           };
         }
@@ -1075,7 +1112,7 @@ export function DataTable<Row>(props: {
                       >
                         {wide && matchedCount !== undefined && labels.actionOnMatching
                           ? labels.actionOnMatching(action.label, matchedCount)
-                          : action.label}
+                          : bulkLabel(action, selectedRows.length)}
                       </Button>
                     );
                   }
@@ -1274,6 +1311,7 @@ export function DataTable<Row>(props: {
             </tr>
           </thead>
           <tbody>
+            {rows.length === 0 && props.empty ? emptyRow(props.empty) : null}
             {spacer(start * rowHeight, "start")}
             {rows
               .slice(start, end)

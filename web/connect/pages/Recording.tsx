@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { chartDataOf, DETAIL_STREAM_TYPES } from '../activity';
-import { activityFormatListed, exportActivityFile, type ActivityFormat } from '../activityFiles';
+import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
 import type { IndexRange } from '../charts/scale';
@@ -22,13 +22,14 @@ import { Reading } from '../shell/StatePanes';
 import { usePageName } from '../shell/pageName';
 import {
   Badge,
-  Button,
   DetailHeader,
   DetailPage,
   EmptyState,
   Skeleton,
   StatStrip,
   StatTile,
+  ExportMenu,
+  type MenuItem,
 } from '../ui';
 import { useQueries, useRead } from '../useRead';
 
@@ -113,50 +114,68 @@ function UploadPanel({ recording }: { recording: Recording }) {
 }
 
 /**
- * A link to the activity the recording was written under, which opens its own page. A recording
+ * The menu item that opens the activity the recording was written under. A recording
  * the engine holds no activity for has none to open.
  */
-function RecordingActivityLink({ recording }: { recording: Recording }) {
-  const { t } = useTranslation();
+function recordingActivityItems(recording: Recording, label: string): MenuItem[] {
   const key = recording.engineActivityId;
-  if (!key) return null;
-  return (
-    <a id="recording-activity" href={write({ screen: 'activity', id: key, query: [] })}>
-      {t('connectPage.library.open')}
-    </a>
-  );
+  if (!key) return [];
+  return [
+    {
+      id: 'recording-activity',
+      label,
+      href: write({ screen: 'activity', id: key, query: [] }),
+      onSelect: () => {},
+    },
+  ];
 }
 
-const FORMAT_LABEL = {
-  gpx: 'connectPage.activity.exportGpx',
-  fit: 'connectPage.activity.exportFit',
-} as const satisfies Record<ActivityFormat, ParseKeys>;
-
 /**
- * The activity's GPX and FIT, read from the phone by the key the recording was written under. A
- * recording the engine holds no activity for has no track to ask for, so neither is offered.
+ * The recording's header. Its Export menu is read from the phone by the key the recording was
+ * written under; a recording the engine holds no activity for has no track to ask for, so none is
+ * offered.
  */
-function RecordingExports({ recording }: { recording: Recording }) {
+function RecordingHeader({ recording }: { recording: Recording }) {
   const { t } = useTranslation();
+  const sportName = useSportName();
   const queries = useQueries();
   const { busy, run } = useSingleExport();
   const key = recording.engineActivityId;
-  if (!key) return null;
+  const preview = useRead('activity.preview', key ? { id: key } : null);
+  const exportItems = key
+    ? activityExportItems({ t, queries, id: key, facts: preview.data, run })
+    : [];
   return (
-    <>
-      {(['gpx', 'fit'] as const).map((format) =>
-        activityFormatListed(queries, format) ? (
-          <Button
-            key={format}
-            size="sm"
-            busy={busy === format}
-            onClick={() => void run(format, () => exportActivityFile(queries, format, key))}
-          >
-            {t(FORMAT_LABEL[format])}
-          </Button>
-        ) : null
-      )}
-    </>
+    <DetailHeader
+      id="recording-header"
+      metaId="recording-when"
+      glyph={
+        <SportGlyph
+          family={sportMark(recording.activityType).family}
+          label={recording.activityType}
+        />
+      }
+      meta={[localDateTime(recording.startTime), sportName(recording.activityType)]
+        .filter(Boolean)
+        .join(' · ')}
+      note={t('connectPage.recordings.provenance')}
+      actionsLabel={t('connectPage.activity.actions')}
+      exportItems={exportItems}
+      exports={
+        <ExportMenu
+          label={t('connectPage.exportMenu.label')}
+          busy={busy !== null}
+          items={exportItems}
+        />
+      }
+      menu={{
+        label: t('connectPage.activity.actions'),
+        trigger: t('connectPage.activity.more'),
+        groups: {
+          open: recordingActivityItems(recording, t('connectPage.library.open')),
+        },
+      }}
+    />
   );
 }
 
@@ -198,7 +217,6 @@ function RecordingLanes(props: {
 
 function RecordingPane({ answer }: { answer: Methods['recordings.get']['result'] }) {
   const { t } = useTranslation();
-  const sportName = useSportName();
   const recording = answer?.recording;
   const [position, setPosition] = useState<Position | null>(null);
   const [range, setRange] = useState<IndexRange | null>(null);
@@ -216,27 +234,7 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
   return (
     <DetailPage
       id="recording"
-      header={
-        <DetailHeader
-          id="recording-header"
-          metaId="recording-when"
-          glyph={
-            <SportGlyph
-              family={sportMark(recording.activityType).family}
-              label={recording.activityType}
-            />
-          }
-          meta={[localDateTime(recording.startTime), sportName(recording.activityType)]
-            .filter(Boolean)
-            .join(' · ')}
-          note={t('connectPage.recordings.provenance')}
-          actionsLabel={t('connectPage.activity.actions')}
-          primary={[
-            <RecordingActivityLink key="activity" recording={recording} />,
-            <RecordingExports key="exports" recording={recording} />,
-          ]}
-        />
-      }
+      header={<RecordingHeader recording={recording} />}
       mapLabel={t('connectPage.activity.map')}
       map={
         <RecordingMap
@@ -269,7 +267,9 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
 export function RecordingPage({ route }: { route: Route }) {
   const read = useRead('recordings.get', route.id === null ? null : { id: route.id });
   usePageName(read.data?.recording?.name);
-  return <Reading read={read} subject="connectPage.read.subject.recording">
+  return (
+    <Reading read={read} subject="connectPage.read.subject.recording">
       {(answer) => <RecordingPane answer={answer} />}
-    </Reading>;
+    </Reading>
+  );
 }

@@ -109,14 +109,13 @@ export function useFeedAsk(garmin: boolean): LaunchAsk | null {
   };
   useEffect(() => {
     for (const [ask, on] of Object.entries(eligible)) setAskEligible(ask as LaunchAsk, on);
-    // `eligible` is rebuilt every render; its values are what change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `eligible` is rebuilt every render, so its values are the deps
   }, [setAskEligible, ...Object.values(eligible)]);
   useEffect(
     () => () => {
       for (const ask of Object.keys(eligible)) setAskEligible(ask as LaunchAsk, false);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup clears every ask key, which are fixed
     [setAskEligible]
   );
   return useLaunchSurfaces().ask;

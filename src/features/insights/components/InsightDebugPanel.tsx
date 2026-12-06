@@ -128,8 +128,7 @@ const styles = StyleSheet.create({
     paddingBottom: DEBUG_SCROLL_BOTTOM_PADDING,
   },
   row: {
-    fontFamily: typography.code.fontFamily,
-    fontSize: typography.label.fontSize,
+    ...typography.code,
     paddingVertical: spacing.xxs,
   },
 });

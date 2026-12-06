@@ -20,7 +20,6 @@ import {
   iconSize,
   layers,
   layout,
-  raised,
   smallElementShadow,
   spacing,
   stroke,
@@ -29,7 +28,9 @@ import {
 } from '@/theme';
 import { formatDuration } from '@/shared/format/format';
 import { stepTrimBound, trimMinGap, type TrimBound } from '@/shared/math/trimRange';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { IconButton } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import * as haptics from '@/shared/ui/haptics';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
@@ -269,7 +270,7 @@ export function TrimSlider({
 
   return (
     <View
-      style={[styles.panel, raised('elevated', isDark), { backgroundColor: panelBg }]}
+      style={[styles.panel, elevatedGround('elevated', isDark, panelBg)]}
       testID="review-trim-slider"
     >
       {/* Title + time labels */}
@@ -277,12 +278,12 @@ export function TrimSlider({
         <Text style={[styles.title, { color: textPrimary }]}>
           {t('recording.trimActivity', 'Trim activity')}
         </Text>
-        <View style={styles.rangeRow}>
+        <Stack row gap="xs">
           {isTrimmed ? <Icon name="content-cut" size={iconSize.sm} color={textPrimary} /> : null}
           <Text testID="review-trim-range" style={[styles.timeRange, { color: textPrimary }]}>
             {formatDuration(startTime)} - {formatDuration(endTime)}
           </Text>
-        </View>
+        </Stack>
       </View>
 
       {/* Slider track */}
@@ -389,11 +390,6 @@ const styles = StyleSheet.create({
   },
   title: {
     ...typography.bodyCompactBold,
-  },
-  rangeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   timeRange: {
     ...typography.captionBold,

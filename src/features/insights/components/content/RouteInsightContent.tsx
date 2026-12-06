@@ -1,17 +1,16 @@
 import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { formatDuration, formatEpochDayUtc } from '@/shared/format/format';
 import { Sparkline, type SparklinePoint } from '@/shared/charts';
-import { brand, colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing, themePalette, typography } from '@/theme';
 import type { Insight, SupportingRoute } from '@/types';
 import { SheetContext } from './SheetContext';
 import { InsightHistoryChart } from '../InsightHistoryChart';
-import { composeAccessibilityLabel, Row } from '@/shared/ui';
+import { composeAccessibilityLabel, Row, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import type { TFunc } from '../../types';
 import { sectionWithSport } from '../../lib/cardSport';
@@ -54,19 +53,19 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
       accessibilityLabel={composeAccessibilityLabel(label, range)}
     >
       <View style={styles.rowMain}>
-        <View style={styles.nameRow}>
-          <Icon
-            name={getActivityIcon(route.sportType)}
+        <Stack row>
+          <SportIcon
+            type={route.sportType}
             size={iconSize.sm}
             color={isDark ? darkColors.textSecondary : colors.textSecondary}
             style={styles.sportIcon}
           />
           <NameText style={[styles.name, isDark && styles.nameDark]}>{label}</NameText>
           {route.isRecentRecord ? (
-            <Icon name="trophy" size={iconSize.sm} color={brand.gold} />
+            <Icon name="trophy" size={iconSize.sm} color={themePalette(isDark).achievement} />
           ) : null}
-        </View>
-        <Text style={[styles.meta, isDark && styles.metaDark]}>
+        </Stack>
+        <Txt role="caption" tone="secondary">
           {[
             route.direction === 'forward' ? t('insights.route.direction.forward') : null,
             route.direction === 'reverse' ? t('insights.route.direction.reverse') : null,
@@ -77,7 +76,7 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
           ]
             .filter(Boolean)
             .join(' · ')}
-        </Text>
+        </Txt>
       </View>
       {range ? (
         // A time is better lower, so the fastest effort sits at the top, as the
@@ -95,14 +94,12 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
           invert
         />
       ) : null}
-      <View style={styles.rowEnd}>
-        <Text style={[styles.bestTime, isDark && styles.bestTimeDark]}>
-          {formatDuration(route.bestTime)}
-        </Text>
+      <Stack row gap="xs">
+        <Txt role="bodyCompactBold">{formatDuration(route.bestTime)}</Txt>
         {route.trend !== 0 ? (
           <Icon name={rowTrendIcon(route.trend)} size={iconSize.sm} color={trendColor} />
         ) : null}
-      </View>
+      </Stack>
     </Row>
   );
 });
@@ -137,7 +134,6 @@ export const RouteInsightContent = React.memo(function RouteInsightContent({
 const styles = StyleSheet.create({
   container: { gap: spacing.xs },
   rowMain: { flex: 1, gap: spacing.xxs },
-  nameRow: { flexDirection: 'row', alignItems: 'center' },
   sportIcon: { marginRight: spacing.xs },
   name: {
     ...typography.bodySmallBold,
@@ -146,12 +142,4 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   nameDark: { color: darkColors.textPrimary },
-  meta: { ...typography.caption, color: colors.textSecondary },
-  metaDark: { color: darkColors.textSecondary },
-  rowEnd: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  bestTime: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  bestTimeDark: { color: darkColors.textPrimary },
 });

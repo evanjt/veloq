@@ -20,7 +20,7 @@ jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 const mockRunRecordBackup = jest.fn<Promise<void>, [string]>();
 
 jest.mock('@/shared/native/engine', () => ({
-  getEngine: () => ({ runRecordBackup: (path: string) => mockRunRecordBackup(path) }),
+  getEngine: () => ({ runLibraryExport: (path: string) => mockRunRecordBackup(path) }),
   getNativeModule: () => null,
   isEngineReady: () => true,
 }));
@@ -73,7 +73,7 @@ it('reports still running at the ceiling and shares once the slot holder ends', 
   const { result } = await renderHook(() => useExportRecordBackup());
 
   await act(async () => {
-    void result.current.exportRecordBackup();
+    void result.current.exportRecordBackup('encrypted');
   });
   await pastCeiling();
 
@@ -100,7 +100,7 @@ it('offers the archive on the next mount when the screen was left', async () => 
   const holder = holdSlot();
   const first = await renderHook(() => useExportRecordBackup());
   await act(async () => {
-    void first.result.current.exportRecordBackup();
+    void first.result.current.exportRecordBackup('encrypted');
   });
   await pastCeiling();
   await first.unmount();
@@ -126,7 +126,7 @@ it('alerts when the lapsed write fails', async () => {
   mockRunRecordBackup.mockRejectedValue(new Error('disk full'));
   const { result } = await renderHook(() => useExportRecordBackup());
   await act(async () => {
-    void result.current.exportRecordBackup();
+    void result.current.exportRecordBackup('encrypted');
   });
   await pastCeiling();
 
@@ -151,7 +151,7 @@ it('does not offer the archive a second time when the share sheet stays open pas
   );
   const { result } = await renderHook(() => useExportRecordBackup());
   await act(async () => {
-    void result.current.exportRecordBackup();
+    void result.current.exportRecordBackup('encrypted');
     await jest.advanceTimersByTimeAsync(1_000);
   });
   await pastCeiling();

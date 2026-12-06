@@ -30,8 +30,14 @@ import type {
   FfiStorageShortfall,
   FfiUnplacedRecord,
   RecordScope,
+  FfiLibraryExportResult,
 } from './generated/veloqrs';
-import { FfiInitOutcome, FfiRecordSource, FfiStartOutcome } from './generated/veloqrs';
+import {
+  FfiInitOutcome,
+  FfiRecordSource,
+  FfiStartOutcome,
+  LibraryExportForm,
+} from './generated/veloqrs';
 import * as generated from './generated/veloqrs';
 
 import { createAwakeClock } from '../../../src/shared/app/awakeClock';
@@ -726,6 +732,24 @@ class EngineClient implements DelegateHost {
   async runRecordBackup(destPath: string, scope: RecordScope, seal?: FfiSeal): Promise<void> {
     if (!this.ready) throw new Error('Engine not initialised');
     await this.engine.runRecordBackup(destPath, scope, seal);
+  }
+
+  /**
+   * Write the athlete's whole library as one archive at `destPath`, off the JS
+   * thread: the encrypted form needs `seal` and is refused without it, the
+   * decrypted form is open files. A stop through `cancelRun` rejects with
+   * `Cancelled` and leaves nothing at `destPath`.
+   */
+  async runLibraryExport(
+    destPath: string,
+    form: 'encrypted' | 'decrypted',
+    seal?: FfiSeal
+  ): Promise<FfiLibraryExportResult> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const options = {
+      form: form === 'encrypted' ? LibraryExportForm.Encrypted : LibraryExportForm.Decrypted,
+    };
+    return this.engine.runLibraryExport(destPath, options, seal);
   }
 
   /**

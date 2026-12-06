@@ -14,6 +14,7 @@ import type {
   RouteGroup,
   HrZoneBand,
   PowerZoneBand,
+  FfiLayoutBlock,
   FfiMaxHrSource,
   FfiPoolSwim,
   FfiActivitySyncFailure,
@@ -38,6 +39,7 @@ export interface ActivityDetailBundle {
   activityCount: number;
   /** Whether the engine holds this activity's track, which the map then draws by URL */
   hasGpsTrack: boolean;
+  hasSamples: boolean;
   /** Sections held by the engine */
   sectionCount: number;
   /** Route groups above the requested minimum, most attempts first */
@@ -83,6 +85,8 @@ export interface ActivityDetailBundle {
   provenance: FfiActivityProvenance | null;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
   heatmapHidden: boolean;
+  /** The screen's cards and chart lanes in the athlete's order, hidden ones included */
+  blocks: FfiLayoutBlock[];
 }
 
 /** Route groups on the detail screen need at least this many attempts. */
@@ -130,6 +134,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       exerciseGroups: result.exerciseGroups,
       activityCount: result.activityCount,
       hasGpsTrack: result.hasGpsTrack,
+      hasSamples: result.hasSamples,
       sectionCount: result.sectionCount,
       routeGroups: result.routeGroups,
       representativeSignature: result.representativeSignature,
@@ -157,6 +162,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       heldBack: result.heldBack ?? null,
       provenance: result.provenance ?? null,
       heatmapHidden: result.heatmapHidden,
+      blocks: result.blocks,
     },
     error: undefined,
   };

@@ -143,7 +143,8 @@ function LoginScreenContent() {
     // Demo Mode banner came to be drawn over an athlete's own rides.
     try {
       await clearAccountData(queryClient);
-    } catch {
+    } catch (error) {
+      console.warn('[Login] Demo entry could not wipe the library:', error);
       reportError(t('alerts.failedToClear'));
       return;
     }
@@ -193,7 +194,7 @@ function LoginScreenContent() {
           <SectionTitle level="screen" align="center" style={styles.title}>
             {t('login.title')}
           </SectionTitle>
-          <Text style={[styles.subtitle, isDark && styles.textDark]}>{t('login.subtitle')}</Text>
+          <Txt tone="secondary">{t('login.subtitle')}</Txt>
         </View>
 
         {/* Sign in: OAuth and demo above the fold, the other ways behind one row */}
@@ -264,7 +265,9 @@ function LoginScreenContent() {
             {/* Files, restore, the API key and Garmin: each enters a different way in */}
             <CollapsibleSection
               testID="login-other-ways-button"
-              title={t('login.otherWays', { defaultValue: 'Other ways to sign in' })}
+              title={t('login.otherWays', {
+                defaultValue: 'Other ways to sign in',
+              })}
               expanded={otherWaysOpen}
               onToggle={setOtherWaysOpen}
               icon="dots-horizontal"
@@ -297,7 +300,9 @@ function LoginScreenContent() {
               {/* Restore comes before the sign-in forms, as the athlete reads down the list */}
               <Button
                 testID="login-restore-button"
-                label={t('backup.restoreFromBackup', { defaultValue: 'Restore from backup' })}
+                label={t('backup.restoreFromBackup', {
+                  defaultValue: 'Restore from backup',
+                })}
                 variant="ghost"
                 size="sm"
                 onPress={() => setShowRestore((shown) => !shown)}
@@ -335,7 +340,7 @@ function LoginScreenContent() {
           </Card>
         </View>
 
-        {/* Footer: the disclaimer, then the privacy and terms links on one line */}
+        {/* Footer: the disclaimer, then one links row. The Veloq link and the intervals.icu group wrap as units. */}
         <View style={styles.disclaimerContainer}>
           <Text style={[styles.disclaimerText, isDark && styles.textSecondary]}>
             {t('login.disclaimer')}
@@ -346,10 +351,10 @@ function LoginScreenContent() {
               onPress={handleOpenVeloqPrivacy}
               size="caption"
             />
-            <View style={styles.intervalsLinks}>
-              <Text style={[styles.intervalsLabel, isDark && styles.textSecondary]}>
+            <View style={styles.intervalsLinks} testID="login-intervals-links">
+              <Txt role="caption" tone="secondary">
                 intervals.icu:
-              </Text>
+              </Txt>
               <TextLink
                 label={t('login.privacyPolicy')}
                 onPress={handleOpenIntervalsPrivacy}
@@ -371,9 +376,9 @@ function LoginScreenContent() {
         {/* Security note */}
         <View style={styles.securityNote}>
           <Icon name="shield-lock" size={iconSize.sm} color={themeColors.textSecondary} />
-          <Text style={[styles.securityText, isDark && styles.textDark]}>
+          <Txt role="caption" tone="secondary">
             {t('login.securityNote')}
-          </Text>
+          </Txt>
         </View>
       </ScreenScrollView>
     </ScreenSafeAreaView>
@@ -398,10 +403,6 @@ const styles = StyleSheet.create({
   },
   textSecondary: {
     color: darkColors.textSecondary,
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.textSecondary,
   },
   notice: {
     marginBottom: spacing.md,
@@ -445,10 +446,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginBottom: spacing.sm,
   },
-  intervalsLabel: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   linksRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -458,7 +455,7 @@ const styles = StyleSheet.create({
   },
   intervalsLinks: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
@@ -472,10 +469,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     marginTop: spacing.md,
-  },
-  securityText: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
 });
 

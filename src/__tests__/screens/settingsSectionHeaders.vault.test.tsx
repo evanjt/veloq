@@ -64,7 +64,11 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   getLastBackupTimestamp: jest.fn().mockReturnValue(null),
 }));
 
+jest.mock('@/features/settings/components/EditScreensRow', () => ({
+  EditScreensRow: () => null,
+}));
 jest.mock('@/features/settings', () => ({
+  mapsHubSubtitle: () => '',
   OfflineRow: () => null,
   useMapPreferences: (...args: unknown[]) =>
     jest.requireMock('@/features/settings/stores/MapPreferencesContext').useMapPreferences(...args),
@@ -78,6 +82,7 @@ jest.mock('@/features/settings', () => ({
   useExperimental: () => false,
   useAutoBackupEnabled: () => true,
   ActivityHistoryRow: () => null,
+  EditScreensRow: () => null,
   BackgroundJobsHeaderItem: jest.requireActual(
     '@/features/settings/components/BackgroundJobsHeaderItem'
   ).BackgroundJobsHeaderItem,
@@ -86,6 +91,7 @@ jest.mock('@/features/settings', () => ({
   RecordingPermissionSection: () => null,
   settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
     .settingsStyles,
+  SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
   SupportSection: () => null,
   FooterSection: () => null,
   DataAttribution: jest.requireActual('@/features/settings/components/DataAttribution')
@@ -100,8 +106,9 @@ beforeEach(() => {
 
 /** What makes two headers look the same, read off the rendered heading. */
 function headerLook(screen: Awaited<ReturnType<typeof render>>, text: string) {
+  // The About hero repeats the app name above its group headings, so the last match is the group's.
   const style = StyleSheet.flatten(
-    screen.getByRole('header', { name: text }).props.style
+    screen.getAllByRole('header', { name: text }).at(-1)?.props.style
   ) as TextStyle;
   return {
     fontSize: style.fontSize,
@@ -198,8 +205,8 @@ describe('settings row dividers', () => {
       const expected = { height: StyleSheet.hairlineWidth, colour, inset: 48 };
 
       const hub = await render(<SettingsScreen />);
-      // Groups of three, five and four rows, linked devices off: one divider between each pair.
-      expect(dividerLooks(hub)).toEqual(Array(2 + 4 + 3).fill(expected));
+      // Groups of four, five and four rows, linked devices off: one divider between each pair.
+      expect(dividerLooks(hub)).toEqual(Array(3 + 4 + 3).fill(expected));
       await hub.unmount();
 
       const about = await render(<AboutScreen />);

@@ -163,3 +163,37 @@ describe('focus fit of a selection at the map pitch', () => {
     expect(reachesInset(span)).toBe(true);
   });
 });
+
+describe('focus fit when the terrain under the subject loads after the move', () => {
+  const route = line([600, 400], [700, 520], 60);
+  const ridge = (point: Pt) =>
+    12 * Math.max(0, 1 - Math.hypot(point[0] - 650, point[1] - 460) / 400);
+
+  function fitBeforeRelief() {
+    let relief = false;
+    const { map } = makePerspectiveMap({
+      pitch: 60,
+      elevation: (point) => (relief ? ridge(point) : 0),
+    });
+    const page = loadPage(map) as FitPage & { _veloqPadCamera: boolean };
+    page._veloqPadCamera = true;
+    const camera = selectionCameraSpec({ kind: 'section', id: 'climb' }, route, INSET);
+    if (!camera) throw new Error('no camera');
+    new Function('window', buildSetCameraScript(camera, 0))(page);
+    return { map, load: () => ((relief = true), map.fire('idle')) };
+  }
+
+  it('frames the subject again once the relief under it has loaded', () => {
+    const { map, load } = fitBeforeRelief();
+    load();
+    expectInsideInset(spanOf(map, route));
+  });
+
+  it('frames the subject once, whatever the number of idles that follow', () => {
+    const { map, load } = fitBeforeRelief();
+    load();
+    const settled = { ...map.state };
+    map.fire('idle');
+    expect(map.state).toEqual(settled);
+  });
+});

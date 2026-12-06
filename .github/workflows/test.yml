@@ -222,6 +222,16 @@ jobs:
         working-directory: modules/veloqrs/rust
         run: cargo test -p veloqrs --features synthetic --doc
 
+      # The shared link crate and the example clients are not part of veloqrs, so
+      # no partition above runs them. `vault` adds the digest known answers. The
+      # engine's own tests drive the Rust example client against the phone's side.
+      - name: Run link crate and example client tests
+        if: matrix.partition == 1
+        working-directory: modules/veloqrs/rust
+        run: |
+          cargo test -p veloq-link --features client,vault
+          cargo test -p veloq-link-example
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v6
@@ -260,14 +270,14 @@ jobs:
 
       - name: Check formatting
         working-directory: modules/veloqrs/rust
-        run: cargo fmt -p veloqrs --check
+        run: cargo fmt -p veloqrs -p veloq-link -p veloq-link-example --check
 
       # Every target and feature, so a test, bench or example is linted too.
       # This is also the bench type-check: clippy over all targets compiles
       # every bench without linking it, which `cargo check --benches` did.
       - name: Clippy
         working-directory: modules/veloqrs/rust
-        run: cargo clippy -p veloqrs --all-targets --all-features -- -D warnings
+        run: cargo clippy -p veloqrs -p veloq-link -p veloq-link-example --all-targets --all-features -- -D warnings
 
   # Every check that needs only node_modules, behind one install. They were four
   # jobs across two workflows, each paying its own checkout and npm ci, and one
@@ -301,6 +311,12 @@ jobs:
       - name: Check formatting
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run format:check
+
+      # The reference unsealer the tooling suite runs is Python over argon2-cffi and
+      # cryptography, which the runner's Python does not carry.
+      - name: Install the reference unsealer's Python packages
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-argon2 python3-cryptography
 
       # The Jest suites over the scripts, hooks, workflows and the test tree,
       # which `npm test` in the Jest job leaves out. config/jest.tooling.js

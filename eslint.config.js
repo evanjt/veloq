@@ -214,6 +214,7 @@ module.exports = [
       'src/theme/typography.ts',
       'src/theme/colors.ts',
       'src/theme/colourTokens.generated.ts',
+      'src/theme/tokens.generated.ts',
       // The drawing library's own part colours, copied as data.
       'src/features/strength/lib/bodyPaths.generated.ts',
       'src/theme/shadows.ts',

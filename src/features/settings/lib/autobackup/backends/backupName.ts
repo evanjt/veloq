@@ -47,6 +47,22 @@ export function backupFileName(timestamp: string, sealed = false): string {
   return `${BACKUP_NAME_PREFIX}${date}-${time}${sealed ? '.sealed' : '.zip'}`;
 }
 
+/** What every library export name starts with. */
+export const LIBRARY_EXPORT_NAME_PREFIX = 'veloq-export-';
+
+/**
+ * The name a library export is written under, from the instant it starts: the
+ * local date and minute, with `.sealed.zip` for the encrypted form and `.zip`
+ * for the decrypted one, as the engine names it.
+ */
+export function libraryExportFileName(timestamp: string, encrypted: boolean): string {
+  const parsed = new Date(timestamp);
+  const at = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const date = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  const time = `${pad(at.getHours())}${pad(at.getMinutes())}`;
+  return `${LIBRARY_EXPORT_NAME_PREFIX}${date}-${time}${encrypted ? '.sealed.zip' : '.zip'}`;
+}
+
 /**
  * The ISO instant of a local wall-clock time, or null when the fields name no
  * date. A time a clock change skipped still lists, at the instant it shifts to.

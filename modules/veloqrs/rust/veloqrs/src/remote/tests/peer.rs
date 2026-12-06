@@ -291,6 +291,9 @@ impl Browser {
 #[path = "export_link.rs"]
 mod export_link;
 
+#[path = "link_client.rs"]
+mod link_client;
+
 fn loopback() -> IpAddr {
     "127.0.0.1".parse().unwrap()
 }

@@ -9,14 +9,12 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
-import { FitText, SelectButton } from '@/shared/ui';
-import { colors, darkColors, typography } from '@/theme';
+import { sportIcon } from '@/shared/activity/sportIcon';
+import { FitText, SelectButton, textStyle } from '@/shared/ui';
 import { attemptCountKeys } from '@/features/routes/lib/detailPeek';
 
 export interface SportTypeOption {
@@ -64,7 +62,7 @@ export function SportSelectButton({
   if (only === undefined) return null;
   if (options.length === 1 && all === undefined) {
     return (
-      <FitText testID={testID} style={[styles.single, isDark && styles.singleDark, style as never]}>
+      <FitText testID={testID} style={[textStyle('body', 'primary', isDark), style as never]}>
         {nameOf(only.type)}
       </FitText>
     );
@@ -80,7 +78,7 @@ export function SportSelectButton({
           value: option.type,
           label: labelOf(option),
           buttonLabel: nameOf(option.type),
-          icon: getActivityIcon(option.type),
+          icon: sportIcon(option.type).glyph,
         })),
       ]}
       value={selectedType ?? (all === undefined ? null : ALL_SPORTS)}
@@ -88,8 +86,3 @@ export function SportSelectButton({
     />
   );
 }
-
-const styles = StyleSheet.create({
-  single: { ...typography.body, color: colors.textPrimary },
-  singleDark: { color: darkColors.textPrimary },
-});

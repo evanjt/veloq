@@ -366,6 +366,12 @@ static TABLES: &[Table] = &[
          50 per browser; it goes with its browser, a sign-out and a backup never carries it",
     ),
     t(
+        "linked_watches",
+        Identity,
+        "the watches that said hello to this library, one row per platform; a sign-out takes \
+         them and a backup never carries them",
+    ),
+    t(
         "linked_refusals",
         Identity,
         "how many offers from an unlinked certificate arrived each day, a count with no sender",

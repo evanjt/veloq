@@ -47,7 +47,7 @@ describe('insight card captions', () => {
       t
     );
 
-    expect(card.subtitle).toBe('insights.caption.latestAgainstMean:{"latest":58,"avg":62}');
+    expect(card.subtitle).toBe('insights.caption.mean:{"avg":"62 ms"}');
   });
 
   vaultIt('states this week against last week in the comparison unit', () => {
@@ -175,10 +175,10 @@ describe('insight card captions', () => {
         [{ sectionId: 's1', sectionName: 'Orchard Lane', bestTime, daysAgo: 2, traversalCount: 5 }],
         NOW,
         t
-      )[0]?.subtitle ?? '';
+      )[0]?.line ?? '';
 
-    // 59.7 s past the minute rounds to 60 on its own and once read "1:60".
-    expect(caption(119.7)).toContain('"time":"1:59"');
+    // 59.7 s past the minute carries into the next minute rather than reading "1:60".
+    expect(caption(119.7)).toContain('"time":"2:00"');
     expect(caption(65)).toContain('"time":"1:05"');
     expect(caption(3725)).toContain('"time":"1:02:05"');
     for (let secs = 100; secs < 130; secs += 0.1) {

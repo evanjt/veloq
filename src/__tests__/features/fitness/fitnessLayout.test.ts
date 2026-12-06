@@ -7,11 +7,8 @@
  */
 import type { FfiLayoutBlock } from 'veloqrs';
 
-import {
-  FITNESS_BLOCK_LABEL_KEYS,
-  fitnessBlocksOnPage,
-  hiddenFitnessBlocks,
-} from '@/features/fitness/lib/fitnessLayout';
+import { fitnessBlocksOnPage, hiddenFitnessBlocks } from '@/features/fitness/lib/fitnessLayout';
+import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
 
 const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
 
@@ -71,6 +68,8 @@ describe('fitness layout', () => {
   });
 
   it('names every block the engine registry has', () => {
-    expect(Object.keys(FITNESS_BLOCK_LABEL_KEYS).sort()).toEqual(DEFAULT.map((b) => b.id).sort());
+    expect(Object.keys(LAYOUT_BLOCK_LABEL_KEYS.fitness).sort()).toEqual(
+      DEFAULT.map((b) => b.id).sort()
+    );
   });
 });

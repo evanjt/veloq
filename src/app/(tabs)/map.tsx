@@ -3,7 +3,6 @@ import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallb
 import {
   View,
   StyleSheet,
-  Text,
   Keyboard,
   Platform,
   type LayoutChangeEvent,
@@ -47,6 +46,7 @@ import {
   SelectButton,
   TextLink,
 } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { useFootCover } from '@/shared/ui/bottomPills';
 import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
 import { MapSheetCreditLine } from '@/shared/ui/MapSheetCreditLine';
@@ -391,9 +391,9 @@ function MapScreenContent() {
         style={[styles.loadingContainer, isDark && styles.loadingContainerDark]}
       >
         <Shimmer width="100%" height={220} style={styles.loadingShimmer} />
-        <Text style={[styles.loadingText, isDark && styles.loadingTextDark]}>
+        <Txt style={[styles.loadingText, isDark && styles.loadingTextDark]}>
           {t('mapScreen.loadingActivities')}
-        </Text>
+        </Txt>
         {mapReadFailure}
         <View style={styles.loadingBannerContainer}>
           <SyncProgressBanner visible={focused} />
@@ -513,7 +513,7 @@ function MapScreenContent() {
                 {mapReadFailure}
 
                 {/* Sport chips taking the free width, the period pinned at the row's end */}
-                <View testID="map-filter-controls" style={styles.filterControls}>
+                <Stack testID="map-filter-controls" row gap="sm">
                   <SportChipRow
                     chips={categorySorted.map(({ category, count }) => ({
                       key: category,
@@ -536,7 +536,7 @@ function MapScreenContent() {
                     value={period}
                     onChange={setPeriod}
                   />
-                </View>
+                </Stack>
 
                 {!sheetExpanded && hiddenFilterNames.length > 0 ? (
                   <View style={styles.infoRow}>
@@ -704,11 +704,6 @@ const styles = StyleSheet.create({
   },
   infoBarDark: {
     backgroundColor: colorWithOpacity(darkColors.surfaceInput, 0.92),
-  },
-  filterControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   // The scroller's own style holds it at its content's width, so the grow is stated in full.
   sportChips: {

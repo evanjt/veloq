@@ -5,6 +5,7 @@
   "FfiFocusState": "The domain state holds the rest times as whole epoch seconds the engine does arithmetic on; the copy carries them as the floating seconds every other screen read crosses in.",
   "FfiIndexActivitySummary": "The domain summary carries whether the indexer recomputed indicators, which only the engine acts on.",
   "FfiNamedCorridor": "The domain struct holds the footprint as points; it crosses delta and varint encoded as bytes.",
+  "FfiPurposeState": "The domain state holds the purpose as an enum the engine matches on; the copy carries its token string across the boundary.",
   "FfiRankedSection": "The domain struct is the ranking's private working state, its enrichment and rank features; the copy is the scored row the feed shows.",
   "FfiRouteLine": "The domain struct is the map layer's stored line, a route id, its number and its encoded signature; the copy is the route list's row with name, count and distance.",
   "FfiRoutePerformanceResult": "The copy carries the trend curves and attempt histograms computed from the attempts at the boundary, which the domain result does not hold.",

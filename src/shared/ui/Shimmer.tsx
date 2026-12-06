@@ -21,6 +21,7 @@ import { colors, darkColors, duration, layout, spacing, typography } from '@/the
 import { useTheme } from '@/shared/app';
 import { CARD_HEIGHT, cardContainers } from '@/features/activity/lib/cardLayout';
 import { Card } from './Card';
+import { Stack } from './Stack';
 import { useLargeText } from './useLargeText';
 import { useReduceMotion } from './reduceMotion';
 
@@ -202,10 +203,10 @@ export function ChartSkeleton({
   return (
     <SkeletonGroup>
       {header ? (
-        <View style={styles.chartHeader}>
+        <Stack row justify="between">
           <SkeletonLine text={typography.cardTitle} width={140} animated={animated} />
           <SkeletonLine text={typography.caption} width={80} animated={animated} />
-        </View>
+        </Stack>
       ) : null}
       <Shimmer
         width="100%"
@@ -234,11 +235,6 @@ const styles = StyleSheet.create({
   flowBottom: {
     padding: spacing.smPlus,
     gap: spacing.xxs,
-  },
-  chartHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
   },
   chartPlot: {
     marginTop: spacing.smPlus,

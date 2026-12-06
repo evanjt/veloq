@@ -58,7 +58,6 @@ afterAll(() => {
 });
 
 const TOTAL_KG = 1234.6;
-const WHOLE_POUNDS = '2,722 lbs';
 
 const engine = {
   getExerciseSets: jest.fn(),

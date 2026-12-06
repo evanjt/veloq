@@ -69,5 +69,5 @@ const styles = StyleSheet.create({
   },
   details: { flex: 1 },
   name: { ...typography.body },
-  distance: { fontSize: typography.label.fontSize },
+  distance: { ...typography.caption },
 });

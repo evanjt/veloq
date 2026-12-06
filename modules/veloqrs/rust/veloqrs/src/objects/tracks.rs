@@ -49,15 +49,28 @@ pub(crate) fn sort_claims(verdicts: Vec<(String, Claim)>) -> TrackClaims {
     claims
 }
 
-/// How a failed download is released. A request that never reached the server,
-/// or that the request budget held back, says nothing about the activity, so it
-/// frees the lease without growing the backoff.
+/// How a failed download is released. A failure that says nothing about the
+/// activity frees the lease without growing the backoff.
 pub(crate) fn failure_release(error: &str) -> Release {
-    if network_absent(error) {
+    if says_nothing_about_the_activity(error) {
         Release::Deferred
     } else {
         Release::failed(FfiStartOutcome::Failed, Some(error))
     }
+}
+
+/// The error a refused session leaves on a download.
+pub(crate) const UNAUTHORIZED_ERROR: &str = "unauthorized";
+
+/// The error left when a downloaded track could not be written to the store.
+pub(crate) const NOT_STORED_ERROR: &str = "the track did not store";
+
+/// Whether a failure says nothing about the activity: the request never
+/// reached the server or the budget held it back, the session was refused, or
+/// the store could not take the track. None of these is the server's answer
+/// about this ride, so none grows its backoff or counts toward giving it up.
+pub(crate) fn says_nothing_about_the_activity(error: &str) -> bool {
+    network_absent(error) || error == UNAUTHORIZED_ERROR || error == NOT_STORED_ERROR
 }
 
 /// Whether a failure says the network is absent or the request budget held
@@ -144,14 +157,55 @@ pub(crate) fn claim_tracks(install: u64, ids: &[String], now: i64) -> Option<Tra
     })
 }
 
-/// The ids that failed on a server answer. A lost network says nothing about
-/// the activity, so it is not counted against it.
+/// The ids that failed on a server answer. A failure that says nothing about
+/// the activity is not counted against it.
 pub(crate) fn settled_failures(failed: &[(String, String)]) -> Vec<String> {
     failed
         .iter()
-        .filter(|(_, error)| !network_absent(error))
+        .filter(|(_, error)| !says_nothing_about_the_activity(error))
         .map(|(id, _)| id.clone())
         .collect()
+}
+
+/// The server-answer failures a whole run saw, across every pass. A run is one
+/// settled run however many passes it took, so the count is recorded once, at
+/// the run's exit. An id that landed on a later pass is dropped, and one that
+/// failed on a server answer stays counted when a later pass met a lost
+/// connection.
+#[derive(Debug, Default)]
+pub(crate) struct SettledFailures {
+    ids: Vec<String>,
+}
+
+impl SettledFailures {
+    pub(crate) fn note_pass(&mut self, failed: &[(String, String)], landed: &[String]) {
+        self.ids.retain(|id| !landed.contains(id));
+        for id in settled_failures(failed) {
+            if !self.ids.contains(&id) {
+                self.ids.push(id);
+            }
+        }
+    }
+
+    pub(crate) fn into_ids(self) -> Vec<String> {
+        self.ids
+    }
+}
+
+/// Count a run's settled failures against their census rows, once.
+pub(crate) fn record_settled_failures(install: u64, settled: &[String]) {
+    if settled.is_empty() {
+        return;
+    }
+    crate::persistence::with_persistent_engine_for(install, |engine| {
+        if let Some(athlete_id) = engine
+            .get_setting(crate::persistence::settings_keys::ATHLETE_ID)
+            .ok()
+            .flatten()
+        {
+            let _ = engine.record_track_fetch_outcomes(&athlete_id, &[], settled);
+        }
+    });
 }
 
 /// The leases a run holds on its tracks, from the claim until `release_tracks`
@@ -185,15 +239,13 @@ impl TrackLeases {
 
 /// Give each lease back: landed ids are forgotten, the rest carry their error.
 /// `refused` is the landed ids whose track the server can never supply, kept
-/// so a later run does not ask for them. `settled` names the failures that
-/// end a run, which count against the census row, and a landed id clears its
-/// count.
+/// so a later run does not ask for them. A landed id clears its failure count;
+/// the failures themselves are counted once per run by `record_settled_failures`.
 pub(crate) fn release_tracks(
     install: u64,
     landed: &[String],
     refused: &[(String, crate::persistence::TrackRefusalKind)],
     failed: &[(String, String)],
-    settled: &[String],
     unattempted: &[String],
     now: i64,
 ) {
@@ -204,7 +256,7 @@ pub(crate) fn release_tracks(
             .flatten()
         {
             let _ = engine.record_track_refusals(&athlete_id, refused);
-            let _ = engine.record_track_fetch_outcomes(&athlete_id, landed, settled);
+            let _ = engine.record_track_fetch_outcomes(&athlete_id, landed, &[]);
         }
         for id in landed {
             let _ = engine.release_job(&track_key(id), Release::Done, now);
@@ -232,6 +284,42 @@ mod tests {
     }
 
     use super::*;
+
+    /// Expected behaviour: a revoked key and a local store failure say nothing
+    /// about the activity, so neither counts toward giving the track up, and
+    /// neither is released as a failure that grows the backoff.
+    #[test]
+    fn a_refused_key_and_a_store_failure_are_not_settled_failures() {
+        let failed = vec![
+            ("a".to_string(), "unauthorized".to_string()),
+            ("b".to_string(), "the track did not store".to_string()),
+            ("c".to_string(), "HTTP 500".to_string()),
+        ];
+        assert_eq!(settled_failures(&failed), vec!["c"]);
+        assert!(matches!(failure_release("unauthorized"), Release::Deferred));
+        assert!(matches!(
+            failure_release("the track did not store"),
+            Release::Deferred
+        ));
+    }
+
+    /// Scenario: a track fails with a server error on one pass and a lost
+    /// connection on the next. The server's answer still counts.
+    #[test]
+    fn a_server_failure_stays_settled_after_a_later_lost_connection() {
+        let mut run = SettledFailures::default();
+        run.note_pass(&[failure("a", "HTTP 500")], &[]);
+        run.note_pass(&[failure("a", "transport error: timed out")], &[]);
+        assert_eq!(run.into_ids(), vec!["a"]);
+    }
+
+    #[test]
+    fn a_track_that_lands_later_in_the_run_is_not_settled() {
+        let mut run = SettledFailures::default();
+        run.note_pass(&[failure("a", "HTTP 500"), failure("b", "HTTP 500")], &[]);
+        run.note_pass(&[], &["a".to_string()]);
+        assert_eq!(run.into_ids(), vec!["b"]);
+    }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]

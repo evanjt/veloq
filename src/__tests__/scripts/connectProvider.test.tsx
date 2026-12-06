@@ -15,6 +15,7 @@ import { Button, DEFAULT_THEME } from '@mantine/core';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { Button as ConnectButton } from '../../../web/connect/ui/Button';
 import { ConnectProvider } from '../../../web/connect/ui/Provider';
 import { resolvedTheme } from '../../../web/connect/ui/theme';
 
@@ -114,6 +115,16 @@ describe('the colour roles of the kit', () => {
       const label = literal(sheet, scheme, vars.get('--button-color'));
       const background = literal(sheet, scheme, vars.get('--button-bg'));
       expect(contrast(label, background)).toBeGreaterThanOrEqual(4.5);
+    }
+  );
+
+  it.each<Scheme>(['light', 'dark'])(
+    'keeps a destructive button label legible on the page surface in %s',
+    (scheme) => {
+      const vars = inlineVars(<ConnectButton variant="destructive">Remove</ConnectButton>);
+      const label = literal(sheet, scheme, vars.get('--button-color'));
+      const surface = resolve(sheet, scheme, '--colour-surface');
+      expect(contrast(label, surface)).toBeGreaterThanOrEqual(4.5);
     }
   );
 

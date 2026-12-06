@@ -25,7 +25,8 @@ import { navigateTo } from '@/shared/app/navigation';
 import { openHistoryRange } from '@/shared/app/historyRange';
 import { Icon } from '@/shared/ui/Icon';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
-import { iconSize, spacing, themePalette } from '@/theme';
+import { Stack } from '@/shared/ui/Stack';
+import { iconSize, themePalette } from '@/theme';
 
 import {
   describeCutoverCounts,
@@ -107,22 +108,17 @@ export function SectionsChangedCard() {
         </OfferLine>
       )}
       {counts !== null && changes !== '' && (
-        <View style={styles.reset} testID="sections-changed-settings-reset">
+        <Stack row gap="sm" testID="sections-changed-settings-reset">
           <Icon name="tune-variant" size={iconSize.md} color={palette.actionPrimary} />
           <View style={styles.flex}>
             <OfferLine>{t('whatsNew.v040.settingsReset', { changes })}</OfferLine>
           </View>
-        </View>
+        </Stack>
       )}
     </OfferCard>
   );
 }
 
 const styles = StyleSheet.create({
-  reset: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   flex: { flex: 1 },
 });

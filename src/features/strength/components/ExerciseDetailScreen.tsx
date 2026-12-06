@@ -18,11 +18,13 @@ import {
   EmptyState,
   ErrorState,
   Row,
+  RowGroup,
   ScreenScrollView,
   Spinner,
+  Txt,
 } from '@/shared/ui';
 import { InsightSeriesChart } from '@/features/insights';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing } from '@/theme';
 
 import { readExerciseDetailData } from '../hooks/useStrengthScreenData';
 import { exerciseTrendSamples } from '../lib/exerciseTrend';
@@ -103,12 +105,9 @@ function ExerciseDetailScreen() {
               {recordCells.map((cell) => (
                 <View key={cell.key} style={styles.record}>
                   <Text style={[styles.method, isDark && styles.secondaryDark]}>{cell.label}</Text>
-                  <Text
-                    testID={`exercise-record-${cell.key}-value`}
-                    style={[styles.sessionTitle, isDark && styles.textDark]}
-                  >
+                  <Txt role="bodySmallBold" testID={`exercise-record-${cell.key}-value`}>
                     {cell.value}
-                  </Text>
+                  </Txt>
                   <Text
                     testID={`exercise-record-${cell.key}-date`}
                     style={[styles.method, isDark && styles.secondaryDark]}
@@ -130,30 +129,37 @@ function ExerciseDetailScreen() {
           <Text style={[styles.method, isDark && styles.secondaryDark]}>
             {t('strength.epleyMethod')}
           </Text>
-          {[...sessions].reverse().map((session) => {
-            const title = `${formatEpochDayUtc(session.date)} · ${session.activityName}`;
-            const bestSet = `${t('strength.bestSet')}: ${formatBestSet(session.bestSet, isMetric, t)}`;
-            const estimate = `${t('strength.estimatedOneRepMax')}: ${
-              session.estimatedOneRepMaxKg == null
-                ? t('strength.noEstimate')
-                : formatWeight(session.estimatedOneRepMaxKg, isMetric)
-            }`;
-            return (
-              <Card key={session.activityId} variant="flat" padding="none">
-                <Row
-                  behaviour="navigate"
-                  onPress={() => navigateTo(`/activity/${session.activityId}`)}
-                  accessibilityLabel={composeAccessibilityLabel(title, bestSet, estimate)}
-                >
-                  <View style={styles.session}>
-                    <Text style={[styles.sessionTitle, isDark && styles.textDark]}>{title}</Text>
-                    <Text style={isDark ? styles.textDark : null}>{bestSet}</Text>
-                    <Text style={[styles.method, isDark && styles.secondaryDark]}>{estimate}</Text>
-                  </View>
-                </Row>
-              </Card>
-            );
-          })}
+          <Card
+            variant="flat"
+            padding="none"
+            testID="exercise-sessions"
+            title={t('strength.history')}
+          >
+            <RowGroup inset="edge">
+              {[...sessions].reverse().map((session) => {
+                const title = `${formatEpochDayUtc(session.date)} · ${session.activityName}`;
+                const bestSet = formatBestSet(session.bestSet, isMetric, t);
+                return (
+                  <Row
+                    key={session.activityId}
+                    testID={`exercise-session-${session.activityId}`}
+                    value={bestSet}
+                    valueTestID={`exercise-session-${session.activityId}-best-set`}
+                    behaviour="navigate"
+                    onPress={() => navigateTo(`/activity/${session.activityId}`)}
+                    accessibilityLabel={composeAccessibilityLabel(
+                      title,
+                      `${t('strength.bestSet')}: ${bestSet}`
+                    )}
+                  >
+                    <Txt role="body" style={styles.sessionTitle}>
+                      {title}
+                    </Txt>
+                  </Row>
+                );
+              })}
+            </RowGroup>
+          </Card>
         </>
       ) : null}
     </ScreenScrollView>
@@ -166,9 +172,7 @@ const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.sm },
   method: { color: colors.textSecondary },
   secondaryDark: { color: darkColors.textSecondary },
-  textDark: { color: darkColors.textPrimary },
   records: { flexDirection: 'row', gap: spacing.md },
   record: { flex: 1, gap: spacing.xs },
-  session: { flex: 1, gap: spacing.xs },
-  sessionTitle: { ...typography.bodySmallBold, color: colors.textPrimary },
+  sessionTitle: { flex: 1 },
 });

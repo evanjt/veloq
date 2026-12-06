@@ -121,7 +121,10 @@
     "useApiKey": "Usar clave API"
   },
   "maps": {
-    "unavailableHint": "No se pudo cargar el mapa. Revisa tu conexión y ábrelo otra vez."
+    "unavailableHint": "No se pudo cargar el mapa. Revisa tu conexión y ábrelo otra vez.",
+    "keyBy": {
+      "speed": "Velocidad respecto al promedio de la ruta"
+    }
   },
   "metrics": {
     "fitness": "Condición física"
@@ -219,7 +222,6 @@
     "lastRunSections_other": "{{count}} secciones",
     "lastRunSections_many": "{{count}} de secciones"
   },
-  "systemSurfaces": {},
   "support": {
     "tipNote": "Una propina es un donativo. No desbloquea nada: Veloq es gratis para todos."
   },
@@ -336,18 +338,8 @@
     },
     "workouts": {
       "empty": "Agrega un ejercicio de la lista",
-      "addSet": "Agregar serie"
-    },
-    "undo": {
-      "exercise": "Ejercicio cambiado"
-    },
-    "strength": {
-      "changeExercise": "Cambiar ejercicio",
-      "revertExercise": "Revertir",
-      "pickExercise": "Buscar un ejercicio",
-      "revertTitle": "¿Restaurar el ejercicio que registró el reloj?",
-      "revertBody": "Se descarta el ejercicio elegido para estas series y vuelve el que registró el reloj.",
-      "revertConfirm": "Revertir"
+      "addSet": "Agregar serie",
+      "exerciseRemoved": "Se quitó {{exercise}}"
     }
   }
 }

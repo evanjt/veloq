@@ -19,6 +19,7 @@ const mockDeleteSuperseded = jest.fn();
 
 // Stable across renders: a new function each render re-runs the card's effects.
 const mockPreferences = {
+  preferences: { smartFallback: 'theme' },
   getStyleForActivity: () => 'light',
   getTerrain3DMode: () => 'never',
   getActivityCamera: () => undefined,

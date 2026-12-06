@@ -116,6 +116,21 @@ const buttonLabels = (root: ReactTestRenderer) =>
     .findAll((node) => node.type === 'button')
     .map((node: ReactTestInstance) => textContent(node));
 
+async function chooseExport(root: ReactTestRenderer, label: string) {
+  await act(async () => {
+    buttonNamed(root, 'connectPage.exportMenu.label').props.onClick();
+  });
+  const item = root.root.findAll(
+    (node) =>
+      node.type === 'button' && node.props.role === 'menuitem' && textContent(node) === label
+  )[0];
+  if (!item) throw new Error(`no menu item ${label}`);
+  await act(async () => {
+    item.props.onClick();
+  });
+  await settle();
+}
+
 const buttonNamed = (root: ReactTestRenderer, label: string) => {
   const found = root.root.findAll((node) => node.type === 'button' && textContent(node) === label);
   if (found.length === 0) throw new Error(`no button ${label}`);
@@ -137,6 +152,16 @@ const headTexts = (root: ReactTestRenderer) =>
 
 const hrefsOf = (root: ReactTestRenderer) =>
   root.root.findAll((node) => node.type === 'a').map((node) => node.props.href as string);
+
+async function openMore(root: ReactTestRenderer) {
+  const trigger = root.root.findAll(
+    (node) =>
+      node.type === 'button' &&
+      node.props['aria-haspopup'] === 'menu' &&
+      textContent(node) === 'connectPage.activity.more'
+  )[0];
+  if (trigger) await act(async () => trigger.props.onClick());
+}
 
 const rowBox = (root: ReactTestRenderer, key: string) => {
   const row = root.root.findAll((node) => node.type === 'tr' && node.props['data-row'] === key)[0];
@@ -210,7 +235,7 @@ describe('the recordings list columns and selection', () => {
     });
     await settle();
     await act(async () => {
-      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+      buttonNamed(root, 'connectPage.export.bulkGpxCount').props.onClick();
     });
     await settle();
     expect(phone.callsOf('export.activityGpx').map((call) => call.params)).toEqual([
@@ -218,7 +243,7 @@ describe('the recordings list columns and selection', () => {
     ]);
     expect(saveBytes).toHaveBeenCalledTimes(1);
     expect(saveBytes).toHaveBeenCalledWith(
-      'veloq-activities-gpx.zip',
+      expect.stringMatching(/^veloq-activities-gpx-\d{4}-\d{2}-\d{2}\.zip$/),
       'application/zip',
       expect.any(Uint8Array)
     );
@@ -232,7 +257,7 @@ describe('the recordings list columns and selection', () => {
     });
     await settle();
     await act(async () => {
-      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+      buttonNamed(root, 'connectPage.export.bulkGpxCount').props.onClick();
     });
     await settle();
     expect(phone.callsOf('export.activityGpx')).toHaveLength(0);
@@ -342,17 +367,11 @@ describe('the recording page', () => {
       phone.wrap(<RecordingPage route={route('recording', 'recording-1')} />)
     );
 
-    await act(async () => {
-      buttonNamed(root, 'connectPage.activity.exportGpx').props.onClick();
-    });
-    await settle();
+    await chooseExport(root, 'connectPage.export.gpxTrack');
     expect(phone.callsOf('export.activityGpx')[0]?.params).toEqual({ id: 'engine-ride-1' });
     expect(saveText).toHaveBeenCalledWith('engine-ride-1.gpx', 'application/gpx+xml', '<gpx/>');
 
-    await act(async () => {
-      buttonNamed(root, 'connectPage.activity.exportFit').props.onClick();
-    });
-    await settle();
+    await chooseExport(root, 'connectPage.export.fitActivity');
     expect(phone.callsOf('export.activityFit')[0]?.params).toEqual({ id: 'engine-ride-1' });
     expect(saveBytes).toHaveBeenCalledWith(
       'engine-ride-1.fit',
@@ -366,13 +385,12 @@ describe('the recording page', () => {
     const root = await mount(
       phone.wrap(<RecordingPage route={route('recording', 'recording-1')} />)
     );
-    expect(buttonLabels(root)).not.toContain('connectPage.activity.exportGpx');
-    expect(buttonLabels(root)).not.toContain('connectPage.activity.exportFit');
+    expect(buttonLabels(root)).not.toContain('connectPage.exportMenu.label');
     expect(phone.callsOf('export.activityGpx')).toHaveLength(0);
     expect(phone.callsOf('export.activityFit')).toHaveLength(0);
   });
 
-  it('offers only the export the phone lists', async () => {
+  it('disables the export the phone does not list, with the update reason beside it', async () => {
     const reconciled = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
     const phone = fakeSession(reconciled, {
       includes: (method: string) => method !== 'export.activityGpx',
@@ -380,8 +398,17 @@ describe('the recording page', () => {
     const root = await mount(
       phone.wrap(<RecordingPage route={route('recording', 'recording-1')} />)
     );
-    expect(buttonLabels(root)).not.toContain('connectPage.activity.exportGpx');
-    expect(buttonLabels(root)).toContain('connectPage.activity.exportFit');
+    await act(async () => {
+      buttonNamed(root, 'connectPage.exportMenu.label').props.onClick();
+    });
+    const items = root.root.findAll(
+      (node) => node.type === 'button' && node.props.role === 'menuitem'
+    );
+    expect(items.map((item) => textContent(item))).toEqual([
+      'connectPage.export.gpxTrack',
+      'connectPage.export.fitActivity',
+    ]);
+    expect(items[0]!.props.title).toBe('connectPage.routes.exportNeedsUpdate');
   });
 
   it('shows a waiting upload with the next step for a pending recording', async () => {
@@ -397,11 +424,13 @@ describe('the recording page', () => {
     const linked = await mount(
       fakeSession(ENGINE_RIDE).wrap(<RecordingPage route={route('recording', 'recording-1')} />)
     );
+    await openMore(linked);
     expect(hrefsOf(linked)).toContain('#/activity/engine-ride-1');
 
     const bare = await mount(
       fakeSession().wrap(<RecordingPage route={route('recording', 'recording-1')} />)
     );
+    await openMore(bare);
     expect(hrefsOf(bare).filter((href) => href.startsWith('#/activity/'))).toEqual([]);
   });
 });

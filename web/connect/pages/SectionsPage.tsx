@@ -7,15 +7,19 @@ import { useEffect, useState } from 'react';
 
 import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
+import { routePalette } from '@/theme/colors';
 
-import { km } from '../format';
+import { attemptTime, dayText, dayTextOf, km } from '../format';
+import { CompareAdd } from '../CompareAdd';
+import { feedPageAsk } from '../link';
 import { compareAction } from '../compareAction';
 import { MAX_SECTIONS, sectionCompareHref } from '../sectionCompare';
-import { MapControls, OtherListLayer, useMapStyle } from '../map/MapControls';
+import { MapLayersPanel, useMapStyle } from '../map/MapControls';
 import { RoutesMap } from '../map/RoutesMap';
 import { go, type Route } from '../router';
 import {
   listRows,
+  newSectionRoute,
   queryOf,
   recentRecordWindow,
   retiredRows,
@@ -34,6 +38,7 @@ import {
   Alert,
   Button,
   Card,
+  CardHeader,
   DataTable,
   EmptyState,
   Menu,
@@ -51,11 +56,11 @@ import { Preview } from '../ObjectPreview';
 import { SelectionCard } from '../SelectionCard';
 import { StatusBadges, Trend } from './SectionParts';
 
-const CHIP_KEYS: Record<Chip, 'connectPage.routes.chipCustom' | 'connectPage.routes.chipAccepted'> =
-  {
-    custom: 'connectPage.routes.chipCustom',
-    accepted: 'connectPage.routes.chipAccepted',
-  };
+const CHIP_KEYS = {
+  custom: 'connectPage.routes.chipCustom',
+  accepted: 'connectPage.routes.chipAccepted',
+  review: 'connectPage.routes.chipReview',
+} as const satisfies Record<Chip, string>;
 
 const SORT_KEYS = {
   visits: 'connectPage.routes.sortVisits',
@@ -87,27 +92,47 @@ function Sections({ view }: { view: SectionsView }) {
   const style = useMapStyle();
   const [withRoutes, setWithRoutes] = useState(false);
   const batch = useBatch(phone, t('connectPage.routes.editFailed'));
+  const [picking, setPicking] = useState(false);
   const toReview = list.data?.unacceptedAutoCount ?? 0;
 
   const listPane = (
     <div id="sections-list" className="pane">
       <Card label={t('connectPage.routes.sections')}>
-        <Toolbar
-          view={view}
-          onChange={change}
-          toReview={toReview}
-          onAcceptAll={() =>
-            void batch.run(
-              [{ method: 'section.acceptAll', params: {} }],
-              t('connectPage.sections.acceptedAll', { count: toReview }),
-              ([accepted]) => {
-                const { ids } = accepted as { ids: string[] };
-                return ids.length === 0 ? [] : [{ method: 'section.unaccept', params: { ids } }];
-              },
-              t('connectPage.sections.undo')
+        <CardHeader
+          title={t('connectPage.routes.sections')}
+          actions={
+            view.retired ? null : (
+              <Button size="sm" onClick={() => setPicking(!picking)}>
+                {t('connectPage.sections.newSection')}
+              </Button>
             )
           }
         />
+        {picking && !view.retired ? <NewSectionPicker /> : null}
+        {toReview > 0 && !view.retired ? (
+          <ReviewNotice
+            count={toReview}
+            showing={view.chips.includes('review')}
+            onShow={() =>
+              change({
+                chips: toggled({ ...OPENING_STATE, chips: view.chips }, 'review').chips,
+                selected: null,
+              })
+            }
+            onAcceptAll={() =>
+              void batch.run(
+                [{ method: 'section.acceptAll', params: {} }],
+                t('connectPage.sections.acceptedAll', { count: toReview }),
+                ([accepted]) => {
+                  const { ids } = accepted as { ids: string[] };
+                  return ids.length === 0 ? [] : [{ method: 'section.unaccept', params: { ids } }];
+                },
+                t('connectPage.sections.undo')
+              )
+            }
+          />
+        ) : null}
+        <Toolbar view={view} onChange={change} />
         {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
         {view.retired ? (
           <Reading read={retired} subject="connectPage.read.subject.section">
@@ -178,12 +203,20 @@ function Sections({ view }: { view: SectionsView }) {
           <Preview kind="section" id={view.selected} />
         </SelectionCard>
       ) : null}
-      <MapControls
+      <MapLayersPanel
         base={style.base}
         onBase={style.setBase}
         terrain={style.terrain}
         onTerrain={style.setTerrain}
-        before={<OtherListLayer kind="sections" on={withRoutes} onToggle={setWithRoutes} />}
+        show={[
+          {
+            id: 'routes',
+            label: t('maps.layerRoutes'),
+            swatch: routePalette[0],
+            on: withRoutes,
+            onToggle: setWithRoutes,
+          },
+        ]}
       />
     </div>
   );
@@ -207,17 +240,61 @@ function Sections({ view }: { view: SectionsView }) {
   );
 }
 
-/** The filters, sort, search and views of the list, and the one bulk action. */
+/** The sections waiting for review: how many, a way to list them, and the bulk accept. */
+function ReviewNotice({
+  count,
+  showing,
+  onShow,
+  onAcceptAll,
+}: {
+  count: number;
+  showing: boolean;
+  onShow: () => void;
+  onAcceptAll: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="review-notice" role="status" data-kit="review-notice">
+      <span>{t('connectPage.sections.reviewNotice', { count })}</span>
+      {showing ? null : (
+        <Button size="sm" variant="ghost" onClick={onShow}>
+          {t('connectPage.sections.showThem')}
+        </Button>
+      )}
+      <Button size="sm" onClick={onAcceptAll}>
+        {t('connectPage.sections.acceptAll')}
+      </Button>
+    </div>
+  );
+}
+
+/** The recent activities with a track, from which a new section is cut on the activity page. */
+function NewSectionPicker() {
+  const { t } = useTranslation();
+  const [needle, setNeedle] = useState('');
+  const matches = useRead('feed.page', feedPageAsk({ families: [], needle: needle.trim() }, 0));
+  return (
+    <CompareAdd
+      label={t('connectPage.sections.pickActivity')}
+      needle={needle}
+      onNeedle={setNeedle}
+      candidates={(matches.data?.cards ?? [])
+        .filter((card) => card.hasGps)
+        .map((card) => ({ id: card.id, name: card.name }))}
+      taken={[]}
+      max={1}
+      onAdd={(id) => go(newSectionRoute(id))}
+    />
+  );
+}
+
+/** The filters, sort, search and views of the list. */
 function Toolbar({
   view,
   onChange,
-  toReview,
-  onAcceptAll,
 }: {
   view: SectionsView;
   onChange: (next: Partial<SectionsView>) => void;
-  toReview: number;
-  onAcceptAll: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -270,13 +347,6 @@ function Toolbar({
               },
             ]}
           />
-          <Button
-            variant="primary"
-            disabledReason={toReview === 0 ? t('connectPage.sections.acceptAllNone') : undefined}
-            onClick={onAcceptAll}
-          >
-            {t('connectPage.sections.acceptAllCount', { count: toReview })}
-          </Button>
         </>
       )}
     </div>
@@ -349,6 +419,20 @@ function SectionTable({
       cell: (row) => String(row.passes),
     },
     {
+      key: 'best',
+      header: t('connectPage.sections.best'),
+      numeric: true,
+      sortable: true,
+      cell: (row) => (row.best === null ? null : attemptTime(row.best)),
+    },
+    {
+      key: 'last',
+      header: t('connectPage.sections.lastTraversal'),
+      numeric: true,
+      sortable: true,
+      cell: (row) => (row.last === null ? null : dayText(row.last)),
+    },
+    {
       key: 'trend',
       header: t('connectPage.sections.trend'),
       defaultHidden: true,
@@ -360,9 +444,7 @@ function SectionTable({
       cell: (row) => <StatusBadges status={row.status} />,
     },
   ];
-  if (rows.length === 0 && view.search.trim() === '') {
-    return <EmptyState title={t('connectPage.sections.none')} />;
-  }
+  const filtering = view.search.trim() !== '' || view.chips.length > 0 || view.recent > 0;
   return (
     <>
       <DataTable
@@ -380,6 +462,20 @@ function SectionTable({
         }}
         columns={columns}
         rows={rows}
+        empty={{
+          title: t('connectPage.sections.noSections'),
+          detail: t('connectPage.sections.noneDetail'),
+          ...(filtering
+            ? {
+                filtered: {
+                  title: t('connectPage.table.noMatch'),
+                  detail: t('connectPage.table.noMatchDetail'),
+                  clearLabel: t('connectPage.filter.clearAll'),
+                  onClear: () => onChange({ search: '', chips: [], recent: 0, selected: null }),
+                },
+              }
+            : {}),
+        }}
         rowKey={(row) => row.id}
         rowAction="preview"
         onActiveChange={(row) => onChange({ selected: row.id })}
@@ -467,7 +563,7 @@ function RetiredTable({
           defaultValue: t('connectPage.sections.typeOther'),
         }),
     },
-    { key: 'date', header: t('connectPage.sections.left'), cell: (row) => row.date },
+    { key: 'date', header: t('connectPage.sections.left'), cell: (row) => dayTextOf(row.date) },
     {
       key: 'distance',
       header: t('connectPage.routes.sortDistance'),

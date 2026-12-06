@@ -12,5 +12,11 @@ export const STANDING_ATTEMPTS = 12;
 
 /** The ask of `route.standing` and `section.standing`: the newest attempts are the ones listed. */
 export function standingAsk(id: string): FfiLinkSectionStandingAsk {
-  return { id, timeRangeDays: STANDING_DAYS, sportFilter: null, recentLimit: STANDING_ATTEMPTS };
+  return {
+    id,
+    timeRangeDays: STANDING_DAYS,
+    sportFilter: null,
+    timeRangeEnd: null,
+    recentLimit: STANDING_ATTEMPTS,
+  };
 }

@@ -213,6 +213,21 @@ const SHEETS: Record<
     input: { subject: 'route', id: 'grp-heath', sport: 'Ride' },
     dismiss: 'close',
   },
+  'sheets/export-form': {
+    load: () => require('@/app/sheets/export-form').default,
+    input: null,
+    dismiss: 'cancel',
+  },
+  'sheets/pairing-ask': {
+    load: () => require('@/app/sheets/pairing-ask').default,
+    input: { name: 'Laptop', kind: 'browser', scope: ['read', 'edit', 'import'] },
+    dismiss: 'own',
+  },
+  'sheets/exercise-picker': {
+    load: () => require('@/app/sheets/exercise-picker').default,
+    input: { gender: 'female', after: null },
+    dismiss: 'cancel',
+  },
   'sheets/language': {
     load: () => require('@/app/sheets/language').default,
     dismiss: 'cancel',

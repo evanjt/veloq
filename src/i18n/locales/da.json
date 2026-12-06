@@ -47,7 +47,6 @@
     },
     "moreActions": "Flere muligheder",
     "terrainRow": "3D-terræn",
-    "allFigures": "Alle tal",
     "calories": "Kalorier",
     "distance": "Afstand",
     "xAxis": {
@@ -194,6 +193,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "Statistikkort",
     "zones": {
       "title": "Zoner"
     },
@@ -344,6 +344,15 @@
     "exportBackup": "Eksporter sikkerhedskopi",
     "exportError": "Kunne ikke eksportere sikkerhedskopi.",
     "exporting": "Eksporterer…",
+    "exportFormTitle": "Eksportér dine data",
+    "exportEncrypted": "Krypteret",
+    "exportRecommended": "Anbefalet",
+    "exportEncryptedDetail": "Åbnes i Veloq på en anden telefon eller på en computer med din gendannelsesnøgle.",
+    "exportDecrypted": "Dekrypteret",
+    "exportDecryptedDetail": "Filerne er åbne og ubeskyttede.",
+    "exportDecryptedWarning": "Det er dit ansvar at opbevare dekrypterede filer sikkert. Alle, der har dem, kan læse din træning.",
+    "exportOpenGuide": "Sådan åbner du en eksport på en computer",
+    "exportConfirm": "Eksportér",
     "importBackup": "Importer sikkerhedskopi",
     "legacyImportMessage": "Import erstatter dit tema, dine enheder, dine kortindstillinger og navnene på dine sektioner og ruter. De erstattede værdier gemmes ikke.",
     "replaceSettings": "Erstat indstillinger",
@@ -498,7 +507,7 @@
     "aboutTopic": "Om {{title}}",
     "sectionStatus": "Status",
     "sectionRecoveryKey": "Gendannelsesnøgle",
-    "sectionMore": "Mere",
+    "sectionRestore": "Gendan",
     "recoveryKeyNotSaved": "Ikke gemt",
     "recoveryKeySavedOn": "Gemt {{date}}",
     "recoveryKeyChange": "Skift",
@@ -506,6 +515,7 @@
     "recoveryKeyChangeTitle": "Skift gendannelsesnøglen?",
     "recoveryKeyChangeMessage": "En ny nøgle erstatter den gamle ved senere sikkerhedskopier og eksporter. Sikkerhedskopier, der allerede er lavet, kan stadig åbnes med den gamle nøgle, så behold den, indtil de er væk.",
     "sectionDestinations": "Placeringer",
+    "sectionExport": "Eksport",
     "restoreInfo": "Gendannelse erstatter dine indstillinger og sektionsnavne med sikkerhedskopiens. På en ny telefon skal du først oprette samme sted og derefter trykke på Find sikkerhedskopier.",
     "notSavedTitle": "Sikkerhedskopi ikke gemt",
     "notRestoredTitle": "Sikkerhedskopi ikke gendannet",
@@ -666,7 +676,12 @@
     "tracksMissing": {
       "title_one": "{{count}} rute blev ikke hentet",
       "title_other": "{{count}} ruter blev ikke hentet",
-      "detail": "Hentningen blev prøvet flere gange og lykkedes ikke. Prøv igen beder om den igen."
+      "detail": "Hentningen blev prøvet flere gange og lykkedes ikke. Prøv igen beder om den igen.",
+      "asking": "Spørger igen…",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}} og {{second}}",
+      "namesMore_one": "{{first}}, {{second}} og {{count}} flere",
+      "namesMore_other": "{{first}}, {{second}} og {{count}} flere"
     },
     "startupError": {
       "title": "Dele af appen blev ikke indlæst",
@@ -997,7 +1012,7 @@
     "couldNotBuild": "Indsigter kunne ikke opbygges",
     "wellnessFromLastSync": "Velvære fra sidste synkronisering, {{date}}",
     "sectionPr": "PR på {{name}}",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}} og {{slower}}",
     "sectionTrendFaster_one": "{{count}} hurtigere",
@@ -1087,10 +1102,10 @@
       "trendingDown": "HRV: nyere halvdel lavere",
       "stable": "HRV: ingen klar ændring",
       "lastTwoDays": "HRV: de to seneste målinger under gennemsnittet",
-      "trendingUpBody": "Den nyere halvdel af dine seneste 7 HRV-dage ligger i gennemsnit højere end den ældre halvdel, mere end din sædvanlige dag-til-dag-variation. Vinduets gennemsnit {{avg}} ms over {{days}} målinger, seneste {{latest}} ms.",
-      "trendingDownBody": "Den nyere halvdel af dine seneste 7 HRV-dage ligger i gennemsnit lavere end den ældre halvdel, mere end din sædvanlige dag-til-dag-variation. Vinduets gennemsnit {{avg}} ms over {{days}} målinger, seneste {{latest}} ms.",
-      "stableBody": "De to halvdele af dine seneste 7 HRV-dage adskiller sig ikke mere end din sædvanlige dag-til-dag-variation. Vinduets gennemsnit {{avg}} ms over {{days}} målinger, seneste {{latest}} ms.",
-      "lastTwoDaysBody": "De seneste 7 dage holdt sig stabile, men dine to seneste målinger faldt på hinanden følgende dage med mere end din sædvanlige dag-til-dag-variation, og den seneste, {{latest}} ms, ligger under vinduets gennemsnit på {{avg}} ms over {{days}} målinger."
+      "trendingUpBody": "Den nyere halvdel af dine seneste 7 HRV-dage ligger i gennemsnit højere end den ældre halvdel, mere end din sædvanlige dag-til-dag-variation.",
+      "trendingDownBody": "Den nyere halvdel af dine seneste 7 HRV-dage ligger i gennemsnit lavere end den ældre halvdel, mere end din sædvanlige dag-til-dag-variation.",
+      "stableBody": "De to halvdele af dine seneste 7 HRV-dage adskiller sig ikke mere end din sædvanlige dag-til-dag-variation.",
+      "lastTwoDaysBody": "De seneste 7 dage holdt sig stabile, men dine to seneste målinger faldt på hinanden følgende dage med mere end din sædvanlige dag-til-dag-variation, og den seneste ligger under vinduets gennemsnit."
     },
     "weeklyLoad": {
       "title": "Træningsbelastning {{percent}} i forhold til gennemsnit"
@@ -1098,7 +1113,6 @@
     "stalePr": {
       "title": "{{section}}: formen er steget siden PR'et",
       "subtitle": "{{visited}}. PR {{prTime}} ved {{metric}} {{previous}}, nu {{current}}",
-      "body": "{{visited}}. {{metric}} var {{previous}} på PR-dagen og er {{current}} nu.",
       "currentMetric": "Nuværende {{metric}}",
       "prMetric": "{{metric}} ved PR",
       "metricGain": "{{metric}} gevinst",
@@ -1123,7 +1137,7 @@
       "visitedSwim_other": "Svømmet {{count}} gange",
       "visitedOther_one": "Gennemført én gang",
       "visitedOther_other": "Gennemført {{count}} gange",
-      "sheetSummary": "Du satte denne PR den {{date}} ved {{metric}} {{previous}}. Nu er du på {{current}} ({{gain}}).",
+      "sheetSummary": "Du satte denne PR den {{date}} ved {{metric}} {{previous}}, {{gain}}.",
       "sheetEffortPower": "PR-watt {{power}}, {{share}} af eFTP den dag",
       "sheetEffortRun": "PR-tempo {{pace}}, {{share}} af kritisk fart den dag",
       "sheetEffortSwim": "PR-tempo {{pace}}, {{share}} af CSS den dag",
@@ -1174,10 +1188,12 @@
       "quantity": "Puls × tempo",
       "title": "Effektivitet forbedres på {{name}}",
       "changeTitle": "Effektivitet på {{name}}: {{hrChange}} bpm",
-      "changeSubtitle": "Modelleret {{hrChange}} bpm ved gennemsnitstempo over {{efforts}} ture",
-      "changeBody": "Over {{efforts}} ture på {{name}} steg produktet af puls og tempo. Ved gennemsnitstempo svarer det til modellerede {{hrChange}} bpm. Den målte puls kan afvige.",
-      "subtitle": "Modelleret {{hrChange}} bpm ved gennemsnitstempo over {{efforts}} bestræbelser",
-      "body": "Over {{efforts}} forsøg på {{name}} er puls gange tempo forbedret. Ved dit gennemsnitstempo svarer det til modelleret {{hrChange}} bpm. Din puls alene behøver ikke at have ændret sig.",
+      "changeSubtitle_one": "Modelleret ved gennemsnitstempo over {{count}} tur",
+      "changeSubtitle_other": "Modelleret ved gennemsnitstempo over {{count}} ture",
+      "changeBody": "Over flere ture på {{name}} steg produktet af puls og tempo. Ved gennemsnitstempo er det modelleret. Den målte puls kan afvige.",
+      "subtitle_one": "Modelleret ved gennemsnitstempo over {{count}} forsøg",
+      "subtitle_other": "Modelleret ved gennemsnitstempo over {{count}} forsøg",
+      "body": "På {{name}} er puls gange tempo forbedret over flere forsøg. Ved dit gennemsnitstempo er det modelleret, og din puls alene behøver ikke at have ændret sig.",
       "sheetHeading": "Sammenligning af matchede forsøg",
       "sheetBody": "Sammenligner puls gange tempo på tværs af gentagne forsøg på denne sektion over tid. Kun forsøg med både puls og tempo tælles med.",
       "sheetMeta": "Åbn sektionen for de underliggende forsøg."
@@ -1260,7 +1276,7 @@
     "beta": "Beta",
     "recentPersonalRecord": "Nylig personlig rekord",
     "caption": {
-      "latestAgainstMean": "Seneste {{latest}} ms, gennemsnit {{avg}} ms",
+      "mean": "Gennemsnit {{avg}}",
       "thisWeekAgainstLast": "Denne uge {{current}}, samme tid sidste uge {{previous}}",
       "lastWeekAgainstAverage": "Sidste uge {{current}}, 4-ugers gennemsnit {{previous}}"
     },
@@ -1324,6 +1340,7 @@
     "intro": "Veloq er bygget med open source-software. Denne skærm viser tredjepartsbiblioteker og deres licenser.",
     "sectionCoreFramework": "Kernerammeværk",
     "sectionMapData": "Kortdata",
+    "sectionAddressData": "Adressedata",
     "sectionMapsGraphics": "Kort og grafik",
     "sectionNativeEngine": "Nativ motor (tracematch)",
     "sectionNetworkingUtilities": "Netværk og værktøjer",
@@ -1414,7 +1431,11 @@
     "loadingHeatmap": "Indlæser varmekortet…",
     "panelFold": "Skjul panelet",
     "timelineFrom": "Fra",
-    "timelineTo": "Til"
+    "timelineTo": "Til",
+    "listSwitch": "Kortlister",
+    "keyLabel": "Kortforklaring",
+    "underPoint": "Under dette punkt",
+    "underPointKind": "Type under dette punkt"
   },
   "maps": {
     "threeDUnavailable": "Terræn kræver forbindelse. Viser det flade kort.",
@@ -1452,6 +1473,8 @@
     "tapSelectStart": "Tryk for at vælge startpunkt",
     "toggleStyle": "Skift kortstil",
     "baseSatellite": "Satellit",
+    "fitView": "Tilpas til visning",
+    "mapControls": "Kortkontroller",
     "terrain3D": "3D Terræn",
     "viewDetails": "Vis detaljer",
     "zoomToActivity": "Zoom til aktivitet",
@@ -1490,7 +1513,18 @@
     "underPointOpenRoute": "Åbn rute {{name}}",
     "underPointOpenSection": "Åbn sektion {{name}}",
     "whatIsHere": "Under dette punkt",
-    "closeCalendarCard": "Luk kalender"
+    "closeCalendarCard": "Luk kalender",
+    "layersPanel": "Lag",
+    "groupShow": "Vis",
+    "groupColourBy": "Farv efter",
+    "groupBase": "Grundkort",
+    "groupTerrain": "Terræn",
+    "keyBy": {
+      "power": "Kraftzoner",
+      "heartrate": "Pulszoner",
+      "speed": "Hastighed i forhold til gennemsnit",
+      "grade": "Stigning"
+    }
   },
   "metrics": {
     "activityCount": "Aktiviteter",
@@ -1822,7 +1856,9 @@
     "strengthSummaryDescription": "Tilføjer øvelserne, sættene, gentagelserne og vægtene fra en styrkesession til dens beskrivelse på intervals.icu."
   },
   "routeDetail": {
-    "routeNotFound": "Rute ikke fundet"
+    "routeNotFound": "Rute ikke fundet",
+    "heroStats": "Nøgletal",
+    "directionAverages": "Gennemsnit pr. retning"
   },
   "routeIntelligence": {
     "today": "I dag",
@@ -2041,16 +2077,15 @@
     "editBounds": "Rediger grænser",
     "sendToWatch": "Send til ur",
     "showOnMap": "Vis på kort",
+    "openInMap": "Åbn på kortet",
     "pointsCount_one": "{{count}} punkt",
     "pointsCount_other": "{{count}} punkter",
     "resetBounds": "Nulstil til original",
     "trimPrecisionHint": "Træk håndtaget op eller ned for finere kontrol",
-    "trimMode": "Beskær",
     "trimStartEarlier": "Flyt start tidligere",
     "trimStartLater": "Flyt start senere",
     "trimEndEarlier": "Flyt slut tidligere",
     "trimEndLater": "Flyt slut senere",
-    "expandMode": "Udvid",
     "resetBoundsConfirm": "Nulstil til den oprindelige start og slut? Match på tværs af dine aktiviteter genberegnes.",
     "liftGround": "Lift",
     "notLift": "Ikke en lift",
@@ -2187,7 +2222,6 @@
     "overridesNone": "Ingen angivet",
     "dark": "Mørk",
     "dataSourcesDescription": "Aktivitets- og velværedata kommer fra intervals.icu, som synkroniserer med de platforme, der står nedenfor.",
-    "database": "Lokal database",
     "dateRange": "Datointerval",
     "default": "Standard",
     "mixed": "Blandet",
@@ -2288,7 +2322,6 @@
     "tileCacheLimitHint": "Kortfliser, der gemmes til offline- og lokal browsing. En højere grænse gemmer flere.",
     "tileCacheUsedOfBudget": "{{used}} af {{budget}} brugt",
     "tileCacheUsedOfBudgetAtLeast": "Mindst {{used}} af {{budget}} brugt",
-    "tileCacheFree": "{{size}} ledig på enheden",
     "title": "Indstillinger",
     "units": "Enheder",
     "unitsAuto": "Automatisk",
@@ -2303,7 +2336,6 @@
     "storagePreviews": "3D-forhåndsvisninger",
     "storageBackups": "Sikkerhedskopier og kopier",
     "storageOther": "Andet",
-    "mapCache": "Kortcache",
     "sizeAtLeast": "Mindst {{size}}",
     "watchLink": "Vejledning til ur",
     "watchLinkDescription": "Lader telefonen sende sektioner til dit ur. Uret læser signalerne som notifikationer.",
@@ -2487,7 +2519,6 @@
     "estimatedFtp": "Estimeret FTP",
     "fromDaysAgo_one": "fra {{count}} dag siden",
     "fromDaysAgo_other": "fra {{count}} dage siden",
-    "gap": "GAP",
     "gradeAdjustedPace": "Hældningsjusteret tempo",
     "heartRateZones": "Pulszoner",
     "hours": "Timer",
@@ -2541,6 +2572,7 @@
     "ftpLabel": "FTP-indstilling {{value}}",
     "threshold": "Tærskel",
     "criticalSpeed": "Kritisk fart",
+    "thresholdPace": "Tærskeltempo",
     "lthr": "LTHR",
     "noEffortData": "Ingen data om bedste præstationer",
     "curveFetched": "Fra seneste synkronisering, {{date}}",
@@ -2801,7 +2833,6 @@
     "cancelSelection": "Annuller",
     "estimatedOneRepMax": "Estimeret 1RM",
     "epleyMethod": "Epley: vægt × (1 + gentagelser / 30). Intet estimat over 10 gentagelser.",
-    "noEstimate": "Intet estimat",
     "female": "kvinde",
     "male": "mand",
     "bodyTypeDefault": "Kropstype vist som <type>{{bodyType}}</type>, standardvalget, da din intervals.icu-profil ikke har et køn angivet.",
@@ -2919,6 +2950,7 @@
     },
     "recorder": {
       "startEmpty": "Start en tom session",
+      "logPast": "Log en tidligere session",
       "previousSessions": "Tidligere sessioner",
       "savedWorkouts": "Gemte træninger",
       "removedWorkouts": "Slettede træninger",
@@ -3497,10 +3529,6 @@
     "remoteLink": {
       "title": "Tilknyttede enheder",
       "blurb": "Gennemse telefonens aktiviteter i browseren på en computer, mens Veloq er åben. Det virker på samme wi-fi og på de fleste andre netværk, og dine data går direkte fra telefonen til browseren. Tilknyt browseren ved at scanne en kode, og administrer den under Indstillinger."
-    },
-    "strengthRecorder": {
-      "title": "Styrkeoptager",
-      "blurb": "Optag en styrkesession sæt for sæt på denne telefon: start fra en tidligere session, juster gentagelser og vægt, tilføj og omarrangér øvelser, gruppér dem og angiv en pause for hver øvelse."
     }
   },
   "remoteLink": {
@@ -3537,21 +3565,34 @@
     "headerUnreachable": "En tilknyttet browser kan ikke nås",
     "disconnectAll": "Afbryd alle",
     "sheetTitle": "Tilknyttede enheder",
-    "connectedSince": "Forbundet siden {{time}}",
-    "notConnected": "Ikke forbundet",
     "noChanges": "Ingen ændringer endnu",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "Administrér tilknyttede enheder",
     "howTitle": "Sådan virker Connect",
     "howLinked": "Når du scanner koden, kobles en browser én gang. Den beholder sin egen nøgle og forbinder selv igen, så længe Veloq er åben.",
     "howPrivate": "Dine data går direkte fra denne telefon til browseren, ende til ende. Ingen server gemmer dem.",
+    "howPlace": "Det land, der vises for en forbindelse, slås op på denne telefon i en liste i appen. Adressen sendes ingen steder hen.",
     "howRelay": "Et relæ videresender kun opsætningen af forbindelsen. Det bærer aldrig dine data.",
     "refusedToday_one": "{{count}} forbindelsesforespørgsel fra en browser, der ikke er forbundet, blev afvist i dag.",
     "refusedToday_other": "{{count}} forbindelsesforespørgsler fra browsere, der ikke er forbundet, blev afvist i dag.",
     "howAccess": "En kobling varer, til du fjerner den. En koblet browser kan læse dit bibliotek og foretage de ændringer, der står på dens side.",
     "linkedOn": "Koblet {{date}}",
     "connectedNow": "Forbundet nu",
-    "scope": "Kan læse dit bibliotek og foretage de ændringer, der står nedenfor.",
+    "watchScope": "Kan læse dit bibliotek. Det kan ikke ændre noget.",
+    "watchOwned": "Din telefons urparring ejer dette link. Brug ur-appen eller telefonens systemindstillinger for at fjerne uret.",
+    "scopeRead": "Kan læse dit bibliotek.",
+    "scopeEdit": "Kan omdøbe, udelukke og ændre indstillinger og sektioner.",
+    "scopeImport": "Kan hente aktivitetsfiler ind.",
+    "scopeDelete": "Kan fjerne sektioner og styrketræningspas.",
+    "scopeWordRead": "Læse",
+    "scopeWordEdit": "Redigere",
+    "scopeWordImport": "Importere",
+    "scopeWordDelete": "Slette",
+    "scopeReadOnly": "Kun læsning",
+    "askKindBrowser": "En browser beder om:",
+    "askKindComputer": "En computer beder om:",
+    "allowEdit": "Tillad ændringer",
+    "allowImport": "Tillad import",
     "connectionsTitle": "Forbindelser",
     "noConnections": "Ingen forbindelser endnu",
     "thisNetwork": "Dette netværk",
@@ -3695,8 +3736,6 @@
       "moreFilters": "Flere filtre",
       "summary": "Oversigt",
       "fitnessTrend": "Form de seneste 30 dage",
-      "sortNote_one": "Sorteret blandt den {{count}} aktivitet, der er indlæst indtil videre; flere indlæses, når du ruller.",
-      "sortNote_other": "Sorteret blandt de {{count}} aktiviteter, der er indlæst indtil videre; flere indlæses, når du ruller.",
       "all": "Alle",
       "open": "Åbn aktivitet",
       "detailLabel": "Aktivitetsdetaljer",
@@ -3755,7 +3794,9 @@
       "lastAttempt": "Seneste aktivitet",
       "openRoute": "Åbn rute",
       "openSection": "Åbn sektion",
-      "exclude": "Udeluk",
+      "moreActions": "Flere handlinger",
+      "excludeFrom": "Udelad fra {{name}}",
+      "includeIn": "Medtag i {{name}}",
       "rename": "Omdøb",
       "renameLabel": "Navn",
       "save": "Gem",
@@ -3794,8 +3835,6 @@
       "intervals": "Intervaller",
       "showOnHeatmap": "Vis på varmekortet",
       "actions": "Aktivitetshandlinger",
-      "exportGpx": "Eksportér GPX",
-      "exportFit": "Eksporter FIT",
       "openOnIntervals": "Åbn på intervals.icu",
       "more": "Mere",
       "manage": "Administrer",
@@ -3857,7 +3896,9 @@
       "newer": "Nyere",
       "noOlder": "Ingen ældre aktivitet.",
       "noNewer": "Ingen nyere aktivitet.",
-      "createNeedsTrack": "Kræver et GPS-spor med mindst fem punkter."
+      "createNeedsTrack": "Kræver et GPS-spor med mindst fem punkter.",
+      "exportNoTrack": "Intet GPS-spor",
+      "exportNoSamples": "Ingen optagede målinger"
     },
     "chart": {
       "elevation": "Højde",
@@ -4297,7 +4338,10 @@
       "add": "Tilføj en aktivitet",
       "addSection": "Tilføj en sektion",
       "addExercise": "Tilføj en øvelse",
-      "openFull": "Åbn hele sammenligningen"
+      "openFull": "Åbn hele sammenligningen",
+      "chooseActivities": "Vælg aktiviteter",
+      "chooseSections": "Vælg sektioner",
+      "chooseExercises": "Vælg øvelser"
     },
     "filter": {
       "activities": "Filtrer aktiviteter",
@@ -4306,7 +4350,8 @@
       "exercises": "Filtrer øvelser",
       "recordings": "Filtrer optagelser",
       "count": "{{shown}} af {{total}}",
-      "clear": "Ryd filteret"
+      "clear": "Ryd filteret",
+      "clearAll": "Ryd filtre"
     },
     "table": {
       "count_one": "{{count}} række",
@@ -4331,7 +4376,9 @@
       "allMatchingSelected": "Alle {{matched}} matchende er valgt",
       "actionOnMatching": "{{action}} ({{matched}})",
       "matchingFailed": "Kunne ikke læse alle matchende aktiviteter. Intet blev eksporteret.",
-      "more": "Mere"
+      "more": "Mere",
+      "noMatch": "Intet passer",
+      "noMatchDetail": "Teksten eller indstillingerne på listen levner ingen rækker."
     },
     "selectionExport": {
       "summary": "{{saved}} gemt, {{noFile}} uden spor, {{failed}} kunne ikke læses.",
@@ -4344,8 +4391,6 @@
       "failedNames": "Kunne ikke læses: {{names}}."
     },
     "routes": {
-      "exportGpx": "Eksportér GPX",
-      "exportFit": "Eksportér FIT",
       "exportNeedsUpdate": "Opdatér Veloq på telefonen for at eksportere filen.",
       "sortNearby": "I nærheden",
       "sortActivities": "Aktiviteter",
@@ -4375,8 +4420,6 @@
       "traversals": "Passager",
       "type": "Type",
       "bestTime": "Bedste tid",
-      "shown_one": "{{count}} vist",
-      "shown_other": "{{count}} vist",
       "attemptsExcluded_one": "{{count}} aktivitet udelukket",
       "attemptsIncluded_one": "{{count}} aktivitet medtaget igen",
       "attemptsExcluded_other": "{{count}} aktiviteter udelukket",
@@ -4389,7 +4432,6 @@
       "speed": "Hastighed",
       "version": "Version {{n}}",
       "pinned": "Fastgjort",
-      "activity": "Aktivitet",
       "attempts": "Aktiviteter",
       "attemptsTable": "Aktiviteter",
       "axisDate": "Dato",
@@ -4424,7 +4466,13 @@
       "axisBin": "Tid, fra starten af hvert interval",
       "compareLast": "Sammenlign med de sidste tre på denne rute",
       "actions": "Rutehandlinger",
-      "setReferenceNeedsAttempt": "Vælg først en aktivitet."
+      "setReferenceNeedsAttempt": "Vælg først en aktivitet.",
+      "noRoutes": "Ingen ruter endnu",
+      "noRoutesDetail": "Veloq samler aktiviteter, der følger samme vej, i ruter.",
+      "chipReview": "Til gennemsyn"
+    },
+    "exportMenu": {
+      "label": "Eksportér"
     },
     "columns": {
       "date": "Dato",
@@ -4509,7 +4557,14 @@
       "reading": "Gemt {{done}} af {{size}} MB",
       "waiting": "Forbindelsen er genoprettet, fortsætter fra {{done}} af {{size}} MB",
       "finished": "Eksport gemt",
-      "failed": "Eksport mislykkedes"
+      "failed": "Eksport mislykkedes",
+      "gpxTrack": "Eksportér GPX-spor",
+      "fitActivity": "Eksportér FIT-aktivitet",
+      "fitCourse": "Eksportér FIT-rute",
+      "bulkGpx": "Eksportér GPX som zip",
+      "bulkGpxCount": "Eksportér {{count}} GPX som zip",
+      "bulkFit": "Eksportér FIT som zip",
+      "bulkFitCount": "Eksportér {{count}} FIT som zip"
     },
     "read": {
       "loading": "Læser fra telefonen",
@@ -4558,8 +4613,6 @@
       "exportLibrary": "Eksportér biblioteket"
     },
     "sections": {
-      "acceptAllCount_one": "Godkend alle ({{count}} til gennemgang)",
-      "acceptAllCount_other": "Godkend alle ({{count}} til gennemgang)",
       "acceptedAll_one": "Sektioner godkendt: {{count}}",
       "acceptedAll_other": "Sektioner godkendt: {{count}}",
       "accepted": "Godkendte {{name}}",
@@ -4612,7 +4665,6 @@
       "noCurves": "Intet omløb har en kurve at sammenligne med referencen endnu.",
       "noHistory": "Intet er ændret i denne sektion endnu.",
       "noValue": "Ingen værdi",
-      "none": "Ingen sektioner passer",
       "noneRetired": "Ingen sektion er blevet udgået",
       "outsideBand": "Uden for distanceintervallet",
       "overTime": "Over tid",
@@ -4686,9 +4738,18 @@
       "hidden": "Strækningen er skjult",
       "retire": "Udfas",
       "retiredToast": "{{name}} udfaset",
-      "acceptAllNone": "Ingen sektioner venter på gennemsyn.",
       "acceptSelected": "Accepter",
-      "editBoundsDisabled": "Grænser kan redigeres på en aktiveret sektion med et GPS-spor."
+      "editBoundsDisabled": "Grænser kan redigeres på en aktiveret sektion med et GPS-spor.",
+      "noSections": "Ingen sektioner endnu",
+      "noneDetail": "Veloq finder sektioner, når dine aktiviteter dækker det samme område mere end én gang.",
+      "reviewNotice_one": "{{count}} sektion til gennemsyn",
+      "reviewNotice_other": "{{count}} sektioner til gennemsyn",
+      "showThem": "Vis dem",
+      "acceptAll": "Accepter alle",
+      "newSection": "Ny sektion",
+      "pickActivity": "Vælg en aktivitet at oprette en sektion fra",
+      "open": "Åbn",
+      "lastTraversal": "Seneste passage"
     },
     "workouts": {
       "open": "Byg en træning",
@@ -4734,7 +4795,9 @@
       "confirmDelete": "Slet {{name}}?",
       "confirmDeleteBody": "Træningen fjernes fra din telefon. Sessioner, du allerede har udført, beholder deres sæt.Fortryd er kun tilgængelig, mens beskeden er åben.",
       "colLastDone": "Sidst udført",
-      "cancel": "Annuller"
+      "cancel": "Annuller",
+      "exerciseRemoved": "Fjernet {{exercise}}",
+      "more": "Mere"
     },
     "live": {
       "open": "Følg den live session",
@@ -6376,6 +6439,7 @@
   },
   "layout": {
     "editTitle": "Rediger denne skærm",
+    "editCardStats": "Rediger kortets tal",
     "alwaysShown": "Vises altid",
     "moveUp": "Flyt {{name}} op",
     "moveDown": "Flyt {{name}} ned",
@@ -6392,6 +6456,14 @@
     "purposeCommuter": "Pendling",
     "purposeStrength": "Styrke",
     "purposePoolAndTrack": "Svømmehal og bane",
-    "purposeData": "Data"
+    "purposeData": "Data",
+    "editScreens": "Rediger skærme",
+    "screenTitle": {
+      "section": "Afsnit",
+      "route": "Rute",
+      "fitness": "Kondition",
+      "activity": "Aktivitet",
+      "feed_card": "Forsidekort"
+    }
   }
 }

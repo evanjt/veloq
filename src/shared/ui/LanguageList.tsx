@@ -1,6 +1,5 @@
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -27,6 +26,7 @@ import {
 import { Icon } from './Icon';
 import { ToggleButton } from './Button';
 import { PressTarget } from './PressTarget';
+import { Txt } from './Txt';
 
 interface LanguageListProps {
   /** The stored language code. */
@@ -65,12 +65,10 @@ export function LanguageList({ language, onSelect }: LanguageListProps) {
           accessibilityLabel={`${t('settings.system')}, ${phoneLanguage}`}
           accessibilityState={{ selected: followsSystem }}
         >
-          <Text style={[styles.languageLabel, isDark && styles.textLight]}>
-            {t('settings.system')}
-          </Text>
-          <Text style={[styles.systemLanguage, isDark && styles.textSecondary]}>
+          <Txt>{t('settings.system')}</Txt>
+          <Txt role="caption" tone="secondary">
             {phoneLanguage}
-          </Text>
+          </Txt>
         </PressTarget>
         {Platform.OS === 'ios' && (
           <PressTarget
@@ -81,9 +79,9 @@ export function LanguageList({ language, onSelect }: LanguageListProps) {
             accessibilityRole="link"
             accessibilityLabel={t('common.openSettings')}
           >
-            <Text style={[styles.settingsLinkText, isDark && styles.settingsLinkTextDark]}>
+            <Txt role="bodyCompact" tone="accent">
               {t('common.openSettings')}
-            </Text>
+            </Txt>
           </PressTarget>
         )}
         {followsSystem ? <Icon name="check" size={iconSize.md} color={checkInk} /> : null}
@@ -109,7 +107,7 @@ export function LanguageList({ language, onSelect }: LanguageListProps) {
               accessibilityLabel={lang.label}
               accessibilityState={{ selected: showCheck }}
             >
-              <Text style={[styles.languageLabel, isDark && styles.textLight]}>{lang.label}</Text>
+              <Txt>{lang.label}</Txt>
             </PressTarget>
             {lang.variants ? (
               <View style={styles.variantChips}>
@@ -158,9 +156,9 @@ export function LanguageList({ language, onSelect }: LanguageListProps) {
               isDark && styles.variantChipDialectDark,
             ]}
           />
-          <Text style={[styles.dialectKeyText, isDark && styles.textSecondary]}>
+          <Txt role="caption" tone="secondary">
             {t('settings.dialect')}
-          </Text>
+          </Txt>
         </View>
       ) : null}
     </View>
@@ -191,24 +189,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     minHeight: LANGUAGE_LABEL_HEIGHT,
   },
-  languageLabel: {
-    ...typography.body,
-    color: colors.textPrimary,
-  },
-  systemLanguage: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   settingsLink: {
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-  },
-  settingsLinkText: {
-    ...typography.bodyCompact,
-    color: colors.actionLink,
-  },
-  settingsLinkTextDark: {
-    color: darkColors.actionLink,
   },
   // Adjacent small targets keep 8 pt between their drawn edges.
   variantChips: {
@@ -241,15 +224,5 @@ const styles = StyleSheet.create({
   },
   dialectKeySwatchDark: {
     backgroundColor: darkColors.fillNeutral,
-  },
-  dialectKeyText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  textLight: {
-    color: darkColors.textPrimary,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
 });

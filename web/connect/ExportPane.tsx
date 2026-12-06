@@ -1,5 +1,5 @@
 // The export pane: save the whole library from the phone as one ZIP file. The athlete may name a
-// period, of which the archive keeps rides from its first day on, and picks the form: encrypted
+// period, of which the archive keeps the rides from its first day to its last, and picks the form: encrypted
 // (the default) or decrypted, which the phone unseals itself so the page never holds a key. The
 // pane shows the phone writing the archive as rides done, then the bytes saved against its length. A link that dropped mid-pull
 // reads as resumed, because the session carries on from the bytes already saved.
@@ -27,11 +27,15 @@ const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /**
  * The first moment a period keeps, midnight of its first day in the space activity dates are
- * stored in, or null for all time. The archive takes a first date only, so a period's last day
- * does not cut it.
+ * stored in, or null for all time.
  */
 export function sinceOf(period: Period | null, today: Date): number | null {
   return boundsOf(period, today).oldestTs;
+}
+
+/** The last second a period keeps, in the same space as `sinceOf`, or null for all time. */
+export function untilOf(period: Period | null, today: Date): number | null {
+  return boundsOf(period, today).newestTs;
 }
 
 export function ExportPane({
@@ -69,7 +73,10 @@ export function ExportPane({
         id="export-start"
         variant="primary"
         disabled={running}
-        onClick={() => void exportLibrary({ since: sinceOf(period, new Date()), form })}
+        onClick={() => {
+          const now = new Date();
+          void exportLibrary({ since: sinceOf(period, now), until: untilOf(period, now), form });
+        }}
       >
         {t('connectPage.export.start')}
       </Button>

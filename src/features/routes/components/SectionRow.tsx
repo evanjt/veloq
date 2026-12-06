@@ -6,7 +6,7 @@ import React, { memo, useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
-import { brand, iconSize, spacing, themePalette } from '@/theme';
+import { iconSize, spacing, themePalette } from '@/theme';
 import { SportIcons } from '@/shared/activity/SportIcons';
 import { normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { TrackMetaTag, TrackMetaText, TrackRow } from '@/shared/ui/TrackRow';
@@ -109,7 +109,7 @@ export const SectionRow = memo(function SectionRow({
               accessibilityLabel={t('sections.latestIsRecord')}
               style={styles.mark}
             >
-              <Icon name="trophy" size={iconSize.xs} color={brand.gold} />
+              <Icon name="trophy" size={iconSize.xs} color={palette.achievement} />
             </View>
           ) : null}
           {section.trend != null && section.trend !== 0 && (

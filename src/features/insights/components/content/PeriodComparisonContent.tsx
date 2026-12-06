@@ -4,11 +4,12 @@ import { Text } from 'react-native-paper';
 import { RoundedRect } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { useTheme } from '@/shared/app';
-import { chartStyles, colors, darkColors, layout, opacity, spacing, typography } from '@/theme';
-import { ChartErrorBoundary, ChangeChip } from '@/shared/ui';
+import { chartStyles, colors, darkColors, spacing, typography } from '@/theme';
+import { Card, ComponentErrorBoundary, ChangeChip } from '@/shared/ui';
 import { useChartColors, useMeasuredWidth } from '@/shared/charts';
 import type { Insight } from '@/types';
 import { InsightHistoryChart } from '../InsightHistoryChart';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 
 const CHART_HEIGHT = 140;
 const CHART_PADDING = { top: 12, bottom: 28, left: 8, right: 8 };
@@ -110,8 +111,8 @@ export const PeriodComparisonContent = React.memo(function PeriodComparisonConte
       {hasHistory ? (
         <InsightHistoryChart history={history} category={insight.category} />
       ) : (
-        <ChartErrorBoundary height={CHART_HEIGHT}>
-          <View style={[styles.chartCard, isDark && styles.chartCardDark]}>
+        <ComponentErrorBoundary part="chart" height={CHART_HEIGHT}>
+          <Card variant="tinted" padding="sm">
             <View style={[styles.chartWrapper, chartStyles.plotDirection]} onLayout={onLayout}>
               {chartWidth > 0 && (
                 <Canvas style={{ width: chartWidth, height: CHART_HEIGHT }}>
@@ -138,9 +139,7 @@ export const PeriodComparisonContent = React.memo(function PeriodComparisonConte
                     { left: bar.x, width: bar.width, top: bar.labelY },
                   ]}
                 >
-                  <Text style={[styles.barLabelText, isDark && styles.barLabelTextDark]}>
-                    {bar.label}
-                  </Text>
+                  <ChartLabel style={styles.barLabelText}>{bar.label}</ChartLabel>
                 </View>
               ))}
 
@@ -167,8 +166,8 @@ export const PeriodComparisonContent = React.memo(function PeriodComparisonConte
                 </View>
               ))}
             </View>
-          </View>
-        </ChartErrorBoundary>
+          </Card>
+        </ComponentErrorBoundary>
       )}
 
       <ChangeChip text={changeStr} trend={trend} isDark={isDark} style={styles.change} />
@@ -183,14 +182,6 @@ const styles = StyleSheet.create({
   change: {
     alignSelf: 'center',
   },
-  chartCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
-  },
-  chartCardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
   chartWrapper: {
     position: 'relative',
     height: CHART_HEIGHT,
@@ -200,12 +191,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   barLabelText: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     textAlign: 'center',
-  },
-  barLabelTextDark: {
-    color: darkColors.textSecondary,
   },
   barValueContainer: {
     position: 'absolute',

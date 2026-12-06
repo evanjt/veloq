@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { ActivityRecord } from 'veloqrs';
 import { formatDateTime } from '@/shared/format/format';
-import { colors, darkColors, spacing, typography, stroke } from '@/theme';
+import { colors, darkColors, spacing, stroke } from '@/theme';
+import { Txt } from '@/shared/ui/Txt';
 import { HeroStatsRow } from '@/shared/ui/DetailHero';
 import { activityHeroStats } from '../lib/activityHeroStats';
 
@@ -33,9 +33,9 @@ export function ActivitySummaryStrip({ activity, isMetric, isDark }: ActivitySum
       testID="activity-summary-strip"
       style={[styles.container, isDark && styles.containerDark]}
     >
-      <Text style={[styles.date, isDark && styles.secondaryDark]}>
+      <Txt role="bodyCompact" tone="secondary">
         {activity.startDateLocal ? formatDateTime(activity.startDateLocal) : null}
-      </Text>
+      </Txt>
       <HeroStatsRow
         onSurface
         stats={stats}
@@ -58,13 +58,6 @@ const styles = StyleSheet.create({
   containerDark: {
     backgroundColor: darkColors.surface,
     borderBottomColor: darkColors.border,
-  },
-  date: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-  },
-  secondaryDark: {
-    color: darkColors.textSecondary,
   },
   statsRow: {
     marginTop: spacing.xs,

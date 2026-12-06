@@ -56,7 +56,7 @@ function detail(estimates: number[]) {
       activityId: `swing-${i}`,
       activityName: `Garage circuit ${i}`,
       date: START + i * 9 * DAY,
-      bestSet: { reps: 10, weightKg: 24 },
+      bestSet: { repetitions: 10, weightKg: 24 },
       estimatedOneRepMaxKg: estimate,
     })),
     records: {
@@ -165,5 +165,29 @@ describe('the exercise history trend', () => {
 
     expect(screen.UNSAFE_queryAllByType(CurveChart)).toHaveLength(0);
     expect(screen.getByText(/Garage circuit 0/)).toBeTruthy();
+  });
+});
+
+describe('the exercise history session list', () => {
+  beforeEach(() => {
+    mockDetail = detail([30, 33.6, 28]);
+    mockMetric = true;
+  });
+
+  // Scenario: three sessions, each row once restated its best set and its one-rep max.
+  // Expected behaviour: one card holds one navigate row per session, titled with its date
+  // and activity, with the best set as the trailing value. The estimate appears in the
+  // chart and the records strip only.
+  vaultIt('lists every session as a row in one card, each naming its best set once', async () => {
+    await render(<ExerciseDetailScreen />);
+
+    const card = screen.getByTestId('exercise-sessions');
+    expect(within(card).getAllByRole('button')).toHaveLength(3);
+    expect(screen.getByTestId('exercise-session-swing-2-best-set').props.children).toBe(
+      '24 kg · strength.repsCount'
+    );
+    expect(screen.getByText(`${formatEpochDayUtc(START)} · Garage circuit 0`)).toBeTruthy();
+    expect(screen.getAllByText(/strength\.bestSet/)).toHaveLength(1);
+    expect(screen.getAllByText(/strength\.estimatedOneRepMax/).length).toBeLessThanOrEqual(2);
   });
 });

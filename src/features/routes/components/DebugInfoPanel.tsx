@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { colors, darkColors, spacing, layout, typography, stroke } from '@/theme';
+import { View, StyleSheet } from 'react-native';
+import { colors, darkColors, spacing, typography } from '@/theme';
+import { Card } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 
 interface DebugInfoPanelProps {
   entries: { label: string; value: string }[];
@@ -9,25 +11,21 @@ interface DebugInfoPanelProps {
 
 export function DebugInfoPanel({ entries, isDark }: DebugInfoPanelProps) {
   return (
-    <View
-      style={[
-        styles.container,
-        { borderColor: isDark ? darkColors.border : colors.border },
-        isDark && styles.containerDark,
-      ]}
-    >
-      <Text style={[styles.title, isDark && styles.titleDark]}>Debug Info</Text>
-      {entries.map((entry) => (
-        <View key={entry.label} style={styles.row}>
-          <Text style={[styles.label, isDark && styles.textSecondary]}>{entry.label}</Text>
-          <Text
-            testID={`debug-value-${entry.label}`}
-            style={[styles.value, isDark && styles.valueDark]}
-          >
-            {entry.value}
-          </Text>
-        </View>
-      ))}
+    <View style={styles.container}>
+      <Card variant="outline" padding="sm">
+        <Txt style={[styles.title, isDark && styles.titleDark]}>Debug Info</Txt>
+        {entries.map((entry) => (
+          <View key={entry.label} style={styles.row}>
+            <Txt style={[styles.label, isDark && styles.textSecondary]}>{entry.label}</Txt>
+            <Txt
+              testID={`debug-value-${entry.label}`}
+              style={[styles.value, isDark && styles.valueDark]}
+            >
+              {entry.value}
+            </Txt>
+          </View>
+        ))}
+      </Card>
     </View>
   );
 }
@@ -37,13 +35,6 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
     marginBottom: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: layout.borderRadiusSm,
-    borderWidth: stroke.one,
-    backgroundColor: colors.surface,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfaceRaised,
   },
   title: {
     ...typography.label,
@@ -60,7 +51,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxs,
   },
   label: {
-    fontSize: typography.caption.fontSize,
+    ...typography.caption,
     fontFamily: typography.code.fontFamily,
     color: colors.textSecondary,
   },
@@ -68,7 +59,7 @@ const styles = StyleSheet.create({
     color: darkColors.textSecondary,
   },
   value: {
-    fontSize: typography.caption.fontSize,
+    ...typography.caption,
     fontFamily: typography.code.fontFamily,
     color: colors.textPrimary,
   },

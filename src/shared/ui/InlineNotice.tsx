@@ -26,6 +26,7 @@ import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { noticePalette, type NoticeTone } from './noticePalette';
 import { PressTarget } from './PressTarget';
+import { Stack } from './Stack';
 import { joinStatusMessage } from './StatusLine';
 import { useAnnounceOnAppear } from './useAnnounceOnAppear';
 
@@ -81,7 +82,7 @@ export function InlineNotice({
 
   const content = (
     <>
-      <View style={styles.row}>
+      <Stack row gap="sm">
         <Icon name={icon} size={iconSize.sm} color={ground.icon} />
         <View style={styles.text}>
           <Text style={[styles.title, { color: ground.text }]}>{title}</Text>
@@ -103,7 +104,7 @@ export function InlineNotice({
             <Icon name="close" size={iconSize.sm} color={ground.subtext} />
           </IconButton>
         ) : null}
-      </View>
+      </Stack>
       {children ? <View style={styles.controls}>{children}</View> : null}
     </>
   );
@@ -139,11 +140,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     gap: spacing.sm,
     overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   text: {
     flex: 1,

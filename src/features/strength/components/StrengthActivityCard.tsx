@@ -1,11 +1,5 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
-import {
-  View,
-  ScrollView,
-  StyleSheet,
-  Text as RNText,
-  type ScrollViewInstance,
-} from 'react-native';
+import React, { useState, useCallback, useMemo } from 'react';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 
@@ -17,8 +11,9 @@ import {
   SkylineBar,
   activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
+  SECONDARY_ROW_SLOP,
 } from '@/features/activity';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { formatDuration, formatRelativeDateTime, formatTemperature } from '@/shared/format/format';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
@@ -44,6 +39,7 @@ import {
   useLargeText,
   PressTarget,
   Divider,
+  Stack,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
@@ -53,6 +49,7 @@ import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
 import { navigateTo } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
 import { StrengthCardBodies } from './StrengthCardBodies';
+import { Txt } from '@/shared/ui/Txt';
 
 /** Aggregated muscle/exercise data for a strength activity */
 export interface StrengthCardData {
@@ -102,25 +99,18 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
   const cardActions = useMemo(
     () =>
       accessibleActions([
-        { name: 'longpress', label: t('activity.moreActions'), run: handleLongPress },
+        {
+          name: 'longpress',
+          label: t('activity.moreActions'),
+          run: handleLongPress,
+        },
       ]),
     [handleLongPress, t]
   );
 
-  const scrollRef = useRef<ScrollViewInstance>(null);
-  const hasFlashed = useRef(false);
-
-  const handleContentSizeChange = useCallback((_contentWidth: number, _contentHeight: number) => {
-    if (!hasFlashed.current && scrollRef.current) {
-      hasFlashed.current = true;
-      setTimeout(() => scrollRef.current?.flashScrollIndicators(), 400);
-    }
-  }, []);
-
   // A body with no sport falls back to Other in every helper, as it always has.
   const sport = toActivityType(activity.sportType);
   const activityColor = sportMarkColour(sport, isDark);
-  const iconName = getActivityIcon(sport);
 
   const compactTextColor = isDark ? darkColors.textPrimary : colors.textPrimary;
   const compactMutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -129,13 +119,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
     : colorWithOpacity(ink.black, opacity.tint2);
 
   const secondaryStatsRow = (
-    <ScrollView
-      ref={scrollRef}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      onContentSizeChange={handleContentSizeChange}
-      style={styles.secondaryScroll}
-    >
+    <View testID={`activity-card-${activity.id}-secondary-stats`} style={styles.secondaryRow}>
       {/* A second touch area for the card's own press. The card's label speaks
           these stats, so a screen reader never reaches this. */}
       <PressTarget
@@ -144,66 +128,67 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
         accessibilityRole="none"
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
+        hitSlop={SECONDARY_ROW_SLOP}
         style={styles.secondaryStats}
       >
         {!!activity.trainingLoad && (
-          <View style={styles.secondaryStat}>
+          <Stack row gap="xs">
             <Icon
               name={METRIC_PRESENTATION.load.icon}
               size={iconSize.sm}
               color={palette.actionPrimary}
             />
-            <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
+            <Txt style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
               {METRIC_PRESENTATION.load.format(activity.trainingLoad)}
-            </RNText>
-          </View>
+            </Txt>
+          </Stack>
         )}
         {averageHeartRate ? (
-          <View style={styles.secondaryStat}>
+          <Stack row gap="xs">
             <Icon
               name={METRIC_PRESENTATION.heartRate.icon}
               size={iconSize.sm}
               color={colors.errorText}
             />
-            <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
+            <Txt style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
               {METRIC_PRESENTATION.heartRate.format(averageHeartRate)}
-            </RNText>
-          </View>
+            </Txt>
+          </Stack>
         ) : null}
         {averagePower ? (
-          <View style={styles.secondaryStat}>
+          <Stack row gap="xs">
             <Icon
               name={METRIC_PRESENTATION.power.icon}
               size={iconSize.sm}
               color={isDark ? darkColors.warningText : colors.warningText}
             />
-            <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
+            <Txt style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
               {METRIC_PRESENTATION.power.format(averagePower)}
-            </RNText>
-          </View>
+            </Txt>
+          </Stack>
         ) : null}
         {!!activity.calories && (
-          <View style={styles.secondaryStat}>
+          <Stack row gap="xs">
             <Icon
               name={METRIC_PRESENTATION.energy.icon}
               size={iconSize.sm}
               color={isDark ? darkColors.successText : colors.successText}
             />
-            <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
+            <Txt style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
               {METRIC_PRESENTATION.energy.format(activity.calories)}
-            </RNText>
-          </View>
+            </Txt>
+          </Stack>
         )}
         {activity.hasWeather && activity.averageWeatherTemp != null ? (
-          <View style={styles.secondaryStat}>
+          <Stack row gap="xs">
             <Icon name="weather-partly-cloudy" size={iconSize.sm} color={colors.actionLink} />
-            <RNText style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
+            <Txt style={[styles.secondaryStatValue, { color: compactMutedColor }]}>
               {formatTemperature(activity.averageWeatherTemp, isMetric)}
-            </RNText>
-          </View>
+            </Txt>
+          </Stack>
         ) : null}
       </PressTarget>
-    </ScrollView>
+    </View>
   );
 
   return (
@@ -251,29 +236,40 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
               importantForAccessibility="no-hide-descendants"
               accessibilityElementsHidden
             >
-              <View style={styles.overlayHeader}>
+              <Stack row>
                 <View style={[styles.iconContainer, { backgroundColor: activityColor }]}>
-                  <Icon name={iconName} size={iconSize.sm} color={colors.textOnFill} />
+                  <SportIcon
+                    type={sport}
+                    size={iconSize.sm}
+                    color={colors.textOnFill}
+                    ground={activityColor}
+                  />
                 </View>
                 <View style={styles.overlayTitleColumn}>
                   <NameText
                     style={[
                       styles.overlayName,
-                      { color: compactTextColor, textShadowColor: 'transparent' },
+                      {
+                        color: compactTextColor,
+                        textShadowColor: 'transparent',
+                      },
                     ]}
                   >
                     {activity.name}
                   </NameText>
-                  <RNText
+                  <Txt
                     style={[
                       styles.overlayDateSubtitle,
-                      { color: compactMutedColor, textShadowColor: 'transparent' },
+                      {
+                        color: compactMutedColor,
+                        textShadowColor: 'transparent',
+                      },
                     ]}
                   >
                     {formatRelativeDateTime(activity.startDateLocal)}
-                  </RNText>
+                  </Txt>
                 </View>
-              </View>
+              </Stack>
             </View>
 
             {/* Center: body diagrams + stats */}
@@ -283,14 +279,14 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
               importantForAccessibility="no-hide-descendants"
               accessibilityElementsHidden
             >
-              <View style={styles.strengthBodies}>
+              <Stack row>
                 <StrengthCardBodies
                   testID={`activity-card-${activity.id}-bodies`}
                   muscles={strengthData.muscles}
                   gender={bodyGender}
                   scale={0.38}
                 />
-              </View>
+              </Stack>
               <View style={styles.strengthStats}>
                 <StatTile
                   testID={`activity-card-${activity.id}-stat-duration`}
@@ -384,10 +380,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.smPlus,
   },
-  strengthBodies: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   strengthStats: {
     gap: spacing.sm,
   },
@@ -410,10 +402,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.smPlus,
     paddingBottom: spacing.lg,
     zIndex: ABOVE_PRESS_OVERLAY,
-  },
-  overlayHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   iconContainer: {
     width: 28,
@@ -438,7 +426,7 @@ const styles = StyleSheet.create({
   dividerLine: {
     marginHorizontal: spacing.smPlus,
   },
-  secondaryScroll: {
+  secondaryRow: {
     paddingTop: spacing.xxs,
     paddingBottom: spacing.sm,
   },
@@ -447,12 +435,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.smPlus,
     gap: spacing.smPlus,
-    minHeight: layout.minTapTarget,
-  },
-  secondaryStat: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   secondaryStatValue: {
     ...typography.captionBold,

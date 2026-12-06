@@ -3,8 +3,11 @@
  *
  * Every card drew its own radius, shadow and dark ground, so three cards on
  * one scroll had three looks. This is the one container: `flat` draws no
- * shadow, `raised` draws the card shadow, and both share one radius and one
- * dark surface. Content that runs to the edge takes `padding="none"`.
+ * shadow, `raised` draws the card shadow, `tinted` is a wash over the page
+ * for a panel inside a card or a detail sheet, and `outline` is the surface
+ * with a hairline edge, and `floating` is the raised ground at an elevation role, for
+ * a card drawn over a map. A floating card is placed by a wrapper, since the
+ * caller's style carries no position. All share one radius. Content that runs to the edge takes `padding="none"`.
  *
  * The caller can lay it out and nothing else. Width, flex and self-alignment
  * apply to the container, direction, alignment and gap to its content. Background, radius, border and
@@ -13,16 +16,33 @@
  */
 
 import React from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type ViewProps, type ViewStyle } from 'react-native';
 
 import { useTheme } from '@/shared/app';
-import { layout, spacing, surface } from '@/theme';
+import {
+  colors,
+  colorWithOpacity,
+  darkColors,
+  layout,
+  opacity,
+  raised,
+  spacing,
+  stroke,
+  surface,
+  themePalette,
+  verdictFill,
+  type SurfaceStyle,
+  type VerdictRung,
+} from '@/theme';
 import { CardHeader } from './CardHeader';
 import { PressTarget } from './PressTarget';
 import { accessibleActions, type AccessibleAction } from './accessibleActions';
 
-export type CardVariant = 'flat' | 'raised';
-export type CardPadding = 'none' | 'sm' | 'md';
+export type CardVariant = 'flat' | 'raised' | 'tinted' | 'outline' | 'floating';
+/** The elevation role a floating card is drawn at. */
+export type CardElevation = 'modal' | 'mapOverlay';
+/** `compact` is the inset of a panel: the medium step across and the small step down. */
+export type CardPadding = 'none' | 'sm' | 'compact' | 'md';
 
 export type CardLayoutStyle = Pick<
   ViewStyle,
@@ -34,6 +54,18 @@ interface CardBaseProps {
   padding?: CardPadding;
   style?: CardLayoutStyle;
   testID?: string;
+  /** The elevation role of a `floating` card, the map overlay's by default. */
+  elevation?: CardElevation;
+  /**
+   * Marks the card as the one being viewed: the mark border and wash. Passing
+   * `false` keeps the border's width without drawing it, so a list does not
+   * shift when the mark moves.
+   */
+  highlighted?: boolean;
+  /** Replaces the ground with the verdict's fill; `neutral` leaves it. */
+  verdict?: VerdictRung;
+  /** Whether touches reach the card or pass through it, for a card over a map. */
+  pointerEvents?: ViewProps['pointerEvents'];
   /** The card's heading, drawn above the content in the card title role. */
   title?: string | undefined;
   /** A control or figure beside the title. */
@@ -45,6 +77,7 @@ export type CardProps =
   | (CardBaseProps & {
       onPress?: undefined;
       actions?: undefined;
+      hold?: undefined;
       accessibilityLabel?: string;
       accessibilityValue?: undefined;
       /** Names a static card for a screen reader, `summary` for a figure panel. */
@@ -66,19 +99,83 @@ export type CardProps =
        * element, so it is offered here.
        */
       actions?: readonly AccessibleAction[] | undefined;
+      /** A hold on the card that is not a press, and how long it takes. */
+      hold?: { delayLongPress: number; onLongPress: () => void } | undefined;
     });
 
-const PADDING: Record<CardPadding, number | undefined> = {
-  none: undefined,
-  sm: spacing.sm,
-  md: spacing.md,
+const PADDING: Record<Exclude<CardPadding, 'none'>, ViewStyle> = {
+  sm: { padding: spacing.sm },
+  compact: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  md: { padding: spacing.md },
 };
+
+function groundOf(
+  variant: CardVariant,
+  card: SurfaceStyle,
+  isDark: boolean,
+  elevation: CardElevation
+): ViewStyle {
+  switch (variant) {
+    case 'floating':
+      return {
+        backgroundColor: themePalette(isDark).surfaceRaised,
+        borderRadius: card.borderRadius,
+        ...raised(elevation, isDark),
+      };
+    case 'raised':
+      return card;
+    case 'tinted':
+      return {
+        backgroundColor: themePalette(isDark).surfaceTinted,
+        borderRadius: card.borderRadius,
+      };
+    case 'outline':
+      return {
+        backgroundColor: isDark ? darkColors.surface : colors.surface,
+        borderRadius: card.borderRadius,
+        borderWidth: stroke.hairline,
+        borderColor: isDark ? darkColors.border : colors.border,
+      };
+    default:
+      return { backgroundColor: card.backgroundColor, borderRadius: card.borderRadius };
+  }
+}
+
+/** The wash and corner of a list row that is the one being viewed, for a row that is not a card. */
+export const markedRowStyle: ViewStyle = {
+  backgroundColor: colorWithOpacity(colors.markCyan, opacity.tint2),
+  borderRadius: layout.borderRadiusSm,
+};
+
+function toneOf(
+  highlighted: boolean | undefined,
+  verdict: VerdictRung | undefined,
+  isDark: boolean
+): ViewStyle | undefined {
+  if (highlighted === undefined && (verdict === undefined || verdict === 'neutral')) {
+    return undefined;
+  }
+  const tone: { -readonly [K in keyof ViewStyle]: ViewStyle[K] } = {};
+  if (verdict !== undefined && verdict !== 'neutral') {
+    tone.backgroundColor = verdictFill(verdict, isDark);
+  }
+  if (highlighted !== undefined) {
+    tone.borderWidth = stroke.two;
+    tone.borderColor = highlighted ? colors.markCyan : 'transparent';
+    if (highlighted) tone.backgroundColor = markedRowStyle.backgroundColor;
+  }
+  return tone;
+}
 
 export function Card({
   variant,
   padding = 'md',
   style,
   testID,
+  elevation = 'mapOverlay',
+  highlighted,
+  verdict,
+  pointerEvents,
   title,
   titleAccessory,
   children,
@@ -87,19 +184,17 @@ export function Card({
   accessibilityValue,
   accessibilityRole,
   actions,
+  hold,
 }: CardProps) {
   const { isDark } = useTheme();
 
   const card = surface('card', isDark);
-  const ground: ViewStyle =
-    variant === 'raised'
-      ? card
-      : { backgroundColor: card.backgroundColor, borderRadius: card.borderRadius };
+  const ground = [groundOf(variant, card, isDark, elevation), toneOf(highlighted, verdict, isDark)];
 
   const bodyStyle: ViewStyle =
     padding === 'none'
       ? { overflow: 'hidden', borderRadius: layout.borderRadius }
-      : { padding: PADDING[padding] as number };
+      : PADDING[padding];
 
   const { flexDirection, alignItems, gap, ...outer } = style ?? {};
   const inner: ViewStyle = {
@@ -129,6 +224,7 @@ export function Card({
         accessibilityLabel={accessibilityLabel}
         accessibilityValue={accessibilityValue ? { text: accessibilityValue } : undefined}
         {...accessibleActions(actions)}
+        {...hold}
         onPress={onPress}
         style={[ground, outer]}
       >
@@ -140,6 +236,7 @@ export function Card({
   return (
     <View
       testID={testID}
+      pointerEvents={pointerEvents}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       style={[ground, outer]}

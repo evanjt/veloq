@@ -13,19 +13,10 @@ import { ABSENT, absentLabel } from '@/shared/format/absent';
 // graph.
 import { useRouteGroups } from '@/features/routes/light';
 import { useRecordingStore, type NearbyRouteView } from '@/features/recording';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  spacing,
-  typography,
-  stroke,
-  themePalette,
-} from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography, themePalette } from '@/theme';
 import type { ActivityType } from '@/types';
 import { engineErrorKey } from '@/shared/native/engineError';
-import { EmptyState, SheetHeader, PressTarget, sheetScrollProps } from '@/shared/ui';
+import { EmptyState, Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { goBack } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
@@ -44,7 +35,7 @@ export interface RouteOverlaySheetInput {
   nearby?: NearbyRouteView[];
 }
 
-type Row =
+type ListEntry =
   | { kind: 'header'; key: string; title: string }
   | { kind: 'route'; id: string; name: string; meta: string[] };
 
@@ -102,8 +93,8 @@ function RouteOverlaySheetContent() {
   const overlaps = result.bucket === distanceBucket ? result.scores : NO_OVERLAPS;
 
   const nearby = input?.nearby;
-  const rows = useMemo<Row[]>(() => {
-    const nearbyRows: Row[] = (nearby ?? []).map((route) => ({
+  const rows = useMemo<ListEntry[]>(() => {
+    const nearbyRows: ListEntry[] = (nearby ?? []).map((route) => ({
       kind: 'route',
       id: route.id,
       name: route.name,
@@ -123,7 +114,7 @@ function RouteOverlaySheetContent() {
             (a, b) =>
               (overlaps[b.id] ?? 0) - (overlaps[a.id] ?? 0) || b.activityCount - a.activityCount
           );
-    const otherRows: Row[] = sorted.map((group) => ({
+    const otherRows: ListEntry[] = sorted.map((group) => ({
       kind: 'route',
       id: group.id,
       name: group.name,
@@ -152,7 +143,6 @@ function RouteOverlaySheetContent() {
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const accentText = isDark ? darkColors.actionLink : colors.actionLink;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const border = isDark ? darkColors.border : colors.border;
 
   return (
     <View style={styles.sheet}>
@@ -162,11 +152,11 @@ function RouteOverlaySheetContent() {
         cancelTestID="route-overlay-cancel"
       />
 
-      <PressTarget
-        accessibilityRole="button"
-        accessibilityState={{ selected: selectedRouteId == null }}
+      <Row
+        behaviour="select"
+        selected={selectedRouteId == null}
+        accessibilityLabel={t('recording.routeOverlay.none', 'No route')}
         testID="route-overlay-none"
-        style={[styles.row, { borderBottomColor: border }]}
         onPress={() => resolve(null)}
       >
         <Icon
@@ -179,7 +169,7 @@ function RouteOverlaySheetContent() {
         >
           {t('recording.routeOverlay.none', 'No route')}
         </Text>
-      </PressTarget>
+      </Row>
 
       {groupsError !== undefined ? (
         <View style={styles.failureLine}>
@@ -224,11 +214,11 @@ function RouteOverlaySheetContent() {
                 : ABSENT,
             ].join(' · ');
             return (
-              <PressTarget
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
+              <Row
+                behaviour="select"
+                selected={isSelected}
+                accessibilityLabel={`${item.name}, ${absentLabel(meta, t)}`}
                 testID={`route-overlay-option-${item.id}`}
-                style={[styles.row, { borderBottomColor: border }]}
                 onPress={() => resolve(item.id)}
               >
                 <Icon
@@ -249,10 +239,7 @@ function RouteOverlaySheetContent() {
                     {meta}
                   </Text>
                 </View>
-                {isSelected ? (
-                  <Icon name="check" size={iconSize.md} color={palette.actionPrimary} />
-                ) : null}
-              </PressTarget>
+              </Row>
             );
           }}
         />
@@ -270,15 +257,6 @@ const styles = StyleSheet.create({
   },
   list: {
     flexGrow: 0,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: stroke.hairline,
-    minHeight: layout.minTapTarget,
   },
   sectionHeader: {
     ...typography.caption,

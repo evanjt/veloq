@@ -3,6 +3,8 @@ import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useTheme } from '@/shared/app';
 import { Text } from 'react-native-paper';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 import { RangeCoverage } from 'veloqrs';
 
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
@@ -205,22 +207,22 @@ export function FTPTrendChart({
       {/* Header with current FTP */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.label}>
+          <Txt role="caption" tone="secondary">
             {selectedPoint
               ? `${t('stats.estimatedFtp')} · ${formatShortDate(selectedPoint.date)}`
               : t('stats.estimatedFtp')}
-          </Text>
-          <View style={styles.ftpRow}>
-            <Text testID="ftp-trend-value" style={styles.ftpValue}>
+          </Txt>
+          <Stack row gap="sm">
+            <Txt role="headlineNumber" testID="ftp-trend-value">
               {shown ? formatPower(shown.y) : null}
-            </Text>
+            </Txt>
             <Badge
               tone={verdictTone(rung)}
               text={`${arrow}${changeText}`}
               label={changeLabel}
               isDark={isDark}
             />
-          </View>
+          </Stack>
           {lookbackDays ? (
             <Text style={styles.changeSubtext}>
               {t('stats.fromDaysAgo', { count: lookbackDays })}
@@ -318,19 +320,6 @@ const makeStyles = (palette: Palette) =>
     container: {},
     header: {
       marginBottom: spacing.sm,
-    },
-    label: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
-    ftpRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    ftpValue: {
-      ...typography.headlineNumber,
-      color: palette.textPrimary,
     },
     changeSubtext: {
       ...typography.caption,

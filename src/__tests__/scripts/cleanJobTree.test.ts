@@ -9,10 +9,16 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { gitFreeEnv } from '../__shared__/gitFixture';
+
 const script = path.join(__dirname, '../../../scripts/clean-job-tree.sh');
 
 function git(cwd: string, ...args: string[]) {
-  const r = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+  const r = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
   if (r.status !== 0) throw new Error(r.stderr);
   return r.stdout.trim();
 }
@@ -50,7 +56,7 @@ function fixture() {
 describe('clean-job-tree', () => {
   it('removes generated native output from a finished tree', () => {
     const { tree } = fixture();
-    const r = spawnSync(script, [], { cwd: tree, encoding: 'utf8' });
+    const r = spawnSync(script, [], { cwd: tree, encoding: 'utf8', env: gitFreeEnv() });
     expect(r.status).toBe(0);
     for (const d of ['android', 'node_modules', 'target', 'modules/veloqrs/rust/target']) {
       expect(fs.existsSync(path.join(tree, d))).toBe(false);
@@ -60,9 +66,9 @@ describe('clean-job-tree', () => {
 
   it('leaves a tree with a running process in it alone', async () => {
     const { tree } = fixture();
-    const running = spawn('sleep', ['30'], { cwd: path.join(tree, 'android') });
+    const running = spawn('sleep', ['30'], { cwd: path.join(tree, 'android'), env: gitFreeEnv() });
     try {
-      const r = spawnSync(script, [], { cwd: tree, encoding: 'utf8' });
+      const r = spawnSync(script, [], { cwd: tree, encoding: 'utf8', env: gitFreeEnv() });
       expect(r.status).toBe(0);
       expect(fs.existsSync(path.join(tree, 'android/app/build'))).toBe(true);
       expect(fs.existsSync(path.join(tree, 'target'))).toBe(true);
@@ -77,14 +83,14 @@ describe('clean-job-tree', () => {
     const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-shared-'));
     fs.mkdirSync(path.join(shared, 'pkg'));
     fs.symlinkSync(shared, path.join(tree, 'node_modules'));
-    spawnSync(script, [], { cwd: tree });
+    spawnSync(script, [], { cwd: tree, env: gitFreeEnv() });
     expect(fs.existsSync(path.join(shared, 'pkg'))).toBe(true);
   });
 
   it('refuses a main checkout', () => {
     const { main } = fixture();
     fs.mkdirSync(path.join(main, 'target'));
-    const r = spawnSync(script, [], { cwd: main, encoding: 'utf8' });
+    const r = spawnSync(script, [], { cwd: main, encoding: 'utf8', env: gitFreeEnv() });
     expect(r.status).not.toBe(0);
     expect(fs.existsSync(path.join(main, 'target'))).toBe(true);
   });

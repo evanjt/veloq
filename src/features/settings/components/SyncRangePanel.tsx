@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { TimelineSlider } from '@/features/maps';
 import { useActivityBoundsCache } from '@/features/activity';
@@ -18,7 +18,6 @@ import { committedStart } from '../lib/committedStart';
 import { rangeProgress } from '../lib/rangeProgress';
 import { dailyLimitLines } from '../lib/dailyLimitLines';
 import { useDailyLimit } from '../hooks/useBackgroundJobs';
-import { settingsStyles } from './settingsStyles';
 import {
   colors,
   colorWithOpacity,
@@ -29,8 +28,9 @@ import {
   themePalette,
 } from '@/theme';
 import { inform } from '@/shared/ui/dialog';
-import { Button } from '@/shared/ui';
+import { Button, Txt } from '@/shared/ui';
 import { ProgressBar } from '@/shared/ui/ProgressRow';
+import { SettingsCard } from './SettingsCard';
 
 export function SyncRangePanel() {
   const { isDark } = useTheme();
@@ -118,7 +118,7 @@ export function SyncRangePanel() {
 
   return (
     <>
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+      <SettingsCard>
         {/* Timeline slider */}
         <View style={styles.sliderWrap}>
           <TimelineSlider
@@ -140,24 +140,24 @@ export function SyncRangePanel() {
         {proposedStart ? (
           <View style={styles.costRow}>
             {cost ? (
-              <Text
+              <Txt
                 testID="history-range-cost"
                 style={[styles.progressText, isDark && styles.progressTextDark]}
               >
                 {t('settings.historyCost', { activities: cost.count })}
-              </Text>
+              </Txt>
             ) : null}
             {cost?.kind === 'days' ? (
-              <Text
+              <Txt
                 testID="history-range-days"
                 style={[styles.progressText, isDark && styles.progressTextDark]}
               >
                 {t('settings.largeHistoryDaysTitle', { count: cost.days })}
-              </Text>
+              </Txt>
             ) : null}
-            <Text style={[styles.progressText, isDark && styles.progressTextDark]}>
+            <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
               {t('settings.historyUnlocks')}
-            </Text>
+            </Txt>
             <Button
               testID="history-range-confirm"
               style={styles.confirm}
@@ -185,26 +185,23 @@ export function SyncRangePanel() {
               label={progress.label}
               fillTestID="settings-sync-range-progress-fill"
             />
-            <Text style={[styles.progressText, isDark && styles.progressTextDark]}>
+            <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
               {progress.label}
               {progress.detail ? ` (${progress.detail})` : null}
-            </Text>
+            </Txt>
             {limitLines ? (
               <>
-                <Text style={[styles.progressText, isDark && styles.progressTextDark]}>
+                <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
                   {limitLines.today}
-                </Text>
-                <Text
-                  style={[styles.resetText, isDark && styles.progressTextDark]}
-                  testID="settings-sync-range-limit-reset"
-                >
+                </Txt>
+                <Txt role="caption" tone="secondary" testID="settings-sync-range-limit-reset">
                   {limitLines.reset}
-                </Text>
+                </Txt>
               </>
             ) : null}
           </View>
         ) : null}
-      </View>
+      </SettingsCard>
     </>
   );
 }
@@ -228,10 +225,6 @@ const styles = StyleSheet.create({
   progressText: {
     ...typography.caption,
     marginTop: spacing.xs,
-    color: colors.textSecondary,
-  },
-  resetText: {
-    ...typography.caption,
     color: colors.textSecondary,
   },
   progressTextDark: {

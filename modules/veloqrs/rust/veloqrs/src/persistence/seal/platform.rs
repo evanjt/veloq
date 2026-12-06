@@ -139,6 +139,6 @@ pub fn open_with_platform_key(bytes: &[u8], key: &PlatformKey) -> Result<Opened,
     open_payload(parsed, dek)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(veloq_unseal)))]
 #[path = "platform_tests.rs"]
 mod tests;

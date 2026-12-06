@@ -45,7 +45,6 @@
       "detail": "Ein Teil der Daten dieser Aktivität wurde nicht heruntergeladen. Veloq versucht es bei jeder Synchronisierung erneut."
     },
     "terrainRow": "3D-Gländ",
-    "allFigures": "Alle Werte",
     "calories": "Kalorii",
     "distance": "Distanz",
     "xAxis": {
@@ -191,6 +190,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "Statistikkarten",
     "zones": {
       "title": "Zonen"
     },
@@ -341,6 +341,15 @@
     "exportBackup": "Sicherig exportiere",
     "exportError": "Sicherig exportiere hät nöd klappet.",
     "exporting": "Am Exportiere…",
+    "exportFormTitle": "Daten exportieren",
+    "exportEncrypted": "Verschlüsselt",
+    "exportRecommended": "Empfohlen",
+    "exportEncryptedDetail": "Lässt sich in Veloq auf einem anderen Telefon öffnen oder auf einem Computer mit dem Wiederherstellungsschlüssel.",
+    "exportDecrypted": "Entschlüsselt",
+    "exportDecryptedDetail": "Die Dateien sind offen und ungeschützt.",
+    "exportDecryptedWarning": "Entschlüsselte Dateien sicher aufzubewahren, liegt bei dir. Wer sie hat, kann dein Training lesen.",
+    "exportOpenGuide": "So öffnest du einen Export auf einem Computer",
+    "exportConfirm": "Exportieren",
     "importBackup": "Sicherig importiere",
     "legacyImportMessage": "Importiere ersetzt dini Istellige, etwa Design, Einheite und Karteneinstellige, sowie d Namen vo dine Abschnitt und Route. D ersetzte Werte werded nöd ufbewahrt.",
     "replaceSettings": "Iistellige ersetze",
@@ -495,7 +504,7 @@
     "aboutTopic": "Info zu {{title}}",
     "sectionStatus": "Status",
     "sectionRecoveryKey": "Wiederherstellungsschlüssel",
-    "sectionMore": "Mehr",
+    "sectionRestore": "Wiederherstellen",
     "recoveryKeyNotSaved": "Nöd gspeicheret",
     "recoveryKeySavedOn": "Gesichert am {{date}}",
     "recoveryKeyChange": "Ändern",
@@ -503,6 +512,7 @@
     "recoveryKeyChangeTitle": "Wiederherstellungsschlüssel ändern?",
     "recoveryKeyChangeMessage": "Ein neuer Schlüssel ersetzt den alten für spätere Sicherungen und Exporte. Bereits erstellte Sicherungen lassen sich weiter mit dem alten Schlüssel öffnen, bewahre ihn also auf, bis sie gelöscht sind.",
     "sectionDestinations": "Ziele",
+    "sectionExport": "Exportieren",
     "restoreInfo": "Bim Wiederherstelle ersetzt d Sicherig dini Istellige und d Namen vo dine Abschnitt. Uf eme neue Telefon zerst de gliche Speicherort iirichte, dänn uf „Sicherige sueche“ tippe.",
     "notSavedTitle": "Sicherig nöd gspeicheret, Gopferteckel",
     "notRestoredTitle": "Sicherig nöd zruggholt",
@@ -662,7 +672,12 @@
     "tracksMissing": {
       "title_one": "{{count}} Route wurde nicht geladen",
       "title_other": "{{count}} Routen wurden nicht geladen",
-      "detail": "Der Download wurde mehrmals versucht und ist nicht durchgekommen. «Erneut versuchen» fragt noch einmal an."
+      "detail": "Der Download wurde mehrmals versucht und ist nicht durchgekommen. «Erneut versuchen» fragt noch einmal an.",
+      "asking": "Frage erneut an …",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}} und {{second}}",
+      "namesMore_one": "{{first}}, {{second}} und {{count}} weitere",
+      "namesMore_other": "{{first}}, {{second}} und {{count}} weitere"
     },
     "startupError": {
       "title": "Einige Teile der App wurden nicht geladen",
@@ -972,7 +987,7 @@
     "couldNotBuild": "Einblicke konnten nicht erstellt werden",
     "wellnessFromLastSync": "Wellness vom letzten Sync, {{date}}",
     "sectionPr": "PR uf {{name}}!",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}} und {{slower}}",
     "sectionTrendFaster_one": "{{count}} schneller",
@@ -1062,10 +1077,10 @@
       "trendingDown": "HRV: neueri Hälfti tiefer",
       "stable": "HRV: kei klari Änderig",
       "lastTwoDays": "HRV: letschti zwei Messige under em Durchschnitt",
-      "trendingUpBody": "Di neueri Hälfti vo dine letschte 7 HRV-Täg lit im Schnitt höcher als di eltere, um meh als dini übliche Schwankig vo Tag zu Tag. Schnitt im Fänschter {{avg}} ms über {{days}} Messige, zletscht {{latest}} ms.",
-      "trendingDownBody": "Di neueri Hälfti vo dine letschte 7 HRV-Täg lit im Schnitt tiefer als di eltere, um meh als dini übliche Schwankig vo Tag zu Tag. Schnitt im Fänschter {{avg}} ms über {{days}} Messige, zletscht {{latest}} ms.",
-      "stableBody": "Di beide Hälftene vo dine letschte 7 HRV-Täg unterscheided sich nöd meh als dini übliche Schwankig vo Tag zu Tag. Schnitt im Fänschter {{avg}} ms über {{days}} Messige, zletscht {{latest}} ms.",
-      "lastTwoDaysBody": "D letschte 7 Täg sind stabil bliibe, aber dini letschte zwei Messige sind an zwei Täg hinderenand abegheit, meh als dini übliche Schwankig vo Tag zu Tag. Di letscht, {{latest}} ms, lit under em Fänschterschnitt vo {{avg}} ms über {{days}} Messige."
+      "trendingUpBody": "Di neueri Hälfti vo dine letschte 7 HRV-Täg lit im Schnitt höcher als di eltere, um meh als dini übliche Schwankig vo Tag zu Tag.",
+      "trendingDownBody": "Di neueri Hälfti vo dine letschte 7 HRV-Täg lit im Schnitt tiefer als di eltere, um meh als dini übliche Schwankig vo Tag zu Tag.",
+      "stableBody": "Di beide Hälftene vo dine letschte 7 HRV-Täg unterscheided sich nöd meh als dini übliche Schwankig vo Tag zu Tag.",
+      "lastTwoDaysBody": "D letschte 7 Täg sind stabil bliibe, aber dini letschte zwei Messige sind an zwei Täg hinderenand abegheit, meh als dini übliche Schwankig vo Tag zu Tag, und di letscht lit under em Fänschterschnitt."
     },
     "weeklyLoad": {
       "title": "Trainingsbelastig {{percent}} gägenüber em Schnitt"
@@ -1073,7 +1088,6 @@
     "stalePr": {
       "title": "{{section}}: d Fitness isch sit em PR gstiige",
       "subtitle": "{{visited}}. PR {{prTime}} bi {{metric}} {{previous}}, jetzt {{current}}",
-      "body": "{{visited}}. {{metric}} isch am Tag vom PR bi {{previous}} gsii, jetzt bi {{current}}.",
       "currentMetric": "Aktuell {{metric}}",
       "prMetric": "{{metric}} bim PR",
       "metricGain": "{{metric}}-Gwinn",
@@ -1098,7 +1112,7 @@
       "visitedSwim_other": "{{count}}-mal gschwumme",
       "visitedOther_one": "Eimal gmacht",
       "visitedOther_other": "{{count}}-mal gmacht",
-      "sheetSummary": "De PR häsch am {{date}} bi {{metric}} {{previous}} gmacht. Jetzt bisch bi {{current}} ({{gain}}).",
+      "sheetSummary": "De PR häsch am {{date}} bi {{metric}} {{previous}} gmacht, {{gain}}.",
       "sheetEffortPower": "PR-Leistig {{power}}, {{share}} vo de eFTP a dem Tag",
       "sheetEffortRun": "PR-Tempo {{pace}}, {{share}} vo de kritische Gschwindigkeit a dem Tag",
       "sheetEffortSwim": "PR-Tempo {{pace}}, {{share}} vo de CSS a dem Tag",
@@ -1149,10 +1163,12 @@
       "quantity": "Härzfrequänz × Tempo",
       "title": "Effizienz verbessert sich uf {{name}}",
       "changeTitle": "Effizienz auf {{name}}: {{hrChange}} bpm",
-      "changeSubtitle": "Modelliert {{hrChange}} bpm bei mittlerem Tempo über {{efforts}} Versuche",
-      "changeBody": "Über {{efforts}} Versuche auf {{name}} stieg das Produkt aus Herzfrequenz und Tempo. Bei mittlerem Tempo entspricht dies modellierten {{hrChange}} bpm. Die gemessene Herzfrequenz kann abweichen.",
-      "subtitle": "Modelliert {{hrChange}} bpm bim durchschnittlichä Tempo über {{efforts}} Versüech",
-      "body": "Über {{efforts}} Versüech uf {{name}} hät sich Härzfrequänz mal Tempo verbessert. Bim durchschnittlichä Tempo sind das modellierti {{hrChange}} bpm. Dini Härzfrequänz alleini cha unverändert si.",
+      "changeSubtitle_one": "Bei mittlerem Tempo modelliert über {{count}} Versuch",
+      "changeSubtitle_other": "Bei mittlerem Tempo modelliert über {{count}} Versuche",
+      "changeBody": "Auf {{name}} stieg das Produkt aus Herzfrequenz und Tempo über mehrere Versuche. Bei mittlerem Tempo ist das modelliert. Die gemessene Herzfrequenz kann abweichen.",
+      "subtitle_one": "Bim durchschnittlichä Tempo modelliert über {{count}} Versuech",
+      "subtitle_other": "Bim durchschnittlichä Tempo modelliert über {{count}} Versüech",
+      "body": "Uf {{name}} hät sich Härzfrequänz mal Tempo über mehreri Versüech verbessert. Bim durchschnittlichä Tempo isch das modelliert, und dini Härzfrequänz alleini cha unverändert si.",
       "sheetHeading": "Passendi Versüech im Vergliich",
       "sheetBody": "Vergliicht Härzfrequänz mal Tempo über mehreri Versüech uf em gliiche Abschnitt, über d Ziit. Zellt werded nume Versüech mit Härzfrequänz und Tempo.",
       "sheetMeta": "Mach de Abschnitt uf, dänn gsehsch d Versüech dehinder."
@@ -1235,7 +1251,7 @@
     "beta": "Beta",
     "recentPersonalRecord": "Aktuelle Bestwert",
     "caption": {
-      "latestAgainstMean": "Neusti {{latest}} ms, Schnitt {{avg}} ms",
+      "mean": "Schnitt {{avg}}",
       "thisWeekAgainstLast": "Die Wuche {{current}}, glichi Ziit letschti Wuche {{previous}}",
       "lastWeekAgainstAverage": "Letschti Wuche {{current}}, 4-Wuche-Schnitt {{previous}}"
     },
@@ -1299,6 +1315,7 @@
     "intro": "Veloq isch mit Open-Source-Software baut. Die Siite zeigt d Drittabieter-Bibliotheke und ihri Lizenze.",
     "sectionCoreFramework": "Kern-Framework",
     "sectionMapData": "Chartedate",
+    "sectionAddressData": "Adressdate",
     "sectionMapsGraphics": "Charte & Grafik",
     "sectionNativeEngine": "Nativi Engine (tracematch)",
     "sectionNetworkingUtilities": "Netzwärk & Hilfsprogramm",
@@ -1367,7 +1384,11 @@
     "distanceOver": "{{distance}} oder mehr",
     "showFilters": "Alli Filter aazeige",
     "hideFilters": "Weniger Filter aazeige",
-    "searchFilteredBy": "gefiltert nach {{filters}}"
+    "searchFilteredBy": "gefiltert nach {{filters}}",
+    "listSwitch": "Kartenlisten",
+    "keyLabel": "Kartenlegende",
+    "underPoint": "Unter diesem Punkt",
+    "underPointKind": "Art unter diesem Punkt"
   },
   "maps": {
     "threeDUnavailable": "Das Gelände braucht eine Verbindung. Es wird die flache Karte gezeigt.",
@@ -1405,6 +1426,8 @@
     "tapSelectStart": "Tipp für Startpunkt",
     "toggleStyle": "Stil wächsle",
     "baseSatellite": "Satellit",
+    "fitView": "An Ansicht anpassen",
+    "mapControls": "Kartensteuerung",
     "terrain3D": "3D-Gländ",
     "viewDetails": "Details luege",
     "zoomToActivity": "Uf Aktivität zoome",
@@ -1442,7 +1465,18 @@
     "underPointFilterAll": "Alle",
     "underPointOpenRoute": "Route {{name}} öffnen",
     "underPointOpenSection": "Abschnitt {{name}} öffnen",
-    "whatIsHere": "Unter diesem Punkt"
+    "whatIsHere": "Unter diesem Punkt",
+    "layersPanel": "Kartenebenen",
+    "groupShow": "Zeige",
+    "groupColourBy": "Farb nach",
+    "groupBase": "Grundcharte",
+    "groupTerrain": "Gelände",
+    "keyBy": {
+      "power": "Wattzone",
+      "heartrate": "Pulszone",
+      "speed": "Geschwindigkeit im Verhältnis zum Fahrtmittel",
+      "grade": "Steigig"
+    }
   },
   "metrics": {
     "activityCount": "Aktivitäten",
@@ -1758,7 +1792,9 @@
     "savedLocallyNoUploadGarmin": "Fahrt auf diesem Gerät gespeichert. Es wird nichts hochgeladen."
   },
   "routeDetail": {
-    "routeNotFound": "Route nöd gfunde"
+    "routeNotFound": "Route nöd gfunde",
+    "heroStats": "Kennzahlen",
+    "directionAverages": "Durchschnitt je Richtung"
   },
   "routeIntelligence": {
     "today": "Hütt",
@@ -1951,8 +1987,6 @@
     "pointsCount_other": "{{count}} Pünkt",
     "resetBounds": "Uf Original zruggsetze",
     "trimPrecisionHint": "Zieh de Regler ufe oder abe für gnaueri Kontrolle",
-    "trimMode": "Zueschneide",
-    "expandMode": "Erweitere",
     "resetBoundsConfirm": "Uf de originale Start und Ändi zrugg setze? D Abgliiche über alli dini Aktivitäte wärded neu brächnet.",
     "liftGround": "Lift",
     "notLift": "Kein Lift",
@@ -2050,7 +2084,6 @@
     "overridesNone": "Kei gsetzt",
     "dark": "Dunkel",
     "dataSourcesDescription": "Aktivitäts- und Wohlbefindensdate chömed vo intervals.icu, das mit de unten gnannte Plattforme synchronisiert.",
-    "database": "Datebank",
     "dateRange": "Ziitruumm",
     "default": "Standard",
     "mixed": "Gemischt",
@@ -2150,7 +2183,6 @@
     "tileCacheLimitHint": "Kartekacheln, wo fürs Offline- und lokale Browsen gspeicheret bliibed. E höhere Limit speichert meh.",
     "tileCacheUsedOfBudget": "{{used}} von {{budget}} belegt",
     "tileCacheUsedOfBudgetAtLeast": "Mindestens {{used}} von {{budget}} belegt",
-    "tileCacheFree": "{{size}} frei auf dem Gerät",
     "title": "Istellige",
     "units": "Einheite",
     "unitsAuto": "Automatisch",
@@ -2165,7 +2197,6 @@
     "storagePreviews": "3D-Vorschaue",
     "storageBackups": "Sicherungen und Kopien",
     "storageOther": "Anderi",
-    "mapCache": "Chartecache",
     "sizeAtLeast": "Mindeschtens {{size}}",
     "permissions": "Berächtiguinge",
     "heatmapGeneration": "Wärmecharte",
@@ -2343,7 +2374,6 @@
     "estimatedFtp": "Gschätzti FTP",
     "fromDaysAgo_one": "vo vor {{count}} Tag",
     "fromDaysAgo_other": "vo vor {{count}} Täg",
-    "gap": "GAP",
     "gradeAdjustedPace": "Steigigsbereinigts Tempo",
     "heartRateZones": "Pulszone",
     "hours": "Stunde",
@@ -2396,6 +2426,7 @@
     "ftpLabel": "FTP-Iistellig {{value}}",
     "threshold": "Schwelle",
     "criticalSpeed": "Kritischi Gschwindigkeit",
+    "thresholdPace": "Schwellentempo",
     "lthr": "LTHR",
     "noEffortData": "Kei Bestleistigsdate verfüegbar",
     "curveFetched": "Vom letschte Sync, {{date}}",
@@ -2607,7 +2638,6 @@
     "cancelSelection": "Abbrechen",
     "estimatedOneRepMax": "Geschätztes 1RM",
     "epleyMethod": "Epley: Gewicht × (1 + Wiederholungen / 30). Keine Schätzung über 10 Wiederholungen.",
-    "noEstimate": "Keine Schätzung",
     "female": "weiblich",
     "male": "männlich",
     "bodyTypeDefault": "Körpertyp als <type>{{bodyType}}</type> dargestellt, der Standard, da dein intervals.icu-Profil kein Geschlecht hat.",
@@ -3212,21 +3242,34 @@
     "headerUnreachable": "En verchnüpfte Browser isch nid erreichbar",
     "disconnectAll": "Alli trenne",
     "sheetTitle": "Verchnüpfti Grät",
-    "connectedSince": "Verbunde syt {{time}}",
-    "notConnected": "Nid verbunde",
     "noChanges": "Noch keine Änderungen",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "Verchnüpfti Grät verwalte",
     "howTitle": "So funktioniert Connect",
     "howLinked": "S Scanne vom Code verbindet en Browser eimalig. Er behaltet sin eigene Schlüssel und verbindet sich sälber wieder, solang Veloq offe isch.",
     "howPrivate": "Dini Date gönd diräkt vom Handy zum Browser, Ändi zu Ändi. Kei Server speicheret si.",
+    "howPlace": "S Land vo ere Verbindig wird uf em Handy us ere Liste i de App gsuecht. D Adrässe wird nöd gschickt.",
     "howRelay": "Es Relay vermittlet nume de Verbindigsufbau. Dini Date laufed nie dadruf.",
     "refusedToday_one": "Heute wurde {{count}} Verbindungsanfrage eines nicht verknüpften Browsers abgelehnt.",
     "refusedToday_other": "Heute wurden {{count}} Verbindungsanfragen nicht verknüpfter Browser abgelehnt.",
     "howAccess": "E Verchnüpfig blibt, bis du si entfernsch. En verchnüpfte Browser cha dini Bibliothek läse und d Änderige mache, wo uf siner Siite ufgfüehrt sind.",
     "linkedOn": "Verchnüpft am {{date}}",
     "connectedNow": "Jetzt verbunde",
-    "scope": "Cha dini Bibliothek läse und d Änderige mache, wo unte ufgfüehrt sind.",
+    "watchScope": "Cha dini Bibliothek läse. Es cha nüt ändere.",
+    "watchOwned": "D Uhre-Koppelig vom Telefon besitzt die Verbindig. Zum Entkoppele bruuch d Uhre-App oder d Systemiistellige vom Telefon.",
+    "scopeRead": "Cha dini Bibliothek läse.",
+    "scopeEdit": "Cha Abschnitt und Iistellige umbenänne, usschliesse und ändere.",
+    "scopeImport": "Cha Aktivitätsdateie importiere.",
+    "scopeDelete": "Cha Abschnitt und Chraftträinings entferne.",
+    "scopeWordRead": "Läse",
+    "scopeWordEdit": "Bearbeite",
+    "scopeWordImport": "Importiere",
+    "scopeWordDelete": "Lösche",
+    "scopeReadOnly": "Nume läse",
+    "askKindBrowser": "En Browser fragt a:",
+    "askKindComputer": "En Computer fragt a:",
+    "allowEdit": "Änderige erlaube",
+    "allowImport": "Importe erlaube",
     "connectionsTitle": "Verbindige",
     "noConnections": "No kei Verbindige",
     "thisNetwork": "Das Netzwärk",
@@ -3445,8 +3488,6 @@
       "open": "Aktivität öffne",
       "detailLabel": "Aktivitätsdetails",
       "clearSearch": "Suechi lösche",
-      "sortNote_one": "Sortiert über die bisher glade {{count}} Aktivität; bim Scrolle werded wiiteri glade.",
-      "sortNote_other": "Sortiert über die bisher glade {{count}} Aktivitäte; bim Scrolle werded wiiteri glade.",
       "transferMenu": "Import und Export",
       "importFiles": "Dateien importieren",
       "exportWhole": "Ganze Bibliothek exportieren"
@@ -3501,7 +3542,9 @@
       "lastAttempt": "Letschti Aktivität",
       "openRoute": "Route öffne",
       "openSection": "Abschnitt öffne",
-      "exclude": "Usschliesse",
+      "moreActions": "Weitere Aktione",
+      "excludeFrom": "Us {{name}} uusschliesse",
+      "includeIn": "I {{name}} ufnä",
       "rename": "Umbenänne",
       "renameLabel": "Name",
       "save": "Spichere",
@@ -3540,8 +3583,6 @@
       "routes": "Route",
       "intervals": "Intervall",
       "actions": "Aktivitätsaktione",
-      "exportGpx": "GPX exportiere",
-      "exportFit": "FIT exportiere",
       "openOnIntervals": "Uf intervals.icu öffne",
       "more": "Meh",
       "manage": "Verwalte",
@@ -3596,7 +3637,9 @@
         "energy": "Energie",
         "conditions": "Bedingige",
         "newGround": "Neui Strecke"
-      }
+      },
+      "exportNoTrack": "Kei GPS-Spur",
+      "exportNoSamples": "Kei ufgnomigni Mässwärt"
     },
     "chart": {
       "elevation": "Höchi",
@@ -3949,7 +3992,10 @@
       "add": "Aktivität hinzufügen",
       "addSection": "Abschnitt hinzufügen",
       "addExercise": "Übung hinzufügen",
-      "openFull": "Vollständigen Vergleich öffnen"
+      "openFull": "Vollständigen Vergleich öffnen",
+      "chooseActivities": "Aktivitäte uswähle",
+      "chooseSections": "Abschnitt uswähle",
+      "chooseExercises": "Übige uswähle"
     },
     "filter": {
       "activities": "Aktivitäte filtere",
@@ -3958,7 +4004,8 @@
       "exercises": "Übige filtere",
       "recordings": "Aufzeichnige filtere",
       "count": "{{shown}} vo {{total}}",
-      "clear": "Filter lösche"
+      "clear": "Filter lösche",
+      "clearAll": "Filter zruggsetze"
     },
     "table": {
       "count_one": "{{count}} Zile",
@@ -3977,12 +4024,12 @@
       "rowOpen": "Öffnen",
       "rowCopyLink": "Link kopieren",
       "rowMore": "Weitere Aktionen für {{name}}",
-      "saveCsv": "Als CSV speichern"
+      "saveCsv": "Als CSV speichern",
+      "noMatch": "Kei Träffer",
+      "noMatchDetail": "De Text oder d Optione vo dere Liste lö keni Zeile übrig."
     },
     "selectionExport": {},
     "routes": {
-      "exportGpx": "GPX exportiere",
-      "exportFit": "FIT exportiere",
       "exportNeedsUpdate": "Veloq auf dem Telefon aktualisieren, um die Datei zu exportieren.",
       "sortNearby": "I de Nöchi",
       "sortActivities": "Aktivitäte",
@@ -4014,15 +4061,12 @@
       "traversals": "Durchfahrte",
       "type": "Typ",
       "bestTime": "Bestziit",
-      "shown_one": "{{count}} aazeigt",
-      "shown_other": "{{count}} aazeigt",
       "noAttempts": "No kei Aktivitäte",
       "performanceChart": "Ziit vo jeder Aktivität über em Datum",
       "performanceFailed": "S Handy het d Leischtigsdate nöd gliferet.",
       "speed": "Gschwindigkeit",
       "version": "Version {{n}}",
       "pinned": "Aaghäftet",
-      "activity": "Aktivität",
       "attempts": "Aktivitäte",
       "attemptsExcluded_one": "{{count}} Aktivität usgschlosse",
       "attemptsExcluded_other": "{{count}} Aktivitäte usgschlosse",
@@ -4060,7 +4104,13 @@
       "views": "Leischtigsaasichte",
       "axisBin": "Benötigti Ziit, ab em Start vo jedem Bereich",
       "compareLast": "Mit de letschte drei Versuech uf dere Route vergliiche",
-      "actions": "Routeaktione"
+      "actions": "Routeaktione",
+      "noRoutes": "No kei Route",
+      "noRoutesDetail": "Veloq fasst Aktivitäte, wo em gliiche Wäg folge, zu Route zäme.",
+      "chipReview": "Zu prüefe"
+    },
+    "exportMenu": {
+      "label": "Exportieren"
     },
     "columns": {
       "date": "Datum",
@@ -4074,8 +4124,6 @@
       "power": "Leischtig"
     },
     "sections": {
-      "acceptAllCount_one": "Alli akzeptiere ({{count}} z prüefe)",
-      "acceptAllCount_other": "Alli akzeptiere ({{count}} z prüefe)",
       "acceptedAll_one": "Abschnitt akzeptiert: {{count}}",
       "acceptedAll_other": "Abschnitt akzeptiert: {{count}}",
       "accepted": "{{name}} akzeptiert",
@@ -4129,7 +4177,6 @@
       "noCurves": "No kei Runde het e Kurve zum Verglich mit dr Referänz.",
       "noHistory": "I dem Abschnitt het sich no nüt gänderet.",
       "noValue": "Kei Wert",
-      "none": "Kei Abschnitt gfunde",
       "noneRetired": "Kei Abschnitt isch usgmustert worde",
       "outsideBand": "Usserhalb vom Distanzbereich",
       "overTime": "Über d Ziit",
@@ -4199,7 +4246,17 @@
       "mergeLaps_one": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
       "mergeLaps_other": "Uf dr behaltene Linie gmässeni Runde: {{count}}.",
       "actions": "Abschnittsaktione",
-      "hidden": "Abschnitt versteckt"
+      "hidden": "Abschnitt versteckt",
+      "noSections": "No kei Abschnitt",
+      "noneDetail": "Veloq findet Abschnitt, sobald dini Aktivitäte s gliiche Gländ mehrmals abdecke.",
+      "reviewNotice_one": "{{count}} Abschnitt z prüefe",
+      "reviewNotice_other": "{{count}} Abschnitt z prüefe",
+      "showThem": "Alli zeige",
+      "acceptAll": "Alli akzeptiere",
+      "newSection": "Neue Abschnitt",
+      "pickActivity": "Aktivität für de neu Abschnitt wähle",
+      "open": "Öffne",
+      "lastTraversal": "Letschti Durchfahrt"
     },
     "period": {
       "label": "Zeitraum",
@@ -4289,7 +4346,9 @@
       "confirmDelete": "{{name}} lösche?",
       "confirmDeleteBody": "S Trainig wird vo dim Handy entfernt. Scho absolvierti Iiheite behalted ihri Sätz.",
       "colLastDone": "Zletscht gmacht",
-      "cancel": "Abbräche"
+      "cancel": "Abbräche",
+      "exerciseRemoved": "{{exercise}} entfernt",
+      "more": "Meh"
     },
     "live": {
       "open": "Live-Iiheit verfolge",
@@ -4340,11 +4399,19 @@
       "reading": "{{done}} von {{size}} MB gespeichert",
       "waiting": "Verbindung wiederhergestellt, weiter bei {{done}} von {{size}} MB",
       "finished": "Export gespeichert",
-      "failed": "Export fehlgeschlagen"
+      "failed": "Export fehlgeschlagen",
+      "gpxTrack": "GPX-Track exportiere",
+      "fitActivity": "FIT-Aktivität exportiere",
+      "fitCourse": "FIT-Strecke exportiere",
+      "bulkGpx": "GPX als ZIP exportiere",
+      "bulkGpxCount": "{{count}} GPX als ZIP exportiere",
+      "bulkFit": "FIT als ZIP exportiere",
+      "bulkFitCount": "{{count}} FIT als ZIP exportiere"
     }
   },
   "layout": {
     "editTitle": "Dä Bildschirm bearbeite",
+    "editCardStats": "Charte-Wärt bearbeite",
     "alwaysShown": "Immer aazeigt",
     "moveUp": "{{name}} ufe verschiebe",
     "moveDown": "{{name}} abe verschiebe",
@@ -4361,6 +4428,14 @@
     "purposeCommuter": "Pendeln",
     "purposeStrength": "Kraft",
     "purposePoolAndTrack": "Schwimmbad und Bahn",
-    "purposeData": "Daten"
+    "purposeData": "Daten",
+    "editScreens": "Bildschirme bearbeite",
+    "screenTitle": {
+      "section": "Abschnitt",
+      "route": "Strecke",
+      "fitness": "Fitnäss",
+      "activity": "Aktivität",
+      "feed_card": "Aktuell-Karte"
+    }
   }
 }

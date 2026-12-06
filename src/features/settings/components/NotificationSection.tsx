@@ -14,6 +14,7 @@ import { Icon } from '@/shared/ui/Icon';
 import { confirmAction } from '@/shared/ui/dialog';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
+import { SettingsCard } from './SettingsCard';
 
 /**
  * The kinds of push the athlete can turn off one at a time. Both flags shipped
@@ -119,7 +120,7 @@ export function NotificationSection() {
 
   return (
     <>
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+      <SettingsCard>
         <SwitchRow
           icon="bell-outline"
           title={t('notifications.settings.enable')}
@@ -181,7 +182,7 @@ export function NotificationSection() {
             </Text>
           </PressTarget>
         )}
-      </View>
+      </SettingsCard>
     </>
   );
 }

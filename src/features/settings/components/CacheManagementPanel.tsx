@@ -1,9 +1,10 @@
 import React from 'react';
-import { Text, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { useTranslation } from 'react-i18next';
 import { iconSize, themePalette, typography } from '@/theme';
 import { Row } from '@/shared/ui/Row';
+import { Txt } from '@/shared/ui/Txt';
 
 interface CacheManagementPanelProps {
   isDark: boolean;
@@ -32,14 +33,14 @@ export function CacheManagementPanel({
         size={iconSize.lg}
         color={isDemoMode ? palette.textSecondary : palette.errorText}
       />
-      <Text
+      <Txt
         style={[
           styles.actionText,
           { color: isDemoMode ? palette.textSecondary : palette.errorText },
         ]}
       >
         {t('settings.clearAllReload')}
-      </Text>
+      </Txt>
     </Row>
   );
 }

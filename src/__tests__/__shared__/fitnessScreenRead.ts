@@ -194,6 +194,18 @@ export function noCalendarParts(now = 0) {
   };
 }
 
+/** The engine's default fitness layout: every card shown, in registry order. */
+export const DEFAULT_FITNESS_BLOCKS = [
+  'chart',
+  'wellness',
+  'definitions',
+  'week',
+  'calendar',
+  'season',
+  'performance',
+  'trends',
+].map((id) => ({ id, shown: true, anchor: id === 'chart' }));
+
 /** The parts the calendar cards do not paint, with nothing in them. */
 export const NO_FITNESS_PARTS = {
   blocks: [],
@@ -218,6 +230,7 @@ export function fitnessScreenRead(parts: Parts) {
     const firstDay = parts.calendarFirstDay?.(w.heatmapFirstDay) ?? w.heatmapFirstDay;
     return {
       ...NO_FITNESS_PARTS,
+      blocks: DEFAULT_FITNESS_BLOCKS,
       heatmap: parts.heatmap?.(firstDay, w.heatmapLastDay) ?? [],
       calendarFirstDay: firstDay,
       calendarOlderOwed: parts.calendarOlderOwed ?? 0,

@@ -16,6 +16,7 @@ export { ElevationBackfillStatus } from './ElevationBackfillStatus';
 export { GarminPullRow } from './GarminPullRow';
 export { StreamBackfillRow } from './StreamBackfillRow';
 export { StreamHistoryRow } from './StreamHistoryRow';
+export { EditScreensRow } from './EditScreensRow';
 export { DeveloperRows } from './DeveloperSection';
 export { FooterSection } from './FooterSection';
 export { MapStylePreviewPicker } from './MapStylePreviewPicker';

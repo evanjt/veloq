@@ -225,6 +225,7 @@ describe('fold of ranked sections', () => {
   });
   const data = (order: string[]) =>
     ({
+      blocks: [],
       form: null,
       currentWeek: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },
       previousWeek: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },

@@ -20,7 +20,7 @@ import {
 import { colors, darkColors, spacing, stroke, typography, zoneColour, zoneTint } from '@/theme';
 import type { ActivityType, DataFieldType } from '@/types';
 import { countsCadenceInSteps } from '@/shared/activity/activityUtils';
-import { accessibleActions, KeyDot, PressTarget } from '@/shared/ui';
+import { accessibleActions, Dot, PressTarget } from '@/shared/ui';
 import { FitText } from '@/shared/ui/FitText';
 import { useTextScaleColumns } from '@/shared/ui/useLargeText';
 import type { SensorKind } from '@/features/sensors';
@@ -221,7 +221,7 @@ const DataFieldTile = React.memo(function DataFieldTile({
         </FitText>
         {zoned ? (
           <View style={styles.zone}>
-            <KeyDot color={zoneColour(zone, isDark)} testID={`data-field-${field}-zone-dot`} />
+            <Dot color={zoneColour(zone, isDark)} testID={`data-field-${field}-zone-dot`} />
             <FitText
               maxFontSizeMultiplier={DENSE_TEXT_SCALE}
               style={[styles.zoneName, { color: textColor }]}

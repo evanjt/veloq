@@ -35,7 +35,7 @@ function exportProgress(imported: FfiArchiveImport): FfiImportProgress {
 }
 
 /** Why an archive import did not go in, as the line the screen shows. */
-export type ImportFailure = ReturnType<typeof describeBackupFailure>;
+type ImportFailure = ReturnType<typeof describeBackupFailure>;
 
 async function stage(uris: { uri: string; name: string }[]): Promise<string> {
   const cacheDir = FileSystem.cacheDirectory;

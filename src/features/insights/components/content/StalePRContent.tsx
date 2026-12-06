@@ -23,7 +23,13 @@ import {
   typography,
 } from '@/theme';
 import type { HistorySeries, Insight, StalePrSheetSection } from '@/types';
-import { ChartErrorBoundary, composeAccessibilityLabel, ErrorState, Row } from '@/shared/ui';
+import {
+  ComponentErrorBoundary,
+  composeAccessibilityLabel,
+  ErrorState,
+  Row,
+  Txt,
+} from '@/shared/ui';
 import { ToggleButton } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
 import { NameText } from '@/shared/ui/NameText';
@@ -119,7 +125,7 @@ const StalePrChart = React.memo(function StalePrChart({
     series.format ? series.format(value) : formatSeriesValue(value, decimals, series.unit);
 
   return (
-    <ChartErrorBoundary height={MAP_HEIGHT * 2}>
+    <ComponentErrorBoundary part="chart" height={MAP_HEIGHT * 2}>
       <Card
         variant="flat"
         padding="sm"
@@ -159,10 +165,12 @@ const StalePrChart = React.memo(function StalePrChart({
           </View>
         ) : null}
         {entry.gap ? (
-          <Text style={[styles.caption, isDark && styles.captionDark]}>{entry.gapLabel}</Text>
+          <Txt role="caption" tone="secondary">
+            {entry.gapLabel}
+          </Txt>
         ) : null}
       </Card>
-    </ChartErrorBoundary>
+    </ComponentErrorBoundary>
   );
 });
 
@@ -274,13 +282,6 @@ const styles = StyleSheet.create({
   },
   chartStack: {
     gap: spacing.sm,
-  },
-  caption: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  captionDark: {
-    color: darkColors.textSecondary,
   },
   link: {
     flex: 1,

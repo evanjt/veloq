@@ -819,7 +819,7 @@ where
     })
 }
 
-/// The curves of the laps from `cutoff` on, measured against the reference
+/// The curves of the laps from `cutoff` to `until`, measured against the reference
 /// the whole history chose, with the reference a chart opens on for the
 /// highlighted attempt. The time chips filter this way, so a chip change
 /// computes nothing, and a kept lap shares its curve with the held one rather
@@ -827,9 +827,11 @@ where
 pub(crate) fn in_range(
     curves: &FfiSectionLapCurves,
     cutoff: i64,
+    until: i64,
     highlight: Option<&str>,
 ) -> Option<FfiSectionLapCurves> {
     let cutoff = cutoff as f64;
+    let until = until as f64;
     let ranged = |deltas: &Option<FfiDirectionDeltas>| {
         let deltas = deltas.as_ref()?;
         compared(
@@ -838,13 +840,13 @@ pub(crate) fn in_range(
             deltas
                 .laps
                 .iter()
-                .filter(|lap| lap.activity_date >= cutoff)
+                .filter(|lap| (cutoff..=until).contains(&lap.activity_date))
                 .cloned()
                 .collect(),
             deltas
                 .missing
                 .iter()
-                .filter(|lap| lap.activity_date >= cutoff)
+                .filter(|lap| (cutoff..=until).contains(&lap.activity_date))
                 .cloned()
                 .collect(),
             deltas.previous_record.clone(),

@@ -10,6 +10,13 @@
  * the reference the chart shows.
  */
 
+import { useMapSheetCard } from '@/shared/app/MapSheetHost';
+import {
+  clearMapSelection,
+  focusOnMap,
+  selectOnMap,
+  useHostSelection,
+} from '@/shared/app/mapSelection';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +47,7 @@ import {
   PLOT_LABEL_KEYS,
   type PerformancePlotType,
 } from '@/features/routes/lib/performancePanel';
+import { chosenAttemptPoint, effortSelection } from '@/features/routes/lib/sectionFocusSubject';
 import { attemptBasis } from '@/features/routes/lib/attemptBasis';
 import type { RoutePoint } from '@/types';
 import type { DirectionBestRecord } from '@/features/routes/lib/performanceTypes';
@@ -195,7 +203,12 @@ export function PerformanceChartPanel({
         ? scatterProps.trendCurves.forwardTime
         : scatterProps.trendCurves.forwardSpeed;
 
-  const chosen = chosenId === null ? undefined : shown.find((point) => point.id === chosenId);
+  // A pick made on the map is held by the card's host and marks the same attempt here.
+  const mapCard = useMapSheetCard();
+  const mapHostKey = mapCard?.hostKey;
+  const mapIndex = mapCard?.index ?? 0;
+  const mapSelection = useHostSelection(mapCard?.hostKey ?? '', mapCard?.index ?? 0);
+  const chosen = chosenAttemptPoint(shown, mapSelection, chosenId, !!mapCard);
   const attempt = chosen ?? initialAttempt(shown, highlightedActivityId);
 
   const deltas = curves?.[direction];
@@ -206,7 +219,11 @@ export function PerformanceChartPanel({
   const pickedId = chosen?.activityId ?? highlightedActivityId;
   const pickedHasCurve =
     pickedId !== undefined && !!deltas?.laps.some((lap) => lap.activityId === pickedId);
-  const typical = pickedHasCurve ? undefined : deltas?.splitSummary;
+  const compared =
+    deltas && comparedId !== null && attemptComparable(deltas, comparedId) ? comparedId : undefined;
+  // A compared attempt is the flat line the user asked for, so it replaces the typical summary
+  // even when no activity is highlighted.
+  const typical = pickedHasCurve || compared !== undefined ? undefined : deltas?.splitSummary;
   const emphasisedId = pickedId ?? attempt?.activityId;
 
   // A view whose data has gone stops being shown, and does not return on its
@@ -224,8 +241,6 @@ export function PerformanceChartPanel({
   const recordHeld = direction === 'reverse' ? bestReverseIsRecord : bestForwardIsRecord;
 
   const reference = deltas ? resolveReference(deltas, requestedReference) : undefined;
-  const compared =
-    deltas && comparedId !== null && attemptComparable(deltas, comparedId) ? comparedId : undefined;
   const compareChoices = deltas && !typical ? referenceChoices(deltas) : [];
   const measured = useMemo(() => {
     if (!deltas) return undefined;
@@ -268,6 +283,9 @@ export function PerformanceChartPanel({
   const selectAttempt = (point: ScatterChartPoint) => {
     setChosenId(point.id);
     onActivitySelect?.(point.activityId, point.lapPoints, point.date);
+    if (mapCard) {
+      focusOnMap(mapCard.hostKey, mapCard.index, effortSelection(point));
+    }
   };
   // The record's lap is the one rung best, so a ride that lapped the section twice selects it.
   const requested = showAttempt
@@ -284,8 +302,9 @@ export function PerformanceChartPanel({
   useEffect(() => {
     if (!requested) return;
     onActivitySelect?.(requested.activityId, requested.lapPoints, requested.date);
+    if (mapHostKey !== undefined) selectOnMap(mapHostKey, mapIndex, effortSelection(requested));
     onShowAttemptDone?.();
-  }, [requested, onActivitySelect, onShowAttemptDone]);
+  }, [requested, onActivitySelect, onShowAttemptDone, mapHostKey, mapIndex]);
   const selectLap = (activityId: string) => {
     const point = shown.find((each) => each.activityId === activityId);
     if (point) selectAttempt(point);
@@ -293,6 +312,7 @@ export function PerformanceChartPanel({
   const clearChoice = () => {
     setChosenId(null);
     onActivitySelect?.(null);
+    if (mapCard) clearMapSelection(mapCard.hostKey, mapCard.index);
   };
   const excludedLink =
     excludedCount > 0 && onToggleShowExcluded ? (

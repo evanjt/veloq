@@ -18,6 +18,7 @@ const ACTIVE_TAB = 'activeTab';
 const HIGHLIGHT_INDEX = 'highlightIndex';
 const HIGHLIGHTED_SECTION = 'highlightedSectionId';
 const FOCUS_SECTION = 'focusSectionId';
+const FOCUS_ROUTES = 'focusRoutes';
 const DETAIL = 'detail';
 
 /** The tabs an activity card can show. */
@@ -57,6 +58,10 @@ interface ActivityCardWriter {
   setHighlightedSectionId: (sectionId: string | null) => void;
   /** A marker tap on the map: the Sections tab, opened on that section's row. */
   showSection: (sectionId: string) => void;
+  /** A tap on the matched route on the map: the Routes tab. */
+  showRoute: () => void;
+  /** The card has switched to the Routes tab a map tap asked for. */
+  routeShown: () => void;
   /** The Sections tab has scrolled to the section a marker asked for. */
   sectionShown: () => void;
   /** The bundle the card read for `activityId`, for the map to draw from without a read of its own. */
@@ -76,6 +81,8 @@ export function activityCardWriter(hostKey: string, index: number): ActivityCard
     setHighlightedSectionId: (sectionId) => patch({ [HIGHLIGHTED_SECTION]: sectionId }),
     showSection: (sectionId) => patch({ [FOCUS_SECTION]: sectionId }),
     sectionShown: () => patch({ [FOCUS_SECTION]: null }),
+    showRoute: () => patch({ [FOCUS_ROUTES]: true }),
+    routeShown: () => patch({ [FOCUS_ROUTES]: false }),
     setDetail: (activityId, bundle) => patch({ [DETAIL]: bundle ? { activityId, bundle } : null }),
   };
 }
@@ -101,6 +108,11 @@ export function useCardHighlightedSection(hostKey: string): string | null {
  */
 export function useCardFocusSection(hostKey: string, index: number): string | null {
   return useHostCardField<string | null>(hostKey, index, FOCUS_SECTION) ?? null;
+}
+
+/** Whether a map tap asked the card at `index` for its Routes tab, until the card has shown it. */
+export function useCardFocusRoutes(hostKey: string, index: number): boolean {
+  return useHostCardField<boolean>(hostKey, index, FOCUS_ROUTES) ?? false;
 }
 
 /** The bundle the card on show read for `activityId`; null before it has written one. */

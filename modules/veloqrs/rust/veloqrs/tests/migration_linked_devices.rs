@@ -178,6 +178,8 @@ fn every_released_library_keeps_its_rows_and_opens_with_an_empty_history() {
             linked_devices::open_connection(&conn, LAPTOP, home_lan(20), Some(home_lan(5)), 10)
                 .unwrap();
         assert!(row.is_some(), "{}", release.name);
+        let read = linked_devices::recent_connections(&conn, &id, 10).unwrap();
+        assert_eq!(read[0].country, None, "{}", release.name);
     }
 }
 

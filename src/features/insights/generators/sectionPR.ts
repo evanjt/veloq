@@ -37,8 +37,9 @@ export function generateSectionPRInsights(
         icon: 'trophy-outline',
         iconTone: 'record',
         title: t('insights.sectionPr', { name: sectionWithSport(pr.sectionName, pr.sportType, t) }),
+        // The record's time is the sheet's hero and the row sentence, so the
+        // subtitle carries only the day it was set.
         subtitle: t('insights.sectionPrSubtitle', {
-          time: formatDuration(pr.bestTime),
           day: formatRelativeDate(formatLocalDate(new Date(now - pr.daysAgo * TIME.DAY))),
         }),
         // The margin only where the engine found an earlier best to beat.

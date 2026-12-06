@@ -14,19 +14,7 @@ const BLOCK_PAGE = {
   trends: 'trends',
 } as const satisfies Record<string, FitnessPlace>;
 
-export type FitnessBlock = keyof typeof BLOCK_PAGE;
-
-/** The i18n key each card is named by in the layout editor, one per block the registry has. */
-export const FITNESS_BLOCK_LABEL_KEYS = {
-  chart: 'fitnessScreen.fitnessAndFatigue',
-  wellness: 'wellnessScreen.trends',
-  definitions: 'fitnessScreen.understandingMetrics',
-  week: 'stats.thisWeek',
-  calendar: 'stats.activityCalendar',
-  season: 'stats.seasonComparison',
-  performance: 'fitnessScreen.places.performance',
-  trends: 'fitnessScreen.places.trends',
-} as const satisfies Record<FitnessBlock, string>;
+type FitnessBlock = keyof typeof BLOCK_PAGE;
 
 function isFitnessBlock(id: string): id is FitnessBlock {
   return Object.hasOwn(BLOCK_PAGE, id);

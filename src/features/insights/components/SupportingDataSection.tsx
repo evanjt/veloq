@@ -8,21 +8,12 @@ import { rowTrendColor, rowTrendIcon, rowTrendWord } from '../lib/rowTrend';
 import { navigateTo } from '@/shared/app/navigation';
 import { fromInsightsPath } from '@/shared/app/sectionOrigin';
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  spacing,
-  typography,
-  verdictColor,
-  verdictFill,
-} from '@/theme';
+import { colors, darkColors, iconSize, opacity, spacing, typography, verdictColor } from '@/theme';
 import { InsightHistoryChart } from './InsightHistoryChart';
 import { formatDuration } from '@/shared/format/format';
 import type { InsightSupportingData } from '@/types';
-import { composeAccessibilityLabel, Row } from '@/shared/ui';
+import { composeAccessibilityLabel, Row, Stack, Txt } from '@/shared/ui';
+import { Card } from '@/shared/ui/Card';
 import { Icon } from '@/shared/ui/Icon';
 import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { spokenVerdict } from '@/shared/format/spoken';
@@ -96,47 +87,43 @@ export const SupportingDataSection = React.memo(function SupportingDataSection({
 
       {/* Comparison Card */}
       {comparison ? (
-        <View
-          style={[
-            styles.comparisonCard,
-            isDark && styles.comparisonCardDark,
-            trendRung !== 'neutral' && { backgroundColor: verdictFill(trendRung, isDark) },
-          ]}
-        >
-          <View style={styles.comparisonColumns}>
-            <View style={styles.comparisonColumn}>
-              <Text style={[styles.comparisonHeader, isDark && styles.comparisonHeaderDark]}>
-                {t('insights.current', 'Current')}
-              </Text>
-              <Text style={[styles.comparisonValue, isDark && styles.comparisonValueDark]}>
-                {String(comparison.current.value)}
-                {comparison.current.unit ? ` ${comparison.current.unit}` : ''}
-              </Text>
-              <Text style={[styles.comparisonLabel, isDark && styles.comparisonLabelDark]}>
-                {comparison.current.label}
-              </Text>
+        <View style={styles.comparisonPlacement}>
+          <Card variant="tinted" verdict={trendRung}>
+            <Stack row align="start">
+              <View style={styles.comparisonColumn}>
+                <Text style={[styles.comparisonHeader, isDark && styles.comparisonHeaderDark]}>
+                  {t('insights.current', 'Current')}
+                </Text>
+                <Txt role="metricValue">
+                  {String(comparison.current.value)}
+                  {comparison.current.unit ? ` ${comparison.current.unit}` : ''}
+                </Txt>
+                <Text style={[styles.comparisonLabel, isDark && styles.comparisonLabelDark]}>
+                  {comparison.current.label}
+                </Text>
+              </View>
+              <View style={styles.comparisonDivider} />
+              <View style={styles.comparisonColumn}>
+                <Text style={[styles.comparisonHeader, isDark && styles.comparisonHeaderDark]}>
+                  {t('insights.previous', 'Previous')}
+                </Text>
+                <Txt role="metricValue">
+                  {String(comparison.previous.value)}
+                  {comparison.previous.unit ? ` ${comparison.previous.unit}` : ''}
+                </Txt>
+                <Text style={[styles.comparisonLabel, isDark && styles.comparisonLabelDark]}>
+                  {comparison.previous.label}
+                </Text>
+              </View>
+            </Stack>
+            <View style={styles.comparisonChange}>
+              <Icon name={trendGlyph ?? 'minus'} size={iconSize.md} color={trendColor} />
+              <Txt role="bodySmallBold" style={{ color: trendColor }}>
+                {String(comparison.change.value)}
+                {comparison.change.unit ? ` ${comparison.change.unit}` : ''}
+              </Txt>
             </View>
-            <View style={styles.comparisonDivider} />
-            <View style={styles.comparisonColumn}>
-              <Text style={[styles.comparisonHeader, isDark && styles.comparisonHeaderDark]}>
-                {t('insights.previous', 'Previous')}
-              </Text>
-              <Text style={[styles.comparisonValue, isDark && styles.comparisonValueDark]}>
-                {String(comparison.previous.value)}
-                {comparison.previous.unit ? ` ${comparison.previous.unit}` : ''}
-              </Text>
-              <Text style={[styles.comparisonLabel, isDark && styles.comparisonLabelDark]}>
-                {comparison.previous.label}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.comparisonChange}>
-            <Icon name={trendGlyph ?? 'minus'} size={iconSize.md} color={trendColor} />
-            <Text style={[styles.comparisonChangeText, { color: trendColor }]}>
-              {String(comparison.change.value)}
-              {comparison.change.unit ? ` ${comparison.change.unit}` : ''}
-            </Text>
-          </View>
+          </Card>
         </View>
       ) : null}
 
@@ -171,25 +158,19 @@ export const SupportingDataSection = React.memo(function SupportingDataSection({
                   <NameText style={[styles.sectionName, isDark && styles.sectionNameDark]}>
                     {name}
                   </NameText>
-                  <View style={styles.sectionMeta}>
-                    {bestTime != null ? (
-                      <Text style={[styles.sectionBestTime, isDark && styles.sectionBestTimeDark]}>
-                        {bestTime}
-                      </Text>
-                    ) : null}
+                  <Stack row gap="xs">
+                    {bestTime != null ? <Txt role="bodyCompactBold">{bestTime}</Txt> : null}
                     {traversals != null ? (
-                      <Text
-                        style={[styles.sectionTraversals, isDark && styles.sectionTraversalsDark]}
-                      >
+                      <Txt role="caption" tone="secondary">
                         {traversals}
-                      </Text>
+                      </Txt>
                     ) : null}
                     <Icon
                       name={rowTrendIcon(section.trend)}
                       size={iconSize.sm}
                       color={rowTrendColor(section.trend, isDark)}
                     />
-                  </View>
+                  </Stack>
                 </View>
               </Row>
             );
@@ -205,18 +186,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   // Comparison
-  comparisonCard: {
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.md,
+  comparisonPlacement: {
     marginTop: spacing.sm,
-    backgroundColor: opacity.overlay.subtle,
-  },
-  comparisonCardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  comparisonColumns: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
   },
   comparisonColumn: {
     flex: 1,
@@ -236,13 +207,6 @@ const styles = StyleSheet.create({
   comparisonHeaderDark: {
     color: darkColors.textSecondary,
   },
-  comparisonValue: {
-    ...typography.metricValue,
-    color: colors.textPrimary,
-  },
-  comparisonValueDark: {
-    color: darkColors.textPrimary,
-  },
   comparisonLabel: {
     ...typography.caption,
     color: colors.textSecondary,
@@ -257,10 +221,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: spacing.sm,
     gap: spacing.xs,
-  },
-  comparisonChangeText: {
-    ...typography.bodySmallBold,
-    color: colors.textSecondary,
   },
   // Sections
   sectionsContainer: {
@@ -280,24 +240,5 @@ const styles = StyleSheet.create({
   },
   sectionNameDark: {
     color: darkColors.textPrimary,
-  },
-  sectionMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  sectionBestTime: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  sectionBestTimeDark: {
-    color: darkColors.textPrimary,
-  },
-  sectionTraversals: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  sectionTraversalsDark: {
-    color: darkColors.textSecondary,
   },
 });

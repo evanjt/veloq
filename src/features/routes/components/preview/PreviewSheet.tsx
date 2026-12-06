@@ -13,9 +13,10 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { MapSheetToggleHandle } from '@/shared/ui';
 import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
-import { colors, darkColors, layout, raised, spacing, stroke } from '@/theme';
+import { colors, darkColors, layout, spacing, stroke } from '@/theme';
 
 /** The share of the window the expanded sheet takes. */
 export const SHEET_EXPANDED_SHARE = 0.55;
@@ -82,12 +83,8 @@ export function PreviewSheet({
     <Animated.View
       style={[
         styles.sheet,
-        raised('elevated', isDark),
-        {
-          backgroundColor: surface,
-          borderColor: border,
-          paddingBottom: bottomInset,
-        },
+        { ...elevatedGround('elevated', isDark, surface), borderColor: border },
+        { paddingBottom: bottomInset },
         sheet.style,
       ]}
       testID={testID}

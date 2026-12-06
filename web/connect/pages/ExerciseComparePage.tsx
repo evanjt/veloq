@@ -23,11 +23,11 @@ import { queryValue, replaceRoute, withQuery, write } from '../router';
 import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
-import { Card, CardHeader, DataTable, EmptyState, type Column } from '../ui';
+import { Card, CardHeader, DataTable, EmptyState, LinkButton, type Column } from '../ui';
 import { settledNow, wallSeconds } from '../fitness';
 import { useRead, useReads, useRetryFailed } from '../useRead';
 import { bestSetText } from './Exercise';
-import { dayOf } from './Strength';
+import { dayText } from '../format';
 import type { PageProps } from './types';
 
 type Detail = Methods['strength.exercise']['result'];
@@ -78,7 +78,14 @@ export function ExerciseComparePage({ route }: PageProps) {
   if (ids.length < 2) {
     return (
       <section id="compare-page">
-        <EmptyState title={t('connectPage.compare.needTwoExercises')} />
+        <EmptyState
+          title={t('connectPage.compare.needTwoExercises')}
+          action={
+            <LinkButton href={write({ screen: 'strength', id: null, query: [] })}>
+              {t('connectPage.compare.chooseExercises')}
+            </LinkButton>
+          }
+        />
         {adder}
       </section>
     );
@@ -102,7 +109,7 @@ export function ExerciseComparePage({ route }: PageProps) {
         <CardHeader title={title} />
         <Chart
           kind="line"
-          categories={data.dates.map((date) => dayOf(date))}
+          categories={data.dates.map((date) => dayText(date))}
           series={data.series.map((line) => ({
             name: line.name ?? line.id,
             colour: colourOf.get(line.id) ?? compareLineColour('line-0'),
@@ -120,7 +127,7 @@ export function ExerciseComparePage({ route }: PageProps) {
   };
 
   const columns: Column<ComparedSession>[] = [
-    { key: 'date', header: t('connectPage.strength.colDate'), cell: (row) => dayOf(row.date) },
+    { key: 'date', header: t('connectPage.strength.colDate'), cell: (row) => dayText(row.date) },
     {
       key: 'exercise',
       header: t('connectPage.strength.exercise'),

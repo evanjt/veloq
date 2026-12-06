@@ -119,7 +119,7 @@ it('swaps Back Up Now for Cancel while the backup runs and stops that run', asyn
     rejectBackup(cancelled());
     return true;
   });
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   expect(screen.getByTestId('backup-now-button')).toHaveTextContent('backup.backupNow');
 
   await act(async () => {

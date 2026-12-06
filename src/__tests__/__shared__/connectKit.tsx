@@ -40,6 +40,14 @@ function installTimers() {
 // events or focus uses `connectMantine.tsx` under jsdom.
 function installDocument() {
   const global = globalThis as unknown as Record<string, unknown>;
+  // The kit's hooks listen on `window` for resize, scroll and keyboard events. This environment
+  // has no `window`, or one without listeners, so a page that mounts a menu would throw.
+  if (typeof global.window !== 'object' || global.window === null) global.window = {};
+  const stand = global.window as Record<string, unknown>;
+  for (const name of ['addEventListener', 'removeEventListener']) {
+    if (typeof stand[name] !== 'function') stand[name] = () => {};
+  }
+  if (typeof stand.dispatchEvent !== 'function') stand.dispatchEvent = () => true;
   for (const name of ['Element', 'HTMLElement', 'Node']) {
     if (typeof global[name] !== 'function') global[name] = class {};
     const win = global.window as Record<string, unknown> | undefined;
@@ -55,8 +63,8 @@ function installDocument() {
 
 /** A page or control inside the kit's provider. */
 export function withKit(node: ReactElement): ReactElement {
-  installTimers();
   installDocument();
+  installTimers();
   return <ConnectProvider env="test">{node}</ConnectProvider>;
 }
 

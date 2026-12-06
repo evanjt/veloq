@@ -28,7 +28,7 @@ let mockRun: number | undefined;
 
 jest.mock('@/shared/native/engine', () => ({
   getEngine: () => ({
-    runRecordBackup: (path: string) => mockRunRecordBackup(path),
+    runLibraryExport: (path: string) => mockRunRecordBackup(path),
     getBackupScreenData: () => ({ recordBackupRun: mockRun }),
     cancelRun: (run: number) => mockCancelRun(run),
   }),
@@ -91,7 +91,7 @@ it('stops the export inside the wait and shares nothing', async () => {
 
   let outcome!: Promise<unknown>;
   await act(async () => {
-    outcome = result.current.exportRecordBackup();
+    outcome = result.current.exportRecordBackup('encrypted');
     await jest.advanceTimersByTimeAsync(100);
   });
   await act(async () => {
@@ -111,7 +111,7 @@ it('stops an export whose wait lapsed and clears the still-running line', async 
   const { result } = await renderHook(() => useExportRecordBackup());
 
   await act(async () => {
-    void result.current.exportRecordBackup();
+    void result.current.exportRecordBackup('encrypted');
   });
   await act(async () => {
     await jest.advanceTimersByTimeAsync(FOREGROUND_BACKUP_TIMEOUT_MS + 2_000);

@@ -69,6 +69,14 @@ describe('BlockListEditor', () => {
     ]);
   });
 
+  it('draws the switches alone when the screen does not take an order', async () => {
+    await render(<BlockListEditor items={items} onChange={jest.fn()} reorder={false} />);
+
+    expect(screen.getByTestId('block-list-calendar')).toBeTruthy();
+    expect(screen.queryByTestId('block-list-calendar-up')).toBeNull();
+    expect(screen.queryByTestId('block-list-calendar-down')).toBeNull();
+  });
+
   it('disables the anchor switch, the first row up and the last row down', async () => {
     const onChange = jest.fn();
     await render(<BlockListEditor items={items} onChange={onChange} />);

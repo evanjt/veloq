@@ -3,7 +3,8 @@
 // the last one, a base change swaps the style and puts the spec back, and a
 // camera change moves the camera.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
 import type {
   MapLayerSpec,
@@ -25,7 +26,13 @@ import {
   type Rect,
   type Size,
 } from "./framing";
-import { boxFromCorners, type Box, type Viewport } from "./view";
+import { Button, Icon } from "../ui";
+import {
+  boxFromCorners,
+  isMetricSetting,
+  type Box,
+  type Viewport,
+} from "./view";
 import type { QueryClient } from "../query";
 import { installProtocol } from "./protocol";
 import { highlightChange, reconcile } from "./reconcile";
@@ -67,6 +74,8 @@ export interface MapPaneProps {
   /** Ids lit through feature state, as `highlighted`. */
   highlightedIds?: readonly string[];
   minZoom?: number;
+  /** Controls drawn over the map, inside its pane, so they share its corners with the credit. */
+  children?: ReactNode;
   /** The layer the `veloq` sources reach the phone through. */
   queries: QueryClient;
   onHover?: (id: string | null) => void;
@@ -86,6 +95,8 @@ export interface MapPaneProps {
   onPoint?: (at: [number, number]) => void;
   /** A right click on the map: where it fell as `[lng, lat]`, or null when a feature lies there. */
   onAsk?: (at: [number, number] | null) => void;
+  /** What the fit control frames, in place of the camera's bounds. */
+  onFit?: () => void;
   /** The elements drawn over the map, which a fit keeps clear of. */
   overlays?: () => readonly Element[];
   /** The camera, after every move. */
@@ -363,7 +374,15 @@ function isUnsupportedRead(error: unknown): boolean {
   );
 }
 
+const SCALE_WIDTH_PX = 96;
+
+type CornerControl = "zoom-in" | "zoom-out" | "fit" | "reset-north";
+
 export function MapPane(props: MapPaneProps) {
+  const { t } = useTranslation();
+  const pane = useRef<HTMLDivElement>(null);
+  const scaleHost = useRef<HTMLDivElement>(null);
+  const [metric, setMetric] = useState(true);
   const container = useRef<HTMLDivElement>(null);
   const live = useRef<{
     map: maplibregl.Map;
@@ -413,6 +432,35 @@ export function MapPane(props: MapPaneProps) {
       duration: ease ? frameDuration(reduced) : 0,
     });
   }
+
+  function press(control: CornerControl) {
+    if (control === "fit") {
+      if (latest.current.onFit) latest.current.onFit();
+      else fit();
+      return;
+    }
+    const map = live.current?.map;
+    if (!map) return;
+    if (control === "zoom-in") map.zoomIn();
+    else if (control === "zoom-out") map.zoomOut();
+    else map.resetNorthPitch();
+  }
+
+  // The scale is drawn in the unit system the phone resolved, metric when it does not say.
+  useEffect(() => {
+    let current = true;
+    const { queries } = latest.current;
+    queries
+      .fetch("settings.get", { keys: ["veloq-resolved-unit-system"] })
+      .then((answer) => {
+        const value = answer.values.find((v) => v.value !== null)?.value;
+        if (current) setMetric(isMetricSetting(value));
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
 
   function light(spec: MapSurfaceSpec, ids: ReadonlySet<string>) {
     const state = live.current;
@@ -489,7 +537,14 @@ export function MapPane(props: MapPaneProps) {
       }
     }
 
+    // The zoom is published on the pane so a reader outside the canvas can see the map move.
+    const reportZoom = () => {
+      if (pane.current) pane.current.dataset.zoom = map.getZoom().toFixed(2);
+    };
+    map.on("zoom", reportZoom);
+
     function show() {
+      reportZoom();
       state.ready = true;
       state.applied = null;
       apply(map, null, latest.current.spec);
@@ -619,6 +674,23 @@ export function MapPane(props: MapPaneProps) {
     state.applied = spec;
   }, [spec, base, terrain]);
 
+  useEffect(() => {
+    const map = live.current?.map;
+    const host = scaleHost.current;
+    if (!map || !host) return undefined;
+    const control = new maplibregl.ScaleControl({
+      maxWidth: SCALE_WIDTH_PX,
+      unit: metric ? "metric" : "imperial",
+    });
+    const element = control.onAdd(map);
+    element.classList.add("map-scale");
+    host.appendChild(element);
+    return () => {
+      element.remove();
+      control.onRemove();
+    };
+  }, [metric]);
+
   // The grips follow the positions the page holds: one is made when it first appears, moved when
   // its position changes and removed when it is gone. A grip being dragged is put where the page
   // says once the pointer is up, which snaps it to the vertex the page chose.
@@ -690,6 +762,7 @@ export function MapPane(props: MapPaneProps) {
 
   return (
     <div
+      ref={pane}
       className="map-pane"
       role="region"
       aria-label={props.label}
@@ -713,12 +786,45 @@ export function MapPane(props: MapPaneProps) {
           !event.altKey
         ) {
           event.preventDefault();
-          fit();
+          press("fit");
         }
       }}
     >
       <div ref={container} className="map-canvas" />
-      <p className="map-attribution">{pageAttribution(base, terrain)}</p>
+      {props.children}
+      <div className="map-corner">
+        <div className="map-corner-row">
+          <div ref={scaleHost} className="map-scale-host" />
+          <div
+            className="map-cluster"
+            role="group"
+            aria-label={t("maps.mapControls")}
+          >
+            {(
+              [
+                ["zoom-in", "zoom-in", t("connectPage.chart.zoomIn")],
+                ["zoom-out", "zoom-out", t("connectPage.chart.zoomOut")],
+                ["fit", "fit", `${t("maps.fitView")} (F)`],
+                ["reset-north", "north", t("maps.resetOrientation")],
+              ] as const
+            ).map(([control, icon, label]) => (
+              <Button
+                key={control}
+                size="sm"
+                variant="ghost"
+                aria-label={label}
+                title={label}
+                data-action={control}
+                data-icon={icon}
+                onClick={() => press(control)}
+              >
+                <Icon name={icon} />
+              </Button>
+            ))}
+          </div>
+        </div>
+        <p className="map-attribution">{pageAttribution(base, terrain)}</p>
+      </div>
     </div>
   );
 }

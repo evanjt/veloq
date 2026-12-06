@@ -132,6 +132,8 @@ widget-captures/
 .worktrees/
 .claude
 *.md
+# The one README the link examples are documented in.
+!modules/veloqrs/rust/veloqrs/examples/link/README.md
 
 # Private device databases and exports. Real training data never enters the repo.
 modules/veloqrs/rust/veloqrs/tests/fixtures/private/
@@ -162,3 +164,8 @@ config/fastlane/store-assets/**/*.mp4
 
 # Screenshots of the connect page, written by npm run connect:screenshots
 connect-screenshots/
+/gallery/
+
+# Python bytecode
+__pycache__/
+*.pyc

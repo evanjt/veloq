@@ -11,7 +11,7 @@ use super::{PersistentEngine, codec, sections};
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list. Hooks <= 7 are dead code for any user on 0.2.2+.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 106;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 109;
 
 /// The migration SQL in application order. The stamp and the list must end
 /// together: a merge of two branches that each add one migration writes the
@@ -123,6 +123,9 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261203_151354_pack_state.sql"),
     include_str!("../migrations/m20261203_152000_pack_state_carried.sql"),
     include_str!("../migrations/m20261204_095210_exercise_set_corrections.sql"),
+    include_str!("../migrations/m20261204_195500_linked_device_scope.sql"),
+    include_str!("../migrations/m20261204_200815_linked_connection_country.sql"),
+    include_str!("../migrations/m20261204_215702_linked_watches.sql"),
 ];
 
 const _: () = assert!(

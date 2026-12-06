@@ -524,6 +524,7 @@ fn suspension_pauses_a_library_export_with_no_read_left_open() {
 
     let options = LibraryExportOptions {
         since: None,
+        until: None,
         form: LibraryExportForm::Decrypted,
     };
 

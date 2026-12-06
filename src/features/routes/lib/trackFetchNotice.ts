@@ -37,6 +37,8 @@ export function isDismissed(failedIds: readonly string[], dismissedKey: string |
 interface TrackFetchNoticeState {
   /** Tracks the engine has given up on, empty when it holds none. */
   failedIds: string[];
+  /** The stored name of each track in `failedIds`, in the same order; empty when none is stored. */
+  failedNames: string[];
   /** `failedIds.length`, kept for the line that shows it. */
   failedCount: number;
   /** Whether the athlete has closed the notice for this set. */
@@ -44,19 +46,21 @@ interface TrackFetchNoticeState {
   /** The set the athlete last closed, as its key, or null when none. */
   dismissedKey: string | null;
   /** Replace the held list with the engine's current one. */
-  setGivenUp: (failedIds: readonly string[]) => void;
+  setGivenUp: (failedIds: readonly string[], names?: readonly string[]) => void;
   dismiss: () => void;
 }
 
 export const useTrackFetchNotice = create<TrackFetchNoticeState>((set, get) => ({
   failedIds: [],
+  failedNames: [],
   failedCount: 0,
   dismissed: false,
   dismissedKey: null,
-  setGivenUp: (failedIds) => {
+  setGivenUp: (failedIds, names = []) => {
     const ids = [...failedIds];
     set({
       failedIds: ids,
+      failedNames: ids.map((_, i) => names[i] ?? ''),
       failedCount: ids.length,
       dismissed: isDismissed(ids, get().dismissedKey),
     });
@@ -79,7 +83,10 @@ export function refreshTrackFetchNotice(): void {
   } catch {
     return;
   }
-  useTrackFetchNotice.getState().setGivenUp(given.tracks.map((t) => t.activityId));
+  useTrackFetchNotice.getState().setGivenUp(
+    given.tracks.map((t) => t.activityId),
+    given.tracks.map((t) => t.name)
+  );
 }
 
 /**

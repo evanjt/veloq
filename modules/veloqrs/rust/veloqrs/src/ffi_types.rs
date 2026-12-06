@@ -2193,6 +2193,13 @@ pub struct FfiSectionWithPolyline {
     /// a position or without bounds.
     /// Unit: metre.
     pub nearby_distance_meters: Option<f64>,
+    /// The fastest timed, complete pass in the selected sport, or in every
+    /// sport when none is selected. `None` when no pass is timed.
+    /// Unit: second.
+    pub best_time_secs: Option<f64>,
+    /// Start of the newest timed, complete pass, in the same sport scope.
+    /// Unit: epoch_second.
+    pub last_attempt: Option<f64>,
 }
 
 /// The order the routes list is in. `Nearby` is the engine's own distance
@@ -2225,14 +2232,21 @@ pub enum FfiSectionSort {
     Visits,
     Distance,
     Name,
+    /// Fastest best time first.
+    Best,
+    /// Most recent attempt first.
+    Last,
 }
 
 impl FfiSectionSort {
     /// Whether the order runs high to low when the query names no direction:
-    /// the most visited, highest ranked and longest first, the nearest and the
-    /// first name first.
+    /// the most visited, highest ranked, longest and most recent first, the
+    /// nearest, fastest and first name first.
     pub fn descending_by_default(self) -> bool {
-        matches!(self, Self::Signature | Self::Visits | Self::Distance)
+        matches!(
+            self,
+            Self::Signature | Self::Visits | Self::Distance | Self::Last
+        )
     }
 }
 
@@ -2248,6 +2262,9 @@ pub struct FfiSectionFilters {
     pub hide_auto: bool,
     pub hide_disabled: bool,
     pub hide_unaccepted: bool,
+    /// Keeps only the shown auto sections the athlete has not accepted, the
+    /// subset the review counter counts.
+    pub only_unaccepted: bool,
     /// Unit: day.
     pub recent_record_days: u32,
     /// Unit: count.
@@ -2352,6 +2369,7 @@ impl Default for FfiRoutesScreenQuery {
                 hide_auto: false,
                 hide_disabled: false,
                 hide_unaccepted: false,
+                only_unaccepted: false,
                 recent_record_days: 0,
                 recent_record_min_outings: 0,
             },
@@ -3503,7 +3521,7 @@ pub struct FfiRecentPr {
     /// Timed, eligible laps in the record's direction.
     /// Unit: count.
     pub standing_count: u32,
-    /// Percent of other counted laps slower than the record, when at least three count.
+    /// Percent of other counted laps slower than the record, when at least five count.
     /// Unit: percent.
     pub percentile_faster: Option<u32>,
     /// The next fastest counted lap in the record's direction.
@@ -3570,6 +3588,10 @@ pub struct FfiRouteInsight {
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiInsightsData {
+    /// The Insights categories in the athlete's layout, hidden ones included.
+    /// A hidden category draws no card; the order is not used, the engine's
+    /// ranking decides it.
+    pub blocks: Vec<FfiLayoutBlock>,
     /// Current week stats
     pub current_week: FfiPeriodStats,
     /// Previous week stats
@@ -3786,6 +3808,9 @@ pub struct FfiStartupData {
     /// Whether the held credential's source answers the account search, so the
     /// feed offers it only where it can be answered.
     pub remote_search: bool,
+    /// The stats an activity card draws along its primary row, in order, hidden
+    /// ones included so the editor can offer them.
+    pub feed_card_blocks: Vec<FfiLayoutBlock>,
 }
 
 // ============================================================================
@@ -3835,6 +3860,9 @@ pub struct FfiActivityDetailData {
     /// line from the engine's `veloq-geo` URL rather than receiving it as text;
     /// without one it is sent inline from the streams.
     pub has_gps_track: bool,
+    /// Whether the FIT export has timed samples to write for this activity, with or
+    /// without a track. An indoor session holds them and no track.
+    pub has_samples: bool,
     /// Total sections held by the engine
     /// Unit: count.
     pub section_count: u32,
@@ -3907,6 +3935,11 @@ pub struct FfiActivityDetailData {
     /// Whether the athlete hid this activity from the heatmap. It stays in
     /// every list, statistic and section and on its own map.
     pub heatmap_hidden: bool,
+    /// The screen's cards and chart lanes in the order the athlete's layout
+    /// draws them, hidden ones included. A `lane_` block is shown when the
+    /// athlete chose that lane; with none shown the screen draws the sport's
+    /// own default lane.
+    pub blocks: Vec<FfiLayoutBlock>,
 }
 
 /// An activity the athlete hid from the heatmap, as the list that shows it
@@ -4182,6 +4215,19 @@ pub struct FfiSectionActivityRow {
     /// Metres per second; zero when moving time is zero.
     /// Unit: metre_per_second.
     pub average_speed: f64,
+}
+
+/// An attempt the athlete left out of a route, with what names it in a list.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiExcludedAttempt {
+    pub activity_id: String,
+    pub name: String,
+    /// Unix seconds, as stored by the engine.
+    /// Unit: epoch_second.
+    pub date: f64,
+    /// Unit: second.
+    pub moving_time: u32,
 }
 
 /// The section detail reads that do not depend on time streams.
@@ -4648,13 +4694,17 @@ pub struct FfiRouteDetailData {
     /// Representative activity's polyline, delta+varint encoded
     #[serde(with = "crate::remote::bytes")]
     pub encoded_representative: Vec<u8>,
-    /// Activities the user excluded from this route
-    pub excluded_activity_ids: Vec<String>,
+    /// Attempts the user excluded from this route, each named and dated the
+    /// way an included attempt is
+    pub excluded_attempts: Vec<FfiExcludedAttempt>,
     /// Simplified GPS signatures for the route's activities
     pub map_signatures: Vec<FfiMapSignature>,
     /// The route's activities whose time streams still have to be fetched
     /// before the delta curves can draw them
     pub missing_time_stream_ids: Vec<String>,
+    /// The screen's blocks in the order the athlete's layout draws them,
+    /// hidden ones included.
+    pub blocks: Vec<FfiLayoutBlock>,
 }
 
 // ============================================================================

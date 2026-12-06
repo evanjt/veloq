@@ -44,7 +44,13 @@
     "error-text",
     "error-bg",
     "danger-fill",
-    "info-bg"
+    "info-bg",
+    "surface-tinted",
+    "inverse-surface",
+    "inverse-text",
+    "inverse-action",
+    "row-divider",
+    "text-on-boundary"
   ],
   "keys": {
     "surfacePage": {
@@ -480,6 +486,48 @@
     },
     "chartForm": {
       "role": "text-primary"
+    },
+    "surfaceTinted": {
+      "role": "surface-tinted",
+      "from": [
+        "light",
+        "dark"
+      ]
+    },
+    "inverseSurface": {
+      "role": "inverse-surface",
+      "from": [
+        "light",
+        "dark"
+      ]
+    },
+    "inverseText": {
+      "role": "inverse-text",
+      "from": [
+        "light",
+        "dark"
+      ]
+    },
+    "inverseAction": {
+      "role": "inverse-action",
+      "from": [
+        "light",
+        "dark"
+      ]
+    },
+    "rowDivider": {
+      "role": "row-divider",
+      "from": [
+        "light",
+        "dark"
+      ]
+    },
+    "textOnBoundary": {
+      "role": "text-on-boundary",
+      "from": [
+        "light",
+        "dark"
+      ]
     }
   },
   "reserved": {

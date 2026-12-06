@@ -38,7 +38,6 @@ describe('section trim reset control', () => {
     trimmedDistance: 500,
     isSaving: false,
     canReset: true,
-    isExpandMode: false,
     onConfirm: jest.fn(),
     onCancel: jest.fn(),
     onReset: jest.fn(),
@@ -72,18 +71,15 @@ describe('section trim reset control', () => {
 /**
  * Scenario: editing a section's bounds is work done on the map, like creating one.
  * Expected behaviour: the edit runs in the shared map tool bar, headed with the kept length, and
- * the panel under the map keeps only the handles, the steps and the expand toggle.
+ * the panel under the map keeps only the handles, the steps.
  */
 describe('section trim in the map tool bar', () => {
   const panelProps = {
     pointCount: 100,
     startIndex: 10,
     endIndex: 60,
-    isSaving: false,
-    isExpandMode: false,
     onStartChange: jest.fn(),
     onEndChange: jest.fn(),
-    onToggleExpand: jest.fn(),
   };
 
   vaultIt('heads the bar with the tool and the kept length, and saves from Save', async () => {
@@ -97,7 +93,6 @@ describe('section trim in the map tool bar', () => {
         trimmedDistance={7600}
         isSaving={false}
         canReset={false}
-        isExpandMode={false}
         onConfirm={onConfirm}
         onCancel={onCancel}
         onReset={jest.fn()}
@@ -117,7 +112,7 @@ describe('section trim in the map tool bar', () => {
       <SectionTrimOverlay {...panelProps} />
     );
     expect(getByTestId('section-trim-overlay')).toBeTruthy();
-    expect(getByTestId('section-expand-toggle')).toBeTruthy();
+    expect(queryByTestId('section-expand-toggle')).toBeNull();
     expect(queryByTestId('section-trim-confirm')).toBeNull();
     expect(queryByTestId('section-trim-cancel')).toBeNull();
     expect(queryByRole('button', { name: 'sections.resetBounds' })).toBeNull();
@@ -139,10 +134,8 @@ describe('SectionTrimOverlay step buttons', () => {
     startIndex: 0,
     endIndex: 99,
     isSaving: false,
-    isExpandMode: false,
     onStartChange: jest.fn(),
     onEndChange: jest.fn(),
-    onToggleExpand: jest.fn(),
   };
 
   function chevronColour(button: ReactTestInstance) {
@@ -184,7 +177,6 @@ describe('section trim minimum kept range', () => {
     trimmedDistance: 40,
     isSaving: false,
     canReset: false,
-    isExpandMode: false,
     onConfirm: jest.fn(),
     onCancel: jest.fn(),
     onReset: jest.fn(),
@@ -216,14 +208,9 @@ describe('section trim minimum kept range', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('holds the same minimum in expand mode', async () => {
+  it('holds the same minimum over a whole track', async () => {
     const { getByTestId, getByText } = await render(
-      <SectionTrimToolBar
-        {...props}
-        isExpandMode
-        sectionStartInWindow={5}
-        sectionEndInWindow={40}
-      />
+      <SectionTrimToolBar {...props} storedStartIndex={5} storedEndIndex={40} />
     );
 
     expect(getByTestId('section-trim-confirm')).toBeDisabled();

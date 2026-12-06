@@ -11,13 +11,23 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { FeedPage } from '../../../web/connect/pages/Feed';
 import { Preview, type PreviewKind } from '../../../web/connect/ObjectPreview';
+import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
 import { fakePhone } from '../__shared__/connectPhone';
+import { clearToasts } from '../__shared__/connectNotificationsStandIn';
 
+jest.mock('@mantine/notifications', () => ({
+  ...jest.requireActual('@mantine/notifications'),
+  ...require('../__shared__/connectNotificationsStandIn'),
+}));
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-GB' } }),
+  useTranslation: () => ({
+    t: (key: string, options?: { name?: string }) =>
+      options?.name === undefined ? key : `${key}|${options.name}`,
+    i18n: { language: 'en-GB' },
+  }),
 }));
 
 const ACTIVITY = {
@@ -43,7 +53,7 @@ const ACTIVITY = {
       isRecord: true,
     },
   ],
-  route: { id: 'rte-1', name: 'Lake circuit', rank: 2, attempts: 9 },
+  route: { id: 'rte-1', name: 'Lake circuit', rank: 2, attempts: 9, excluded: false },
 };
 
 const BEST = { activityId: 'act-1', activityName: 'Lake loop', date: 1_690_000_000, timeSecs: 395 };
@@ -102,6 +112,7 @@ const hashes: string[] = [];
 
 beforeEach(() => {
   hashes.length = 0;
+  clearToasts();
   const location = {
     set hash(value: string) {
       hashes.push(value);
@@ -336,6 +347,131 @@ describe('the activities page', () => {
     const pane = hostsWhere(root.root, (node) => node.props.id === 'detail-pane')[0]!;
     expect(textOf(pane)).toContain('Mill climb');
     expect(textOf(pane)).not.toContain('connectPage.library.pick');
+    root.unmount();
+  });
+});
+
+const OPEN_MENU_ITEM = (root: ReactTestRenderer, label: string) =>
+  hostsWhere(
+    root.root,
+    (node) => node.props.role === 'menuitem' && textOf(node).startsWith(label)
+  )[0];
+
+async function openMore(root: ReactTestRenderer) {
+  const trigger = hostsWhere(
+    root.root,
+    (node) => node.type === 'button' && textOf(node) === 'connectPage.preview.moreActions'
+  )[0]!;
+  await act(async () => {
+    trigger.props.onClick();
+  });
+}
+
+async function mountWithToasts(
+  handler: (method: string, params: object) => unknown,
+  kind: PreviewKind,
+  id: string
+) {
+  const stand = fakePhone(handler);
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(
+      stand.wrap(
+        <WriteToasts>
+          <Preview kind={kind} id={id} />
+        </WriteToasts>
+      )
+    );
+  });
+  await settle();
+  return { root, stand };
+}
+
+const toastText = (root: ReactTestRenderer) =>
+  hostsWhere(root.root, (node) => node.props['data-kit'] === 'toast')
+    .map((node) => textOf(node))
+    .join('|');
+
+describe('the actions of a preview', () => {
+  it('leads with Open as the primary link and keeps Exclude inside the More menu', async () => {
+    const { root } = await mountWithToasts(answer, 'activity', 'act-1');
+    const open = hostsWhere(root.root, (node) => node.props.href === '#/activity/act-1')[0]!;
+    expect(open.type).toBe('a');
+    expect(open.props['data-variant']).toBe('primary');
+    const topLevel = hostsWhere(
+      root.root,
+      (node) => node.type === 'button' && textOf(node).includes('connectPage.preview.excludeFrom')
+    );
+    expect(topLevel).toEqual([]);
+    await openMore(root);
+    expect(OPEN_MENU_ITEM(root, 'connectPage.preview.excludeFrom|Lake circuit')).toBeDefined();
+    root.unmount();
+  });
+
+  it('offers Include once the preview read reports the activity left out', async () => {
+    let excluded = false;
+    const { root, stand } = await mountWithToasts(
+      (method) => {
+        if (method === 'activity.preview') {
+          return { ...ACTIVITY, route: { ...ACTIVITY.route, excluded } };
+        }
+        if (method === 'route.excludeActivity') {
+          excluded = true;
+          return { ok: true };
+        }
+        return undefined;
+      },
+      'activity',
+      'act-1'
+    );
+    await openMore(root);
+    await act(async () => {
+      OPEN_MENU_ITEM(root, 'connectPage.preview.excludeFrom')!.props.onClick();
+    });
+    await settle();
+    expect(stand.callsOf('route.excludeActivity')).toEqual([
+      { method: 'route.excludeActivity', params: { id: 'rte-1', activityId: 'act-1' } },
+    ]);
+    expect(toastText(root)).toContain('connectPage.undo.excluded');
+    await openMore(root);
+    expect(OPEN_MENU_ITEM(root, 'connectPage.preview.includeIn|Lake circuit')).toBeDefined();
+    expect(OPEN_MENU_ITEM(root, 'connectPage.preview.excludeFrom')).toBeUndefined();
+    root.unmount();
+  });
+
+  it('renames a section with the notice and undo the section page gives', async () => {
+    const { root, stand } = await mountWithToasts(
+      (method) =>
+        method === 'section.standing'
+          ? SECTION
+          : method === 'section.rename'
+            ? { ok: true }
+            : undefined,
+      'section',
+      'sec-1'
+    );
+    await openMore(root);
+    await act(async () => {
+      OPEN_MENU_ITEM(root, 'connectPage.preview.rename')!.props.onClick();
+    });
+    const form = hostsWhere(root.root, (node) => node.props.className === 'preview-rename')[0]!;
+    const input = hostsWhere(root.root, (node) => node.type === 'input')[0]!;
+    await act(async () => {
+      input.props.onChange({
+        currentTarget: { value: 'Mill rise' },
+        target: { value: 'Mill rise' },
+      });
+    });
+    await act(async () => {
+      form.props.onSubmit({ preventDefault: () => undefined });
+    });
+    await settle();
+    expect(stand.callsOf('section.rename')).toEqual([
+      { method: 'section.rename', params: { id: 'sec-1', name: 'Mill rise' } },
+    ]);
+    const shown = toastText(root);
+    expect(shown).toContain('connectPage.undo.renamed');
+    expect(shown).not.toContain('connectPage.settings.toast.saved');
     root.unmount();
   });
 });

@@ -15,7 +15,7 @@ tags:
 # Verify CTL (fitness) value is displayed
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 10000
 
 # Verify CTL value is not NaN
@@ -24,7 +24,7 @@ tags:
 
 # Verify ATL (fatigue) value is displayed
 - assertVisible:
-    id: "fitness-atl-value"
+    id: "fitness-atl"
 
 # Verify ATL value is not NaN
 - assertNotVisible:

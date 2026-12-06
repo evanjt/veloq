@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDistance, formatDuration, formatFullDateWithWeekday } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import type { ActivityBoundsItem, ActivityMapData } from '@/types';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { motionSpring, motionTiming } from '@/shared/ui/reduceMotion';
@@ -51,7 +51,7 @@ export const ActivityPopup = memo(function ActivityPopup({
 
   // Memoize icon name
   const activityIcon = useMemo(
-    () => (activityType ? getActivityIcon(activityType) : 'run'),
+    () => (activityType ? sportIcon(activityType).glyph : 'run'),
     [activityType]
   );
 
@@ -126,15 +126,26 @@ export const ActivityPopup = memo(function ActivityPopup({
           icon: activityIcon,
           value: activityType ? t(`activityTypes.${activityType}`, activityType) : '',
         },
-        { key: 'distance', icon: 'map-marker-distance', value: formattedDistance },
+        {
+          key: 'distance',
+          icon: 'map-marker-distance',
+          value: formattedDistance,
+        },
         {
           key: 'time',
           icon: 'clock-outline',
           value: formattedDuration ? t('activity.movingTime', { duration: formattedDuration }) : '',
         },
       ]}
-      viewDetails={{ testID: 'activity-popup-view-details', onPress: onViewDetails }}
-      zoom={{ testID: 'activity-popup-zoom', label: t('maps.zoomToActivity'), onPress: onZoom }}
+      viewDetails={{
+        testID: 'activity-popup-view-details',
+        onPress: onViewDetails,
+      }}
+      zoom={{
+        testID: 'activity-popup-zoom',
+        label: t('maps.zoomToActivity'),
+        onPress: onZoom,
+      }}
       closeLabel={t('maps.closePopup')}
       onClose={onClose}
     />

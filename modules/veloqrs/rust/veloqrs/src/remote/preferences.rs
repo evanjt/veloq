@@ -61,24 +61,10 @@ pub struct FfiLinkPreferences {
 }
 
 pub const MAP_PREFERENCES_KEY: &str = "veloq-map-preferences";
-pub const SUMMARY_CARD_KEY: &str = "dashboard_summary_card";
 pub const NOTIFICATION_PREFERENCES_KEY: &str = "veloq-notification-preferences";
 
 const MAP_STYLES: [&str; 3] = ["light", "dark", "satellite"];
 const TERRAIN_MODES: [&str; 3] = ["off", "smart", "always"];
-const HERO_METRICS: [&str; 3] = ["fitness", "form", "hrv"];
-const METRICS: [&str; 10] = [
-    "hrv",
-    "rhr",
-    "weekHours",
-    "weekCount",
-    "ftp",
-    "thresholdPace",
-    "css",
-    "fitness",
-    "form",
-    "weight",
-];
 
 fn object(stored: Option<&str>) -> Option<serde_json::Map<String, Value>> {
     match serde_json::from_str(stored?).ok()? {
@@ -171,57 +157,14 @@ fn sport_entry<'a>(
         })
 }
 
-fn default_summary_card() -> FfiLinkSummaryCardPreferences {
-    FfiLinkSummaryCardPreferences {
-        enabled: true,
-        hero_metric: "fitness".into(),
-        show_sparkline: true,
-        supporting_metrics: ["fitness", "ftp", "weekHours", "weight"]
-            .map(String::from)
-            .into(),
-    }
-}
-
-/// The summary card as the phone reads it. A hero the card cannot draw is
-/// replaced by the default hero; a metric the phone does not know, or a
-/// switch that is not a boolean, is the default card.
-pub fn decode_summary_card(stored: Option<&str>) -> FfiLinkSummaryCardPreferences {
-    let default = default_summary_card();
-    let Some(map) = object(stored) else {
-        return default;
-    };
-    for key in ["enabled", "showSparkline"] {
-        if map.get(key).is_some_and(|value| !value.is_boolean()) {
-            return default;
+impl From<crate::widget_snapshot::SummaryPrefs> for FfiLinkSummaryCardPreferences {
+    fn from(choice: crate::widget_snapshot::SummaryPrefs) -> Self {
+        FfiLinkSummaryCardPreferences {
+            enabled: choice.enabled,
+            hero_metric: choice.hero_metric,
+            show_sparkline: choice.show_sparkline,
+            supporting_metrics: choice.supporting_metrics,
         }
-    }
-    let hero_metric = match map.get("heroMetric") {
-        None => default.hero_metric.clone(),
-        Some(value) => match choice(Some(value), &METRICS) {
-            Some(metric) if HERO_METRICS.contains(&metric) => metric.to_string(),
-            Some(_) => default.hero_metric.clone(),
-            None => return default,
-        },
-    };
-    let supporting_metrics = match map.get("supportingMetrics") {
-        None => default.supporting_metrics.clone(),
-        Some(Value::Array(items)) => {
-            let mut metrics = Vec::new();
-            for item in items {
-                match choice(Some(item), &METRICS) {
-                    Some(metric) => metrics.push(metric.to_string()),
-                    None => return default,
-                }
-            }
-            metrics
-        }
-        Some(_) => return default,
-    };
-    FfiLinkSummaryCardPreferences {
-        enabled: flag(map.get("enabled"), default.enabled),
-        hero_metric,
-        show_sparkline: flag(map.get("showSparkline"), default.show_sparkline),
-        supporting_metrics,
     }
 }
 
@@ -292,46 +235,6 @@ mod tests {
         assert_eq!(decode_maps(Some("not json")), defaults);
         assert_eq!(decode_maps(Some("[1]")), defaults);
         assert_eq!(decode_maps(Some(r#"{"defaultStyle":"neon"}"#)), defaults);
-    }
-
-    #[test]
-    fn summary_card_names_the_hero_and_supporting_metrics() {
-        let card = decode_summary_card(Some(
-            r#"{"enabled":false,"heroMetric":"hrv","showSparkline":false,
-                "supportingMetrics":["ftp","weight"]}"#,
-        ));
-        assert!(!card.enabled);
-        assert_eq!(card.hero_metric, "hrv");
-        assert!(!card.show_sparkline);
-        assert_eq!(card.supporting_metrics, ["ftp", "weight"]);
-    }
-
-    #[test]
-    fn missing_or_malformed_summary_card_is_the_default_card() {
-        let default = FfiLinkSummaryCardPreferences {
-            enabled: true,
-            hero_metric: "fitness".into(),
-            show_sparkline: true,
-            supporting_metrics: vec![
-                "fitness".into(),
-                "ftp".into(),
-                "weekHours".into(),
-                "weight".into(),
-            ],
-        };
-        assert_eq!(decode_summary_card(None), default);
-        assert_eq!(decode_summary_card(Some("{")), default);
-        assert_eq!(
-            decode_summary_card(Some(r#"{"heroMetric":"steps"}"#)),
-            default
-        );
-    }
-
-    #[test]
-    fn a_hero_the_card_cannot_draw_is_the_default_hero() {
-        let card = decode_summary_card(Some(r#"{"heroMetric":"weight","enabled":false}"#));
-        assert_eq!(card.hero_metric, "fitness");
-        assert!(!card.enabled);
     }
 
     #[test]

@@ -6,9 +6,10 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { ChartKey, CurveChart, type FurtherSeries } from '@/shared/charts';
 import { CardHeader } from '@/shared/ui/CardHeader';
+import { Stack, Txt } from '@/shared/ui';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { formatEpochDayUtc } from '@/shared/format/format';
-import { chartStyles, colors, darkColors, spacing, typography } from '@/theme';
+import { chartStyles, spacing } from '@/theme';
 import { seriesChartModel, type SeriesDatum, type SeriesSample } from '../lib/seriesChart';
 
 const CHART_HEIGHT = 140;
@@ -154,27 +155,21 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
   if (!model || !shown) return null;
 
   const readout = (
-    <View style={styles.trailing}>
+    <Stack row gap="xs">
       {accessory}
       <View style={styles.readout}>
-        <Text
-          testID="insight-series-readout-value"
-          style={[styles.readoutValue, isDark && styles.primaryDark]}
-        >
+        <Txt role="bodyCompactBold" testID="insight-series-readout-value">
           {[shown.value, ...shown.others]
             .map((value) => (value == null ? '–' : formatValue(value, decimals)))
             .join(' · ')}
-        </Text>
+        </Txt>
         {shown.date != null ? (
-          <Text
-            testID="insight-series-readout-date"
-            style={[styles.readoutDate, isDark && styles.secondaryDark]}
-          >
+          <Txt role="micro" tone="secondary" testID="insight-series-readout-date">
             {formatDate(shown.date)}
-          </Text>
+          </Txt>
         ) : null}
       </View>
-    </View>
+    </Stack>
   );
 
   return (
@@ -251,11 +246,6 @@ export const InsightSeriesChart = React.memo(function InsightSeriesChart({
 });
 
 const styles = StyleSheet.create({
-  trailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   untitledRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -263,20 +253,6 @@ const styles = StyleSheet.create({
   },
   readout: {
     alignItems: 'flex-end',
-  },
-  readoutValue: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  readoutDate: {
-    ...typography.micro,
-    color: colors.textSecondary,
-  },
-  primaryDark: {
-    color: darkColors.textPrimary,
-  },
-  secondaryDark: {
-    color: darkColors.textSecondary,
   },
   chart: {
     height: CHART_HEIGHT,

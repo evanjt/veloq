@@ -563,12 +563,14 @@ function isHandBuiltBadge(name, style) {
 }
 
 const DIVIDER_KEYS = new Set(['borderBottomWidth', 'borderTopWidth']);
+const PADDING_KEYS = new Set(['padding', 'paddingHorizontal', 'paddingVertical']);
 
 /**
  * The kind of container a `StyleSheet.create` entry draws by hand, or null.
  * A card, button, chip or field is a filled or bordered shape with a radius;
  * a banner is a filled strip; a row is one with a divider rule. The name says
- * which, the keys say it draws a surface rather than lays out.
+ * which, the keys say it draws a surface rather than lays out. Whatever the name, a style that is
+ * filled, rounded and padded is a surface holding content, a card drawn beside the shared one.
  */
 function containerKind(name, style) {
   const keys = new Set(style.properties.map((p) => keyName(p.name)).filter(Boolean));
@@ -582,6 +584,8 @@ function containerKind(name, style) {
     if (needs === 'fill' && filled) return kind;
     if (needs === 'divider' && [...keys].some((k) => DIVIDER_KEYS.has(k))) return kind;
   }
+  const padded = [...keys].some((k) => PADDING_KEYS.has(k));
+  if (filled && rounded && padded && !/(badge|tag|pill)/i.test(name)) return 'surface';
   return null;
 }
 

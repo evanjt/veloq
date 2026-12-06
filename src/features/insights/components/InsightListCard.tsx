@@ -13,6 +13,7 @@ import {
   themePalette,
 } from '@/theme';
 import { Card } from '@/shared/ui/Card';
+import { Row } from '@/shared/ui/Row';
 import { Badge } from '@/shared/ui/Badge';
 import { FitText } from '@/shared/ui/FitText';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
@@ -52,76 +53,74 @@ export const InsightListCard = React.memo(function InsightListCard({
   const handlePress = useCallback(() => onPress(insight), [onPress, insight]);
 
   return (
-    <Card
-      variant="raised"
-      padding="none"
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={composeAccessibilityLabel(
-        insight.line,
-        insight.isNew && t('a11y.isNew'),
-        insight.experimental && t('common.experimental')
-      )}
-      testID={`insight-card-${insight.id}`}
-    >
-      <View testID="insight-row" style={styles.row}>
-        <Icon
-          testID="insight-category-icon"
-          name={insightCategoryIcon(insight.category)}
-          size={iconSize.sm}
-          color={palette.iconSecondary}
-        />
-        <View style={styles.lineRow}>
-          {/* The sentence carries figures, so it shrinks to fit its one line before it is cut. */}
-          <FitText
-            testID="insight-line"
-            ellipsizeMode="tail"
-            style={[styles.line, isDark && styles.lineDark]}
-          >
-            {insight.line}
-          </FitText>
-          {insight.experimental ? (
-            <Badge
-              testID="insight-experimental"
-              tone="neutral"
-              size="sm"
-              text={t('common.experimental')}
+    <Card variant="raised" padding="none">
+      <Row
+        behaviour="navigate"
+        dense
+        inset="none"
+        onPress={handlePress}
+        accessibilityLabel={composeAccessibilityLabel(
+          insight.line,
+          insight.isNew && t('a11y.isNew'),
+          insight.experimental && t('common.experimental')
+        )}
+        testID={`insight-card-${insight.id}`}
+      >
+        <View testID="insight-row" style={styles.row}>
+          <Icon
+            testID="insight-category-icon"
+            name={insightCategoryIcon(insight.category)}
+            size={iconSize.sm}
+            color={palette.iconSecondary}
+          />
+          <View style={styles.lineRow}>
+            {/* The sentence carries figures, so it shrinks to fit its one line before it is cut. */}
+            <FitText
+              testID="insight-line"
+              ellipsizeMode="tail"
+              style={[styles.line, isDark && styles.lineDark]}
+            >
+              {insight.line}
+            </FitText>
+            {insight.experimental ? (
+              <Badge
+                testID="insight-experimental"
+                tone="neutral"
+                size="sm"
+                text={t('common.experimental')}
+                isDark={isDark}
+              />
+            ) : null}
+            {insight.isNew ? (
+              <View style={[styles.newDot, { backgroundColor: palette.actionPrimary }]} />
+            ) : null}
+          </View>
+          {trend ? (
+            <InsightRowTrend
+              history={trend}
+              color={insightGraphicColour(insight.category, isDark)}
               isDark={isDark}
             />
           ) : null}
-          {insight.isNew ? (
-            <View style={[styles.newDot, { backgroundColor: palette.actionPrimary }]} />
-          ) : null}
-        </View>
-        {trend ? (
-          <InsightRowTrend
-            history={trend}
-            color={insightGraphicColour(insight.category, isDark)}
-            isDark={isDark}
+          <Icon
+            testID="insight-trend-glyph"
+            name={insight.icon as IconName}
+            size={iconSize.sm}
+            color={insightToneColor(insight.iconTone, isDark)}
           />
-        ) : null}
-        <Icon
-          testID="insight-trend-glyph"
-          name={insight.icon as IconName}
-          size={iconSize.sm}
-          color={insightToneColor(insight.iconTone, isDark)}
-        />
-        <Icon
-          name="chevron-right"
-          size={iconSize.sm}
-          color={isDark ? darkColors.textSecondary : colors.textSecondary}
-        />
-      </View>
+        </View>
+      </Row>
     </Card>
   );
 });
 
 const styles = StyleSheet.create({
   row: {
-    height: ROW_HEIGHT,
+    flex: 1,
+    minHeight: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.sm,
+    paddingLeft: spacing.sm,
     gap: spacing.xsPlus,
   },
   lineRow: {

@@ -18,10 +18,6 @@ export const rowContainers = StyleSheet.create({
     marginHorizontal: ROW_MARGIN_HORIZONTAL,
     marginBottom: ROW_MARGIN_BOTTOM,
   },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   previewBox: {
     width: ROW_PREVIEW_WIDTH,
     height: ROW_PREVIEW_HEIGHT,
@@ -32,10 +28,6 @@ export const rowContainers = StyleSheet.create({
     flex: 1,
     marginLeft: spacing.sm,
     marginRight: spacing.xs,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   name: {
     ...typography.bodyCompactBold,

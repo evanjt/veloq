@@ -1,12 +1,10 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { useTheme } from '@/shared/app';
-import { Button, ChartCard, EmptyState } from '@/shared/ui';
-import { Text } from 'react-native-paper';
+import { Button, ChartCard, EmptyState, Txt } from '@/shared/ui';
 import { RangeCoverage } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { formatRelativeDate } from '@/shared/format/format';
-import { colors, darkColors, typography, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import type { DecouplingSource } from '@/features/activity';
 import { navigateTo } from '@/shared/app/navigation';
 import { formatPercent } from '@/shared/format';
@@ -29,7 +27,6 @@ interface DecouplingChartProps {
  */
 export function DecouplingChart({ source, coverage }: DecouplingChartProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
 
   if (!source) {
     return (
@@ -68,35 +65,27 @@ export function DecouplingChart({ source, coverage }: DecouplingChartProps) {
         onPress={() => navigateTo(`/activity/${source.activityId}`)}
         style={styles.sourceRide}
       />
-      <Text style={[styles.provenance, isDark && styles.textDark]}>
+      <Txt role="caption" tone="secondary" style={styles.provenance}>
         {t('stats.decouplingProvenance')}
-      </Text>
+      </Txt>
 
-      <Text style={[styles.explanation, isDark && styles.textDark]}>
+      <Txt role="caption" tone="secondary" style={styles.explanation}>
         {t('stats.decouplingExplanation')}
-      </Text>
+      </Txt>
     </ChartCard>
   );
 }
 
 const styles = StyleSheet.create({
   container: {},
-  textDark: {
-    color: darkColors.textSecondary,
-  },
   sourceRide: {
     alignSelf: 'flex-start',
     paddingHorizontal: 0,
   },
   provenance: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     marginTop: spacing.xs,
   },
   explanation: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-    lineHeight: typography.caption.lineHeight,
     marginTop: spacing.md,
   },
 });

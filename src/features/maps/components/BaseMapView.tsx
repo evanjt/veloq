@@ -23,7 +23,7 @@ import type {
   MapTerrainSpec,
 } from '@/features/maps/lib/htmlBuilders';
 import { buildSubjectTerrain } from '@/features/maps/lib/terrainSpec';
-import { type MapStyleType, getStyleIcon } from './mapStyles';
+import { type MapStyleChoice, type MapStyleType, getStyleIcon } from './mapStyles';
 import {
   composeBaseMapLayers,
   type MapGradientForBase,
@@ -61,7 +61,7 @@ export interface BaseMapViewProps {
   /** Camera padding in pixels */
   padding?: { top: number; right: number; bottom: number; left: number } | undefined;
   /** Initial map style */
-  initialStyle?: MapStyleType | undefined;
+  initialStyle?: MapStyleChoice | undefined;
   /** Show style toggle button */
   showStyleToggle?: boolean | undefined;
   /** Show 3D toggle button */
@@ -119,7 +119,7 @@ export function BaseMapView({
   const insets = useSafeAreaInsets();
   const systemStyle: MapStyleType = isDark ? 'dark' : 'light';
 
-  const [chosenStyle, setChosenStyle] = useState<MapStyleType>(initialStyle ?? systemStyle);
+  const [chosenStyle, setChosenStyle] = useState<MapStyleChoice>(initialStyle ?? systemStyle);
   const {
     drawn: mapStyle,
     next: nextStyle,

@@ -2,9 +2,10 @@
  * Scenario: the insight list, activity stats, fitness chart and strength
  * progression each drew their own container.
  *
- * Expected behaviour: all four are the `Card` on the dark card surface and the
- * shared radius, none carries a margin, and a stat tile sits one step below
- * the card it is in.
+ * Expected behaviour: the insight list, fitness chart and strength progression
+ * are the `Card` on the dark card surface and the shared radius, none carries a
+ * margin, the activity stats are tiles with no card around them, and a stat
+ * tile sits one step off the card ground.
  */
 
 import React from 'react';
@@ -89,8 +90,13 @@ describe('cards off the home scroll', () => {
     expectDarkCard(await render(<InsightListCard insight={insight} onPress={jest.fn()} />));
   });
 
-  it('draws the activity stats on the dark card', async () => {
-    expectDarkCard(await render(<InsightfulStats activity={ride} />));
+  // Since the activity figures were shown open, the stats draw no card of their own: each
+  // Card under them is a tinted stat tile.
+  it('draws the activity stats as tiles, with no card around them', async () => {
+    const stats = await render(<InsightfulStats activity={ride} />);
+    const cards = stats.UNSAFE_getAllByType(Card);
+    expect(cards.length).toBeGreaterThan(0);
+    expect(cards.map((card) => card.props.variant)).toEqual(cards.map(() => 'tinted'));
   });
 
   it('draws the fitness chart on the dark card', async () => {
@@ -123,9 +129,9 @@ describe('cards off the home scroll', () => {
     );
   });
 
-  it('keeps a stat tile off its card ground', async () => {
-    const stats = await render(<InsightfulStats activity={ride} />);
-    const cardGround = style(stats.UNSAFE_getAllByType(Card)[0].children[0] as never);
+  it('keeps a stat tile off the card ground', async () => {
+    const card = await render(<InsightListCard insight={insight} onPress={jest.fn()} />);
+    const cardGround = style(card.UNSAFE_getAllByType(Card)[0].children[0] as never);
     const tile = await render(
       <StatCard
         stat={{ title: 'T', value: '1', icon: 'heart' } as never}

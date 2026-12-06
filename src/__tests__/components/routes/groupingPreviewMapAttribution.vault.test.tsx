@@ -122,12 +122,7 @@ describe('GroupingPreviewMap', () => {
 
   it('keys its rows on the map key card', async () => {
     const tree = await render(
-      <GroupingPreviewMap
-        routes={[]}
-        centre={AARE_TOWN}
-        painted={[]}
-        mapStyle="light"
-      />
+      <GroupingPreviewMap routes={[]} centre={AARE_TOWN} painted={[]} mapStyle="light" />
     );
 
     const key = tree.getByTestId('grouping-preview-key');

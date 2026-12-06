@@ -20,6 +20,23 @@ pub mod settings_keys {
     /// How the fitness tab's cards are laid out, in the same shape as
     /// [`LAYOUT_SECTION`].
     pub const LAYOUT_FITNESS: &str = "veloq-layout-fitness";
+    /// How an activity's detail is laid out, lanes included, in the same shape
+    /// as [`LAYOUT_SECTION`].
+    pub const LAYOUT_ACTIVITY: &str = "veloq-layout-activity";
+    /// How a route's detail is laid out, in the same shape as [`LAYOUT_SECTION`].
+    pub const LAYOUT_ROUTE: &str = "veloq-layout-route";
+    /// Which stats a feed card draws and in what order, in the same shape as
+    /// [`LAYOUT_SECTION`].
+    pub const LAYOUT_FEED_CARD: &str = "veloq-layout-feed-card";
+    /// Which Insights categories the athlete hides, in the same shape as
+    /// [`LAYOUT_SECTION`]. The engine ranks the cards whatever this holds.
+    pub const LAYOUT_INSIGHTS: &str = "veloq-layout-insights";
+    /// What the feed's summary card shows: its hero, its sparkline and its
+    /// supporting metrics, as JSON. Read through `summary_card_choice`.
+    pub const SUMMARY_CARD: &str = "veloq-summary-card";
+    /// The summary card as builds up to 0.4.0 stored it. Adopted into
+    /// [`SUMMARY_CARD`] once and deleted.
+    pub const LEGACY_SUMMARY_CARD: &str = "dashboard_summary_card";
     /// The purpose preset the athlete chose, by name. Absent until they choose
     /// one, and then the engine infers it from the library. Read through
     /// `screen_layout`.

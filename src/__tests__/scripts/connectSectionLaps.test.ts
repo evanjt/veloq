@@ -7,7 +7,12 @@
  * excluded, and the undo of any batch is the inverse writes in reverse order.
  */
 
+import { nextOrder, orderRows } from '../../../web/connect/tableOrder';
 import {
+  LAP_COLUMNS,
+  LAP_DEFAULT,
+  lapFirstDescending,
+  lapValue,
   excludeActivities,
   excludeLaps,
   includeLaps,
@@ -109,5 +114,32 @@ describe('lapActions', () => {
   it('offers both for a mixed choice, and neither for none', () => {
     expect(lapActions([row(false), row(true)])).toEqual({ exclude: true, include: true });
     expect(lapActions([])).toEqual({ exclude: false, include: false });
+  });
+});
+
+describe('the section lap order', () => {
+  const rows = lapRows(RECORDS);
+
+  it('opens newest first and sorts date, time and speed', () => {
+    expect(LAP_COLUMNS).toEqual(['date', 'time', 'speed']);
+    expect(orderRows(rows, LAP_DEFAULT, lapValue).map((row) => row.id)).toEqual([
+      'a2-0',
+      'a2-1',
+      'a3-0',
+      'a1-0',
+    ]);
+    expect(
+      orderRows(rows, { column: 'time', descending: false }, lapValue).map((row) => row.id)
+    ).toEqual(['a1-0', 'a2-0', 'a3-0', 'a2-1']);
+  });
+
+  it('presses a head: first click the largest first for date and speed, the smallest for time, the second reverses', () => {
+    const first = nextOrder(LAP_DEFAULT, 'time', lapFirstDescending('time'));
+    expect(first).toEqual({ column: 'time', descending: false });
+    expect(nextOrder(first, 'time', lapFirstDescending('time'))).toEqual({
+      column: 'time',
+      descending: true,
+    });
+    expect(lapFirstDescending('speed')).toBe(true);
   });
 });

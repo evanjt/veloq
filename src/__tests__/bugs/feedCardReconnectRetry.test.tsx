@@ -29,6 +29,7 @@ jest.mock('@/shared/app/NetworkContext', () => ({
 
 // One object, as the provider memoises it, so no effect re-runs on identity alone.
 const mockPreferences = {
+  preferences: { smartFallback: 'theme' },
   getStyleForActivity: () => 'light',
   getTerrain3DMode: () => 'never',
   getActivityCamera: () => undefined,

@@ -1,14 +1,14 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
 import type { ExplainerInput } from '@/shared/app/explainer';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { SheetHeader } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { goBack } from '@/shared/app/navigation';
-import { layout, type Palette, spacing, themedStyles, typography } from '@/theme';
+import { layout, spacing, themedStyles } from '@/theme';
 
 /** An explanation of how something works, a sheet route opened with `openExplainer` that returns nothing. */
 
@@ -29,9 +29,7 @@ function ExplainerSheetContent() {
       />
       <View style={styles.body}>
         {paragraphs.map((paragraph, i) => (
-          <Text key={i} style={styles.paragraph}>
-            {paragraph.trim()}
-          </Text>
+          <Txt key={i}>{paragraph.trim()}</Txt>
         ))}
       </View>
     </View>
@@ -40,7 +38,7 @@ function ExplainerSheetContent() {
 
 export default withScreenBoundary(ExplainerSheetContent, 'Explainer');
 
-const makeStyles = (palette: Palette) =>
+const makeStyles = () =>
   StyleSheet.create({
     sheet: {
       paddingBottom: layout.screenPadding,
@@ -48,9 +46,5 @@ const makeStyles = (palette: Palette) =>
     body: {
       paddingHorizontal: layout.screenPadding,
       gap: spacing.sm,
-    },
-    paragraph: {
-      ...typography.body,
-      color: palette.textPrimary,
     },
   });

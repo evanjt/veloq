@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { PaperProvider } from 'react-native-paper';
 
 import { Icon } from '@/shared/ui/Icon';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import { SportSelectButton } from '@/features/routes/components/SportSelectButton';
 
 jest.mock('react-i18next', () => ({
@@ -114,9 +114,9 @@ describe('SportSelectButton', () => {
         .map((icon) => icon.props.name)
     );
     expect(glyphs.map((names) => names[0])).toEqual([
-      getActivityIcon('Ride'),
-      getActivityIcon('Run'),
-      getActivityIcon('Hike'),
+      sportIcon('Ride').glyph,
+      sportIcon('Run').glyph,
+      sportIcon('Hike').glyph,
     ]);
   });
 

@@ -106,8 +106,7 @@ describe('exercise history', () => {
     const row = screen.getByRole('button', { name: /Garage circuit/ });
     expectTapTargetRow(row);
     expect(row.props.accessibilityLabel).toMatch(/strength\.bestSet/);
-    expect(screen.queryByText(/strength\.bestSet/)).toBeTruthy();
-    expect(row).toContainElement(screen.getByText(/strength\.bestSet/));
+    expect(row).toContainElement(screen.getByTestId('exercise-session-kettle-1-best-set'));
 
     await fireEvent.press(row);
     expect(pushed()).toEqual(['/activity/kettle-1']);

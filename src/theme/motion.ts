@@ -1,5 +1,7 @@
 import { Easing, FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
 
+import { durationTokens, easingTokens } from './tokens.generated';
+
 /**
  * How long things move, in milliseconds. The style guide's nine durations:
  * an exit is never longer than the entry it closes, a loop that shows no
@@ -7,16 +9,16 @@ import { Easing, FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-rea
  * changes with a `message` cross-fade.
  */
 export const duration = {
-  instant: 100,
-  quick: 150,
-  exit: 200,
-  standard: 250,
-  slow: 300,
-  message: 600,
-  pulse: 800,
-  hold: 1500,
-  grace: 3000,
-  loop: 2400,
+  instant: durationTokens['duration-instant'],
+  quick: durationTokens['duration-quick'],
+  exit: durationTokens['duration-exit'],
+  standard: durationTokens['duration-standard'],
+  slow: durationTokens['duration-slow'],
+  message: durationTokens['duration-message'],
+  pulse: durationTokens['duration-pulse'],
+  hold: durationTokens['duration-hold'],
+  grace: durationTokens['duration-grace'],
+  loop: durationTokens['duration-loop'],
 } as const;
 
 export type MotionDuration = keyof typeof duration;
@@ -27,10 +29,10 @@ export type MotionDuration = keyof typeof duration;
  * leaving. Linear is for loops and progress only.
  */
 export const easingCurve = {
-  standard: [0.4, 0, 0.2, 1],
-  enter: [0, 0, 0.2, 1],
-  exit: [0.4, 0, 1, 1],
-  linear: [0, 0, 1, 1],
+  standard: easingTokens['easing-standard'],
+  enter: easingTokens['easing-enter'],
+  exit: easingTokens['easing-exit'],
+  linear: easingTokens['easing-linear'],
 } as const;
 
 /** Reanimated easings for the four curves. */

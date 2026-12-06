@@ -313,6 +313,7 @@ pub(crate) mod pooled {
                 || (self.is_visible_auto() && filters.hide_auto)
                 || (self.removed && filters.hide_disabled)
                 || (self.is_visible_auto() && !self.user_defined && filters.hide_unaccepted)
+                || (filters.only_unaccepted && !(self.is_visible_auto() && !self.user_defined))
         }
     }
 

@@ -1,7 +1,6 @@
 import type { MD3Theme } from 'react-native-paper';
 
 import { brand, colorWithOpacity, colors, darkColors, ink, opacity } from './colors';
-import { colourTokens } from './colourTokens.generated';
 
 type MD3Scheme = MD3Theme['colors'];
 
@@ -43,9 +42,9 @@ export const md3LightScheme: MD3Scheme = {
   onBackground: colors.textPrimary,
   outline: colors.border,
   outlineVariant: colors.border,
-  inverseSurface: colourTokens.light['neutral-800'],
-  inverseOnSurface: colourTokens.light['neutral-50'],
-  inversePrimary: darkColors.actionLink,
+  inverseSurface: colors.inverseSurface,
+  inverseOnSurface: colors.inverseText,
+  inversePrimary: colors.inverseAction,
   shadow: ink.black,
   scrim: ink.black,
   backdrop: opacity.overlay.scrim,
@@ -89,10 +88,9 @@ export const md3DarkScheme: MD3Scheme = {
   onBackground: darkColors.textPrimary,
   outline: darkColors.border,
   outlineVariant: darkColors.border,
-  inverseSurface: colourTokens.light['neutral-50'],
-  inverseOnSurface: colourTokens.light['neutral-800'],
-  // The light theme's own primary, on a light inverse surface.
-  inversePrimary: colors.actionPrimary,
+  inverseSurface: darkColors.inverseSurface,
+  inverseOnSurface: darkColors.inverseText,
+  inversePrimary: darkColors.inverseAction,
   shadow: ink.black,
   scrim: ink.black,
   backdrop: opacity.overlay.scrim,

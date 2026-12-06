@@ -59,7 +59,11 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   getLastBackupTimestamp: jest.fn().mockReturnValue(null),
 }));
 
+jest.mock('@/features/settings/components/EditScreensRow', () => ({
+  EditScreensRow: () => null,
+}));
 jest.mock('@/features/settings', () => ({
+  mapsHubSubtitle: () => 'Map style',
   OfflineRow: () => null,
   useMapPreferences: (...args: unknown[]) =>
     jest.requireMock('@/features/settings/stores/MapPreferencesContext').useMapPreferences(...args),
@@ -75,6 +79,7 @@ jest.mock('@/features/settings', () => ({
   BackgroundJobsHeaderItem: jest.requireActual(
     '@/features/settings/components/BackgroundJobsHeaderItem'
   ).BackgroundJobsHeaderItem,
+  EditScreensRow: () => null,
   RemoteLinkHeaderItem: jest.requireActual('@/features/settings/components/RemoteLinkHeaderItem')
     .RemoteLinkHeaderItem,
   ActivityHistoryRow: () =>
@@ -90,6 +95,7 @@ jest.mock('@/features/settings', () => ({
   ).RecordingPermissionSection,
   settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
     .settingsStyles,
+  SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
   SupportSection: () => null,
   FooterSection: () => null,
 }));

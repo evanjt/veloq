@@ -19,7 +19,8 @@ import {
   type ChartTypeId,
 } from '@/features/activity/lib/chartConfig';
 import type { ActivityStreams as Streams, ActivityInterval, ActivityType } from '@/types';
-import { ChartErrorBoundary, EmptyState, FitText } from '@/shared/ui';
+import { ComponentErrorBoundary, EmptyState, FitText } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { ChartLabel } from '@/shared/charts/ChartLabel';
 import {
@@ -307,7 +308,7 @@ export const ActivityStreams = React.memo(function ActivityStreams({
   const scrubSample = scrubIndex < 0 ? null : (indexMap[scrubIndex] ?? -1);
 
   return (
-    <ChartErrorBoundary height={stack.height} chartName="Activity Chart">
+    <ComponentErrorBoundary part="chart" height={stack.height} debugName="Activity Chart">
       <View onLayout={onLayout}>
         <ChartSurface
           summary={reading.summary}
@@ -357,7 +358,7 @@ export const ActivityStreams = React.memo(function ActivityStreams({
           </GestureDetector>
         </ChartSurface>
       </View>
-    </ChartErrorBoundary>
+    </ComponentErrorBoundary>
   );
 });
 
@@ -421,7 +422,9 @@ function StreamLane({
 
   return (
     <View testID={`activity-lane-${lane.id}`}>
-      <View style={[styles.title, { minHeight: titleHeight }]}>
+      {/* One line: the name at the start and the value at the end, so a changing
+          value never moves the plot under it. */}
+      <Stack row align="end" justify="between" gap="xs" style={{ minHeight: titleHeight }}>
         <FitText style={[strongStyle, styles.titleName]} maxFontSizeMultiplier={DENSE_TEXT_SCALE}>
           {laneTitle(name, unit)}
         </FitText>
@@ -438,7 +441,7 @@ function StreamLane({
           ) : null}
           {readout.value}
         </FitText>
-      </View>
+      </Stack>
       <View style={[styles.laneRow, { height: plotHeight }]}>
         {/* The values are read from the summary, so a screen reader skips the gutter. */}
         <View
@@ -680,14 +683,6 @@ const styles = StyleSheet.create({
   // The lanes set their own height, so the plot is sized by them rather than filling.
   surface: {
     flex: 0,
-  },
-  // One line: the name at the start and the value at the end, so a changing
-  // value never moves the plot under it.
-  title: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
   },
   titleName: {
     flexShrink: 1,

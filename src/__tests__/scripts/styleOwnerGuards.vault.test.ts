@@ -453,6 +453,20 @@ describe('the style class ratchets', () => {
     expect(lintClass(treeWith({ [COMPONENT]: button }), 'container').status).toBe(1);
   });
 
+  it('counts a filled, rounded style under any name as a card drawn beside the shared one', () => {
+    const panel =
+      'const s = StyleSheet.create({ panel: { backgroundColor: colors.surface, borderRadius: layout.borderRadius, padding: spacing.md } });\n';
+    const layoutOnly =
+      'const s = StyleSheet.create({ panel: { padding: spacing.md, gap: spacing.sm } });\n';
+    const shared = '<Card variant="tinted" padding="md">{children}</Card>;\n';
+
+    const refused = lintClass(treeWith({ [COMPONENT]: panel }), 'container');
+    expect(refused.status).toBe(1);
+    expect(refused.output).toContain(`${COMPONENT}:1`);
+    expect(lintClass(treeWith({ [COMPONENT]: layoutOnly }), 'container').status).toBe(0);
+    expect(lintClass(treeWith({ [COMPONENT]: shared }), 'container').status).toBe(0);
+  });
+
   it('lets only the one badge build a badge, in the shared ui as elsewhere', () => {
     const tag =
       'const s = StyleSheet.create({ seedTag: { backgroundColor: colors.warningBg, borderRadius: layout.borderRadiusXs } });\n';

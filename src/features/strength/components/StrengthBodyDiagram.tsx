@@ -5,7 +5,7 @@ import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { Card, Shimmer, SkeletonGroup, PressTarget } from '@/shared/ui';
+import { Card, Shimmer, SkeletonGroup, PressTarget, Txt, textStyle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { ChartSurface, partsSummary, partsTable } from '@/shared/charts';
 import {
@@ -96,9 +96,9 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
             <Text style={[styles.bodyTitle, isDark && styles.bodyTitleDark]}>
               {t('strength.muscleGroupVolume')}
             </Text>
-            <Text style={[styles.bodySubtitle, isDark && styles.bodySubtitleDark]}>
+            <Txt role="caption" tone="secondary" style={styles.bodySubtitle}>
               {t('strength.relativeWeightedSets')}
-            </Text>
+            </Txt>
           </View>
           {selectedVolume ? (
             <PressTarget
@@ -116,12 +116,12 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
                   },
                 ]}
               />
-              <Text style={[styles.subtitleText, isDark && styles.subtitleTextDark]}>
+              <Txt role="caption" tone="secondary">
                 {selectedName}
-              </Text>
+              </Txt>
               <FitText
                 testID="strength-selected-summary"
-                style={[styles.subtitleText, isDark && styles.subtitleTextDark]}
+                style={textStyle('caption', 'secondary', isDark)}
               >
                 {`· ${selectedSummary}`}
               </FitText>
@@ -132,9 +132,9 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
               />
             </PressTarget>
           ) : (
-            <Text style={[styles.bodyHint, isDark && styles.bodyHintDark]}>
+            <Txt role="caption" tone="secondary" style={styles.bodyHint}>
               {t('strength.tapMuscleGroup')}
-            </Text>
+            </Txt>
           )}
 
           <BodyPairWithLoupe
@@ -215,7 +215,7 @@ export function StrengthBodyDiagramSkeleton() {
             />
             <Shimmer
               width="35%"
-              height={typography.label.lineHeight}
+              height={typography.caption.lineHeight}
               borderRadius={layout.borderRadiusXs}
             />
           </View>
@@ -248,7 +248,7 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
   },
   figuresPlaceholder: {
-    marginTop: typography.label.lineHeight + spacing.xs,
+    marginTop: typography.caption.lineHeight + spacing.xs,
   },
   bodyTitle: {
     ...typography.bodyBold,
@@ -259,21 +259,11 @@ const styles = StyleSheet.create({
     color: darkColors.textPrimary,
   },
   bodySubtitle: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     textAlign: 'center',
-  },
-  bodySubtitleDark: {
-    color: darkColors.textSecondary,
   },
   bodyHint: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     textAlign: 'center',
     marginBottom: spacing.xs,
-  },
-  bodyHintDark: {
-    color: darkColors.textSecondary,
   },
   subtitleRow: {
     flexDirection: 'row',
@@ -287,13 +277,6 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: layout.borderRadiusFull,
-  },
-  subtitleText: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
-  },
-  subtitleTextDark: {
-    color: darkColors.textSecondary,
   },
   scaleSurface: {
     flex: 0,

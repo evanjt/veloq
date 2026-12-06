@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next';
 
 import { colors, iconSize, recording } from '@/theme';
 import { IconButton } from '@/shared/ui/IconButton';
+import { Stack } from '@/shared/ui/Stack';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { useTheme } from '@/shared/app';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type { ActivityType } from '@/types';
 import type { RecordingMode, RecordingStatus } from '../types';
@@ -96,13 +96,13 @@ function TimerHeaderInner({
           variant="secondary"
           size="sm"
           opensMenu
-          icon={{ name: getActivityIcon(currentActivityType), ink: currentActivityColor }}
+          icon={{ sport: currentActivityType, ink: currentActivityColor }}
           label={sportName}
           accessibilityLabel={selectLabel(t('recording.changeType'), sportName)}
           onPress={onOpenTypePicker}
           disabled={isLocked}
         />
-        <View style={styles.statusRow}>
+        <Stack row gap="sm">
           <IconButton
             testID="recording-lock-toggle"
             style={styles.lockChip}
@@ -120,11 +120,7 @@ function TimerHeaderInner({
               reading PAUSED there would mislead. The
               GPS indicator goes with it: no watch runs while idle. */}
           {status !== 'idle' && (
-            <View
-              testID="recording-status"
-              style={styles.statusBadge}
-              accessibilityLiveRegion="polite"
-            >
+            <Stack row gap="xs" testID="recording-status" accessibilityLiveRegion="polite">
               <Animated.View
                 testID="recording-status-dot"
                 style={[
@@ -147,9 +143,9 @@ function TimerHeaderInner({
                   : t('recording.paused', 'Paused')}
               </Text>
               {mode === 'gps' && <GpsSignalIndicator accuracy={accuracy} />}
-            </View>
+            </Stack>
           )}
-        </View>
+        </Stack>
       </View>
     </View>
   );

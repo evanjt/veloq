@@ -12,6 +12,7 @@ import { Card } from '@/shared/ui/Card';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
+import { Stack } from '@/shared/ui/Stack';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { colors, darkColors, iconSize, layers, layout, spacing, stroke, typography } from '@/theme';
 
@@ -161,7 +162,7 @@ export function StrengthExerciseCard({
       ]}
     >
       <Card variant="flat" padding="sm" style={{ gap: spacing.xs }}>
-        <View style={styles.header}>
+        <Stack row gap="xs">
           <GestureDetector gesture={drag}>
             <View
               testID={`${id}-handle`}
@@ -189,7 +190,7 @@ export function StrengthExerciseCard({
           >
             <Icon name="close" size={iconSize.sm} color={palette.textSecondary} />
           </IconButton>
-        </View>
+        </Stack>
 
         {exercise.sets.length === 0 ? (
           <EmptyState
@@ -242,7 +243,6 @@ export function StrengthExerciseCard({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   handle: {
     minWidth: layout.minTapTarget,
     minHeight: layout.minTapTarget,

@@ -249,7 +249,7 @@ describe('merge sheet keep direction', () => {
   });
 
   it.each(['ios', 'android'] as const)(
-    'keeps Cancel and Merge out of the scrolling list on %s, so they show at the resting detent',
+    'draws Cancel and Merge where the %s sheet shows them, with the rides that would leave',
     async (os) => {
       const originalOS = Platform.OS;
       Platform.OS = os;
@@ -268,9 +268,11 @@ describe('merge sheet keep direction', () => {
         expect(list.getByTestId('merge-dropped-rides')).toBeTruthy();
         expect(screen.getByTestId('merge-confirm-merge')).toBeTruthy();
         expect(screen.getByTestId('merge-confirm-cancel')).toBeTruthy();
+        // iOS puts them in the header bar. Android's sheet draws nothing after its scroll view,
+        // so there they end the list's content, after the rides.
         if (os === 'android') {
-          expect(list.queryByTestId('merge-confirm-merge')).toBeNull();
-          expect(list.queryByTestId('merge-confirm-cancel')).toBeNull();
+          expect(list.getByTestId('merge-confirm-merge')).toBeTruthy();
+          expect(list.getByTestId('merge-confirm-cancel')).toBeTruthy();
         }
       } finally {
         Platform.OS = originalOS;

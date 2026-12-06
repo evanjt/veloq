@@ -18,6 +18,7 @@
 // worktree installed for native builds, there is nothing to do and it says so.
 
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   lstatSync,
   mkdirSync,
@@ -79,6 +80,17 @@ if (!lstatSafe(here)?.isDirectory() || lstatSafe(here)?.isSymbolicLink()) {
 // checkout's packages into it would put another checkout's native outputs back
 // under its build.
 if (lstatSafe(join(here, '.package-lock.json'))?.isFile()) {
+  // Linking the main checkout's copy of a package into this install would mix two
+  // trees' dependency graphs, so a package it lacks is reported here instead. The
+  // job provision step reinstalls such a tree from its lockfile.
+  const missing = declaredMissing(here);
+  if (missing.length > 0) {
+    console.error(
+      `Worktree modules: the installation of its own here lacks ${missing.join(', ')}, ` +
+        `which package.json declares. Run npm ci in ${root}, then provision it again.`
+    );
+    process.exit(1);
+  }
   applyInstallPatches();
   console.log('Worktree modules: an installation of its own here, nothing to link.');
   process.exit(0);
@@ -150,6 +162,18 @@ function applyInstallPatches() {
       { cwd: root }
     );
   }
+}
+
+/**
+ * The packages this tree's package.json declares that the install at `modules` does not hold,
+ * read by the same helper provisioning reads, so the two cannot disagree about what is declared.
+ */
+function declaredMissing(modules) {
+  const manifest = join(root, 'package.json');
+  if (!lstatSafe(manifest)) return [];
+  const helper = join(dirname(fileURLToPath(import.meta.url)), 'declared-missing.mjs');
+  const out = execFileSync(process.execPath, [helper, manifest, modules], { encoding: 'utf8' });
+  return out.split('\n').filter(Boolean);
 }
 
 function isContainer(entry) {

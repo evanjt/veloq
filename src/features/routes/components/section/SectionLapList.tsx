@@ -6,15 +6,24 @@
  * record lap is the one the engine names, and carries the trophy.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { formatDuration, formatPower, formatFullDate } from '@/shared/format/format';
-import { Button, Card, CardHeader, composeAccessibilityLabel } from '@/shared/ui';
+import {
+  Button,
+  Card,
+  CardHeader,
+  composeAccessibilityLabel,
+  PressTarget,
+  textStyle,
+  Txt,
+} from '@/shared/ui';
 import { Row } from '@/shared/ui/Row';
 import { Icon } from '@/shared/ui/Icon';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { rowIsMarked, rowScrollTarget, useRowPress } from '@/shared/app/rowFocus';
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
 import {
   colors,
@@ -42,6 +51,8 @@ interface SectionLapListProps {
   focusActivityId?: string | undefined;
   /** Called once the marked activity is laid out, with its view, so the screen can scroll to it. */
   onFocusLayout?: ((target: ViewInstance) => void) | undefined;
+  /** Called with the view of the activity holding the lap the map's selection marks, as it changes. */
+  onMarkedRow?: ((target: ViewInstance) => void) | undefined;
   onExcludeLap: (activityId: string, startIndex: number) => void;
   onIncludeLap: (activityId: string, startIndex: number) => void;
 }
@@ -63,12 +74,12 @@ function RecordMark({ testID, isDark, label }: { testID: string; isDark: boolean
 }
 
 /** Beside a time the engine projected to a gate, so it does not read as measured. */
-function EstimatedTag({ testID, isDark }: { testID: string; isDark: boolean }) {
+function EstimatedTag({ testID }: { testID: string }) {
   const { t } = useTranslation();
   return (
-    <Text testID={testID} style={[styles.tag, isDark && styles.textSecondaryDark]}>
+    <Txt role="caption" tone="secondary" testID={testID}>
       {t('sections.estimated')}
-    </Text>
+    </Txt>
   );
 }
 
@@ -78,11 +89,13 @@ export function SectionLapList({
   records,
   focusActivityId,
   onFocusLayout,
+  onMarkedRow,
   onExcludeLap,
   onIncludeLap,
 }: SectionLapListProps) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
+  const { selection, press } = useRowPress();
   const [editing, setEditing] = useState(false);
   // The exclusion each lap is set to while editing, by lap, applied on Done.
   const [staged, setStaged] = useState<Readonly<Record<string, boolean>>>({});
@@ -93,7 +106,25 @@ export function SectionLapList({
   }, []);
   useBackDismiss(editing, cancel);
 
-  const lapped = records.filter((r) => r.laps.length > 1);
+  const lapped = useMemo(() => records.filter((r) => r.laps.length > 1), [records]);
+  const markedActivity = useMemo(() => {
+    const rows = lapped.flatMap((r) =>
+      r.laps.map((lap) => ({
+        key: r.activityId,
+        subject: {
+          kind: 'effort',
+          id: lap.activityId,
+          range: { start: lap.startIndex, end: lap.endIndex },
+        } as const,
+      }))
+    );
+    return rowScrollTarget(selection, rows);
+  }, [selection, lapped]);
+  const activityViews = useRef<Record<string, ViewInstance | null>>({});
+  useEffect(() => {
+    const view = markedActivity === null ? null : activityViews.current[markedActivity];
+    if (view) onMarkedRow?.(view);
+  }, [markedActivity, onMarkedRow]);
   if (lapped.length === 0) return null;
 
   const isExcluded = (lap: SectionLap) => staged[lapKey(lap)] ?? lap.excluded;
@@ -166,15 +197,18 @@ export function SectionLapList({
         const date = formatFullDate(r.activityDate);
         const heading = (
           <View style={styles.headingText}>
-            <NameText style={[styles.activityName, isDark && styles.textDark]}>
-              {r.activityName}
-            </NameText>
-            <Text style={[styles.activityDate, isDark && styles.textSecondaryDark]}>{date}</Text>
+            <NameText style={textStyle('bodySmall', 'primary', isDark)}>{r.activityName}</NameText>
+            <Txt role="caption" tone="secondary">
+              {date}
+            </Txt>
           </View>
         );
         return (
           <View
             key={r.activityId}
+            ref={(view) => {
+              activityViews.current[r.activityId] = view as unknown as ViewInstance | null;
+            }}
             testID={`section-lap-activity-${r.activityId}`}
             style={[styles.activity, focused && styles.focused]}
             onLayout={
@@ -208,12 +242,14 @@ export function SectionLapList({
               .map((lap, i) => {
                 const excluded = isExcluded(lap);
                 const id = lapKey(lap);
-                return (
-                  <View
-                    key={lap.id}
-                    style={[styles.lapRow, excluded && styles.lapRowExcluded]}
-                    testID={`section-lap-row-${id}`}
-                  >
+                const subject = {
+                  kind: 'effort',
+                  id: lap.activityId,
+                  range: { start: lap.startIndex, end: lap.endIndex },
+                } as const;
+                const marked = !editing && rowIsMarked(selection, subject);
+                const lapContent = (
+                  <>
                     <Text style={[styles.lapLabel, isDark && styles.textDark]}>
                       {t('sections.lap', { n: i + 1 })}
                       {lap.direction === 'reverse' ? ` · ${t('sections.reverse')}` : ''}
@@ -226,13 +262,13 @@ export function SectionLapList({
                       />
                     ) : null}
                     {lap.direction === 'partial' ? (
-                      <Text style={[styles.tag, isDark && styles.textSecondaryDark]}>
+                      <Txt role="caption" tone="secondary">
                         {t('sections.partialPass')}
-                      </Text>
+                      </Txt>
                     ) : (
-                      <Text
+                      <Txt
+                        role="metricValue"
                         testID={`section-lap-time-${id}`}
-                        style={[styles.lapTime, isDark && styles.textDark]}
                         accessibilityLabel={
                           lap.estimated
                             ? t('sections.estimatedValue', { value: formatDuration(lap.time) })
@@ -240,23 +276,20 @@ export function SectionLapList({
                         }
                       >
                         {formatDuration(lap.time)}
-                      </Text>
+                      </Txt>
                     )}
                     {lap.estimated && lap.direction !== 'partial' ? (
-                      <EstimatedTag testID={`section-lap-estimated-${id}`} isDark={isDark} />
+                      <EstimatedTag testID={`section-lap-estimated-${id}`} />
                     ) : null}
                     {lap.avgPower != null && Number.isFinite(lap.avgPower) && lap.avgPower > 0 ? (
-                      <Text style={[styles.lapPower, isDark && styles.textSecondaryDark]}>
+                      <Txt role="caption" tone="secondary">
                         {formatPower(lap.avgPower)}
-                      </Text>
+                      </Txt>
                     ) : null}
                     {excluded ? (
-                      <Text
-                        testID={`section-lap-excluded-${id}`}
-                        style={[styles.tag, isDark && styles.textSecondaryDark]}
-                      >
+                      <Txt role="caption" tone="secondary" testID={`section-lap-excluded-${id}`}>
                         {t('sections.lapExcluded')}
-                      </Text>
+                      </Txt>
                     ) : null}
                     {editing ? (
                       excluded ? (
@@ -280,7 +313,42 @@ export function SectionLapList({
                         />
                       )
                     ) : null}
+                  </>
+                );
+                const rowStyle = [
+                  styles.lapRow,
+                  excluded && styles.lapRowExcluded,
+                  marked && styles.focused,
+                ];
+                // A lap shows its line on the map first, and opens its activity once it is marked.
+                return editing ? (
+                  <View key={lap.id} style={rowStyle} testID={`section-lap-row-${id}`}>
+                    {lapContent}
                   </View>
+                ) : (
+                  <PressTarget
+                    key={lap.id}
+                    style={rowStyle}
+                    testID={`section-lap-row-${id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={composeAccessibilityLabel(
+                      t('sections.lap', { n: i + 1 }),
+                      lap.direction === 'reverse' && t('sections.reverse'),
+                      lap.direction === 'partial'
+                        ? t('sections.partialPass')
+                        : lap.estimated
+                          ? t('sections.estimatedValue', { value: formatDuration(lap.time) })
+                          : formatDuration(lap.time),
+                      lap.isRecord && t('a11y.recordLap'),
+                      excluded && t('sections.lapExcluded')
+                    )}
+                    accessibilityState={{ selected: marked }}
+                    onPress={() =>
+                      press(subject, () => openDetail({ kind: 'activity', id: lap.activityId }))
+                    }
+                  >
+                    {lapContent}
+                  </PressTarget>
                 );
               })}
           </View>
@@ -312,8 +380,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   headingText: { flex: 1 },
-  activityName: { ...typography.bodySmall, color: colors.textPrimary },
-  activityDate: { ...typography.caption, color: colors.textSecondary },
   lapRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -322,9 +388,5 @@ const styles = StyleSheet.create({
   },
   lapRowExcluded: { opacity: opacity.dim },
   lapLabel: { ...typography.bodySmall, color: colors.textPrimary, flex: 1 },
-  lapTime: { ...typography.metricValue, color: colors.textPrimary },
-  lapPower: { ...typography.caption, color: colors.textSecondary },
-  tag: { ...typography.caption, color: colors.textSecondary },
   textDark: { color: darkColors.textPrimary },
-  textSecondaryDark: { color: darkColors.textSecondary },
 });

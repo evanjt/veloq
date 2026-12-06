@@ -1,18 +1,7 @@
 import { StyleSheet } from 'react-native';
-import { colors, darkColors, spacing, layout, typography } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 
 export const settingsStyles = StyleSheet.create({
-  // Card container
-  sectionCard: {
-    backgroundColor: colors.surface,
-    marginHorizontal: layout.screenPadding,
-    borderRadius: layout.borderRadius,
-    overflow: 'hidden' as const,
-  },
-  sectionCardDark: {
-    backgroundColor: darkColors.surfaceRaised,
-  },
-
   // Text inside action row
   actionRowText: {
     ...typography.body,
@@ -34,11 +23,5 @@ export const settingsStyles = StyleSheet.create({
   },
   textSecondary: {
     color: darkColors.textSecondary,
-  },
-
-  // A granted permission, a result longer than a badge holds, so it is text.
-  scopeText: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
 });

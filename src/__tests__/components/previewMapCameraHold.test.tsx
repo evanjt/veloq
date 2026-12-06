@@ -40,7 +40,10 @@ jest.mock('@/features/maps', () => {
 });
 
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
-  useMapPreferences: () => ({ getGlobalMapStyle: () => 'light' }),
+  useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
+    getGlobalMapStyle: () => 'light',
+  }),
 }));
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));

@@ -243,7 +243,7 @@ const mockEngine = {
   setSetting: (key: string, value: string) => mockEngineSettings.set(key, value),
   deleteSetting: (key: string) => mockEngineSettings.delete(key),
   clearSyncCredentials: jest.fn(),
-  runRecordBackup: jest.fn(async (path: string) => {
+  runLibraryExport: jest.fn(async (path: string) => {
     mockFiles.set(`file://${path}`, 'zip');
   }),
   getActivityCount: () => 0,
@@ -396,7 +396,7 @@ async function seedAthleteA() {
   mockScheduled.add('activity-i1000');
   await shareFile({ content: '<gpx/>', name: 'Evening_Ride.gpx', kind: 'gpx' });
   await shareFile({ content: 'crash', name: 'veloq-crash-log', kind: 'text' });
-  await exportRecordBackup();
+  await exportRecordBackup('encrypted');
   for (const uri of BACKUP_FILES.filter((u) => u.endsWith('.meta.json'))) {
     mockFiles.set(uri, JSON.stringify({ id: uri.split('/').pop(), timestamp: '2026-09-30' }));
   }
@@ -438,7 +438,7 @@ describe('the wipe every hand-off takes', () => {
 
     jest.useFakeTimers();
     try {
-      const lapsing = exportRecordBackup();
+      const lapsing = exportRecordBackup('encrypted');
       await jest.advanceTimersByTimeAsync(FOREGROUND_BACKUP_TIMEOUT_MS + 2_000);
       expect(await lapsing).toBe('still-running');
       expect(hasPendingRecordExport()).toBe(true);
@@ -788,6 +788,8 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: [
       'src/shared/native/engine.ts',
       'modules/veloq-app-group/ios/VeloqAppGroupModule.swift',
+      // A watch request opens this same database in the App Group and notes the watch in it.
+      'modules/veloq-watch/ios/VeloqWatchSession.swift',
       'modules/veloq-widget/ios/WidgetSnapshotFile.swift',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityPushWorker.kt',
       `${RUST}/persistence/mod.rs`,
@@ -990,6 +992,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: [
       'src/shared/storage/cacheFiles.ts',
       'src/features/settings/lib/shareFile.ts',
+      // The phone export the share sheet is handed is written here through runLibraryExport.
+      'src/features/settings/lib/backup.ts',
+      'modules/veloqrs/src/EngineClient.ts',
       `${RUST}/persistence/library_export.rs`,
       `${RUST}/persistence/seal/pack_run.rs`,
       'src/features/settings/lib/autobackup/autoBackup.ts',
@@ -1565,7 +1570,6 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/shared/app/ThemeProvider.ts',
       'src/features/fitness/stores/SportPreferenceStore.ts',
       'src/features/fitness/lib/wellnessSmoothingPreference.ts',
-      'src/features/settings/stores/summaryCardPreferences.ts',
       'src/features/maps/stores/HeatmapPreferenceStore.ts',
       'src/features/maps/lib/storage/tileCacheSettings.ts',
       'src/features/routes/stores/RouteSettingsStore.ts',

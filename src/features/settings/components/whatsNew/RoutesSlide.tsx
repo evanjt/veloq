@@ -8,8 +8,8 @@ import { View, StyleSheet } from 'react-native';
 import { Path, Rect } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, spacing, colorWithOpacity } from '@/theme';
-import { tourPanelColour } from './tourPanel';
+import { colors, darkColors, spacing, colorWithOpacity } from '@/theme';
+import { Card } from '@/shared/ui';
 
 const MAP_SIZE = 96;
 const BARS_WIDTH = 120;
@@ -39,7 +39,6 @@ function loopPath(offset: number): string {
 export function RoutesSlide() {
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
-  const background = tourPanelColour(isDark);
 
   const picture = useMemo(() => {
     const best = Math.min(...ROUTE_TIMES);
@@ -64,7 +63,7 @@ export function RoutesSlide() {
 
   return (
     <View style={styles.row} testID="tour-routes-picture">
-      <View style={[styles.panel, { backgroundColor: background }]}>
+      <Card variant="tinted" padding="none">
         <Canvas style={{ width: MAP_SIZE, height: MAP_SIZE }}>
           {picture.traces.map((trace, i) => (
             <Path
@@ -77,8 +76,8 @@ export function RoutesSlide() {
             />
           ))}
         </Canvas>
-      </View>
-      <View style={[styles.panel, { backgroundColor: background }]}>
+      </Card>
+      <Card variant="tinted" padding="none">
         <Canvas style={{ width: BARS_WIDTH, height: MAP_SIZE }}>
           {picture.bars.map((bar, i) => (
             <Rect
@@ -95,7 +94,7 @@ export function RoutesSlide() {
             />
           ))}
         </Canvas>
-      </View>
+      </Card>
     </View>
   );
 }
@@ -105,9 +104,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: spacing.sm,
-  },
-  panel: {
-    borderRadius: layout.borderRadiusMd,
-    overflow: 'hidden',
   },
 });

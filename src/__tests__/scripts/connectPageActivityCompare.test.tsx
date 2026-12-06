@@ -236,7 +236,10 @@ const labelOf = (node: ReactTestInstance): string =>
 async function menuItem(root: ReactTestRenderer, label: string) {
   const trigger = all(
     root,
-    (node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu'
+    (node) =>
+      node.type === 'button' &&
+      node.props['aria-haspopup'] === 'menu' &&
+      labelOf(node) === 'connectPage.activity.more'
   )[0]!;
   await act(async () => trigger.props.onClick());
   return all(root, (node) => node.type === 'button' && node.props.role === 'menuitem').find(

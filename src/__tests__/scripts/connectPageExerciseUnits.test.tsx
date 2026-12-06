@@ -8,6 +8,7 @@
 
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { dayText, groupedNumber } from '../../../web/connect/format';
 import { ExercisePage } from '../../../web/connect/pages/Exercise';
 import type { PageProps } from '../../../web/connect/pages/types';
 import { parse } from '../../../web/connect/router';
@@ -96,7 +97,14 @@ describe('the exercise page for a pound athlete', () => {
     const text = textOf(root.toJSON());
     expect(text).toContain('164.2 lb');
     expect(text).toContain('208 lb');
-    expect(text).toContain('4274 lb');
+    expect(text).toContain(`${groupedNumber(4274.4)} lb`);
     expect(text).not.toMatch(/\bkg\b/);
+  });
+
+  it('writes each session’s day in the page’s day format and never as an ISO string', async () => {
+    const root = await mount();
+    const text = textOf(root.toJSON());
+    expect(text).toContain(dayText(1_700_086_400));
+    expect(text).not.toContain('2023-11-15');
   });
 });

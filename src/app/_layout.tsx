@@ -78,7 +78,7 @@ import { lightTheme, darkTheme, darkColors } from '@/theme';
 import {
   ShaderWarmup,
   SyncErrorBanner,
-  TrackFetchNotice,
+  TrackFetchPill,
   BottomPillStack,
   BottomTabBar,
   FloatingPillStack,
@@ -751,7 +751,7 @@ export default function RootLayout() {
                       pills={{
                         recording: <RecordingReturnPill />,
                         tour: <TourReturnPill />,
-                        trackFetch: <TrackFetchNotice />,
+                        trackFetch: <TrackFetchPill />,
                       }}
                     />
                     <ShaderWarmup />

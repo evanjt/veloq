@@ -111,6 +111,21 @@ function main() {
     process.exit(1);
   }
 
+  // Interpreter output is made on whichever machine runs the script and
+  // differs per interpreter version, so it is never committed.
+  const bytecode = [...tracked]
+    .filter((path) => path.split('/').includes('__pycache__') || path.endsWith('.pyc'))
+    .sort();
+  if (bytecode.length > 0) {
+    console.error('Compiled Python bytecode is tracked:');
+    console.error('');
+    for (const path of bytecode) console.error(`  ${path}`);
+    console.error('');
+    console.error('It is interpreter output. Remove it with git rm --cached; .gitignore');
+    console.error('lists __pycache__/ and *.pyc.');
+    process.exit(1);
+  }
+
   // Untracked first: a generated file nobody added is as uncommitted as an
   // ignored one, and `--others` reports both once `--ignored` is asked for.
   const searched = SEARCHED.filter((dir) => existsSync(join(root, dir)));

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { balancePairName, muscleName } from '../../../src/features/strength/lib/muscleNames';
 import { BodyFigure } from '../BodyFigure';
-import { groupedNumber } from '../format';
+import { dayText, groupedNumber } from '../format';
 import { Chart } from '../charts/Chart';
 import { Sparkline } from '../charts/Sparkline';
 import { compareAction } from '../compareAction';
@@ -41,10 +41,6 @@ type Screen = Methods['strength.screen']['result'];
 type Volume = Screen['summary']['muscleVolumes'][number];
 type Week = Screen['weekly'][number];
 type Progression = Screen['progressions'][number];
-
-/** A week or session start, read as the local date the engine stamped it with. */
-export const dayOf = (wallSecondsValue: number) =>
-  new Date(wallSecondsValue * 1000).toISOString().slice(0, 10);
 
 /** Sets, which may be a half where a secondary muscle counts half. */
 export const setCount = (sets: number) => String(Math.round(sets * 10) / 10);
@@ -265,7 +261,7 @@ function StrengthPane({
       key: 'week',
       header: t('connectPage.strength.colWeekOf'),
       sortable: true,
-      cell: (row) => dayOf(row.startTs),
+      cell: (row) => dayText(row.startTs),
     },
     {
       key: 'sessions',
@@ -405,7 +401,7 @@ function StrengthPane({
             <div id="strength-volume-chart">
               <Chart
                 kind="bar"
-                categories={weeksOldestFirst.map((week) => dayOf(week.startTs))}
+                categories={weeksOldestFirst.map((week) => dayText(week.startTs))}
                 series={[
                   {
                     name: t('connectPage.strength.colSets'),

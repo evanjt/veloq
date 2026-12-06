@@ -1036,7 +1036,11 @@ fn route_detail_matches_the_calls_it_replaces() {
         s.engine.get_all_route_names().get(&group_id).cloned()
     );
     assert_eq!(
-        bundle.excluded_activity_ids,
+        bundle
+            .excluded_attempts
+            .iter()
+            .map(|row| row.activity_id.clone())
+            .collect::<Vec<_>>(),
         s.engine.get_excluded_route_activity_ids(&group_id)
     );
     assert_eq!(
@@ -1853,6 +1857,55 @@ fn insights_skips_sections_when_the_caller_opts_out() {
     assert_eq!(bundle.section_count, s.engine.get_section_count());
 }
 
+/// Scenario: the athlete hides the section trend category on the Insights tab.
+/// The layout flags that category hidden, and the ranking the bundle carries
+/// is the same as before: the engine ranks the cards, the layout never orders
+/// them.
+///
+/// Expected behaviour: the category reads `shown: false` in `blocks`, and the
+/// ranked sections of every sport come back in the same order.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_hidden_insight_category_leaves_the_ranking_alone() {
+    let _serial_state = crate::serial_state();
+    let s = populated();
+    let p = insights_params();
+    let ranking = |bundle: &veloqrs::FfiInsightsData| -> Vec<(String, Vec<String>)> {
+        bundle
+            .ranked_sections
+            .iter()
+            .map(|batch| {
+                (
+                    batch.sport_type.clone(),
+                    batch
+                        .sections
+                        .iter()
+                        .map(|r| r.section_id.clone())
+                        .collect(),
+                )
+            })
+            .collect()
+    };
+    let before = s.engine.insights_data(&p);
+    assert!(!ranking(&before).is_empty(), "the fixture ranks sections");
+
+    s.engine
+        .set_setting(
+            "veloq-layout-insights",
+            r#"[{"id":"section_trend","shown":false}]"#,
+        )
+        .expect("layout");
+    let after = s.engine.insights_data(&p);
+
+    let trend = after
+        .blocks
+        .iter()
+        .find(|b| b.id == "section_trend")
+        .expect("the category is in the layout");
+    assert!(!trend.shown);
+    assert_eq!(ranking(&after), ranking(&before));
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn insights_caps_the_efficiency_trends() {
@@ -2253,6 +2306,7 @@ fn startup_matches_the_calls_it_replaces() {
         preview_tracks,
         sparklines,
         remote_search,
+        feed_card_blocks,
     } = s.engine.startup_data(
         p.current_start as i64,
         p.current_end as i64,
@@ -2265,6 +2319,14 @@ fn startup_matches_the_calls_it_replaces() {
     assert!(
         !remote_search,
         "the bundle carries the answer it was asked with"
+    );
+    assert_eq!(
+        feed_card_blocks
+            .iter()
+            .map(|b| b.id.as_str())
+            .collect::<Vec<_>>(),
+        ["distance", "duration", "elevation"],
+        "the card stats a library with no layout stored draws"
     );
     assert_eq!(
         sparklines.map(|s| s.fitness),

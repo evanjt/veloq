@@ -17,16 +17,25 @@ export type Kind = 'routes' | 'sections';
 
 /** The orders each list offers, the phone's, first being the one it opens in. */
 export const ROUTE_SORTS = ['activities', 'distance', 'name', 'nearby'] as const;
-export const SECTION_SORTS = ['visits', 'signature', 'distance', 'name', 'nearby'] as const;
+export const SECTION_SORTS = [
+  'visits',
+  'signature',
+  'distance',
+  'name',
+  'nearby',
+  'best',
+  'last',
+] as const;
 
 export type RouteSort = (typeof ROUTE_SORTS)[number];
 export type SectionSort = (typeof SECTION_SORTS)[number];
 
 /**
  * The sections chips, each of which only narrows the list. `custom` keeps only the athlete's own
- * sections and `accepted` keeps only the auto sections the athlete has accepted.
+ * sections, `accepted` keeps only the auto sections the athlete has accepted and `review` keeps
+ * only the auto sections still waiting for that. The last two exclude each other.
  */
-export const CHIPS = ['custom', 'accepted'] as const;
+export const CHIPS = ['custom', 'accepted', 'review'] as const;
 export type Chip = (typeof CHIPS)[number];
 
 /**
@@ -40,7 +49,8 @@ export type Status = (typeof STATUSES)[number];
  * Whether an order runs high to low the first time its header is pressed, which is the engine's
  * own direction for it: the biggest, longest and best ranked first, the first name first.
  */
-export const firstDescending = (sort: string) => sort !== 'name' && sort !== 'nearby';
+export const firstDescending = (sort: string) =>
+  sort !== 'name' && sort !== 'nearby' && sort !== 'best';
 
 /** The orders with no column to press: the list offers them in a menu in its toolbar. */
 export const COLUMNLESS_SORTS: Record<Kind, readonly string[]> = {
@@ -159,6 +169,7 @@ export function queryFor(page: PageState, at = 0): Query {
       hideAuto: sections.chips.includes('custom'),
       hideDisabled: sections.status !== 'removed',
       hideUnaccepted: sections.chips.includes('accepted'),
+      onlyUnaccepted: sections.chips.includes('review'),
       recentRecordDays: 0,
       recentRecordMinOutings: 0,
     },
@@ -190,9 +201,10 @@ export function joined(pages: readonly Screen[]): Screen {
 
 /** Turn a chip on or off. */
 export function toggled(state: ListState, chip: Chip): ListState {
+  const rival = chip === 'review' ? 'accepted' : chip === 'accepted' ? 'review' : null;
   const chips = state.chips.includes(chip)
     ? state.chips.filter((held) => held !== chip)
-    : CHIPS.filter((known) => known === chip || state.chips.includes(known));
+    : CHIPS.filter((known) => known === chip || (known !== rival && state.chips.includes(known)));
   return { ...state, chips };
 }
 

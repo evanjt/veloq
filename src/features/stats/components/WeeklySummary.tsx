@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   comparisonLabel: {
-    ...typography.micro,
+    ...typography.caption,
     color: colors.textSecondary,
     marginTop: spacing.xs,
   },

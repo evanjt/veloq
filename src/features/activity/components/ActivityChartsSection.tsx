@@ -27,12 +27,12 @@ import {
   Card,
   CardHeader,
   ComponentErrorBoundary,
+  Button,
   DeviceAttribution,
-  DisclosureChevron,
   IconButton,
-  PressTarget,
   RowDivider,
 } from '@/shared/ui';
+import { Txt, textStyle } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { DebugInfoPanel, DebugWarningBanner } from '@/features/routes';
 import { intervalChips } from '../lib/intervalChips';
@@ -48,7 +48,9 @@ import type {
   FfiActivityProvenance,
   ActivitySummary,
   FfiMaxHrSource,
+  FfiLayoutBlock,
 } from 'veloqrs';
+import { settings } from 'veloqrs';
 import type { EngineBodyStatus } from '@/shared/native/engineBodies';
 import type { IntervalsOutcome } from '../hooks/useActivities';
 import type { ActivityNewGround } from '../hooks/useActivitySectionHighlights';
@@ -78,17 +80,28 @@ import {
   layers,
   layout,
   opacity,
-  slopToMinTapTarget,
   spacing,
   typography,
 } from '@/theme';
 import { ABSENT } from '@/shared/format/absent';
-import { useMapSheetCard } from '@/shared/app/MapSheetHost';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { Row } from '@/shared/ui/Row';
-import { hostSelection } from '@/shared/app/mapSelection';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
+import { openLayoutSheet } from '@/shared/app/layoutSheet';
+import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
+import {
+  ACTIVITY_LAYOUT_SCREEN,
+  activityCardShown,
+  activityLaneLabels,
+  chosenLanes,
+  hiddenCards,
+  inLaneOrder,
+  layoutWithLanes,
+} from '@/features/activity/lib/activityLayout';
 import { ActivityGarminSwap } from './ActivityGarminSwap';
+
+const KNOWN_LANES: ReadonlySet<string> = new Set(Object.keys(CHART_CONFIGS));
+const NO_BLOCKS: readonly FfiLayoutBlock[] = [];
 
 /** The chart an activity opens on: power where the sport measures it, pace for a swim. */
 function defaultChartFor(type: ActivityType): ChartTypeId {
@@ -137,6 +150,10 @@ interface ActivityChartsSectionProps {
   provenance?: FfiActivityProvenance | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
   heldBack?: FfiActivityHeldBack | null | undefined;
+  /** The cards and lanes in the athlete's order, from the detail screen read; hidden ones included */
+  blocks?: readonly FfiLayoutBlock[] | undefined;
+  /** The layout was changed in the editor, so the detail screen reads it again */
+  onLayoutChanged?: (() => void) | undefined;
   /** The screen's opening transition has ended, so the content below the top chart may mount */
   transitionSettled: boolean;
   onPointSelect: (index: number | null) => void;
@@ -175,6 +192,8 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   powerZones,
   provenance,
   heldBack,
+  blocks = NO_BLOCKS,
+  onLayoutChanged,
   transitionSettled,
   onPointSelect,
   onInteractionChange,
@@ -191,12 +210,6 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   const [chartsInitialised, setChartsInitialised] = useState(false);
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
   const [xAxisMode, setXAxisMode] = useState<ChartXAxisMode>('distance');
-  // The card mounts again when the sheet changes stop, so an interval a row holds on the map keeps
-  // its table open to show the marked row.
-  const sheetCard = useMapSheetCard();
-  const [intervalsExpanded, setIntervalsExpanded] = useState(
-    () => !!sheetCard && hostSelection(sheetCard.hostKey, sheetCard.index)?.kind === 'interval'
-  );
   const [belowFoldMounted, setBelowFoldMounted] = useState(false);
 
   // The stat cards and everything under them sit below the first screen. They
@@ -230,23 +243,53 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   // Initialise with single default chart when data loads. Set during render
   // rather than in an effect, so the first frame with streams already carries it.
   if (!chartsInitialised && availableCharts.length > 0 && activity) {
+    const availableIds = new Set<string>(availableCharts.map((c) => c.id));
+    const chosen = chosenLanes(blocks, KNOWN_LANES).filter((lane) => availableIds.has(lane));
     const defaultChart = defaultChartFor(sport);
     const isDefaultAvailable = availableCharts.some((c) => c.id === defaultChart);
     const initialChart = isDefaultAvailable ? defaultChart : availableCharts[0].id;
-    setSelectedCharts([initialChart]);
+    setSelectedCharts(chosen.length > 0 ? chosen : [initialChart]);
     setChartsInitialised(true);
   }
 
-  // Toggle a chart type on/off
-  const handleChartToggle = useCallback((chartId: string) => {
-    setSelectedCharts((prev) => {
-      if (prev.includes(chartId as ChartTypeId)) {
-        if (prev.length === 1) return prev;
-        return prev.filter((cid) => cid !== chartId);
+  // The layout as this visit left it: the read's, until a lane toggle stores a newer one.
+  const [stored, setStored] = useState<{
+    from: readonly FfiLayoutBlock[];
+    blocks: readonly FfiLayoutBlock[];
+  } | null>(null);
+  const layoutBlocks = stored?.from === blocks ? stored.blocks : blocks;
+
+  // Toggle a chart type on/off, and keep the choice in the layout so the next visit draws it.
+  const handleChartToggle = useCallback(
+    (chartId: string) => {
+      let next: ChartTypeId[];
+      if (selectedCharts.includes(chartId as ChartTypeId)) {
+        if (selectedCharts.length === 1) return;
+        next = selectedCharts.filter((cid) => cid !== chartId);
+      } else {
+        next = [...selectedCharts, chartId as ChartTypeId];
       }
-      return [...prev, chartId as ChartTypeId];
-    });
-  }, []);
+      const ordered = inLaneOrder(layoutBlocks, next, KNOWN_LANES);
+      setSelectedCharts(ordered);
+      if (layoutBlocks.length === 0) return;
+      const available = new Set<string>(availableCharts.map((c) => c.id));
+      const choices = layoutWithLanes(layoutBlocks, ordered, available, KNOWN_LANES);
+      try {
+        settings.setScreenLayout(ACTIVITY_LAYOUT_SCREEN, choices);
+      } catch {
+        // The lanes still change on screen; the choice is not kept.
+        return;
+      }
+      setStored({
+        from: blocks,
+        blocks: layoutBlocks.map((block) => ({
+          ...block,
+          shown: choices.find((c) => c.id === block.id)?.shown ?? block.shown,
+        })),
+      });
+    },
+    [selectedCharts, layoutBlocks, blocks, availableCharts]
+  );
 
   // The window decides whether the plot is turned, so a fold or a resize reads it again; the
   // surface takes it at open and hands the same one back.
@@ -281,6 +324,23 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   // Anything the card draws above the Intervals row, which a divider then separates it from.
   const chartAboveIntervals = !streamsDownloaded || availableCharts.length > 0 || lanesShown;
   const chartCardShown = chartAboveIntervals || hasIntervals || intervalsOwed;
+  const showZones = activityCardShown(layoutBlocks, 'zones');
+  const showStats = activityCardShown(layoutBlocks, 'stats');
+  const hiddenCount = hiddenCards(layoutBlocks);
+  const editLayout = useCallback(() => {
+    void openLayoutSheet({
+      screen: ACTIVITY_LAYOUT_SCREEN,
+      title: t('layout.editTitle'),
+      blocks: layoutBlocks,
+      labels: layoutBlockLabels(
+        ACTIVITY_LAYOUT_SCREEN,
+        t,
+        activityLaneLabels(effectiveChartConfigs)
+      ),
+    }).then((changed) => {
+      if (changed) onLayoutChanged?.();
+    });
+  }, [layoutBlocks, effectiveChartConfigs, t, onLayoutChanged]);
 
   return (
     <>
@@ -355,7 +415,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                           onPointSelect={onPointSelect}
                           onInteractionChange={onInteractionChange}
                           xAxisMode={effectiveXAxisMode}
-                          intervals={intervalsExpanded ? intervalsData : undefined}
+                          intervals={intervalsData}
                           activityType={sport}
                         />
                       </View>
@@ -372,7 +432,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     <BodyNotDownloaded
                       testID="intervals-not-downloaded"
                       style={styles.intervalsPending}
-                      textStyle={[styles.intervalsMessage, isDark && styles.textSecondary]}
+                      textStyle={textStyle('badge', 'secondary', isDark)}
                       message={t('activityDetail.intervalsNotDownloaded')}
                       status={intervalsStatus}
                       onRetry={() => onRetryIntervals?.()}
@@ -381,23 +441,8 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
 
                   {hasIntervals ? (
                     <View testID="activity-interval-table">
-                      <PressTarget
-                        accessibilityRole="button"
-                        accessibilityLabel={intervalsTitle}
-                        accessibilityState={{ expanded: intervalsExpanded }}
-                        style={styles.intervalsBar}
-                        onPress={() => setIntervalsExpanded((v) => !v)}
-                      >
-                        <CardHeader
-                          title={intervalsTitle}
-                          accessory={
-                            <DisclosureChevron
-                              expanded={intervalsExpanded}
-                              size={iconSize.md}
-                              color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                            />
-                          }
-                        />
+                      <View style={styles.intervalsBar}>
+                        <CardHeader title={intervalsTitle} />
                         {intervalZoneSummary.length > 0 && (
                           <View style={styles.intervalsChips}>
                             {intervalZoneSummary.map((z, i) => (
@@ -418,18 +463,16 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                                 {z.color != null ? (
                                   <View style={[styles.zoneDot, { backgroundColor: z.color }]} />
                                 ) : null}
-                                <Text
-                                  style={[styles.zoneChipText, isDark && styles.zoneChipTextDark]}
-                                >
+                                <Txt role="badge">
                                   {z.label} {t('units.times', { value: z.count })}{' '}
                                   {formatDurationHuman(z.totalTime)}
-                                </Text>
+                                </Txt>
                               </View>
                             ))}
                           </View>
                         )}
-                      </PressTarget>
-                      {intervalsExpanded && intervalsData ? (
+                      </View>
+                      {intervalsData ? (
                         <IntervalsTable
                           intervals={intervalsData}
                           activityType={sport}
@@ -445,7 +488,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
             ) : null}
 
             {/* One row opens both zone charts. */}
-            {hasZones ? (
+            {hasZones && showZones ? (
               <View style={styles.cardFrame}>
                 <Card variant="raised" padding="none">
                   <Row
@@ -467,18 +510,20 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
         {belowFoldMounted ? (
           <>
             {/* Insightful Stats */}
-            <ComponentErrorBoundary part="activityStats" debugName="Activity Stats">
-              <InsightfulStats
-                activity={activity}
-                wellness={activityWellness}
-                maxHR={maxHR}
-                maxHrSource={maxHrSource}
-                fitnessImpact={fitnessImpact}
-                newGround={newGround}
-                summary={summary}
-                heldBack={heldBack}
-              />
-            </ComponentErrorBoundary>
+            {showStats ? (
+              <ComponentErrorBoundary part="activityStats" debugName="Activity Stats">
+                <InsightfulStats
+                  activity={activity}
+                  wellness={activityWellness}
+                  maxHR={maxHR}
+                  maxHrSource={maxHrSource}
+                  fitnessImpact={fitnessImpact}
+                  newGround={newGround}
+                  summary={summary}
+                  heldBack={heldBack}
+                />
+              </ComponentErrorBoundary>
+            ) : null}
 
             {/* With zones, the device line, provenance and the Garmin swap close the zones card. */}
             {!hasZones ? (
@@ -492,6 +537,17 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
 
                 <ActivityGarminSwap activityId={activityId} />
               </>
+            ) : null}
+
+            {hiddenCount > 0 ? (
+              <Button
+                testID="activity-layout-hidden"
+                label={t('layout.hiddenEdit', { count: hiddenCount })}
+                variant="ghost"
+                size="sm"
+                onPress={editLayout}
+                style={styles.hiddenBlocks}
+              />
             ) : null}
 
             {debugEnabled && activity
@@ -619,7 +675,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     onPointSelect={onPointSelect}
                     onInteractionChange={onInteractionChange}
                     xAxisMode={effectiveXAxisMode}
-                    intervals={intervalsExpanded ? intervalsData : undefined}
+                    intervals={intervalsData}
                     activityType={sport}
                   />
                 ) : null
@@ -675,19 +731,17 @@ function FullscreenPlotLayout({
         },
       ]}
     >
-      <PressTarget
-        accessibilityRole="button"
+      <IconButton
         accessibilityLabel={closeLabel}
         style={[styles.fullscreenCloseButton, frame.closeButton]}
         onPress={onClose}
-        hitSlop={CLOSE_SLOP}
       >
         <Icon
           name="close"
           size={iconSize.lg}
           color={isDark ? colors.textOnFill : colors.textPrimary}
         />
-      </PressTarget>
+      </IconButton>
 
       <View
         testID="fullscreen-chart-controls"
@@ -715,9 +769,11 @@ function FullscreenPlotLayout({
 
 const BOTTOM_BAR_HEIGHT = 80;
 
-const CLOSE_SLOP = slopToMinTapTarget(controlHeight.button, controlHeight.button);
-
 const styles = StyleSheet.create({
+  hiddenBlocks: {
+    alignSelf: 'flex-start',
+    marginBottom: spacing.md,
+  },
   tabScrollView: {
     flex: 1,
   },
@@ -759,9 +815,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs,
     paddingBottom: spacing.sm,
   },
-  textSecondary: {
-    color: darkColors.textSecondary,
-  },
   intervalsPending: {
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xsPlus,
@@ -780,10 +833,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.xs,
   },
-  intervalsMessage: {
-    ...typography.badge,
-    color: colors.textSecondary,
-  },
   zoneChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -796,13 +845,6 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: layout.borderRadiusFull,
-  },
-  zoneChipText: {
-    ...typography.badge,
-    color: colors.textPrimary,
-  },
-  zoneChipTextDark: {
-    color: darkColors.textPrimary,
   },
   deviceAttributionContainer: {
     alignItems: 'center',

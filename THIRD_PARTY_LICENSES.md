@@ -205,6 +205,20 @@ If using Mapbox or MapTiler terrain:
 
 ---
 
+## Address Data Attribution
+
+A linked browser's connection shows the country its internet address was allocated to. The country comes from a table built from the delegated-extended statistics of the five regional internet registries, bundled in the app, and the address is never sent anywhere:
+
+- AFRINIC: https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest
+- APNIC: https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest
+- ARIN: https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest
+- LACNIC: https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest
+- RIPE NCC: https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest
+
+Free to download and use, with no warranty. `modules/veloqrs/rust/veloqrs/data/country/SNAPSHOT` names the date each table was taken.
+
+---
+
 ## Full License Texts
 
 ### MIT License

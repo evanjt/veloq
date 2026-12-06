@@ -18,7 +18,7 @@ export const RANGE_DAYS = 365;
 
 /** The ask of `route.performance` and `section.performance`. */
 export function performanceAsk(id: string, timeRangeDays: number) {
-  return { id, timeRangeDays, sportFilter: null, highlightActivityId: null };
+  return { id, timeRangeDays, sportFilter: null, timeRangeEnd: null, highlightActivityId: null };
 }
 
 /**
@@ -73,13 +73,17 @@ export type Attempt = {
   isBest: boolean;
 };
 
-export const ATTEMPT_COLUMNS = ['date', 'time', 'gap', 'rank', 'speed'] as const;
+export const ATTEMPT_COLUMNS = ['name', 'date', 'time', 'gap', 'rank', 'speed'] as const;
 export type AttemptColumn = (typeof ATTEMPT_COLUMNS)[number];
 export type AttemptOrder = { column: AttemptColumn; descending: boolean };
 
 /** The table's rows ordered as asked, ties by date; the input is left as it was. */
 export function attemptsOf(rows: readonly Attempt[], order: AttemptOrder): Attempt[] {
   // The gap and the rank both follow the moving time, so they order as it does.
+  if (order.column === 'name') {
+    const named = order.descending ? -1 : 1;
+    return [...rows].sort((a, b) => named * a.name.localeCompare(b.name) || a.date - b.date);
+  }
   const key = (row: Attempt) =>
     order.column === 'date' ? row.date : order.column === 'speed' ? row.speed : row.movingTime;
   const sign = order.descending ? -1 : 1;

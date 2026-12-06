@@ -1,15 +1,14 @@
 // The compare page's map: every compared track as a line layer over the base map, through the
 // shared map pane. The pointer over a track lights that id, as a swatch or a chart line does.
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { isDarkScheme } from '../appearance';
 import type { LatLng } from '../fit';
 import type { QueryClient } from '../query';
 import { boundsOf, compareMapSpec } from './activityLayers';
 import { MapPane } from './MapPane';
-import { baseForScheme, type PageBase } from './style';
+import { MapLayersPanel, useMapStyle } from './MapControls';
 
 export function CompareMap(props: {
   queries: QueryClient;
@@ -20,7 +19,7 @@ export function CompareMap(props: {
   onLit: (id: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
+  const { base, setBase, terrain, setTerrain } = useMapStyle();
   const spec = useMemo(
     () => compareMapSpec(base, props.compare, props.lit),
     [base, props.compare, props.lit]
@@ -42,6 +41,7 @@ export function CompareMap(props: {
     <MapPane
       label={t('connectPage.compare.map')}
       base={base}
+      terrain={terrain}
       spec={spec}
       camera={camera}
       queries={props.queries}
@@ -51,6 +51,8 @@ export function CompareMap(props: {
           : null;
         if (id !== props.lit) props.onLit(id);
       }}
-    />
+    >
+      <MapLayersPanel base={base} onBase={setBase} terrain={terrain} onTerrain={setTerrain} />
+    </MapPane>
   );
 }

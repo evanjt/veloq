@@ -17,6 +17,7 @@ import type { DetailData } from '../../../web/connect/activity';
 import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord } from '../../../web/connect/schema';
 import { ConfirmDialog, ToastProvider } from '../../../web/connect/ui';
+import type { Route } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
 
@@ -83,7 +84,7 @@ const phone = fakePhone((method, params) => {
   return { text: '', heatmapHidden: false, ok: true };
 });
 
-async function mount() {
+async function mount(route?: Route) {
   (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
   mapProps = null;
   writes.length = 0;
@@ -99,6 +100,7 @@ async function mount() {
             detailData={DETAIL}
             data={DATA}
             queries={phone.queries}
+            {...(route ? { route } : {})}
           />
         </ToastProvider>
       ),
@@ -216,8 +218,18 @@ describe('cutting a section from the activity page', () => {
     ]);
     expect(byId(root, 'create-section')).toHaveLength(0);
 
+    const open = hosts(root, 'a').find((link) =>
+      textOf(link).includes('connectPage.sections.open')
+    );
+    expect(open?.props.href).toBe('#/section/section-new');
+
     await press(root, 'connectPage.sections.undo');
     expect(writes[1]).toEqual(['section.disable', { id: 'section-new' }]);
+  });
+
+  it('opens the panel at once when the address asks for it', async () => {
+    const root = await mount({ screen: 'activity', id: 'ride-3', query: [['create', '1']] });
+    expect(byId(root, 'create-section').length).toBeGreaterThan(0);
   });
 
   it('sends the range the grips were dragged to, with no name when none was typed', async () => {

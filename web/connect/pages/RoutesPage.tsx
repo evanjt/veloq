@@ -8,9 +8,10 @@ import { useEffect, useState } from 'react';
 
 import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
+import { sectionPalette } from '@/theme/colors';
 
 import { clock, km } from '../format';
-import { MapControls, OtherListLayer, useMapStyle } from '../map/MapControls';
+import { MapLayersPanel, useMapStyle } from '../map/MapControls';
 import { RoutesMap } from '../map/RoutesMap';
 import { useTableLabels } from '../tableLabels';
 import { filterCount } from '../ui/filterText';
@@ -21,7 +22,6 @@ import {
   Chip as ChipToggle,
   ChipGroup,
   DataTable,
-  EmptyState,
   Menu,
   SegmentedControl,
   Skeleton,
@@ -69,6 +69,7 @@ const sortName = (key: string): ParseKeys => SORT_NAMES[key] ?? 'connectPage.rou
 const CHIP_NAMES: Record<Chip, ParseKeys> = {
   custom: 'connectPage.routes.chipCustom',
   accepted: 'connectPage.routes.chipAccepted',
+  review: 'connectPage.routes.chipReview',
 };
 
 type Row = {
@@ -131,6 +132,7 @@ function ListColumn({
     onChange({ search, selected: null })
   );
   const answered = useLastAnswered(read.value ?? undefined);
+  const filtering = state.search.trim() !== '' || state.chips.length > 0;
 
   const rows: Row[] = sections
     ? (answered?.sections ?? []).map((row) => ({
@@ -225,17 +227,17 @@ function ListColumn({
                 }))}
                 onChange={(status) => onChange({ ...state, status, selected: null })}
               />
-            <ChipGroup label={t('connectPage.routes.show')}>
-              {CHIPS.map((chip) => (
-                <ChipToggle
-                  key={chip}
-                  selected={state.chips.includes(chip)}
-                  onToggle={() => onChange({ ...toggled(state, chip), selected: null })}
-                >
-                  {t(CHIP_NAMES[chip])}
-                </ChipToggle>
-              ))}
-            </ChipGroup>
+              <ChipGroup label={t('connectPage.routes.show')}>
+                {CHIPS.map((chip) => (
+                  <ChipToggle
+                    key={chip}
+                    selected={state.chips.includes(chip)}
+                    onToggle={() => onChange({ ...toggled(state, chip), selected: null })}
+                  >
+                    {t(CHIP_NAMES[chip])}
+                  </ChipToggle>
+                ))}
+              </ChipGroup>
             </>
           ) : null}
         </div>
@@ -247,8 +249,6 @@ function ListColumn({
           />
         ) : !answered ? (
           <Skeleton shape="rows" label={t('connectPage.routes.reading')} />
-        ) : rows.length === 0 && state.search.trim() === '' ? (
-          <EmptyState title={t('connectPage.routes.shown', { count: 0 })} />
         ) : (
           <DataTable
             label={label}
@@ -270,6 +270,24 @@ function ListColumn({
             }}
             columns={columns}
             rows={rows}
+            empty={{
+              title: t(
+                sections ? 'connectPage.sections.noSections' : 'connectPage.routes.noRoutes'
+              ),
+              detail: t(
+                sections ? 'connectPage.sections.noneDetail' : 'connectPage.routes.noRoutesDetail'
+              ),
+              ...(filtering
+                ? {
+                    filtered: {
+                      title: t('connectPage.table.noMatch'),
+                      detail: t('connectPage.table.noMatchDetail'),
+                      clearLabel: t('connectPage.filter.clearAll'),
+                      onClear: () => onChange({ search: '', chips: [], selected: null }),
+                    },
+                  }
+                : {}),
+            }}
             rowKey={(row) => row.id}
             sort={{ key: state.sort, direction: state.descending ? 'desc' : 'asc' }}
             onSort={sortBy}
@@ -390,12 +408,20 @@ function RoutesList({ route }: { route: Route }) {
                 <Preview kind="route" id={selected} />
               </SelectionCard>
             ) : null}
-            <MapControls
+            <MapLayersPanel
               base={style.base}
               onBase={style.setBase}
               terrain={style.terrain}
               onTerrain={style.setTerrain}
-              before={<OtherListLayer kind="routes" on={withSections} onToggle={setWithSections} />}
+              show={[
+                {
+                  id: 'sections',
+                  label: t('maps.layerSections'),
+                  swatch: sectionPalette[0],
+                  on: withSections,
+                  onToggle: setWithSections,
+                },
+              ]}
             />
           </div>
         }

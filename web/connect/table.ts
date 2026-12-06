@@ -6,10 +6,11 @@ import type { ParseKeys } from 'i18next';
 
 import { periodQuery, readPeriod, type Period } from './period';
 import { queryValue, type Route } from './router';
+import { nextOrder } from './tableOrder';
 import { readIds, writeIds } from './compare';
 import { FILTER_KEY } from './ui/filterText';
 import type { Card } from './feedReads';
-import type { SportFamily } from './link';
+import type { FeedSortChoice, SportFamily } from './link';
 
 export type Row = Card;
 
@@ -65,31 +66,43 @@ export function columnsForWidth(width: number): ColumnKey[] {
 
 export type Sort = { column: ColumnKey; dir: 'asc' | 'desc' };
 
-const missing = (value: Value) => value == null || value === '';
+/** The columns the engine orders by; sport, heart rate and power have no engine key. */
+export const FEED_SORTABLE: readonly ColumnKey[] = [
+  'date',
+  'name',
+  'distance',
+  'time',
+  'climb',
+  'load',
+];
+
+/** The order the engine serves with no sort asked for. */
+const DEFAULT_SORT: Sort = { column: 'date', dir: 'desc' };
+
+/** The order the feed holds: the chosen sort, else newest first. */
+export const feedOrder = (sort: Sort | null): Sort => sort ?? DEFAULT_SORT;
 
 /**
- * The rows in the sort's order. A row with no value in the column stays last
- * in either direction. The sort is stable and leaves the input alone; with no
- * sort the rows keep the order the phone sent them in.
+ * The sort a click on a column head asks for: a name opens A to Z, every
+ * other column largest or newest first, and a second click reverses. The
+ * default order is held as no sort.
  */
-export function sortRows<R extends Row>(rows: readonly R[], sort: Sort | null): R[] {
-  if (!sort) return [...rows];
-  const column = COLUMNS.find((c) => c.key === sort.column);
-  if (!column) return [...rows];
-  const sign = sort.dir === 'asc' ? 1 : -1;
-  return rows
-    .map((row, at) => ({ row, at, value: column.value(row) }))
-    .sort((a, b) => {
-      const gone = Number(missing(a.value)) - Number(missing(b.value));
-      if (gone !== 0) return gone;
-      if (missing(a.value)) return a.at - b.at;
-      const order =
-        typeof a.value === 'number' && typeof b.value === 'number'
-          ? a.value - b.value
-          : String(a.value).localeCompare(String(b.value), undefined, { sensitivity: 'base' });
-      return order !== 0 ? sign * order : a.at - b.at;
-    })
-    .map((entry) => entry.row);
+export function nextFeedSort(sort: Sort | null, column: ColumnKey): Sort | null {
+  const current = feedOrder(sort);
+  const next = nextOrder(
+    { column: current.column, descending: current.dir === 'desc' },
+    column,
+    column !== 'name'
+  );
+  const dir = next.descending ? 'desc' : 'asc';
+  return next.column === DEFAULT_SORT.column && dir === DEFAULT_SORT.dir
+    ? null
+    : { column: next.column, dir };
+}
+
+/** The sort the engine is asked for, or null for a column it cannot order by. */
+export function feedSortChoice(sort: Sort | null): FeedSortChoice | null {
+  return sort && FEED_SORTABLE.includes(sort.column) ? (sort as FeedSortChoice) : null;
 }
 
 export type FeedQuery = {

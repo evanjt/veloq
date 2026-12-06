@@ -1,5 +1,5 @@
-# Strength recorder, start to review (experimental switch, demo mode)
-# Turns the switch on, starts a session from the first past group, steps reps,
+# Strength recorder, start to review (demo mode)
+# Starts a session from the first past group, steps reps,
 # drags one exercise onto another to group them, adds a set and an exercise,
 # ticks a set to see the rest banner, then finishes to the review form.
 # Saving belongs to the review-save flow, so the session is discarded after.
@@ -26,34 +26,12 @@ onFlowComplete:
               visible: "(?i)discard"
             commands:
               - tapOn: "(?i)discard"
-        # The session leaves the switch on, and a later flow that starts a
-        # weight training entry expects the plain form, so it is turned off.
-        - runFlow:
-            file: helpers/open-experimental-page.yaml
-        - scrollUntilVisible:
-            element:
-              id: "experimental-switch-strengthRecorder"
-            direction: DOWN
-            timeout: 20000
-        - tapOn:
-            id: "experimental-switch-strengthRecorder"
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml
 
 - runFlow:
     file: helpers/discard-recording.yaml
-
-- runFlow:
-    file: helpers/open-experimental-page.yaml
-
-- scrollUntilVisible:
-    element:
-      id: "experimental-switch-strengthRecorder"
-    direction: DOWN
-    timeout: 20000
-- tapOn:
-    id: "experimental-switch-strengthRecorder"
 
 - runFlow:
     file: helpers/open-link.yaml
@@ -72,37 +50,6 @@ onFlowComplete:
     env:
       SPORT: WeightTraining
       ARMED: "false"
-
-# A switch that was already on is now off and the plain form opened, so the
-# switch is flipped back and the entry repeated once.
-- runFlow:
-    when:
-      notVisible:
-        id: "strength-start"
-    commands:
-      - runFlow:
-          file: helpers/go-back.yaml
-      - runFlow:
-          file: helpers/open-experimental-page.yaml
-      - scrollUntilVisible:
-          element:
-            id: "experimental-switch-strengthRecorder"
-          direction: DOWN
-          timeout: 20000
-      - tapOn:
-          id: "experimental-switch-strengthRecorder"
-      - runFlow:
-          file: helpers/open-link.yaml
-          env:
-            LINK: "veloq://"
-            TARGET: "record-fab"
-      - tapOn:
-          id: "record-fab"
-      - runFlow:
-          file: helpers/start-from-entry.yaml
-          env:
-            SPORT: WeightTraining
-            ARMED: "false"
 
 - extendedWaitUntil:
     visible:

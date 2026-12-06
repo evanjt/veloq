@@ -1,5 +1,5 @@
 import React, { useState, memo } from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, StyleSheet, Image } from 'react-native';
 import { useTheme, useIsOnline } from '@/shared/app';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -13,12 +13,14 @@ import { clearAccountData, clearAuthOnly, wipeConfirmMessage } from '@/shared/st
 import { useTranslation } from 'react-i18next';
 import { settingsStyles } from './settingsStyles';
 import { Row } from '@/shared/ui/Row';
+import { Txt } from '@/shared/ui/Txt';
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { offlineConfirmMessage } from '../lib/offlineConfirmCopy';
 import { useExportRecordBackup } from '../hooks/useBackup';
 import { chooseAction, confirmAction, inform } from '@/shared/ui/dialog';
 import { Icon } from '@/shared/ui/Icon';
 import type { Athlete } from '@/types';
+import { SettingsCard } from './SettingsCard';
 
 interface ProfileAccountSectionProps {
   athlete?: Athlete | undefined;
@@ -135,7 +137,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   // offered. A failed export reports itself and leaves the choice there; one
   // still writing offers its file when it ends.
   const backUpFirst = async () => {
-    if ((await exportRecordBackup()) === 'complete') handleLogoutAndClearData();
+    if ((await exportRecordBackup('encrypted')) === 'complete') handleLogoutAndClearData();
   };
 
   const profileUrl = athlete?.profileMedium;
@@ -215,25 +217,20 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
         )}
       </View>
       <View style={styles.profileInfo}>
-        <Text style={[styles.profileName, isDark && settingsStyles.textLight]}>
-          {athlete?.name || t('settings.athleteFallback', 'Athlete')}
-        </Text>
-        <Text style={[styles.profileEmail, isDark && settingsStyles.textSecondary]}>
+        <Txt role="bodyBold">{athlete?.name || t('settings.athleteFallback', 'Athlete')}</Txt>
+        <Txt style={[styles.profileEmail, isDark && settingsStyles.textSecondary]}>
           {accountLine}
-        </Text>
+        </Txt>
         {isOAuth && parsedScopes.length > 0 ? (
           <View style={styles.scopeContainer}>
-            <Text style={[styles.scopeTitle, isDark && settingsStyles.textSecondary]}>
+            <Txt style={[styles.scopeTitle, isDark && settingsStyles.textSecondary]}>
               {t('settings.permissions', 'Permissions')}
-            </Text>
+            </Txt>
             <View style={styles.scopeRow}>
               {parsedScopes.map((s) => (
-                <Text
-                  key={s.label}
-                  style={[settingsStyles.scopeText, isDark && settingsStyles.textSecondary]}
-                >
+                <Txt key={s.label} role="caption" tone="secondary">
                   {s.label}: {s.level}
-                </Text>
+                </Txt>
               ))}
             </View>
           </View>
@@ -243,10 +240,7 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
   );
 
   return (
-    <View
-      testID="settings-profile-section"
-      style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}
-    >
+    <SettingsCard testID="settings-profile-section">
       {/* Profile row: the athlete's page at the source, which a source without pages has none of. */}
       {!source?.links ? (
         <Row>{profile}</Row>
@@ -274,9 +268,9 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
               size={iconSize.lg}
               color={isDark ? darkColors.textSecondary : colors.textSecondary}
             />
-            <Text style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
+            <Txt style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
               {signOutLabel}
-            </Text>
+            </Txt>
           </Row>
         </>
       )}
@@ -292,11 +286,11 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
             accessibilityLabel={clearLabel}
           >
             <ChromeIcon name="delete" size={iconSize.lg} color={colors.errorText} />
-            <Text style={[settingsStyles.actionRowText, { color: errorText }]}>{clearLabel}</Text>
+            <Txt style={[settingsStyles.actionRowText, { color: errorText }]}>{clearLabel}</Txt>
           </Row>
         </>
       )}
-    </View>
+    </SettingsCard>
   );
 }
 
@@ -318,10 +312,6 @@ const styles = StyleSheet.create({
   },
   profileInfo: {
     flex: 1,
-  },
-  profileName: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
   },
   profileEmail: {
     ...typography.bodySmall,

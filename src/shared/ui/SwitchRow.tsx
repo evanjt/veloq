@@ -21,6 +21,7 @@ import { Icon } from './Icon';
 import { selection } from './haptics';
 import { KeyboardFocusBlock } from './KeyboardFocusBlock';
 import { PressTarget } from './PressTarget';
+import { Stack } from './Stack';
 import { Switch } from './Switch';
 
 /**
@@ -68,7 +69,7 @@ export function SwitchRow({
   };
 
   return (
-    <View style={[styles.row, INSETS[inset].row, disabled && styles.disabled]}>
+    <Stack row gap="sm" style={[INSETS[inset].row, disabled && styles.disabled]}>
       <PressTarget
         testID={testID}
         accessibilityRole="switch"
@@ -105,16 +106,11 @@ export function SwitchRow({
           />
         </KeyboardFocusBlock>
       </View>
-    </View>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   // The whole row fades, switch and label together, so the disabled state reads
   // as such rather than as a switch that happens to be off.
   disabled: {

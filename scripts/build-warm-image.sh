@@ -10,13 +10,13 @@
 # would then name something the image does not hold. IMAGE is the layer to build
 # on: the published dependency layer, or the toolchain layer built from
 # scripts/build-image/toolchain.Dockerfile; unset, the toolchain layer for this
-# tree's pins. The newest N warm tags are kept (two by default) and each older
-# one is removed unless a container still uses it, which Docker refuses.
+# tree's pins. N warm tags are kept (one by default, the one just built, because an image
+# is about 41 GB) and each other one is removed unless a container still uses it, which Docker refuses.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 
 base=
-keep=2
+keep=1
 while [ "$#" -gt 0 ]; do
   case $1 in
     --base) base=${2:?--base takes an image}; shift 2 ;;
@@ -28,6 +28,11 @@ done
 if [ -n "$(git status --porcelain --untracked-files=no)" ] ||
   [ -n "$(git submodule foreach --quiet --recursive 'git status --porcelain --untracked-files=no')" ]; then
   echo "build-warm-image: the tree has edits, so a tag would name what the image does not hold" >&2
+  exit 1
+fi
+
+if [ ! -d node_modules ]; then
+  echo "build-warm-image: node_modules is missing, and the fingerprint would count every package as native, so no job would compute this tag; run npm ci --ignore-scripts first" >&2
   exit 1
 fi
 
@@ -50,8 +55,13 @@ else
 fi
 
 docker image ls veloq-build --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' |
-  grep '|veloq-build:warm-' | sort -r | cut -d'|' -f2 | tail -n "+$((keep + 1))" |
+  node -e "
+const l = require('./scripts/lib/build-container.js');
+const images = require('fs').readFileSync(0, 'utf8').split('\n').filter(Boolean)
+  .map((line) => { const [createdAt, tag] = line.split('|'); return { createdAt, tag }; });
+process.stdout.write(l.warmTagsToRemove(images, process.argv[1], Number(process.argv[2])).join('\n'));
+" "$tag" "$keep" |
   while IFS= read -r old; do
-    [ "$old" = "$tag" ] || docker image rm "$old" >/dev/null 2>&1 || true
+    docker image rm "$old" >/dev/null 2>&1 || true
   done
 echo "build-warm-image: $tag"

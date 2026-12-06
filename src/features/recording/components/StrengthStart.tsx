@@ -15,10 +15,13 @@ import { Button } from '@/shared/ui/Button';
 import { Icon, type IconName } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
+import { stackStyle } from '@/shared/ui/Stack';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 
 const BODY_SCALE = 0.2;
+
+const CARD_ROW = stackStyle({ row: true, gap: 'sm' });
 
 const EQUIPMENT_ICON: Record<string, IconName> = {
   barbell: 'weight-lifter',
@@ -34,6 +37,8 @@ const EQUIPMENT_ICON: Record<string, IconName> = {
 interface StrengthStartProps {
   start: (from: StrengthStartKind) => unknown;
   refused: boolean;
+  /** Opens the form that logs a past session without recording it. */
+  onLogPast?: () => void;
   /** Today's planned workout for this recording, when it has lines to start from. */
   plan?: { name: string; lines: string[]; start: (lines: string[]) => unknown } | null;
 }
@@ -69,7 +74,7 @@ function GroupCard({
       accessibilityRole="button"
       accessibilityLabel={t('strength.recorder.startFrom', { name: names })}
       onPress={onPress}
-      style={styles.card}
+      style={CARD_ROW}
     >
       <StrengthCardBodies muscles={muscles} gender={gender} scale={BODY_SCALE} />
       <View style={styles.cardText}>
@@ -104,7 +109,7 @@ function readStart() {
  * saved workouts and an empty start. What each offers is the engine's read of the library; a tap
  * starts the session from that source and the engine prepares it.
  */
-export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
+export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
@@ -136,6 +141,14 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
         label={t('strength.recorder.startEmpty')}
         onPress={() => start({ kind: 'Blank' })}
       />
+      {onLogPast ? (
+        <Button
+          testID="strength-start-log-past"
+          variant="secondary"
+          label={t('strength.recorder.logPast')}
+          onPress={onLogPast}
+        />
+      ) : null}
       {refused ? (
         <Text style={[styles.caption, { color: palette.textSecondary }]}>
           {t('strength.recorder.refused')}
@@ -175,7 +188,7 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
               accessibilityRole="button"
               accessibilityLabel={t('strength.recorder.startFrom', { name: workout.name })}
               onPress={() => start({ kind: 'Workout', id: workout.id })}
-              style={styles.card}
+              style={CARD_ROW}
             >
               <View style={styles.cardText}>
                 <Text style={[styles.names, { color: palette.textPrimary }]}>{workout.name}</Text>
@@ -197,7 +210,7 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
             {t('strength.recorder.removedWorkouts')}
           </SectionTitle>
           {data.removed.map((workout, index) => (
-            <Card key={workout.id} variant="flat" padding="sm" style={styles.card}>
+            <Card key={workout.id} variant="flat" padding="sm" style={CARD_ROW}>
               <View style={styles.cardText}>
                 <Text style={[styles.names, { color: palette.textPrimary }]}>{workout.name}</Text>
                 <Text style={[styles.caption, { color: palette.textSecondary }]}>
@@ -225,11 +238,6 @@ export function StrengthStart({ start, refused, plan }: StrengthStartProps) {
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.sm },
   heading: { marginTop: spacing.sm },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   cardText: { flex: 1, gap: spacing.xs },
   names: { ...typography.bodyCompactBold },
   meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },

@@ -45,12 +45,16 @@ function fixture(): string {
   return root;
 }
 
-function lanes(root: string): string[] {
-  const env = gitFreeEnv();
+/** A land base left in the environment would stand in for the fixture's own. */
+function withoutLandBase(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   for (const key of Object.keys(env)) if (key.endsWith('_LAND_BASE')) delete env[key];
+  return env;
+}
+
+function lanes(root: string): string[] {
   const run = spawnSync('sh', ['scripts/land-gate.sh', '--list-lanes'], {
     cwd: root,
-    env,
+    env: withoutLandBase(gitFreeEnv()),
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -84,11 +88,9 @@ describe('the job gate with a base that shares no usable history', () => {
   }
 
   function run(root: string, extra: Record<string, string> = {}) {
-    const env = { ...gitFreeEnv(), ...extra };
-    for (const key of Object.keys(env)) if (key.endsWith('_LAND_BASE')) delete env[key];
     return spawnSync('sh', ['scripts/land-gate.sh', '--list-lanes'], {
       cwd: root,
-      env,
+      env: withoutLandBase({ ...gitFreeEnv(), ...extra }),
       encoding: 'utf8',
       timeout: 60_000,
     });

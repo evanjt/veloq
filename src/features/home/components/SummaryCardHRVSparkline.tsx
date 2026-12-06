@@ -16,6 +16,7 @@ import {
 } from '@/shared/charts';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
+import { Stack } from '@/shared/ui';
 import { SPARKLINE_MIN_DAYS, type ScrubValues } from './SummaryCardSparkline';
 import { scrubDateLabel } from '../lib/scrubDateLabel';
 
@@ -153,7 +154,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
     format: (v: number) => string,
     unit: string
   ) => (
-    <View style={styles.row}>
+    <Stack row gap="xs">
       <FitText style={[labelStyle, styles.label]} maxFontSizeMultiplier={DENSE_TEXT_SCALE}>
         {t(`metrics.${key}`)}
       </FitText>
@@ -169,7 +170,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
         scrubIndex={scrubbed}
         showRange
       />
-    </View>
+    </Stack>
   );
 
   return (
@@ -195,11 +196,6 @@ const styles = StyleSheet.create({
   container: {
     position: 'relative',
     gap: ROW_GAP,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   label: {
     width: LABEL_WIDTH,

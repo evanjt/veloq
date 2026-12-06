@@ -179,7 +179,7 @@ describe('Android artifact recipes wait for the build lock', () => {
 });
 
 describe('The debug recipe compiles the engine with the local Rust profile', () => {
-  async function debugBuildProfile(callerProfile?: string) {
+  async function debugBuildProfile(callerProfile?: string, callerEnv: Record<string, string> = {}) {
     const f = fixture();
     try {
       fs.writeFileSync(
@@ -195,6 +195,7 @@ describe('The debug recipe compiles the engine with the local Rust profile', () 
       const env = { ...f.env };
       delete env.VELOQRS_RUST_PROFILE;
       if (callerProfile !== undefined) env.VELOQRS_RUST_PROFILE = callerProfile;
+      Object.assign(env, callerEnv);
       const recipe = spawn('sh', ['-c', packageJson.scripts['android:debug']], {
         cwd: f.cwd,
         env,
@@ -219,5 +220,11 @@ describe('The debug recipe compiles the engine with the local Rust profile', () 
     const { status, calls } = await debugBuildProfile('release');
     expect(status).toBe(0);
     expect(calls).toEqual(['gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a release']);
+  }, 30000);
+
+  it('builds for the ABI the caller chose, where the handset cannot be asked', async () => {
+    const { status, calls } = await debugBuildProfile(undefined, { VELOQ_BUILD_ABI: 'x86_64' });
+    expect(status).toBe(0);
+    expect(calls).toEqual(['gradlew assembleDebug -PreactNativeArchitectures=x86_64 release-dev']);
   }, 30000);
 });

@@ -167,6 +167,21 @@ it('builds exactly once more when one Rust file changes', () => {
   expect(bindings(second).toString()).toContain(path.join(second, 'rust'));
 });
 
+it('builds again when a file only a build script can read changes', () => {
+  const first = tree('first');
+  const second = tree('second');
+  fs.mkdirSync(path.join(first, 'rust/data'));
+  fs.mkdirSync(path.join(second, 'rust/data'));
+  fs.writeFileSync(path.join(first, 'rust/data/record.txt'), 'field a\n');
+  fs.writeFileSync(path.join(second, 'rust/data/record.txt'), 'field a, field b\n');
+  expect(generate(first).status).toBe(0);
+
+  expect(generate(second).status).toBe(0);
+
+  expect(buildCount()).toBe(2);
+  expect(bindings(second).toString()).toContain(path.join(second, 'rust'));
+});
+
 vaultIt(
   'builds once for trees that miss together, and the rest take that build',
   async () => {

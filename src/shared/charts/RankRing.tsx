@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
-import { chartStyles, colourTokens, layout, spacing, stroke } from '@/theme';
+import { chartStyles, colourTokens, layout, stroke } from '@/theme';
+import { Stack } from '@/shared/ui/Stack';
 
 import { dotDisks } from './chartMarks';
 
@@ -24,22 +25,17 @@ const DIAMETER = 2 * dotDisks().ring;
 export function RankRing({ rank, isDark, testID, accessibilityLabel }: RankRingProps) {
   const reference = colourTokens[isDark ? 'dark' : 'light']['chart-reference'];
   return (
-    <View testID={testID} accessible accessibilityLabel={accessibilityLabel} style={styles.row}>
+    <Stack row gap="xxs" testID={testID} accessible accessibilityLabel={accessibilityLabel}>
       <View
         testID={testID ? `${testID}-ring` : undefined}
         style={[styles.ring, { borderColor: reference }]}
       />
       <Text style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}>{rank}</Text>
-    </View>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
   ring: {
     width: DIAMETER,
     height: DIAMETER,

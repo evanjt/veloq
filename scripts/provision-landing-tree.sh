@@ -155,20 +155,22 @@ require_current_install() {
   }
 }
 
-# The packages this tree's package.json declares that the install being linked
-# does not hold. A lockfile can name a package the install was never made with,
-# which the record check above cannot see, and `tsc` then reports it as a module
-# the tree cannot find.
+# The packages this tree's package.json declares that the install at `$1` does
+# not hold, `$2` naming whose install it is. A lockfile can name a package the
+# install was never made with, which the record check above cannot see, and
+# `tsc` then reports it as a module the tree cannot find. Applied to the main
+# checkout's install that is linked, and to an install of the tree's own that is
+# used as it is.
 require_declared_install() {
-  local manifest="$TREE/package.json" missing
+  local install=$1 owner=$2 manifest="$TREE/package.json" missing
   [ -f "$manifest" ] || return 0
-  missing=$(node "$SCRIPTS/declared-missing.mjs" "$manifest" "$MAIN/node_modules") || {
+  missing=$(node "$SCRIPTS/declared-missing.mjs" "$manifest" "$install") || {
     say "could not read the packages $manifest declares"
     return 1
   }
   [ -z "$missing" ] && return 0
-  say "the main checkout's install lacks packages this tree declares: $(printf '%s' "$missing" | paste -sd' ' -)"
-  say "run npm ci in $MAIN, then provision again."
+  say "$owner lacks packages this tree declares: $(printf '%s' "$missing" | paste -sd' ' -)"
+  say "run npm ci in $(dirname "$install"), then provision again."
   return 1
 }
 
@@ -184,16 +186,18 @@ require_declared_install() {
 # and every entry the main checkout's install lacks is removed.
 provision_modules() {
   local there="$MAIN/node_modules" here="$TREE/node_modules" entry
-  [ -d "$there" ] || return 0
   # A real install, made because the tree's lockfile is not the main
   # checkout's, already holds its own `veloqrs`, and links into it would mix
   # two installs. npm writes `.package-lock.json` into an install it made, and a
-  # whole-directory link to the main checkout's shows that file too.
+  # whole-directory link to the main checkout's shows that file too. It is used
+  # as it is, so it must hold every package the tree declares.
   if [ ! -L "$here" ] && [ -f "$here/.package-lock.json" ] && [ ! -L "$here/.package-lock.json" ]; then
+    require_declared_install "$here" "this tree's own install" || exit 1
     return 0
   fi
+  [ -d "$there" ] || return 0
   require_current_install || exit 1
-  require_declared_install || exit 1
+  require_declared_install "$there" "the main checkout's install" || exit 1
   if [ -L "$here" ]; then
     rm "$here"
   fi

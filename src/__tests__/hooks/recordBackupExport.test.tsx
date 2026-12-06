@@ -35,8 +35,8 @@ it('shares one record archive for repeated taps while export is running', async 
 
   let first: Promise<unknown> = Promise.resolve();
   await act(async () => {
-    first = result.current.exportRecordBackup();
-    void result.current.exportRecordBackup();
+    first = result.current.exportRecordBackup('encrypted');
+    void result.current.exportRecordBackup('encrypted');
   });
   expect(result.current.exporting).toBe(true);
   expect(mockExport).toHaveBeenCalledTimes(1);
@@ -54,7 +54,7 @@ it('shows a failure and permits another export', async () => {
   const { result } = await renderHook(() => useExportRecordBackup());
 
   await act(async () => {
-    await result.current.exportRecordBackup();
+    await result.current.exportRecordBackup('encrypted');
   });
   expect(Alert.alert).toHaveBeenCalledWith(
     'backup.notSavedTitle',
@@ -64,7 +64,7 @@ it('shows a failure and permits another export', async () => {
   );
 
   await act(async () => {
-    await result.current.exportRecordBackup();
+    await result.current.exportRecordBackup('encrypted');
   });
   expect(mockExport).toHaveBeenCalledTimes(2);
 });

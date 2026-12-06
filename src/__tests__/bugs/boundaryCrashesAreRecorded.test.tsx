@@ -13,7 +13,6 @@ import { render } from '@testing-library/react-native';
 
 import { ScreenErrorBoundary } from '@/shared/ui/ScreenErrorBoundary';
 import { ComponentErrorBoundary } from '@/shared/ui/ComponentErrorBoundary';
-import { ChartErrorBoundary } from '@/shared/ui/ChartErrorBoundary';
 import { recordCrash } from '@/shared/debug/crashLog';
 
 // The real `recordBoundaryCrash`, so what is asserted is the shape the
@@ -77,9 +76,9 @@ describe('an error caught below the global boundary is recorded', () => {
 
   vaultIt('records a chart crash under its chart name', async () => {
     await render(
-      <ChartErrorBoundary chartName="Power curve">
+      <ComponentErrorBoundary part="chart" debugName="Power curve">
         <Boom />
-      </ChartErrorBoundary>
+      </ComponentErrorBoundary>
     );
 
     expect(mockRecord).toHaveBeenCalledWith(
@@ -90,9 +89,9 @@ describe('an error caught below the global boundary is recorded', () => {
   /** The chart name is for the log and is English; the athlete reads the translated line. */
   vaultIt('keeps the chart name out of the fallback the athlete reads', async () => {
     const { getByText, queryByText } = await render(
-      <ChartErrorBoundary chartName="Power curve">
+      <ComponentErrorBoundary part="chart" debugName="Power curve">
         <Boom />
-      </ChartErrorBoundary>
+      </ComponentErrorBoundary>
     );
 
     expect(getByText('errorState.unableToDisplayChart')).toBeTruthy();
@@ -102,9 +101,9 @@ describe('an error caught below the global boundary is recorded', () => {
   /** None of the three is fatal: the app is still running behind the fallback. */
   vaultIt('marks none of them fatal', async () => {
     await render(
-      <ChartErrorBoundary>
+      <ComponentErrorBoundary part="chart">
         <Boom />
-      </ChartErrorBoundary>
+      </ComponentErrorBoundary>
     );
 
     expect(mockRecord.mock.calls[0][0].fatal).toBe(false);

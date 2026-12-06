@@ -11,11 +11,10 @@ import { View } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { getVisibleRecording } from '@/features/recording/lib/storage/recordingLibrary';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type { RecordingLibraryEntry } from '@/types';
 import { NameText } from '@/shared/ui/NameText';
-import { Icon } from '@/shared/ui/Icon';
 
 export function RecordingTitle() {
   const { isDark } = useTheme();
@@ -38,8 +37,8 @@ export function RecordingTitle() {
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-      <Icon
-        name={getActivityIcon(entry.activityType)}
+      <SportIcon
+        type={entry.activityType}
         size={iconSize.lg}
         color={sportMarkColour(entry.activityType, isDark)}
       />

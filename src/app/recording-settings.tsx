@@ -143,11 +143,18 @@ function RecordingSettingsScreenContent() {
   const unitSystem = isMetric ? 'metric' : 'imperial';
 
   const gpsSport = latestSportInMode('gps', recordedActivityTypes);
-  const fieldsSummary = t('recording.fieldsSelectedInMode', {
-    mode: t('recording.fieldModeGps'),
-    selected: fieldsForMode(dataFields, 'gps', gpsSport).length,
-    max: MAX_DATA_FIELDS,
-  });
+  const gpsFieldCount = fieldsForMode(dataFields, 'gps', gpsSport).length;
+  const fieldsSummary = gpsSport
+    ? t('recording.fieldsSelectedFor', {
+        selected: gpsFieldCount,
+        max: MAX_DATA_FIELDS,
+        sport: t(`activityTypes.${gpsSport}` as never, gpsSport) as string,
+      })
+    : t('recording.fieldsSelectedInMode', {
+        mode: t('recording.fieldModeGps'),
+        selected: gpsFieldCount,
+        max: MAX_DATA_FIELDS,
+      });
 
   return (
     <ScreenSafeAreaView testID="recording-settings-screen">

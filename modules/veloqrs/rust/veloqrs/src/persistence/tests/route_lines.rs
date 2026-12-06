@@ -260,6 +260,7 @@ fn a_library_upgraded_with_stored_groups_reads_its_lines_after_the_load() {
                  DROP TABLE activity_curves;
                  ALTER TABLE curve_bodies DROP COLUMN source;
                  DROP TABLE linked_devices;
+                 DROP TABLE linked_watches;
                  ALTER TABLE activity_metrics DROP COLUMN metrics_source;
                  DROP TABLE remote_identity;
                  DROP TABLE remote_spent;

@@ -6,7 +6,6 @@ import { Rect } from '@shopify/react-native-skia';
 import { useTheme } from '@/shared/app';
 import { ChartCanvas, CurveArea, CurveLine, useChartColors } from '@/shared/charts';
 import { colors, darkColors, spacing, layout, typography, opacity, zoneColour } from '@/theme';
-import { tourPanelColour } from './tourPanel';
 import { formZoneBandColor, formZoneBands, formZoneColor, type FormZone } from '@/features/fitness';
 import { useFormZoneEdges } from '@/features/wellness';
 import {
@@ -17,7 +16,7 @@ import {
   tourZoneShares,
   type TourDay,
 } from './fitnessTourPreview';
-import { Dot } from '@/shared/ui';
+import { Card, Dot, Stack } from '@/shared/ui';
 
 const BLOCK = tourTrainingBlock();
 const LATEST_FORM = BLOCK.at(-1)?.form ?? 0;
@@ -55,18 +54,17 @@ export function FitnessHeroSlide() {
   const chartColors = useChartColors();
   // The bands sit where the engine says the zones change, and draw once it has said.
   const bands = formZoneBands(useFormZoneEdges());
-  const cardColor = tourPanelColour(isDark);
   const titleColor = isDark ? darkColors.textPrimary : colors.textPrimary;
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   const card = (testID: string, titleKey: string, body: React.ReactNode, aside?: string) => (
-    <View testID={testID} style={[styles.card, { backgroundColor: cardColor }]}>
-      <View style={styles.cardHeader}>
+    <Card testID={testID} variant="tinted" padding="sm" style={cardLayout}>
+      <Stack row align="baseline" justify="between" gap="xs">
         <Text style={[styles.cardTitle, { color: titleColor }]}>{t(titleKey as never)}</Text>
         {aside != null && <Text style={[styles.cardAside, { color: titleColor }]}>{aside}</Text>}
-      </View>
+      </Stack>
       <View style={styles.plot}>{body}</View>
-    </View>
+    </Card>
   );
 
   const explanations = [
@@ -173,7 +171,7 @@ export function FitnessHeroSlide() {
           'stats.powerZones',
           <View style={styles.zones}>
             {ZONE_SHARES.map(({ zone, percent }) => (
-              <View key={zone} style={styles.zoneRow}>
+              <Stack key={zone} row gap="xs">
                 <Text style={[styles.zoneLabel, { color: titleColor }]}>{`Z${zone}`}</Text>
                 <View
                   style={[
@@ -190,7 +188,7 @@ export function FitnessHeroSlide() {
                     ]}
                   />
                 </View>
-              </View>
+              </Stack>
             ))}
           </View>
         )}
@@ -198,7 +196,7 @@ export function FitnessHeroSlide() {
 
       <View style={styles.explanations}>
         {explanations.map((line) => (
-          <View key={line.key} style={styles.explanationRow}>
+          <Stack key={line.key} row align="start" gap="sm">
             <Dot color={line.dot} style={styles.dot} />
             <Text style={[styles.explanation, { color: mutedColor }]}>
               <Text style={[styles.explanationName, { color: titleColor }]}>
@@ -206,12 +204,14 @@ export function FitnessHeroSlide() {
               </Text>{' '}
               {t(line.key as never, { days: line.days })}
             </Text>
-          </View>
+          </Stack>
         ))}
       </View>
     </View>
   );
 }
+
+const cardLayout = { flex: 1, gap: spacing.xs } as const;
 
 const styles = StyleSheet.create({
   container: {
@@ -222,18 +222,6 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: spacing.sm,
-  },
-  card: {
-    flex: 1,
-    padding: spacing.sm,
-    borderRadius: layout.borderRadiusMd,
-    gap: spacing.xs,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    gap: spacing.xs,
   },
   cardTitle: {
     ...typography.badge,
@@ -248,11 +236,6 @@ const styles = StyleSheet.create({
   zones: {
     flex: 1,
     justifyContent: 'space-between',
-  },
-  zoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   zoneLabel: {
     ...typography.badge,
@@ -270,11 +253,6 @@ const styles = StyleSheet.create({
   },
   explanations: {
     gap: spacing.xs,
-  },
-  explanationRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
   },
   dot: {
     marginTop: spacing.xs,

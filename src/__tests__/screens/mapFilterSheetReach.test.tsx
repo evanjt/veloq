@@ -11,7 +11,7 @@ import { Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import MapScreen from '@/app/(tabs)/map';
-import { mapControlColumnBottom, mapTopControlsBottom } from '@/features/maps/lib/filterSheet';
+import { mapControlColumnBottom } from '@/features/maps/lib/filterSheet';
 import { advanceAnimationByTime, getAnimatedStyle } from '../__shared__/reanimatedJest';
 
 const SCREEN_HEIGHT = 844;
@@ -42,7 +42,6 @@ jest.mock('@/features/maps', () => ({
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   ATTRIBUTION_CLEARANCE: 0,
   AttributionOverlay: () => null,
-  FILTER_CHIP: { fill: 'teal', ink: 'black' },
   DEFAULT_MAP_PERIOD: 'all',
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   getPeriodStart: () => new Date('2026-01-01'),
@@ -182,14 +181,14 @@ describe('the Map tab filter sheet, raised', () => {
     expect(sheetStyle(view).bottom).toBe(KEYBOARD_HEIGHT);
   });
 
-  it('caps the raised sheet between the top controls and the keyboard while it is up', async () => {
+  it('caps the raised sheet between the control column and the keyboard while it is up', async () => {
     const view = await mountTab();
     await raiseSheet(view);
     showKeyboard(KEYBOARD_HEIGHT);
     await act(async () => advanceAnimationByTime(400));
 
     expect(sheetHeight(view)).toBe(
-      SCREEN_HEIGHT - mapTopControlsBottom(INSET_TOP) - KEYBOARD_HEIGHT
+      SCREEN_HEIGHT - mapControlColumnBottom(INSET_TOP) - KEYBOARD_HEIGHT
     );
   });
 

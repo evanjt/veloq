@@ -60,7 +60,6 @@
   "errorState": {
     "defaultTitle": "Algo ha salido mal"
   },
-  "insights": {},
   "login": {
     "apiKeyConnect": "Conectar con clave API",
     "apiKeyDescription": "Para modo solo local.",
@@ -76,7 +75,6 @@
   "maps": {
     "unavailableHint": "No se ha podido cargar el mapa. Revisa tu conexión y ábrelo de nuevo."
   },
-  "notifications": {},
   "recording": {
     "distanceInvalid": "Por favor, introduce una distancia válida (0-999).",
     "durationRequired": "Por favor, introduce una duración válida.",
@@ -196,17 +194,6 @@
         "fitness_milestone": "Forma física",
         "hrv_trend": "Variabilidad de la frecuencia cardíaca"
       }
-    },
-    "undo": {
-      "exercise": "Ejercicio cambiado"
-    },
-    "strength": {
-      "changeExercise": "Cambiar ejercicio",
-      "revertExercise": "Revertir",
-      "pickExercise": "Buscar un ejercicio",
-      "revertTitle": "¿Restaurar el ejercicio que registró el reloj?",
-      "revertBody": "Se descarta el ejercicio elegido para estas series y vuelve el que registró el reloj.",
-      "revertConfirm": "Revertir"
     }
   }
 }

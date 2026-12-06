@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { openExternal } from '@/shared/app/openExternal';
 import {
@@ -8,7 +8,7 @@ import {
   IconButton,
   ScreenSafeAreaView,
   ScreenScrollView,
-  PressTarget,
+  Row,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import type { ParseKeys } from 'i18next';
@@ -28,6 +28,8 @@ import {
 import { useTheme } from '@/shared/app';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { mapDataLicenceEntries } from '@/features/maps';
+import { COUNTRY_SOURCE_LICENCE } from '@/shared/format/countrySource.generated';
+import { Txt } from '@/shared/ui/Txt';
 
 interface LicenseEntry {
   name: string;
@@ -485,6 +487,20 @@ export const LICENSE_DATA: LicenseSection[] = [
     description: 'Map tiles and geographic data providers.',
     entries: mapDataLicenceEntries(),
   },
+  {
+    title: 'Address data',
+    titleKey: 'licenses.sectionAddressData',
+    description: 'Country allocations for the internet addresses of linked browsers.',
+    entries: [
+      {
+        name: 'Regional internet registry statistics',
+        license: COUNTRY_SOURCE_LICENCE,
+        repository: 'https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest',
+        description:
+          'The delegated-extended statistics of AFRINIC, APNIC, ARIN, LACNIC and the RIPE NCC, which record the country each address block was allocated to. A connection shows the country of its address, looked up on the phone from a table built from them.',
+      },
+    ],
+  },
 ];
 
 const LICENSE_TEXTS: Record<string, string> = {
@@ -541,16 +557,16 @@ function LicenseSectionCard({ section, isDark, testID }: LicenseSectionCardProps
           expanded={expanded}
           onToggle={setExpanded}
           headerRight={
-            <Text style={[styles.entryCount, { color: themeColors.textSecondary }]}>
+            <Txt style={[styles.entryCount, { color: themeColors.textSecondary }]}>
               {section.entries.length}
-            </Text>
+            </Txt>
           }
         >
           <View style={styles.sectionContent}>
             {section.description ? (
-              <Text style={[styles.sectionDescription, { color: themeColors.textSecondary }]}>
+              <Txt style={[styles.sectionDescription, { color: themeColors.textSecondary }]}>
                 {section.description}
-              </Text>
+              </Txt>
             ) : null}
             {section.entries.map((entry, index) => (
               <LicenseEntryRow
@@ -596,46 +612,46 @@ function LicenseEntryRow({ entry, isDark, isLast, testID }: LicenseEntryRowProps
 
   return (
     <View testID={testID} style={[styles.entryContainer, !isLast && styles.entryBorder(isDark)]}>
-      <View style={styles.entryRow}>
-        {/* The name and the licence together expand the licence text, so the
-            target is the row's text block and not the licence line alone. */}
-        <PressTarget
-          onPress={toggleLicense}
-          style={styles.entryInfo}
-          accessibilityRole="button"
-          accessibilityLabel={`${entry.name}: ${entry.license}`}
-          accessibilityState={{ expanded: showLicense }}
-        >
-          <Text style={[styles.entryName, { color: themeColors.textPrimary }]}>{entry.name}</Text>
-          <Text
+      <Row
+        testID={testID ? `${testID}-row` : undefined}
+        onPress={toggleLicense}
+        behaviour="act"
+        inset="none"
+        accessibilityLabel={`${entry.name}: ${entry.license}`}
+        accessory={
+          entry.repository ? (
+            <IconButton
+              accessibilityRole="link"
+              accessibilityLabel={`${t('licenses.openRepository')}: ${entry.name}`}
+              onPress={handlePress}
+            >
+              <Icon name="open-in-new" size={iconSize.md} color={themeColors.textSecondary} />
+            </IconButton>
+          ) : undefined
+        }
+      >
+        <View style={styles.entryInfo}>
+          <Txt style={[styles.entryName, { color: themeColors.textPrimary }]}>{entry.name}</Txt>
+          <Txt
             style={[
               styles.entryLicense,
               { color: isDark ? darkColors.actionLink : colors.actionLink },
             ]}
           >
             {entry.license}
-          </Text>
-        </PressTarget>
-        {entry.repository ? (
-          <IconButton
-            accessibilityRole="link"
-            accessibilityLabel={`${t('licenses.openRepository')}: ${entry.name}`}
-            onPress={handlePress}
-          >
-            <Icon name="open-in-new" size={iconSize.md} color={themeColors.textSecondary} />
-          </IconButton>
-        ) : null}
-      </View>
+          </Txt>
+        </View>
+      </Row>
       {entry.description ? (
-        <Text style={[styles.entryDescription, { color: themeColors.textSecondary }]}>
+        <Txt style={[styles.entryDescription, { color: themeColors.textSecondary }]}>
           {entry.description}
-        </Text>
+        </Txt>
       ) : null}
       {showLicense && licenseText ? (
         <Animated.View entering={FadeIn} style={styles.licenseTextContainer(isDark)}>
-          <Text style={[styles.licenseText, { color: themeColors.textSecondary }]}>
+          <Txt style={[styles.licenseText, { color: themeColors.textSecondary }]}>
             {licenseText}
-          </Text>
+          </Txt>
         </Animated.View>
       ) : null}
     </View>
@@ -651,9 +667,9 @@ function LicensesScreenContent() {
       <ScreenScrollView contentContainerStyle={styles.content}>
         {/* Intro text */}
         <View style={styles.introContainer}>
-          <Text style={[styles.introText, { color: themeColors.textSecondary }]}>
+          <Txt style={[styles.introText, { color: themeColors.textSecondary }]}>
             {t('licenses.intro')}
-          </Text>
+          </Txt>
         </View>
 
         {/* License sections */}
@@ -668,9 +684,9 @@ function LicensesScreenContent() {
 
         {/* Footer */}
         <View style={styles.footer}>
-          <Text style={[styles.footerText, { color: themeColors.textSecondary }]}>
+          <Txt style={[styles.footerText, { color: themeColors.textSecondary }]}>
             {t('licenses.footer')}
-          </Text>
+          </Txt>
         </View>
       </ScreenScrollView>
     </ScreenSafeAreaView>
@@ -717,15 +733,8 @@ const styles = {
     borderBottomWidth: stroke.hairline,
     borderBottomColor: isDark ? darkColors.border : colors.border,
   }),
-  entryRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'flex-start' as const,
-    justifyContent: 'space-between' as const,
-  },
   entryInfo: {
     flex: 1,
-    justifyContent: 'center' as const,
-    minHeight: layout.minTapTarget,
   },
   entryName: {
     ...typography.bodyBold,
@@ -746,7 +755,7 @@ const styles = {
     borderRadius: layout.borderRadiusXs,
   }),
   licenseText: {
-    ...typography.micro,
+    ...typography.caption,
     lineHeight: 16,
   },
   footer: {

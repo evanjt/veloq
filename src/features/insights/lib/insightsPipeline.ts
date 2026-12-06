@@ -340,6 +340,12 @@ export function computeInsightsFromData(
     // Strength rides the same bundle, so it enters the same pipeline.
     const strengthSeries = ffiData.hasStrengthData ? ffiData.strengthSeries : undefined;
 
+    // The athlete hides categories on the Insights tab. The layout hides and the
+    // engine ranks, so a hidden category's cards are dropped here, before
+    // consolidation, and the order the layout lists them in is not used.
+    const hiddenCategories = new Set(
+      ffiData.blocks.filter((block) => !block.shown).map((block) => block.id)
+    );
     const coreInsights = generateInsights(
       {
         currentPeriod: toPeriod(ffiData.currentWeek),
@@ -377,7 +383,7 @@ export function computeInsightsFromData(
       },
       t,
       env.strength.cards
-    );
+    ).filter((insight) => !hiddenCategories.has(insight.category));
 
     // A consolidation that throws leaves the list as the generators made it.
     let consolidated = coreInsights;

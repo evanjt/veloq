@@ -49,7 +49,7 @@ import { WhatsNewSlide } from './WhatsNewSlide';
 import { useUsesGarmin } from '../../hooks/useGarminOffer';
 import { useSurfaceShown } from '../../lib/experimental';
 import { TourSyncLine } from './TourSyncLine';
-import { Button, SwipeableTabs, type SwipeableTab } from '@/shared/ui';
+import { Button, Stack, SwipeableTabs, type SwipeableTab } from '@/shared/ui';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 
 // The modal's own fade, which the resume slide waits out so the slide across is seen.
@@ -541,11 +541,11 @@ function NavigationButtons({
       }
     >
       {stacked ? <View testID="whats-new-show-me-row">{showMeSlot}</View> : null}
-      <View testID="whats-new-nav-row" style={styles.navRow}>
+      <Stack row justify="between" testID="whats-new-nav-row" style={styles.navRow}>
         {skipSlot}
         {!stacked && showMeSlot}
         {nextSlot}
-      </View>
+      </Stack>
     </View>
   );
 }
@@ -591,9 +591,6 @@ const styles = StyleSheet.create({
     gap: TOUR_FOOTER_GAP,
   },
   navRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     gap: TOUR_FOOTER_GAP,
   },
   // Each button keeps its natural width in the row, so what is measured is never a

@@ -11,6 +11,7 @@ import type { DelegateHost } from './host';
 import type {
   AthleteProfile,
   SettingPair,
+  FfiLayoutBlock,
   FfiLayoutChoice,
   FfiPurposeState,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
@@ -24,6 +25,7 @@ import type {
   FfiBackgroundJobsData,
   FfiThresholdField,
   FfiThresholdsScreenData,
+  SummaryPrefs,
 } from '../generated/veloqrs';
 
 export function setNameTranslations(
@@ -327,6 +329,37 @@ export function setPurpose(host: DelegateHost, purpose: string): void {
 /** Return a screen to the layout of the purpose in force. */
 export function resetScreenLayout(host: DelegateHost, screen: string): void {
   host.write('resetScreenLayout', () => host.engine.settings().resetScreenLayout(screen));
+}
+
+/**
+ * The names of the screens whose blocks the athlete arranges, in the engine's
+ * order. Empty before the engine opens.
+ */
+export function layoutScreens(host: DelegateHost): string[] {
+  if (!host.ready) return [];
+  return host.timed('layoutScreens', () => host.engine.settings().layoutScreens()) ?? [];
+}
+
+/** The blocks a screen draws now, hidden ones included. Empty before the engine opens. */
+export function screenLayout(host: DelegateHost, screen: string): FfiLayoutBlock[] {
+  if (!host.ready) return [];
+  return host.timed('screenLayout', () => host.engine.settings().screenLayout(screen)) ?? [];
+}
+
+/**
+ * What the feed's summary card shows. A choice an older build stored in its
+ * own shape is adopted first, once. Null before the engine opens.
+ */
+export function getSummaryCardChoice(host: DelegateHost): SummaryPrefs | null {
+  if (!host.ready) return null;
+  return (
+    host.timed('getSummaryCardChoice', () => host.engine.settings().summaryCardChoice()) ?? null
+  );
+}
+
+/** Store what the summary card shows. The engine holds it to what the card can draw. */
+export function setSummaryCardChoice(host: DelegateHost, choice: SummaryPrefs): void {
+  host.write('setSummaryCardChoice', () => host.engine.settings().setSummaryCardChoice(choice));
 }
 
 /**

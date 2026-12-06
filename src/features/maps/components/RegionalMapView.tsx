@@ -9,6 +9,7 @@ import { getActivityCategory, sportMarkColour, type SportFamily } from '../lib/a
 import { MapControlButton } from './MapControlButton';
 import {
   TERRAIN_3D_CONFIG,
+  type MapStyleChoice,
   type MapStyleType,
   getStyleIcon,
   statusBarStyleForMap,
@@ -136,7 +137,7 @@ export function RegionalMapView({
   const { t } = useTranslation();
   const { getGlobalMapStyle, setGlobalMapStyle } = useMapPreferences();
   const insets = useSafeAreaInsets();
-  const [chosenStyle, setMapStyleLocal] = useState<MapStyleType>(getGlobalMapStyle());
+  const [chosenStyle, setMapStyleLocal] = useState<MapStyleChoice>(getGlobalMapStyle());
   const chooseStyle = useCallback(
     (next: MapStyleType) => {
       setMapStyleLocal(next);

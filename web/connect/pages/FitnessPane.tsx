@@ -68,7 +68,7 @@ import {
   Tabs,
   type Column,
 } from '../ui';
-import { plainNumber } from '../format';
+import { dayText, dayTextOf, plainNumber } from '../format';
 import { widerPeriod } from '../fitness';
 import { trailingDays } from '../period';
 import type { ReadState } from '../query';
@@ -292,7 +292,7 @@ function WellnessLanes({ data, at, onAt, wider }: { data: Wellness } & Crosshair
     <Lanes
       xs={dates.map((date) => Date.parse(date))}
       xKind="time"
-      xFormat={(time) => new Date(time).toISOString().slice(0, 10)}
+      xFormat={(time) => dayText(time / 1000)}
       xTitle={t('connectPage.fitness.axisDate')}
       lanes={lanes.map((lane) => ({ key: lane.key, ...meta[lane.key], values: lane.values }))}
       at={at}
@@ -659,7 +659,8 @@ function DecouplingPanel({ data, wider }: { data: Screen } & Widen) {
           <dt>{t('connectPage.fitness.days', { count: row.days })}</dt>
           <dd>
             {row.decoupling}% ·{' '}
-            <a href={`#/activity/${encodeURIComponent(row.activityId)}`}>{row.name}</a> · {row.date}
+            <a href={`#/activity/${encodeURIComponent(row.activityId)}`}>{row.name}</a> ·{' '}
+            {dayTextOf(row.date)}
           </dd>
         </Fragment>
       ))}
@@ -722,7 +723,7 @@ export function FormNow({ data, wider }: { data: Wellness } & Widen) {
         label={t('connectPage.facts.form')}
         value={formText(data.form[at] ?? null, data.formAsPercent)}
         badge={<Badge swatch={FORM_ZONE_COLOURS[zone]}>{t(`formZones.${zone}`)}</Badge>}
-        note={data.days[at]?.date}
+        note={data.days[at] ? dayTextOf(data.days[at].date) : undefined}
       />
     </div>
   );
@@ -858,7 +859,7 @@ export function LoadDots({
   return (
     <Chart
       kind="scatter"
-      categories={sorted.map((dot) => `${dot.startDateLocal.slice(0, 10)} ${dot.name}`)}
+      categories={sorted.map((dot) => `${dayTextOf(dot.startDateLocal)} ${dot.name}`)}
       series={families.map((family) => ({
         name: t(`connectPage.families.${family}` as ParseKeys),
         colour: `var(--colour-sport-${family})`,
@@ -895,7 +896,10 @@ function Calendar({
     <HeatCalendar
       days={days}
       dayText={(date) =>
-        t('connectPage.fitness.dayActivities', { date, count: counts.get(date) ?? 0 })
+        t('connectPage.fitness.dayActivities', {
+          date: dayTextOf(date),
+          count: counts.get(date) ?? 0,
+        })
       }
       onPick={onPickDay}
       legend={{

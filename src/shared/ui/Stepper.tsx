@@ -16,8 +16,10 @@ import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 
+import { Button } from './Button';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
+import { Stack } from './Stack';
 
 export interface StepperScale {
   /** Displayed units per stored unit: 3.28084 for metres shown as feet. */
@@ -67,6 +69,113 @@ export interface StepperProps extends StepperBounds {
 }
 
 const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
+const TYPED_STEP_ACTIONS = [...STEP_ACTIONS, { name: 'activate' }];
+
+export interface StepperControlProps {
+  /** The setting's name, which the adjustable element announces. */
+  accessibilityLabel: string;
+  decrementLabel: string;
+  incrementLabel: string;
+  /** The reading, in the athlete's unit. */
+  reading: string;
+  /** One press, up (1) or down (-1). */
+  onStep: (direction: 1 | -1) => void;
+  /**
+   * A press on the reading, or an activate from a screen reader, asks to type the value. Without
+   * it the reading is read only.
+   */
+  onReadingPress?: (() => void) | undefined;
+  /** The decrement button is disabled at its lower bound. */
+  atMin?: boolean | undefined;
+  /** The increment button is disabled at its upper bound. */
+  atMax?: boolean | undefined;
+  /** Smaller buttons and a tighter reading, for a stepper inside a dense row. */
+  compact?: boolean | undefined;
+  /** Base id: the reading is `-value`, the buttons `-minus` and `-plus`, the keypad `-open-keypad`. */
+  testID?: string | undefined;
+}
+
+/**
+ * The stepper's control: a minus and plus pair around one adjustable reading. It owns no value
+ * and no step size, so `Stepper` drives it from a bounded number and a caller whose engine
+ * decides what a step is worth drives it from a direction alone.
+ */
+export function StepperControl({
+  accessibilityLabel,
+  decrementLabel,
+  incrementLabel,
+  reading,
+  onStep,
+  onReadingPress,
+  atMin,
+  atMax,
+  compact,
+  testID,
+}: StepperControlProps) {
+  const { isDark } = useTheme();
+  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
+  const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const id = (part: string) => (testID ? { testID: `${testID}-${part}` } : {});
+
+  const onAccessibilityAction = useCallback(
+    (event: AccessibilityActionEvent) => {
+      if (event.nativeEvent.actionName === 'increment') onStep(1);
+      else if (event.nativeEvent.actionName === 'decrement') onStep(-1);
+      else if (event.nativeEvent.actionName === 'activate') onReadingPress?.();
+    },
+    [onStep, onReadingPress]
+  );
+
+  return (
+    <Stack row gap={compact ? 'xs' : 'sm'}>
+      <IconButton
+        {...id('minus')}
+        onPress={() => onStep(-1)}
+        accessibilityLabel={decrementLabel}
+        variant="secondary"
+        compact={!!compact}
+        disabled={!!atMin}
+      >
+        <Icon name="minus" size={iconSize.sm} color={textSecondary} />
+      </IconButton>
+      <View
+        {...id('value')}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityValue={{ text: reading }}
+        accessibilityActions={onReadingPress ? TYPED_STEP_ACTIONS : STEP_ACTIONS}
+        onAccessibilityAction={onAccessibilityAction}
+        accessibilityLiveRegion="polite"
+        style={compact ? styles.compactValue : undefined}
+      >
+        {onReadingPress ? (
+          <Button
+            {...id('open-keypad')}
+            variant="ghost"
+            size="sm"
+            label={reading}
+            onPress={onReadingPress}
+          />
+        ) : (
+          <Text style={[compact ? styles.compactText : styles.value, { color: textPrimary }]}>
+            {reading}
+          </Text>
+        )}
+      </View>
+      <IconButton
+        {...id('plus')}
+        onPress={() => onStep(1)}
+        accessibilityLabel={incrementLabel}
+        variant="secondary"
+        compact={!!compact}
+        disabled={!!atMax}
+      >
+        <Icon name="plus" size={iconSize.sm} color={textSecondary} />
+      </IconButton>
+    </Stack>
+  );
+}
 
 export function Stepper({
   accessibilityLabel,
@@ -80,15 +189,6 @@ export function Stepper({
   onChange,
   testID,
 }: StepperProps) {
-  const { isDark } = useTheme();
-  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-
-  const atMin = value <= min;
-  const atMax = value >= max;
-  const reading = format(value);
-  const id = (part: string) => (testID ? { testID: `${testID}-${part}` } : {});
-
   const step = useCallback(
     (direction: 1 | -1) => {
       const next = stepValue(value, direction, { min, max, scale });
@@ -97,60 +197,27 @@ export function Stepper({
     [value, min, max, scale, onChange]
   );
 
-  const onAccessibilityAction = useCallback(
-    (event: AccessibilityActionEvent) => {
-      if (event.nativeEvent.actionName === 'increment') step(1);
-      else if (event.nativeEvent.actionName === 'decrement') step(-1);
-    },
-    [step]
-  );
-
   return (
-    <View style={styles.controls}>
-      <IconButton
-        {...id('minus')}
-        onPress={() => step(-1)}
-        accessibilityLabel={decrementLabel}
-        variant="secondary"
-        disabled={atMin}
-      >
-        <Icon name="minus" size={iconSize.sm} color={textSecondary} />
-      </IconButton>
-      <View
-        {...id('value')}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={accessibilityLabel}
-        accessibilityValue={{ text: reading }}
-        accessibilityActions={STEP_ACTIONS}
-        onAccessibilityAction={onAccessibilityAction}
-        accessibilityLiveRegion="polite"
-      >
-        <Text style={[styles.value, { color: textPrimary }]}>{reading}</Text>
-      </View>
-      <IconButton
-        {...id('plus')}
-        onPress={() => step(1)}
-        accessibilityLabel={incrementLabel}
-        variant="secondary"
-        disabled={atMax}
-      >
-        <Icon name="plus" size={iconSize.sm} color={textSecondary} />
-      </IconButton>
-    </View>
+    <StepperControl
+      accessibilityLabel={accessibilityLabel}
+      decrementLabel={decrementLabel}
+      incrementLabel={incrementLabel}
+      reading={format(value)}
+      onStep={step}
+      atMin={value <= min}
+      atMax={value >= max}
+      testID={testID}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   value: {
     ...typography.bodyBold,
     fontVariant: ['tabular-nums'],
     minWidth: 60,
     textAlign: 'center',
   },
+  compactValue: { minWidth: spacing.xxl, alignItems: 'center' },
+  compactText: { ...typography.bodyCompactBold },
 });

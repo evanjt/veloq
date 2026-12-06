@@ -155,7 +155,7 @@ vaultIt(
     await render(<RecordingScreen />);
 
     expect(useRecordingStore.getState().status).toBe('recording');
-    expect(screen.getByTestId('recording-timer')).toHaveTextContent('00:00');
+    expect(screen.getByTestId('recording-timer')).toHaveTextContent('0:00');
     // The mount's own async reads land once; the count starts after them, so
     // what it measures is the clock.
     await act(async () => {});
@@ -163,7 +163,7 @@ vaultIt(
 
     await act(() => jest.advanceTimersByTime(5000));
 
-    expect(screen.getByTestId('recording-timer')).toHaveTextContent('00:05');
+    expect(screen.getByTestId('recording-timer')).toHaveTextContent('0:05');
     expect(mockScreenColorsRender.mock.calls.length).toBe(rootRenders);
   }
 );

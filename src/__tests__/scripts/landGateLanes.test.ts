@@ -71,6 +71,7 @@ function guardKinds(): Map<string, string> {
   const run = spawnSync(process.execPath, ['scripts/run-guards.mjs', '--set', 'all', '--json'], {
     cwd: ROOT,
     encoding: 'utf8',
+    env: gitFreeEnv(),
   });
   expect(run.status).toBe(0);
   const guards = JSON.parse(run.stdout) as { name: string; kind: string }[];

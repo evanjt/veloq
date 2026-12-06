@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -20,6 +20,7 @@ import {
   type ParamEditorSheetInput,
 } from '@/features/routes';
 import { goBack } from '@/shared/app/navigation';
+import { Txt } from '@/shared/ui/Txt';
 
 /** What a refused value is told: how to type one the sheet accepts. */
 function refusalKey(input: ParamEditorSheetInput) {
@@ -106,14 +107,14 @@ function ParamEditorSheetContent() {
           error={error}
         />
         {pastRange ? (
-          <Text testID={`${prefix}-range-note`} style={[styles.note, { color: secondary }]}>
+          <Txt testID={`${prefix}-range-note`} style={[styles.note, { color: secondary }]}>
             {t('settings.sectionParamPastRange')}
-          </Text>
+          </Txt>
         ) : null}
         {pastClamp ? (
-          <Text testID={`${prefix}-clamp-note`} style={[styles.note, { color: secondary }]}>
+          <Txt testID={`${prefix}-clamp-note`} style={[styles.note, { color: secondary }]}>
             {t('settings.sectionParamPastClamp')}
-          </Text>
+          </Txt>
         ) : null}
       </View>
       <SheetActions {...actions} />

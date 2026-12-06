@@ -24,6 +24,9 @@ const root = rootFlag === -1 ? join(here, '..') : resolve(process.argv[rootFlag 
 const tree = treeView(root, ['src']);
 const spacingSource = tree.text(join(root, 'src/theme/spacing.ts'));
 if (!spacingSource) throw new Error('Tap target guard could not read src/theme/spacing.ts');
+// The scales in spacing.ts read their numbers from the generated token tables, so a
+// value written as `sizeTokens['tap-target-ios']` is looked up there.
+const tokenSource = tree.text(join(root, 'src/theme/tokens.generated.ts'));
 
 function objectFor(source, name) {
   const file = ts.createSourceFile('spacing.ts', source, ts.ScriptTarget.Latest, true);
@@ -40,13 +43,33 @@ function objectFor(source, name) {
   return object && ts.isObjectLiteralExpression(object) ? object : undefined;
 }
 
+/** A property's name as written, quotes and all removed. */
+function keyOf(name) {
+  return ts.isStringLiteral(name) || ts.isIdentifier(name) ? name.text : name.getText();
+}
+
 function numberIn(object, key) {
   if (!object) return undefined;
   const property = object.properties.find(
-    (part) => ts.isPropertyAssignment(part) && part.name.getText() === key
+    (part) => ts.isPropertyAssignment(part) && keyOf(part.name) === key
   );
   if (!property || !ts.isPropertyAssignment(property)) return undefined;
-  return ts.isNumericLiteral(property.initializer) ? Number(property.initializer.text) : undefined;
+  const value = property.initializer;
+  if (ts.isNumericLiteral(value)) return Number(value.text);
+  // A value read from a generated token table, as `sizeTokens['tap-target-ios']` or `radiusTokens.radius`.
+  if (ts.isElementAccessExpression(value) && ts.isIdentifier(value.expression)) {
+    const argument = value.argumentExpression;
+    if (!ts.isStringLiteral(argument)) return undefined;
+    return tokenSource
+      ? numberIn(objectFor(tokenSource, value.expression.text), argument.text)
+      : undefined;
+  }
+  if (ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression)) {
+    return tokenSource
+      ? numberIn(objectFor(tokenSource, value.expression.text), value.name.text)
+      : undefined;
+  }
+  return undefined;
 }
 
 const platformTargets = objectFor(spacingSource, 'MIN_TAP_TARGET');
@@ -263,10 +286,6 @@ const CONTENT_SIZED = new Map([
   [
     'src/shared/ui/CircleOption.tsx styles.option',
     'the option holds a circle drawn no smaller than a button, with its name underneath',
-  ],
-  [
-    'src/features/activity/components/SectionInlinePlot.tsx [styles.card,',
-    'the press covers a whole card: header, plot and stats',
   ],
   [
     'src/features/home/components/SummaryCard.tsx styles.heroSection',

@@ -11,21 +11,24 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { gitFreeEnv } from '../__shared__/gitFixture';
+
 const SCRIPT = join(__dirname, '../../../scripts/lint-connect-data-attributes.mjs');
 const roots: string[] = [];
 
 function run(files: Record<string, string>): { status: number; output: string } {
   const root = mkdtempSync(join(tmpdir(), 'connect-data-attributes-'));
   roots.push(root);
-  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['init', '-q'], { cwd: root, env: gitFreeEnv() });
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(join(root, rel, '..'), { recursive: true });
     writeFileSync(join(root, rel), text);
   }
-  execFileSync('git', ['add', '-A'], { cwd: root });
+  execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   try {
     const output = execFileSync('node', [SCRIPT, '--root', root], {
       encoding: 'utf8',
+      env: gitFreeEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     return { status: 0, output };

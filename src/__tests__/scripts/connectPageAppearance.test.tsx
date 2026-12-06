@@ -102,6 +102,10 @@ async function runToggle(root: ReactTestRenderer) {
   await act(async () => {
     input.props.onChange({ currentTarget: { value: 'toggle theme' } });
   });
+  // Enter waits for the typed text's results, which are asked once typing pauses.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
   await act(async () => {
     root.root.findByType('input').props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
   });

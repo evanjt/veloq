@@ -6,11 +6,10 @@
  */
 
 import React from 'react';
-import { Text } from 'react-native-paper';
-import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { colors, darkColors, typography, type MapPalette } from '@/theme';
+import { Txt } from '@/shared/ui/Txt';
+import type { MapPalette } from '@/theme';
 import type { ActivityKeyRow } from './activityMapKey';
 import { DivergingKeyScale } from './DivergingKeyScale';
 import { MapKey, MapKeySwatch } from './MapKey';
@@ -30,13 +29,11 @@ export function ActivityMapKey({
   const { t } = useTranslation();
   if (rows.length === 0) return null;
   return (
-    <MapKey isDark={isDark} style={{ top }} testID="activity-map-key">
+    <MapKey style={{ top }} testID="activity-map-key">
       {rows.map((row) =>
         row.kind === 'diverging' ? (
           <React.Fragment key={row.id}>
-            <Text style={[styles.caption, isDark && styles.captionDark]}>
-              {t('maps.keyGradePercent')}
-            </Text>
+            <Txt role="label">{t('maps.keyGradePercent')}</Txt>
             <DivergingKeyScale kind={row.diverging} palette={palette} isDark={isDark} />
           </React.Fragment>
         ) : (
@@ -44,6 +41,7 @@ export function ActivityMapKey({
             key={row.id}
             testID={`activity-map-key-${row.id}`}
             swatch={row.colour}
+            edge={row.edge}
             label={t(row.labelKey)}
             isDark={isDark}
           />
@@ -52,13 +50,3 @@ export function ActivityMapKey({
     </MapKey>
   );
 }
-
-const styles = StyleSheet.create({
-  caption: {
-    ...typography.label,
-    color: colors.textPrimary,
-  },
-  captionDark: {
-    color: darkColors.textPrimary,
-  },
-});

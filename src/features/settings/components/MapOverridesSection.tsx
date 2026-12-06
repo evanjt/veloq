@@ -9,7 +9,7 @@ import {
   type SportFamily,
 } from '@/shared/activity/sportCategories';
 import { useMapPreferences } from '../stores/MapPreferencesContext';
-import { clearTerrainPreviews, type MapStyleType } from '@/features/maps';
+import { clearTerrainPreviews, type MapStyleChoice } from '@/features/maps';
 import { colors, darkColors, iconSize, spacing, typography, themePalette } from '@/theme';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SelectButton } from '@/shared/ui';
@@ -19,6 +19,7 @@ import { TERRAIN_LABELS } from '../lib/mapOverrides';
 import { settingsStyles } from './settingsStyles';
 import type { ActivityType, Terrain3DMode } from '@/types';
 import { toActivityType } from '@/types';
+import { SettingsCard } from './SettingsCard';
 
 export const MAP_ACTIVITY_GROUPS: {
   key: string;
@@ -31,14 +32,15 @@ export const MAP_ACTIVITY_GROUPS: {
 }));
 
 const MAP_STYLES_WITH_DEFAULT = ['default', 'light', 'dark', 'satellite'] as const;
-type MapStyleChoice = (typeof MAP_STYLES_WITH_DEFAULT)[number];
+type StyleOption = (typeof MAP_STYLES_WITH_DEFAULT)[number] | 'smart';
 const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
 
-const STYLE_LABELS: Record<MapStyleChoice, string> = {
+const STYLE_LABELS: Record<StyleOption, string> = {
   default: 'settings.default',
   light: 'settings.light',
   dark: 'settings.dark',
   satellite: 'settings.satellite',
+  smart: 'settings.terrain3DSmart',
 };
 
 /** The Explore Map and per-sport style and 3D choices, on their own screen. */
@@ -53,13 +55,13 @@ export function MapOverridesSection() {
     setTerrain3DModeGroup,
   } = useMapPreferences();
 
-  const chooseGlobalMapStyle = async (choice: MapStyleChoice) => {
-    await setGlobalMapStyle(choice === 'default' ? null : (choice as MapStyleType));
+  const chooseGlobalMapStyle = async (choice: StyleOption) => {
+    await setGlobalMapStyle(choice === 'default' ? null : (choice as MapStyleChoice));
     await clearTerrainPreviews();
   };
 
-  const chooseActivityGroupStyle = async (types: ActivityType[], choice: MapStyleChoice) => {
-    await setActivityGroupStyle(types, choice === 'default' ? null : (choice as MapStyleType));
+  const chooseActivityGroupStyle = async (types: ActivityType[], choice: StyleOption) => {
+    await setActivityGroupStyle(types, choice === 'default' ? null : (choice as MapStyleChoice));
     await clearTerrainPreviews();
   };
 
@@ -79,13 +81,7 @@ export function MapOverridesSection() {
   }));
 
   return (
-    <View
-      style={[
-        settingsStyles.sectionCard,
-        isDark && settingsStyles.sectionCardDark,
-        styles.untitledCard,
-      ]}
-    >
+    <SettingsCard spaceAbove="lg">
       <View style={styles.overridesContainer}>
         <View style={styles.overrideRow}>
           <Icon name="map-outline" size={iconSize.md} color={palette.actionPrimary} />
@@ -146,14 +142,11 @@ export function MapOverridesSection() {
           {t('settings.defaultMapHint')}
         </Text>
       </View>
-    </View>
+    </SettingsCard>
   );
 }
 
 const styles = StyleSheet.create({
-  untitledCard: {
-    marginTop: spacing.lg,
-  },
   overridesContainer: {
     padding: spacing.md,
   },

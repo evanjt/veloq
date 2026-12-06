@@ -8,6 +8,7 @@
 import { renderHook, act } from '@testing-library/react-native';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useTimer } from '@/features/recording/hooks/useTimer';
+import { formatDuration } from '@/shared/format/format';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -60,8 +61,8 @@ describe('useTimer', () => {
 
       expect(result.current.elapsedTime).toBe(0);
       expect(result.current.movingTime).toBe(0);
-      expect(result.current.formattedElapsed).toBe('00:00');
-      expect(result.current.formattedMoving).toBe('00:00');
+      expect(result.current.formattedElapsed).toBe('0:00');
+      expect(result.current.formattedMoving).toBe('0:00');
       expect(Object.keys(result.current).sort()).toEqual([
         'elapsedTime',
         'formattedElapsed',
@@ -174,8 +175,8 @@ describe('useTimer', () => {
   vaultIt('formats elapsed as mm:ss under an hour and hh:mm:ss over an hour', async () => {
     // Zero formatting ("00:00") is covered by the idle-states test above.
     const cases: { agoMs: number; pattern: RegExp }[] = [
-      { agoMs: 125000, pattern: /^02:05$/ }, // 2:05
-      { agoMs: 3661000, pattern: /^01:01:01$/ }, // 1h1m1s
+      { agoMs: 125000, pattern: /^2:05$/ }, // 2:05
+      { agoMs: 3661000, pattern: /^1:01:01$/ }, // 1h1m1s
     ];
 
     for (const { agoMs, pattern } of cases) {
@@ -189,6 +190,33 @@ describe('useTimer', () => {
       const { result } = await renderHook(() => useTimer());
       expect(result.current.formattedElapsed).toMatch(pattern);
     }
+  });
+
+  it('prints elapsed time through the duration formatter the timer tile uses', async () => {
+    setStoreState({
+      status: 'recording',
+      startTime: Date.now() - 303000,
+      pausedDuration: 0,
+      laps: [],
+    });
+
+    const { result } = await renderHook(() => useTimer());
+
+    expect(result.current.formattedElapsed).toBe(formatDuration(303));
+    expect(result.current.formattedElapsed).toBe('5:03');
+  });
+
+  it('prints moving time through the duration formatter the timer tile uses', async () => {
+    setStoreState({
+      status: 'recording',
+      startTime: Date.now() - 303000,
+      pausedDuration: 0,
+      laps: [],
+    });
+
+    const { result } = await renderHook(() => useTimer());
+
+    expect(result.current.formattedMoving).toBe(formatDuration(303));
   });
 
   // -------------------------------------------------------------------------

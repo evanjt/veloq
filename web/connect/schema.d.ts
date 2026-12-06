@@ -152,6 +152,11 @@ export type FfiActivityDetailData = {
    */
   hasGpsTrack: boolean;
   /**
+   * Whether the FIT export has timed samples to write for this activity, with or
+   * without a track. An indoor session holds them and no track.
+   */
+  hasSamples: boolean;
+  /**
    * Total sections held by the engine
    * Unit: count.
    */
@@ -266,6 +271,13 @@ export type FfiActivityDetailData = {
    * every list, statistic and section and on its own map.
    */
   heatmapHidden: boolean;
+  /**
+   * The screen's cards and chart lanes in the order the athlete's layout
+   * draws them, hidden ones included. A `lane_` block is shown when the
+   * athlete chose that lane; with none shown the screen draws the sport's
+   * own default lane.
+   */
+  blocks: FfiLayoutBlock[];
 };
 
 /**
@@ -1866,6 +1878,23 @@ export type FfiEftpChange = {
 };
 
 /**
+ * An attempt the athlete left out of a route, with what names it in a list.
+ */
+export type FfiExcludedAttempt = {
+  activityId: string;
+  name: string;
+  /**
+   * Unix seconds, as stored by the engine.
+   * Unit: epoch_second.
+   */
+  date: number;
+  /**
+   * Unit: second.
+   */
+  movingTime: number;
+};
+
+/**
  * Per-exercise contribution to a muscle group, aggregated across all active
  * sets of one activity. Role reflects whether the muscle is primary or
  * secondary for the exercise.
@@ -1968,6 +1997,12 @@ export type FfiExerciseSession = {
    * Unit: second.
    */
   totalDurationSecs: number;
+  /**
+   * Whether a finished session recorded on the phone holds this activity.
+   * Its sets are edited through that session, and an exercise correction
+   * on the watch file is refused.
+   */
+  phoneRecorded: boolean;
 };
 
 /**
@@ -2816,6 +2851,12 @@ export type FfiInsightForm = {
  */
 export type FfiInsightsData = {
   /**
+   * The Insights categories in the athlete's layout, hidden ones included.
+   * A hidden category draws no card; the order is not used, the engine's
+   * ranking decides it.
+   */
+  blocks: FfiLayoutBlock[];
+  /**
    * Current week stats
    */
   currentWeek: FfiPeriodStats;
@@ -3306,7 +3347,13 @@ export type FfiLinkActivityPreview = {
   /**
    * The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in
    * the engine's track encoding. Empty without a track.
+   * Whether the GPX export has a track to write.
    */
+  hasGpsTrack: boolean;
+  /**
+   * Whether the FIT export has timed samples to write.
+   */
+  hasSamples: boolean;
   track: Base64;
   /**
    * Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.
@@ -3668,6 +3715,12 @@ export type FfiLinkExportBeginAsk = {
    * Unit: second.
    */
   since: number | null;
+  /**
+   * Keep the rides that start at this Unix time or earlier; the record and the
+   * library tables are written whole whatever this says.
+   * Unit: second.
+   */
+  until: number | null;
   /**
    * Which archive to write.
    */
@@ -4549,8 +4602,8 @@ export type FfiLinkPaceCurveAsk = {
 
 /**
  * What `route.performance` and `section.performance` are asked: the route or
- * section, how many days back the range reaches, the sport and the activity
- * to mark.
+ * section, how many days back the range reaches and where it ends, the sport
+ * and the activity to mark.
  */
 export type FfiLinkPerformanceAsk = {
   id: string;
@@ -4558,6 +4611,13 @@ export type FfiLinkPerformanceAsk = {
    * Unit: day.
    */
   timeRangeDays: number;
+  /**
+   * Where the range ends, epoch seconds on the activity dates' wall clock,
+   * inclusive. Absent, the range ends now. A float so TypeScript reads a
+   * number, and whole seconds stay exact to 2^53.
+   * Unit: epoch_second.
+   */
+  timeRangeEnd: number | null;
   sportFilter: string | null;
   highlightActivityId: string | null;
 };
@@ -4660,6 +4720,10 @@ export type FfiLinkPreviewRoute = {
    * Unit: count.
    */
   attempts: number;
+  /**
+   * Whether the athlete has left this activity out of the route.
+   */
+  excluded: boolean;
 };
 
 /**
@@ -5062,7 +5126,7 @@ export type FfiLinkSectionStanding = {
 
 /**
  * What `section.standing` is asked: the section, how many days back the
- * trend and the attempts reach, the sport, and how many recent attempts to
+ * trend and the attempts reach and where they end, the sport, and how many recent attempts to
  * return (at most one page).
  */
 export type FfiLinkSectionStandingAsk = {
@@ -5071,6 +5135,13 @@ export type FfiLinkSectionStandingAsk = {
    * Unit: day.
    */
   timeRangeDays: number;
+  /**
+   * Where the range ends, epoch seconds on the activity dates' wall clock,
+   * inclusive. Absent, the range ends now. A float so TypeScript reads a
+   * number, and whole seconds stay exact to 2^53.
+   * Unit: epoch_second.
+   */
+  timeRangeEnd: number | null;
   sportFilter: string | null;
   /**
    * Unit: count.
@@ -5459,6 +5530,15 @@ export type FfiLinkedDevice = {
    * Unit: epoch_second.
    */
   connectedSince: number | null;
+  /**
+   * What the client said it is when it was linked: `browser` or `computer`.
+   */
+  kind: string;
+  /**
+   * What the athlete let it do: `read`, and any of `edit`, `import` and
+   * `delete`.
+   */
+  scope: string[];
 };
 
 /**
@@ -6882,7 +6962,7 @@ export type FfiRecentPr = {
    */
   standingCount: number;
   /**
-   * Percent of other counted laps slower than the record, when at least three count.
+   * Percent of other counted laps slower than the record, when at least five count.
    * Unit: percent.
    */
   percentileFaster: number | null;
@@ -7212,9 +7292,10 @@ export type FfiRouteDetailData = {
    */
   encodedRepresentative: Base64;
   /**
-   * Activities the user excluded from this route
+   * Attempts the user excluded from this route, each named and dated the
+   * way an included attempt is
    */
-  excludedActivityIds: string[];
+  excludedAttempts: FfiExcludedAttempt[];
   /**
    * Simplified GPS signatures for the route's activities
    */
@@ -7224,6 +7305,11 @@ export type FfiRouteDetailData = {
    * before the delta curves can draw them
    */
   missingTimeStreamIds: string[];
+  /**
+   * The screen's blocks in the order the athlete's layout draws them,
+   * hidden ones included.
+   */
+  blocks: FfiLayoutBlock[];
 };
 
 /**
@@ -8326,6 +8412,11 @@ export type FfiSectionFilters = {
   hideDisabled: boolean;
   hideUnaccepted: boolean;
   /**
+   * Keeps only the shown auto sections the athlete has not accepted, the
+   * subset the review counter counts.
+   */
+  onlyUnaccepted: boolean;
+  /**
    * Unit: day.
    */
   recentRecordDays: number;
@@ -8748,7 +8839,8 @@ export type FfiSectionRetirement = {
  * The order the sections list is in. `Signature` is the engine's
  * interestingness percentile, pooled or within one sport.
  */
-export type FfiSectionSort = 'nearby' | 'signature' | 'visits' | 'distance' | 'name';
+export type FfiSectionSort =
+  'nearby' | 'signature' | 'visits' | 'distance' | 'name' | 'best' | 'last';
 
 /**
  * How many traversals of a section one sport made over the chosen range.
@@ -8881,6 +8973,17 @@ export type FfiSectionWithPolyline = {
    * Unit: metre.
    */
   nearbyDistanceMeters: number | null;
+  /**
+   * The fastest timed, complete pass in the selected sport, or in every
+   * sport when none is selected. `None` when no pass is timed.
+   * Unit: second.
+   */
+  bestTimeSecs: number | null;
+  /**
+   * Start of the newest timed, complete pass, in the same sport scope.
+   * Unit: epoch_second.
+   */
+  lastAttempt: number | null;
 };
 
 /**

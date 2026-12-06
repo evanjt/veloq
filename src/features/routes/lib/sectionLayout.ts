@@ -33,12 +33,3 @@ export function linkRowsAround(blocks: readonly FfiLayoutBlock[]): {
 export function hiddenCount(blocks: readonly FfiLayoutBlock[]): number {
   return blocks.filter((block) => !block.shown).length;
 }
-
-/** The i18n key a block is named by, one per block the section registry has. */
-export const BLOCK_LABEL_KEYS = {
-  performance: 'sections.performanceOverTime',
-  calendar: 'sections.calendarLink',
-  laps: 'sections.laps',
-  history: 'sectionHistory.title',
-  export: 'export.title',
-} as const;

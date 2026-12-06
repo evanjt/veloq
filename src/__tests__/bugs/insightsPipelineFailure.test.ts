@@ -44,6 +44,7 @@ function pr(sectionId: string) {
 
 function data(overrides: Record<string, unknown> = {}): InsightsData {
   return {
+    blocks: [],
     currentWeek: period(3),
     previousWeek: period(2),
     chronicPeriod: period(12),

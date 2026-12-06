@@ -323,6 +323,25 @@ impl SettingsManager {
         with_settings_writer(|conn| crate::persistence::screen_layout::set_purpose(conn, purpose))
     }
 
+    /// What the feed's summary card shows. A choice an older build stored in
+    /// its own shape is adopted first, once, so the card, its settings page and
+    /// every widget placed with no choice of its own read this one.
+    fn summary_card_choice(&self) -> Result<crate::widget_snapshot::SummaryPrefs, VeloqError> {
+        with_settings_writer(|conn| {
+            crate::persistence::summary_card_choice::adopt_legacy(conn)?;
+            Ok(crate::persistence::summary_card_choice::read(conn))
+        })
+    }
+
+    /// Store what the summary card shows. The engine holds the choice to what
+    /// the card can draw and answers what it stored.
+    fn set_summary_card_choice(
+        &self,
+        choice: crate::widget_snapshot::SummaryPrefs,
+    ) -> Result<crate::widget_snapshot::SummaryPrefs, VeloqError> {
+        with_settings_writer(|conn| crate::persistence::summary_card_choice::write(conn, choice))
+    }
+
     /// Return a screen to the layout of the purpose in force.
     fn reset_screen_layout(&self, screen: String) -> Result<(), VeloqError> {
         let screen =
@@ -332,6 +351,28 @@ impl SettingsManager {
                 }
             })?;
         with_settings_writer(|conn| crate::persistence::screen_layout::reset_layout(conn, screen))
+    }
+
+    /// The names of the screens whose blocks the athlete arranges, in the order
+    /// the engine keeps them. Each name is what the layout commands take.
+    fn layout_screens(&self) -> Vec<String> {
+        crate::persistence::screen_layout::Screen::ALL
+            .iter()
+            .map(|screen| screen.name().to_string())
+            .collect()
+    }
+
+    /// The blocks a screen draws now, in the order the athlete's layout draws
+    /// them: the layout the athlete stored, else the preset of the purpose in
+    /// force. Hidden blocks are included.
+    fn screen_layout(&self, screen: String) -> Result<Vec<crate::FfiLayoutBlock>, VeloqError> {
+        let screen =
+            crate::persistence::screen_layout::Screen::from_name(&screen).ok_or_else(|| {
+                VeloqError::NotFound {
+                    msg: format!("no screen layout named {screen}"),
+                }
+            })?;
+        with_reader(|conn| crate::persistence::screen_layout::read(conn, screen))
     }
 
     /// Set several user preferences in one transaction, skipping each pair

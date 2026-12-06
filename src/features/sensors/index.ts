@@ -2,6 +2,8 @@ export { useSensorSession } from './hooks/useSensorSession';
 export { useSensorIssue } from './hooks/useSensorIssue';
 export { useEntrySensors } from './hooks/useEntrySensors';
 export { SessionSensorList } from './components/SessionSensorList';
+export { SensorRow } from './components/SensorRow';
+export { FORMAT_SAMPLE } from './lib/sensorDisplay';
 export { useSensorStore, initialiseKnownSensors } from './store';
 export {
   startScan,
@@ -24,4 +26,3 @@ export {
   nearestFirst,
   signalLevel,
 } from './lib/sensorRows';
-export type { SignalLevel } from './lib/sensorRows';

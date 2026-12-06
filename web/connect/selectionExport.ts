@@ -28,6 +28,8 @@ export type SelectionOutcome = {
 };
 
 export type SelectionRun = {
+  /** The day the archive is stamped with, as `YYYY-MM-DD`; the caller reads the clock. */
+  day: string;
   /** Called after each row is settled, with the rows settled so far and the total. */
   onProgress?: (done: number, total: number) => void;
   /** Aborting stops before the next row and saves nothing. */
@@ -98,7 +100,7 @@ export async function exportSelection(
   kind: SelectionKind,
   format: SelectionFormat,
   rows: readonly SelectionRow[],
-  run: SelectionRun = {}
+  run: SelectionRun
 ): Promise<SelectionOutcome> {
   const entries: ZipEntry[] = [];
   const noFile: string[] = [];
@@ -129,7 +131,11 @@ export async function exportSelection(
   }
   if (run.signal?.aborted) return stopped();
   if (entries.length > 0) {
-    saveBytes(`veloq-${ARCHIVE_NAMES[kind]}-${format}.zip`, 'application/zip', zipOf(entries));
+    saveBytes(
+      `veloq-${ARCHIVE_NAMES[kind]}-${format}-${run.day}.zip`,
+      'application/zip',
+      zipOf(entries)
+    );
   }
   return {
     saved: entries.length,

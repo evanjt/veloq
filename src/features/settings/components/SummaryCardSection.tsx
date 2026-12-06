@@ -27,6 +27,7 @@ import { SwitchRow, ToggleButtonRow } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SubsectionHeader } from './SubsectionHeader';
 import { settingsStyles } from './settingsStyles';
+import { SettingsCard } from './SettingsCard';
 
 const HERO_LABEL_KEYS = {
   fitness: 'metrics.fitness',
@@ -44,11 +45,7 @@ export function SummaryCardSection() {
 
   return (
     <>
-      <View
-        key={isDark ? 'dark' : 'light'}
-        style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}
-        testID="settings-summary-card"
-      >
+      <SettingsCard key={isDark ? 'dark' : 'light'} testID="settings-summary-card">
         <SwitchRow
           title={t('settings.showSummaryCard')}
           value={summaryCard.enabled}
@@ -158,7 +155,7 @@ export function SummaryCardSection() {
             );
           })}
         </View>
-      </View>
+      </SettingsCard>
     </>
   );
 }

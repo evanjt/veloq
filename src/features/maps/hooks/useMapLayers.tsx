@@ -38,6 +38,8 @@ interface UseMapLayersParams {
   coordinates: LatLng[];
   /** Route overlay coordinates (e.g., matched route trace) */
   routeOverlay?: LatLng[] | null | undefined;
+  /** The route the overlay draws, carried by its line so a tap on it names the route */
+  routeOverlayId?: string | null | undefined;
   /** Section overlays: all of them on the sections tab, the PR ones drawn on the charts tab */
   sectionOverlays?: SectionOverlay[] | null | undefined;
   /** Index into coordinates to highlight (from chart scrubbing) */
@@ -91,6 +93,7 @@ export function useMapLayers({
   validCoordinates,
   coordinates,
   routeOverlay,
+  routeOverlayId,
   sectionOverlays,
   sectionRowLabels,
   highlightIndex,
@@ -131,13 +134,13 @@ export function useMapLayers({
     }
     return {
       type: 'Feature' as const,
-      properties: {},
+      properties: routeOverlayId ? { routeId: routeOverlayId } : {},
       geometry: {
         type: 'LineString' as const,
         coordinates: validOverlay.map((c) => [c.longitude, c.latitude]),
       },
     };
-  }, [routeOverlay]);
+  }, [routeOverlay, routeOverlayId]);
 
   const overlayHasData =
     overlayGeoJSON.type === 'Feature' ||

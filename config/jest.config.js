@@ -120,6 +120,11 @@ const project = {
   resolver: 'react-native-reanimated/jest/resolver',
   modulePathIgnorePatterns: worktreeIgnores,
   moduleNameMapper: {
+    // jest-expo registers its native-module mocks against the expo-modules-core this tree
+    // resolves. A package linked from another checkout resolves its own copy, which the mocks
+    // never reach, so its requireNativeModule runs unmocked and throws "Cannot find native
+    // module". Pinning the name to this tree's copy keeps the mocks on the one module.
+    '^expo-modules-core$': '<rootDir>/node_modules/expo-modules-core/build/index.js',
     '^@/theme$': '<rootDir>/src/__tests__/__mocks__/theme.js',
     '^@/(.*)$': '<rootDir>/src/$1',
   },

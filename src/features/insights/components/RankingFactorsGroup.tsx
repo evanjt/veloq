@@ -4,6 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, spacing, typography } from '@/theme';
+import { Txt } from '@/shared/ui';
 import {
   rankingFactors,
   type ImprovementBasisKind,
@@ -44,7 +45,6 @@ export const RankingFactorsGroup = React.memo(function RankingFactorsGroup({
 }: RankingFactorsGroupProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
-  const primary = [styles.label, isDark && styles.labelDark];
   const secondary = [styles.note, isDark && styles.noteDark];
 
   const valueOf = (factor: RankingFactor): string =>
@@ -60,17 +60,19 @@ export const RankingFactorsGroup = React.memo(function RankingFactorsGroup({
 
   return (
     <View testID="ranking-factors" style={styles.container}>
-      <Text style={[styles.title, isDark && styles.titleDark]}>{t('insights.ranking.title')}</Text>
+      <Txt role="label" tone="secondary">
+        {t('insights.ranking.title')}
+      </Txt>
       <Text style={secondary}>{t('insights.ranking.intro')}</Text>
       {rankingFactors(ranking).map((factor) => {
         const explanation = explanationOf(factor);
         return (
           <View key={factor.kind} testID={`ranking-factor-${factor.kind}`} style={styles.row}>
             <View style={styles.line}>
-              <Text style={primary}>{t(LABELS[factor.kind])}</Text>
-              <Text testID={`ranking-factor-value-${factor.kind}`} style={primary}>
+              <Txt role="bodyCompact">{t(LABELS[factor.kind])}</Txt>
+              <Txt role="bodyCompact" testID={`ranking-factor-value-${factor.kind}`}>
                 {valueOf(factor)}
-              </Text>
+              </Txt>
             </View>
             {explanation ? <Text style={secondary}>{explanation}</Text> : null}
           </View>
@@ -84,13 +86,6 @@ const styles = StyleSheet.create({
   container: {
     gap: spacing.xs,
   },
-  title: {
-    ...typography.label,
-    color: colors.textSecondary,
-  },
-  titleDark: {
-    color: darkColors.textSecondary,
-  },
   row: {
     gap: spacing.xxs,
   },
@@ -98,13 +93,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: spacing.sm,
-  },
-  label: {
-    ...typography.bodyCompact,
-    color: colors.textPrimary,
-  },
-  labelDark: {
-    color: darkColors.textPrimary,
   },
   note: {
     ...typography.caption,

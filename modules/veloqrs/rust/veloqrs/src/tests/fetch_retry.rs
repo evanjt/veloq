@@ -17,8 +17,6 @@ use crate::http::{ActivityFetcher, DownloadPriority};
 use crate::net::transport::Transport;
 use crate::persistence::attempts::JobKey;
 
-const TRACK: &str = r#"[{"type":"latlng","data":[46.0,46.1],"data2":[7.0,7.1]}]"#;
-
 /// A track as the bulk ingest asks for it, its clock included, so the run
 /// owes no second request for the time stream.
 const TIMED_TRACK: &str =
@@ -40,11 +38,12 @@ struct FakeServer {
 
 impl FakeServer {
     /// Answers the first `bad_replies` track requests with a body that does not
-    /// parse, and every later request with a usable track.
+    /// parse, and every later request with a usable track, its clock included
+    /// so a landed track costs one request.
     fn start(bad_replies: u32) -> Self {
         Self::answering(match bad_replies {
-            0 => |_| ("200 OK", "", TRACK),
-            1 => |n| ("200 OK", "", if n < 1 { "not json" } else { TRACK }),
+            0 => |_| ("200 OK", "", TIMED_TRACK),
+            1 => |n| ("200 OK", "", if n < 1 { "not json" } else { TIMED_TRACK }),
             _ => |_| ("200 OK", "", "not json"),
         })
     }
@@ -68,7 +67,7 @@ impl FakeServer {
                 let mut buf = [0u8; 4096];
                 let n = socket.read(&mut buf).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buf[..n]);
-                let (status, headers, body) = if request.contains("types=latlng") {
+                let (status, headers, body) = if request.contains("latlng") {
                     reply(seen.fetch_add(1, Ordering::Relaxed))
                 } else {
                     ("200 OK", "", "[]")
@@ -542,4 +541,146 @@ fn a_file_with_one_record_more_than_the_server_is_not_used_and_costs_one_request
             supplied: false,
         })
     );
+}
+
+/// How the fake server answers a track request in the retry scenarios.
+static ANSWER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(ANSWER_FAILS);
+const ANSWER_FAILS: u8 = 0;
+const ANSWER_TRACK: u8 = 1;
+const ANSWER_QUOTA: u8 = 2;
+
+fn switchable_server() -> FakeServer {
+    ANSWER.store(ANSWER_FAILS, Ordering::SeqCst);
+    FakeServer::answering(|_| match ANSWER.load(Ordering::SeqCst) {
+        ANSWER_TRACK => ("200 OK", "", TIMED_TRACK),
+        ANSWER_QUOTA => (
+            "429 Too Many Requests",
+            "Retry-After: 600\r\nVia: 1.1 Caddy\r\n",
+            "",
+        ),
+        _ => ("500 Internal Server Error", "", ""),
+    })
+}
+
+/// A library of one ride whose track the census says is upstream, signed in as
+/// the athlete the census names.
+fn one_owed_ride() -> String {
+    let ids = synced_rides(1);
+    crate::with_persistent_engine(|e| {
+        e.set_setting(crate::persistence::settings_keys::ATHLETE_ID, "i1")
+            .expect("athlete")
+    })
+    .expect("engine");
+    ids.into_iter().next().expect("one ride")
+}
+
+fn given_up_ids() -> Vec<String> {
+    crate::with_persistent_engine(|e| e.given_up_tracks("i1"))
+        .expect("engine")
+        .tracks
+        .into_iter()
+        .map(|t| t.activity_id)
+        .collect()
+}
+
+/// Run the track settled-and-failed until the engine gives up on it. A settled
+/// run leaves a backoff behind, which a later settled run would meet as owed,
+/// so each run starts without one.
+fn fail_until_given_up(server: &FakeServer, id: &str) {
+    let governor = budgeted(Budget::new(0));
+    for _ in 0..crate::persistence::TRACK_FAILURE_LIMIT {
+        let result = bulk_run(server, vec![id.to_string()], &governor);
+        assert_eq!(result.failed_ids, vec![id.to_string()]);
+        crate::with_persistent_engine(|e| e.db.execute("DELETE FROM job_attempts", []))
+            .expect("engine")
+            .expect("backoff cleared");
+    }
+    assert_eq!(given_up_ids(), vec![id.to_string()]);
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Scenario: a track failed three settled runs and the engine gave up on it,
+/// then the server recovered and the athlete pressed Retry now.
+///
+/// Expected behaviour: a fourth run asks the server nothing, Retry now answers
+/// started and the pass it starts lands the track, leaving it neither given up
+/// nor behind a backoff.
+#[test]
+fn retry_now_asks_again_for_a_track_the_engine_gave_up_on() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("fetch_retry_given_up.db");
+    let server = switchable_server();
+    let id = one_owed_ride();
+    fail_until_given_up(&server, &id);
+    let asked = server.requests();
+    let governor = budgeted(Budget::new(0));
+    let fourth = bulk_run(&server, vec![id.clone()], &governor);
+    assert_eq!(fourth.failed_ids, Vec::<String>::new());
+    assert_eq!(
+        server.requests(),
+        asked,
+        "a given-up track is not asked for"
+    );
+
+    ANSWER.store(ANSWER_TRACK, Ordering::SeqCst);
+    let _base = crate::objects::sync::test_base_url(server.base.clone());
+    let _creds = crate::objects::test_credentials();
+    let answer = super::retry_downloads_now();
+
+    assert!(answer.started, "{answer:?}");
+    assert_eq!(answer.held_until_ms, None);
+    wait_until("the pass never landed the track", || {
+        given_up_ids().is_empty() && owed_now().is_empty()
+    });
+    assert!(
+        server.requests() > asked,
+        "the retry asked the server for nothing"
+    );
+    assert_eq!(attempts_for(&id), None);
+}
+
+/// Scenario: the same given-up track, but intervals.icu has refused with a
+/// long Retry-After when the athlete presses Retry now.
+///
+/// Expected behaviour: Retry now answers held with the time the cooldown
+/// lifts, asks the server nothing, and leaves the census marks as they were.
+#[test]
+fn retry_now_inside_a_cooldown_is_held_and_leaves_the_give_up_marks() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("fetch_retry_held.db");
+    let _budget = crate::governor::GOVERNOR.live_budget();
+    let server = switchable_server();
+    let id = one_owed_ride();
+    fail_until_given_up(&server, &id);
+    ANSWER.store(ANSWER_QUOTA, Ordering::SeqCst);
+    let refused = settle(start_fetch_and_store_with_fetcher(
+        ids(1),
+        vec![],
+        DownloadPriority::Bulk,
+        server.fetcher_on(crate::governor::GOVERNOR.clone()),
+    ));
+    assert_eq!(refused.failed_ids, Vec::<String>::new());
+    let cooldown = crate::governor::GOVERNOR
+        .cooldown_until(chrono::Utc::now())
+        .expect("the refusal set a cooldown");
+    let asked = server.requests();
+    let _base = crate::objects::sync::test_base_url(server.base.clone());
+    let _creds = crate::objects::test_credentials();
+
+    let answer = super::retry_downloads_now();
+
+    assert!(!answer.started, "{answer:?}");
+    assert_eq!(
+        answer.held_until_ms,
+        Some(cooldown.timestamp_millis() as f64)
+    );
+    assert_eq!(given_up_ids(), vec![id]);
+    assert_eq!(server.requests(), asked);
 }

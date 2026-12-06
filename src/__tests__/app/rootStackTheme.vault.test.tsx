@@ -95,7 +95,7 @@ jest.mock('@/features/settings/lib/reconcilePushRegistration', () => ({
 jest.mock('@/shared/ui/ShaderWarmup', () => ({ ShaderWarmup: () => null }));
 jest.mock('@/shared/ui/FloatingPillStack', () => ({ FloatingPillStack: () => null }));
 jest.mock('@/shared/ui/SyncErrorBanner', () => ({ SyncErrorBanner: () => null }));
-jest.mock('@/shared/ui/TrackFetchNotice', () => ({ TrackFetchNotice: () => null }));
+jest.mock('@/shared/ui/TrackFetchPill', () => ({ TrackFetchPill: () => null }));
 jest.mock('@/shared/ui/BottomTabBar', () => ({ BottomTabBar: () => null }));
 jest.mock('@/shared/app/GlobalDataSync', () => ({ GlobalDataSync: () => null }));
 jest.mock('@/shared/app/EngineInitBanner', () => ({ EngineInitBanner: () => null }));

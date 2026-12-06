@@ -10,6 +10,7 @@ import { useTheme } from '@/shared/app';
 import { Button, ToggleButton } from '@/shared/ui/Button';
 import { Row } from '@/shared/ui/Row';
 import { SearchBar } from '@/shared/ui/SearchBar';
+import { sheetScrollProps } from '@/shared/ui/SheetScrollView';
 import { bodyDiagram, colors, darkColors, spacing, typography } from '@/theme';
 
 import { useExercisePicker, type JustDone } from '../hooks/useExercisePicker';
@@ -24,6 +25,12 @@ import { muscleName } from '../lib/muscleNames';
 import { BodyPairWithLoupe } from './BodyPairWithLoupe';
 
 const BODY_MAX_SCALE = 0.45;
+
+/** What the picker sheet route is opened with. */
+export interface ExercisePickerSheetInput {
+  gender: 'male' | 'female';
+  after: JustDone | null;
+}
 
 interface ExercisePickerProps {
   gender: 'male' | 'female';
@@ -121,6 +128,7 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
         data={data.rows}
         keyExtractor={(row) => `${row.category}-${row.name}`}
         keyboardShouldPersistTaps="handled"
+        {...sheetScrollProps}
         ListEmptyComponent={
           <Text style={[styles.hint, { color: palette.textSecondary }]}>
             {t('strength.picker.empty')}

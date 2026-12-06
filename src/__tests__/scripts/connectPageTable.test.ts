@@ -15,50 +15,36 @@ import {
   feedQuery,
   readFeedQuery,
   selectionAfter,
-  sortRows,
-  type Row,
+  nextFeedSort,
+  FEED_SORTABLE,
 } from '../../../web/connect/table';
 import { parse, write } from '../../../web/connect/router';
 import { atUtcOffset } from '../__shared__/fixedOffsetDate';
 
-const row = (id: string, over: Partial<Row> = {}): Row => ({ id, name: id, ...over });
-
-describe('sortRows', () => {
-  const rows = [
-    row('a', { distance: 30 }),
-    row('b', { distance: null }),
-    row('c', { distance: 10 }),
-    row('d'),
-    row('e', { distance: 20 }),
-  ];
-
-  it('keeps rows with no value last ascending and descending', () => {
-    expect(sortRows(rows, { column: 'distance', dir: 'asc' }).map((r) => r.id)).toEqual([
-      'c',
-      'e',
-      'a',
-      'b',
-      'd',
-    ]);
-    expect(sortRows(rows, { column: 'distance', dir: 'desc' }).map((r) => r.id)).toEqual([
-      'a',
-      'e',
-      'c',
-      'b',
-      'd',
-    ]);
+describe('nextFeedSort', () => {
+  it('opens a measure largest first, then reverses it', () => {
+    const first = nextFeedSort(null, 'distance');
+    expect(first).toEqual({ column: 'distance', dir: 'desc' });
+    expect(nextFeedSort(first, 'distance')).toEqual({ column: 'distance', dir: 'asc' });
   });
 
-  vaultIt('orders text without regard to case and leaves the input alone', () => {
-    const named = [row('1', { name: 'beta' }), row('2', { name: 'Alpha' })];
-    expect(sortRows(named, { column: 'name', dir: 'asc' }).map((r) => r.id)).toEqual(['2', '1']);
-    expect(named.map((r) => r.id)).toEqual(['1', '2']);
+  it('opens a name first A to Z', () => {
+    expect(nextFeedSort(null, 'name')).toEqual({ column: 'name', dir: 'asc' });
   });
 
-  vaultIt('keeps the loaded order when no sort is chosen', () => {
-    expect(sortRows(rows, null)).toEqual(rows);
+  it('treats no sort as newest first, so the first click on date goes oldest first', () => {
+    expect(nextFeedSort(null, 'date')).toEqual({ column: 'date', dir: 'asc' });
+    expect(nextFeedSort({ column: 'date', dir: 'asc' }, 'date')).toBeNull();
   });
 
+  it('leaves out the columns the engine cannot order by', () => {
+    expect(FEED_SORTABLE).not.toContain('sport');
+    expect(FEED_SORTABLE).not.toContain('hr');
+    expect(FEED_SORTABLE).not.toContain('power');
+  });
+});
+
+describe('the feed columns', () => {
   vaultIt('has every column the table shows', () => {
     expect(COLUMNS.map((c) => c.key)).toEqual([
       'date',

@@ -5,10 +5,11 @@ import { runWhenIdle } from '@/shared/async/runWhenIdle';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
 import {
-  KeyDot,
+  Dot,
   Shimmer,
   SkeletonGroup,
   SkeletonLine,
+  Stack,
   TextSeparator,
   PressTarget,
 } from '@/shared/ui';
@@ -249,7 +250,7 @@ export const SummaryCard = React.memo(function SummaryCard({
           ) : null}
 
           {/* Top row: Hero value + zone */}
-          <View style={styles.topRow}>
+          <Stack row gap="sm">
             {/* Hero metric - tappable */}
             <PressTarget
               accessibilityRole={onHeroPress ? 'button' : undefined}
@@ -268,10 +269,10 @@ export const SummaryCard = React.memo(function SummaryCard({
                   <View style={styles.heroValueRow}>
                     {isFormMode ? (
                       currentFormKey ? (
-                        <KeyDot testID="summary-card-key-form" color={currentFormKey} />
+                        <Dot testID="summary-card-key-form" color={currentFormKey} />
                       ) : null
                     ) : (
-                      <KeyDot testID="summary-card-key-fitness" color={fitnessKey} />
+                      <Dot testID="summary-card-key-fitness" color={fitnessKey} />
                     )}
                     <Text style={[styles.heroValueFixed, { color: valueInk }]}>
                       {isFormMode ? (currentFormText ?? ABSENT) : currentFitness}
@@ -300,7 +301,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                     ) : null}
                     {!isFormMode && currentFatigue !== null && (
                       <View style={styles.keyedValue}>
-                        <KeyDot testID="summary-card-key-fatigue" color={fatigueKey} />
+                        <Dot testID="summary-card-key-fatigue" color={fatigueKey} />
                         <Text style={[styles.heroSubText, { color: labelInk }]}>
                           <Text style={{ color: valueInk }}>{currentFatigue}</Text>{' '}
                           {t('metrics.fatigue')}
@@ -310,7 +311,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                     {!isFormMode && (
                       <View style={styles.keyedValue}>
                         {currentFormKey ? (
-                          <KeyDot testID="summary-card-key-form" color={currentFormKey} />
+                          <Dot testID="summary-card-key-form" color={currentFormKey} />
                         ) : null}
                         <Text style={[styles.heroSubText, { color: labelInk }]}>
                           <Text style={{ color: valueInk }}>{currentFormText ?? ''}</Text>{' '}
@@ -322,7 +323,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                 </View>
               ) : hrvSparkline ? (
                 <View style={styles.heroValueRow}>
-                  <KeyDot testID="summary-card-key-hrv" color={hrvKey} />
+                  <Dot testID="summary-card-key-hrv" color={hrvKey} />
                   <Text
                     testID="summary-card-hrv-value"
                     style={[styles.heroValueFixed, { color: valueInk }]}
@@ -336,7 +337,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                   <Text style={[styles.heroLabel, { color: labelInk }]}>{t('metrics.hrv')}</Text>
                   {currentRhr !== null && (
                     <>
-                      <KeyDot testID="summary-card-key-rhr" color={rhrKey} />
+                      <Dot testID="summary-card-key-rhr" color={rhrKey} />
                       <Text
                         testID="summary-card-rhr-value"
                         style={[styles.secondaryValueFixed, { color: valueInk }]}
@@ -355,7 +356,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                 </View>
               ) : (
                 <View style={styles.heroValueRow}>
-                  {displayKey ? <KeyDot testID="summary-card-key-hero" color={displayKey} /> : null}
+                  {displayKey ? <Dot testID="summary-card-key-hero" color={displayKey} /> : null}
                   <Text style={[styles.heroValue, { color: valueInk }]}>
                     {formattedHeroValue}
                     {isHrvMode && typeof displayValue === 'number' ? (
@@ -372,7 +373,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                 </View>
               )}
             </PressTarget>
-          </View>
+          </Stack>
 
           {/* Sparkline row - fitness or HRV depending on hero metric */}
           {fitnessSparkline ? (
@@ -484,7 +485,7 @@ export function SummaryCardSkeleton({
     <SkeletonGroup testID="summary-card-skeleton">
       <Card variant="raised" padding="none">
         <View style={styles.cardContent}>
-          <View style={styles.topRow}>
+          <Stack row gap="sm">
             <View style={styles.heroSection}>
               <View style={styles.heroValueRow}>
                 <SkeletonLine text={styles.heroValueFixed} width={SKELETON_HERO_WIDTH} />
@@ -496,7 +497,7 @@ export function SummaryCardSkeleton({
                 </View>
               ) : null}
             </View>
-          </View>
+          </Stack>
           {sparklineHeight !== null ? (
             <View style={styles.sparklineRow}>
               <Shimmer height={sparklineHeight} />
@@ -530,7 +531,7 @@ const styles = StyleSheet.create({
 
   // Scrub date - top right corner
   scrubDate: {
-    ...typography.micro,
+    ...typography.caption,
     position: 'absolute',
     top: spacing.xs,
     right: spacing.md,
@@ -538,11 +539,6 @@ const styles = StyleSheet.create({
   },
 
   // Top row - hero inline
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
 
   // Hero section - inline horizontal
   // The hero takes the row's width, and its rows wrap so large
@@ -609,7 +605,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
   },
   heroTrend: {
-    fontSize: typography.bodyBold.fontSize,
+    ...typography.bodyBold,
     marginLeft: spacing.xxs,
   },
   heroLabel: {

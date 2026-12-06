@@ -1,9 +1,10 @@
 import React, { Component, ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
-import { colors, darkColors, typography, spacing, layout, stroke } from '@/theme';
+import { colors, darkColors, typography, spacing } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { Button } from './Button';
+import { Card } from './Card';
 import { StatusLine } from './StatusLine';
 import { useTranslation } from 'react-i18next';
 import { recordBoundaryCrash } from '@/shared/debug/boundaryCrash';
@@ -18,8 +19,10 @@ type ErrorStatePart =
   | 'powerZonesChart'
   | 'activityStats'
   | 'activityMap'
-  | 'muscleGroups';
+  | 'muscleGroups'
+  | 'chart';
 
+/** A part with no name of its own: the fallback reads as a chart that cannot be shown. */
 const PART_KEY = {
   map: 'errorState.part.map',
   map3d: 'errorState.part.map3d',
@@ -30,7 +33,7 @@ const PART_KEY = {
   activityStats: 'errorState.part.activityStats',
   activityMap: 'errorState.part.activityMap',
   muscleGroups: 'errorState.part.muscleGroups',
-} as const satisfies Record<ErrorStatePart, string>;
+} as const satisfies Record<Exclude<ErrorStatePart, 'chart'>, string>;
 
 interface Props {
   children: ReactNode;
@@ -40,6 +43,8 @@ interface Props {
   debugName?: string;
   /** Optional minimum height */
   minHeight?: number;
+  /** Optional fixed height, for a fallback that stands where a plot of that height was. */
+  height?: number;
   /** Custom error handler */
   onError?: (error: Error, errorInfo: React.ErrorInfo) => void;
 }
@@ -82,8 +87,15 @@ export class ComponentErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (this.state.hasError) {
-      const { part, minHeight } = this.props;
-      return <ErrorFallback part={part} minHeight={minHeight} onRetry={this.handleRetry} />;
+      const { part, minHeight, height } = this.props;
+      return (
+        <ErrorFallback
+          part={part}
+          minHeight={minHeight}
+          height={height}
+          onRetry={this.handleRetry}
+        />
+      );
     }
 
     return this.props.children;
@@ -93,6 +105,7 @@ export class ComponentErrorBoundary extends Component<Props, State> {
 interface FallbackProps {
   part?: ErrorStatePart | undefined;
   minHeight?: number | undefined;
+  height?: number | undefined;
   onRetry: () => void;
 }
 
@@ -100,34 +113,42 @@ interface FallbackProps {
  * Retry remounts the part, which is the whole of what the athlete can do about
  * a render failure, so the hint points at it and never at restarting the app.
  */
-function ErrorFallback({ part, minHeight, onRetry }: FallbackProps) {
+function ErrorFallback({ part, minHeight, height, onRetry }: FallbackProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
 
-  const title = part
-    ? t('errorState.unableToLoad', { part: t(PART_KEY[part]) })
-    : t('errorState.defaultTitle');
+  const title =
+    part === 'chart'
+      ? t('errorState.unableToDisplayChart')
+      : part
+        ? t('errorState.unableToLoad', { part: t(PART_KEY[part]) })
+        : t('errorState.defaultTitle');
   const hint = t('errorState.retryHint');
 
   return (
     <StatusLine
       tone="error"
       message={[title, hint]}
+      testID="component-error-fallback"
       style={[
         styles.container,
-        isDark && styles.containerDark,
         minHeight ? { minHeight } : undefined,
+        height ? { height } : undefined,
       ]}
     >
-      <Text style={[styles.errorText, isDark && styles.errorTextDark]}>{title}</Text>
-      <Text style={[styles.hintText, isDark && styles.hintTextDark]}>{hint}</Text>
-      <Button
-        label={t('common.retry')}
-        variant="secondary"
-        size="sm"
-        onPress={onRetry}
-        style={styles.retryButton}
-      />
+      <Card variant="outline" padding="none" style={styles.card}>
+        <View style={styles.content}>
+          <Text style={[styles.errorText, isDark && styles.errorTextDark]}>{title}</Text>
+          <Text style={[styles.hintText, isDark && styles.hintTextDark]}>{hint}</Text>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            size="sm"
+            onPress={onRetry}
+            style={styles.retryButton}
+          />
+        </View>
+      </Card>
     </StatusLine>
   );
 }
@@ -135,17 +156,15 @@ function ErrorFallback({ part, minHeight, onRetry }: FallbackProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.surfacePage,
+  },
+  card: {
+    flex: 1,
+  },
+  content: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: spacing.lg,
-    borderRadius: layout.borderRadiusSm,
-    borderWidth: stroke.one,
-    borderColor: colors.border,
-  },
-  containerDark: {
-    backgroundColor: darkColors.surfacePage,
-    borderColor: darkColors.border,
   },
   errorText: {
     ...typography.body,

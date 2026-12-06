@@ -8,8 +8,6 @@
 import React from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 
 import {
   DIRECTION_GLYPH,
@@ -20,7 +18,8 @@ import {
   type LineDirection,
 } from '@/features/maps';
 import { formatFullDate } from '@/shared/format/format';
-import { colors, darkColors, typography, type MapPalette } from '@/theme';
+import { Txt } from '@/shared/ui';
+import type { MapPalette } from '@/theme';
 
 /** The attempt drawn over the subject's line, which the activity row names. */
 interface PickedAttempt {
@@ -36,6 +35,8 @@ export interface DetailMapLegendLayers {
   showActivity: boolean;
   /** A ledger version's line is drawn behind the subject's line. */
   showEarlierVersion?: boolean | undefined;
+  /** The colour of the picked attempt's line, which its row repeats; the base's ink when absent. */
+  attemptColour?: string | undefined;
   /** The subject's line is banded by how far ahead or behind the shown attempt is. */
   showDelta: boolean;
   /** The banded line has stretches the shown attempt has no data for. */
@@ -89,6 +90,7 @@ export function DetailMapLegend({
   testID,
   pickedAttempt,
   showActivity,
+  attemptColour,
   showEarlierVersion = false,
   showDelta,
   showDeltaGaps = false,
@@ -98,12 +100,12 @@ export function DetailMapLegend({
   const chevron = directionColours(palette);
 
   return (
-    <MapKey isDark={isDark} style={{ top }} testID={testID}>
+    <MapKey style={{ top }} testID={testID}>
       {showDelta ? (
         <>
-          <Text testID={`${testID}-delta`} style={[styles.caption, isDark && styles.captionDark]}>
+          <Txt role="label" testID={`${testID}-delta`}>
             {t('maps.keyAheadOrBehindPercent')}
-          </Text>
+          </Txt>
           <DivergingKeyScale
             kind="pace"
             palette={palette}
@@ -124,7 +126,7 @@ export function DetailMapLegend({
       ) : null}
       {showActivity ? (
         <MapKeySwatch
-          swatch={palette.ink}
+          swatch={attemptColour ?? palette.ink}
           label={pickedAttemptLabel(t, pickedAttempt)}
           isDark={isDark}
         />
@@ -139,13 +141,3 @@ export function DetailMapLegend({
     </MapKey>
   );
 }
-
-const styles = StyleSheet.create({
-  caption: {
-    ...typography.label,
-    color: colors.textPrimary,
-  },
-  captionDark: {
-    color: darkColors.textPrimary,
-  },
-});

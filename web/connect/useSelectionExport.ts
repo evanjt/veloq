@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { exportDay } from './exportArchive';
 import {
   exportSelection,
   selectionListed,
@@ -40,6 +41,7 @@ export function useSelectionExport<Row>(
     let outcome: SelectionOutcome | null = null;
     try {
       outcome = await exportSelection(queries, kind, format, rows, {
+        day: exportDay(new Date()),
         signal: abort.signal,
         onProgress: (done, total) => setRunning({ format, done, total }),
       });
@@ -95,7 +97,14 @@ export function useSelectionExport<Row>(
     const active = running?.format === format ? running : null;
     const action: BulkAction<Row> = {
       key: `export-${format}`,
-      label: t(format === 'gpx' ? 'connectPage.routes.exportGpx' : 'connectPage.routes.exportFit'),
+      label: t(format === 'gpx' ? 'connectPage.export.bulkGpx' : 'connectPage.export.bulkFit'),
+      countLabel: (count) =>
+        t(
+          format === 'gpx' ? 'connectPage.export.bulkGpxCount' : 'connectPage.export.bulkFitCount',
+          {
+            count,
+          }
+        ),
       run: (rows) => start(format, rows.map(rowOf)),
       busy: active !== null,
     };

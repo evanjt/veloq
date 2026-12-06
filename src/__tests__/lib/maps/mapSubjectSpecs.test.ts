@@ -13,6 +13,7 @@ import {
   type ActivitySourceInput,
 } from '@/features/maps/components/activityMapLayerSpecs';
 import { routeMapSpecs } from '@/features/routes/components/routeMapLayerSpecs';
+import { SECTION_EFFORT_HIT_LAYER_ID } from '@/features/routes/lib/effortAtTap';
 import { sectionMapSpecs } from '@/features/routes/components/sectionMapLayerSpecs';
 
 const palette = mapPalette('light');
@@ -101,6 +102,26 @@ describe('sectionMapSpecs', () => {
     extentCoords: meadow,
   };
 
+  it('hit-tests every effort trace only when taps on efforts are read', () => {
+    const traces = lineCollection(meadow);
+    const off = sectionMapSpecs({
+      ...base,
+      allTracesFeatureCollection: traces,
+      hasAllTraces: true,
+    });
+    expect(off.interactiveLayers).toBeUndefined();
+    const on = sectionMapSpecs({
+      ...base,
+      allTracesFeatureCollection: traces,
+      hasAllTraces: true,
+      effortsTappable: true,
+    });
+    expect(on.interactiveLayers).toEqual([SECTION_EFFORT_HIT_LAYER_ID]);
+    const hitLayer = on.layers.find((layer) => layer.id === SECTION_EFFORT_HIT_LAYER_ID);
+    expect(hitLayer).toMatchObject({ type: 'line', source: 'all-traces' });
+    expect(hitLayer).not.toHaveProperty('filter');
+  });
+
   vaultIt('draws the section line with its chevron icon and fits the section', () => {
     const specs = sectionMapSpecs(base);
 
@@ -175,7 +196,11 @@ describe('activityMapSpecs', () => {
     expect(specs.sources.route).toEqual({ kind: 'geojson', data: track, lineMetrics: true });
     expect(specs.layers.some((layer) => layer.source === 'route')).toBe(true);
     expect(specs.images).toBe(ACTIVITY_MAP_IMAGES);
-    expect(specs.interactiveLayers).toBe(SECTION_MARKER_LAYER_IDS);
+    expect(specs.interactiveLayers).toEqual([
+      ...SECTION_MARKER_LAYER_IDS,
+      'portion-line',
+      'overlay-line',
+    ]);
     expect(specs.bounds).toEqual({ sw: [6, 45], ne: [6.04, 45.02] });
   });
 

@@ -64,7 +64,6 @@ export { usePreviewCentres } from './hooks/usePreviewCentres';
 export { usePreviewCurrentSections } from './hooks/usePreviewCurrentSections';
 export { usePreviewDetect } from './hooks/usePreviewDetect';
 export { DetailCardStack } from './screens/DetailCardStack';
-export { ScreenCardScroll } from './screens/ScreenCardScroll';
 export { SectionHistoryCard } from './screens/SectionHistoryCard';
 export { SectionLapsCard } from './screens/SectionLapsCard';
 export { SheetCardScroll, type CardScrollProps } from './screens/SheetCardScroll';
@@ -125,7 +124,6 @@ export {
   type SectionHideFlags,
   sectionSortFor,
 } from './lib/routesScreenQuery';
-export { getAllSectionDisplayNames } from './lib/sectionDisplayNames';
 export { ledgerDate } from './lib/sectionLedger';
 export { changeCopy } from './lib/sectionChangeCopy';
 export { loadTrackFetchNotice } from './lib/trackFetchNotice';

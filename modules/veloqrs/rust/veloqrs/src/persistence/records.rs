@@ -41,6 +41,18 @@ pub fn is_personal_record(time_secs: f64, rival_secs: Option<f64>) -> bool {
 /// tie for second is second for both. An effort with no other outing has
 /// beaten nothing and takes no place, and a tie for first beats nobody, so it
 /// takes none either: `Some(1)` is exactly [`is_personal_record`].
+/// Attempts a route or a section needs before a percentile is stated. Fewer
+/// are too few for a share to mean anything.
+pub const MIN_PERCENTILE_ATTEMPTS: u32 = 5;
+
+/// The share, 0 to 100, of the other attempts that `slower` counts, for a
+/// route or section with `attempts` comparable ones including the one asked
+/// about. `None` below [`MIN_PERCENTILE_ATTEMPTS`]. Route and section standings
+/// both read it, so the two never disagree on the same times.
+pub fn share_slower(slower: usize, attempts: u32) -> Option<f64> {
+    (attempts >= MIN_PERCENTILE_ATTEMPTS).then(|| slower as f64 * 100.0 / f64::from(attempts - 1))
+}
+
 pub fn podium_place(time_secs: f64, rivals: &[f64]) -> Option<u32> {
     rank_among(time_secs, rivals).filter(|place| *place <= 3)
 }

@@ -109,7 +109,7 @@ export function useSectionMapLayers({
         if (!points) return null;
         const validPoints = points.filter(isFinitePoint);
         if (validPoints.length < 2) return null;
-        return lineFeature(validPoints, { activityId });
+        return lineFeature(validPoints, { activityId, id: activityId });
       })
       .filter((f): f is NonNullable<typeof f> => f !== null);
     return { type: 'FeatureCollection', features };

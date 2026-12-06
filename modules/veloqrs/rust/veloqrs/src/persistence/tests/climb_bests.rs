@@ -521,6 +521,7 @@ fn an_upgrade_clears_rows_written_before_the_final_step_fix_and_owes_them_again(
                  DROP TABLE activity_curves;
                  ALTER TABLE curve_bodies DROP COLUMN source;
                  DROP TABLE linked_devices;
+                 DROP TABLE linked_watches;
                  ALTER TABLE activity_metrics DROP COLUMN metrics_source;
                  DROP TABLE remote_identity;
                  DROP TABLE remote_spent;

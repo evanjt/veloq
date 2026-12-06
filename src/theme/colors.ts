@@ -10,6 +10,7 @@
 
 import appColours from './appColours.json';
 import { colourTokens, roleColours, type ColourToken } from './colourTokens.generated';
+import { opacityTokens } from './tokens.generated';
 
 /**
  * Creates a color with opacity from a hex color
@@ -499,6 +500,7 @@ export const shaderWarmup = {
   line: '#888888',
   rect: '#333333',
   shadow: '#000000',
+  dot: '#0000FF',
 } as const;
 
 // The loupe's crosshair on the strength body diagram, fixed in both modes so
@@ -570,17 +572,17 @@ export const darkColors = {
 // other alpha is drawn. The four tints wash a colour over a ground, faintest
 // first.
 export const opacity = {
-  tint1: 0.06,
-  tint2: 0.12,
-  tint3: 0.18,
-  tint4: 0.3,
+  tint1: opacityTokens['opacity-tint-1'],
+  tint2: opacityTokens['opacity-tint-2'],
+  tint3: opacityTokens['opacity-tint-3'],
+  tint4: opacityTokens['opacity-tint-4'],
   // A chip or row that is out of play but still part of the layout, drawn fainter than disabled,
   // and a held render while its data refetches.
-  dim: 0.4,
+  dim: opacityTokens['opacity-dim'],
   // A control that refuses the press, drawn at this opacity on top of reporting itself disabled.
-  disabled: 0.5,
+  disabled: opacityTokens['opacity-disabled'],
   // How far a press fades on iOS. Android draws the ripple instead.
-  pressed: 0.7,
+  pressed: opacityTokens['opacity-pressed'],
   // Light mode overlays (black with opacity)
   overlay: {
     subtle: 'rgba(0, 0, 0, 0.03)',

@@ -206,7 +206,12 @@ fn a_proved_browser_is_linked_only_once_the_athlete_accepts() {
 
     assert_eq!(
         pairing.confirm(true),
-        Some(("Firefox on Linux".to_owned(), BROWSER.to_owned()))
+        Some(Linked {
+            name: "Firefox on Linux".to_owned(),
+            fingerprint: BROWSER.to_owned(),
+            kind: "browser".to_owned(),
+            scope: Scopes::LEGACY,
+        })
     );
     assert_eq!(pairing.confirm(true), None);
     assert_eq!(
@@ -371,4 +376,103 @@ fn the_committed_vectors_are_the_rendered_ones() {
         kept == rendered,
         "examples/link/vectors.json is out of date; it should read:\n{rendered}"
     );
+}
+
+fn invitation_with(fields: &str) -> Result<Invitation, PairingRefusal> {
+    let qr = format!(
+        r#"{{"room":"room-0123456789abcdefghij","secret":"{}","fp":"sha-256 AA:AA","exp":{}{fields}}}"#,
+        encode_secret(&[7u8; 32]),
+        NOW + 60
+    );
+    Invitation::parse(&qr, NOW)
+}
+
+#[test]
+fn a_first_version_invitation_is_a_browser_asking_what_a_browser_had() {
+    let invitation = invitation_with(r#","v":1"#).unwrap();
+    assert_eq!(invitation.kind, "browser");
+    assert_eq!(invitation.scope, Scopes::LEGACY);
+}
+
+#[test]
+fn a_second_version_invitation_carries_the_kind_and_the_scope_it_asks() {
+    let invitation =
+        invitation_with(r#","v":2,"kind":"computer","scope":["edit","import"]"#).unwrap();
+    assert_eq!(invitation.kind, "computer");
+    assert_eq!(invitation.scope.words(), ["read", "edit", "import"]);
+}
+
+#[test]
+fn a_second_version_invitation_that_names_no_scope_asks_to_read() {
+    let invitation = invitation_with(r#","v":2"#).unwrap();
+    assert_eq!(invitation.kind, "browser");
+    assert_eq!(invitation.scope, Scopes::READ_ONLY);
+}
+
+#[test]
+fn an_invitation_asking_what_no_client_may_hold_is_refused() {
+    for fields in [
+        r#","v":2,"scope":["delete"]"#,
+        r#","v":2,"scope":["edit","admin"]"#,
+        r#","v":2,"kind":"phone""#,
+        r#","v":3"#,
+        r#","v":1,"kind":"computer""#,
+    ] {
+        assert_eq!(
+            invitation_with(fields).err(),
+            Some(PairingRefusal::Malformed),
+            "{fields}"
+        );
+    }
+}
+
+fn proved_pairing(fields: &str) -> Pairing {
+    let mut pairing = Pairing::new(invitation_with(fields).unwrap());
+    let params = prove_params(&pairing.invitation, PHONE, "Analysis script");
+    pairing
+        .answer(
+            BROWSER,
+            PHONE,
+            "pair.prove",
+            params,
+            NOW,
+            &mut HashSet::new(),
+        )
+        .expect("proved");
+    pairing
+}
+
+#[test]
+fn the_athlete_is_asked_the_kind_and_scope_the_client_named() {
+    let pairing = proved_pairing(r#","v":2,"kind":"computer","scope":["edit","import"]"#);
+    let ask = pairing.ask().expect("a proved client is waiting");
+    assert_eq!(ask.name, "Analysis script");
+    assert_eq!(ask.kind, "computer");
+    assert_eq!(ask.scope.words(), ["read", "edit", "import"]);
+}
+
+#[test]
+fn the_athlete_grants_what_was_asked_or_less_never_more() {
+    let mut narrowed = proved_pairing(r#","v":2,"kind":"computer","scope":["edit","import"]"#);
+    let linked = narrowed
+        .confirm_granting(true, Scopes::parse(["edit", "delete"]).unwrap())
+        .expect("linked");
+    assert_eq!(linked.scope.words(), ["read", "edit"]);
+    assert_eq!(linked.kind, "computer");
+
+    let mut refused = proved_pairing(r#","v":2,"scope":["edit"]"#);
+    let linked = refused
+        .confirm_granting(true, Scopes::READ_ONLY)
+        .expect("linked");
+    assert_eq!(linked.scope, Scopes::READ_ONLY);
+
+    let mut declined = proved_pairing(r#","v":2,"scope":["edit"]"#);
+    assert_eq!(declined.confirm_granting(false, Scopes::LEGACY), None);
+}
+
+#[test]
+fn accepting_without_narrowing_grants_everything_asked() {
+    let mut pairing = proved_pairing(r#","v":2,"scope":["edit"]"#);
+    let linked = pairing.confirm(true).expect("linked");
+    assert_eq!(linked.scope.words(), ["read", "edit"]);
 }

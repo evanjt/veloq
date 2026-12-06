@@ -20,6 +20,7 @@ export function askOf(id: string, period: Period, sport: string | null, today: D
     timeRangeDays: rangeDays(period, today),
     sportFilter: sport,
     highlightActivityId: null,
+    timeRangeEnd: null,
   };
 }
 

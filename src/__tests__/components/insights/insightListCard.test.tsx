@@ -335,7 +335,7 @@ describe('the insight row', () => {
     const heights = await Promise.all(
       [hrvCard, strengthBalanceCard, sectionChangedCard, periodCard].map(async (make) => {
         const tree = await render(<InsightListCard insight={make()} onPress={jest.fn()} />);
-        return StyleSheet.flatten(tree.getByTestId('insight-row').props.style).height;
+        return StyleSheet.flatten(tree.getByTestId('insight-row').props.style).minHeight;
       })
     );
 
@@ -343,10 +343,24 @@ describe('the insight row', () => {
     expect(new Set(heights).size).toBe(1);
   });
 
+  it('is a navigating shared row, so the chevron is the shared one', async () => {
+    const onPress = jest.fn();
+    const insight = hrvCard();
+    const tree = await render(<InsightListCard insight={insight} onPress={onPress} />);
+
+    expect(
+      within(tree.getByTestId(`insight-card-${insight.id}`)).getByTestId('row-chevron', {
+        includeHiddenElements: true,
+      })
+    ).toBeTruthy();
+    await fireEvent.press(tree.getByTestId(`insight-card-${insight.id}`));
+    expect(onPress).toHaveBeenCalledWith(insight);
+  });
+
   it('is at least one tap target tall, so the whole row is a target a thumb can hit', async () => {
     const tree = await render(<InsightListCard insight={hrvCard()} onPress={jest.fn()} />);
 
-    const height = StyleSheet.flatten(tree.getByTestId('insight-row').props.style).height;
+    const height = StyleSheet.flatten(tree.getByTestId('insight-row').props.style).minHeight;
     expect(height).toBeGreaterThanOrEqual(44);
     expect(height).toBeGreaterThanOrEqual(layout.minTapTarget);
   });

@@ -28,7 +28,7 @@ function build(isDark: boolean): Record<SurfaceLevel, SurfaceStyle> {
     page: { backgroundColor: palette.surfacePage },
     // A card is lifted off the page in dark by its ground as well as its edge.
     card: {
-      backgroundColor: isDark ? darkColors.surfaceRaised : colors.surface,
+      backgroundColor: palette.surfaceRaised,
       borderRadius: layout.borderRadius,
       ...raised('card', isDark),
     },

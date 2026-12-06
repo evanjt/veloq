@@ -14,6 +14,7 @@ import {
   useScrollEndInset,
   Txt,
 } from '@/shared/ui';
+import { textStyle } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { ValueRow, ValueRowsSkeleton } from '@/shared/ui/ValueRow';
 import type { Period } from '@/shared/app/period';
@@ -107,7 +108,7 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
           <BodyNotDownloaded
             testID={`best-efforts-not-downloaded-${sport}`}
             style={styles.notDownloaded}
-            textStyle={[styles.notDownloadedText, isDark && styles.notDownloadedTextDark]}
+            textStyle={textStyle('caption', 'secondary', isDark)}
             message={t('statsScreen.curveNotDownloaded')}
             status={curve.status}
             onRetry={curve.retry}
@@ -319,13 +320,6 @@ const styles = StyleSheet.create({
   notDownloaded: {
     padding: spacing.md,
     alignItems: 'center',
-  },
-  notDownloadedText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  notDownloadedTextDark: {
-    color: darkColors.textSecondary,
   },
 });
 

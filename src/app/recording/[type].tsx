@@ -58,7 +58,6 @@ import type { ActivityTypeSheetInput } from '@/app/sheets/activity-type';
 import type { FieldPickerSheetInput } from '@/app/sheets/field-picker';
 import type { RouteOverlaySheetInput } from '@/app/sheets/route-overlay';
 import type { ActivityType, DataFieldType } from '@/types';
-import { useExperimental } from '@/features/settings/light';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 
@@ -80,7 +79,6 @@ function RecordingScreenContent() {
 }
 
 function RecordingContent({ activityType }: { activityType: ActivityType }) {
-  const strengthRecorder = useExperimental('strengthRecorder');
   useRecordingKeepAwake();
 
   const insets = useSafeAreaInsets();
@@ -302,11 +300,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     return (
       <>
         {formHeader}
-        {strengthRecorder ? (
-          <StrengthRecorder activityType={currentActivityType} pairedEventId={pairedEventId} />
-        ) : (
-          <ManualEntry activityType={currentActivityType} pairedEventId={pairedEventId} />
-        )}
+        <StrengthRecorder activityType={currentActivityType} pairedEventId={pairedEventId} />
       </>
     );
   }
@@ -367,8 +361,6 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
             isLocked={isLocked}
             textPrimary={textPrimary}
             textSecondary={textSecondary}
-            surface={surface}
-            border={border}
             accent={palette.actionPrimary}
           />
         </View>
@@ -392,12 +384,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
               style={styles.map}
             />
           ) : (
-            <IndoorDisplay
-              activityType={currentActivityType}
-              surface={surface}
-              border={border}
-              textPrimary={textPrimary}
-            />
+            <IndoorDisplay activityType={currentActivityType} surface={surface} border={border} />
           )}
         </View>
 

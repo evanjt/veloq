@@ -5,6 +5,7 @@ import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { debug } from '@/shared/debug/debug';
 import { inBackupSlot } from './backupSlot';
 import { BULK_EXPORT_EXTENSION, BULK_EXPORT_PREFIX } from './bulkExportFormat';
+import { LIBRARY_EXPORT_NAME_PREFIX } from './autobackup/backends/backupName';
 import { AUTOBACKUP_SNAPSHOT_PREFIX, SHARE_COPY_PREFIX } from './autobackup/backends/localBackend';
 
 const log = debug.create('BackupCache');
@@ -34,6 +35,7 @@ export async function sweepBackupFiles(): Promise<void> {
       `${cacheDir}${EXPORTS_DIR}`,
       (name) =>
         (name.startsWith(SHARE_COPY_PREFIX) && name.endsWith('.zip')) ||
+        (name.startsWith(LIBRARY_EXPORT_NAME_PREFIX) && name.endsWith('.zip')) ||
         name.startsWith(RECORD_TEMP_PREFIX)
     );
     await sweepDirectory(

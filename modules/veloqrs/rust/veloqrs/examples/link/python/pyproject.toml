@@ -1,0 +1,14 @@
+[project]
+name = "veloq-link-example"
+version = "0.1.0"
+description = "Pair with Veloq over the link and read the library, from Python"
+requires-python = ">=3.11"
+dependencies = [
+    "aiortc>=1.16,<2",
+    "websockets>=13",
+    "cryptography>=43",
+    "qrcode>=7",
+]
+
+[tool.uv]
+package = false

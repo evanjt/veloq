@@ -53,9 +53,22 @@ if [ "$CACHE" = off ]; then
 fi
 
 # The build takes no features, so the hash must not take the ones a native
-# build exports either.
+# build exports either. `rust-inputs.js` names the files rustc reads, but a
+# build script reads files its source cannot name, so the key also covers every
+# file under the Rust tree: a change anywhere in it is a miss, never a stale hit.
+tree_files() {
+  find . \( -name target -o -name .git -o -name node_modules \) -prune -o -type f -print0 |
+    node -e "
+      const fs = require('fs');
+      const hash = require('crypto').createHash('sha256');
+      const files = fs.readFileSync(0, 'utf8').split('\\0').filter(Boolean).sort();
+      for (const file of files) hash.update(file + '\\0').update(fs.readFileSync(file));
+      process.stdout.write(hash.digest('hex'));"
+}
+
 KEY=$({
   VELOQRS_CARGO_FEATURES='' node "$SCRIPTS/rust-inputs.js" .
+  tree_files
   rustc -vV
   printf 'RUSTFLAGS=%s\nCARGO_ENCODED_RUSTFLAGS=%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}"
 } | node -e "process.stdout.write(require('crypto').createHash('sha256')

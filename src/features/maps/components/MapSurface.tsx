@@ -20,7 +20,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, PixelRatio, StyleSheet, Text, View } from 'react-native';
+import { AppState, PixelRatio, StyleSheet, View } from 'react-native';
 
 import { WebView } from 'react-native-webview';
 import { veloqWebViewNativeConfig, type WebViewHandle } from '@/features/maps/lib/veloqWebView';
@@ -94,6 +94,7 @@ import type { MapStyleType } from './mapStyles';
 import {} from '@/features/maps/lib/terrainSnapshotEvents';
 import { useReduceMotion } from '@/shared/ui/reduceMotion';
 import { MapWebViewHost } from './MapWebViewHost';
+import { Txt } from '@/shared/ui/Txt';
 
 const log = debug.create('MapSurface');
 
@@ -646,8 +647,8 @@ export const MapSurface = forwardRef<MapSurfaceRef, MapSurfaceProps>(function Ma
               size={iconSize.xxl}
               color={darkColors.textSecondary}
             />
-            <Text style={styles.unavailableTitle}>{t('maps.unavailableTitle')}</Text>
-            <Text style={styles.unavailableHint}>{t('maps.unavailableHint')}</Text>
+            <Txt style={styles.unavailableTitle}>{t('maps.unavailableTitle')}</Txt>
+            <Txt style={styles.unavailableHint}>{t('maps.unavailableHint')}</Txt>
           </View>
         ) : null}
       </View>

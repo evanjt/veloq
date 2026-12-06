@@ -14,7 +14,7 @@ import { i18n, initialiseI18n } from '@/i18n';
 import { FeedFilterChips } from '@/features/activity/components/FeedFilterChips';
 import { SectionsListFiltersBar } from '@/features/routes/components/SectionsListFiltersBar';
 import { SheetHeader } from '@/shared/ui/SheetHeader';
-import { TrackFetchNotice } from '@/shared/ui/TrackFetchNotice';
+import { TrackFetchPill } from '@/shared/ui/TrackFetchPill';
 import { useTrackFetchNotice } from '@/features/routes/lib/trackFetchNotice';
 import { PreviewParamPanel } from '@/features/routes/components/preview/PreviewParamPanel';
 import { GroupingParamPanel } from '@/features/routes/components/preview/GroupingParamPanel';
@@ -91,9 +91,9 @@ describe('tap-target floor', () => {
       failedCount: 2,
       dismissed: false,
     });
-    await render(<TrackFetchNotice />);
+    await render(<TrackFetchPill />);
 
-    expect(reach(screen.getByTestId('track-fetch-notice-dismiss')).height).toBeGreaterThanOrEqual(
+    expect(reach(screen.getByTestId('track-fetch-pill-dismiss')).height).toBeGreaterThanOrEqual(
       layout.minTapTarget
     );
   });

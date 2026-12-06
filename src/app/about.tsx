@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, View, Text } from 'react-native';
+import { Image, View } from 'react-native';
 import {
   ExternalLinkRow,
   Row,
@@ -14,7 +14,7 @@ import { iconSize, layout, spacing, typography } from '@/theme';
 import { createSharedStyles } from '@/styles';
 import { useTheme } from '@/shared/app';
 import { INTERVALS_URLS } from '@/features/auth';
-import { DataAttribution, DeveloperRows, settingsStyles } from '@/features/settings';
+import { DataAttribution, DeveloperRows, SettingsCard } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -25,6 +25,7 @@ import {
   VELOQ_TERMS_URL,
 } from '@/shared/app/supportLinks';
 import appIcon from '@/assets/icon.png';
+import { Txt } from '@/shared/ui/Txt';
 
 function AboutScreenContent() {
   const { t } = useTranslation();
@@ -35,10 +36,7 @@ function AboutScreenContent() {
     <ScreenSafeAreaView testID="about-screen">
       <ScreenScrollView contentContainerStyle={styles.content}>
         {/* App Info */}
-        <View
-          testID="about-app-info"
-          style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}
-        >
+        <SettingsCard testID="about-app-info">
           <View style={styles.appInfo}>
             <Image
               source={appIcon}
@@ -49,18 +47,18 @@ function AboutScreenContent() {
             <SectionTitle align="center" style={styles.appName}>
               Veloq
             </SectionTitle>
-            <Text style={[styles.appDescription, shared.textSecondary]}>
+            <Txt style={[styles.appDescription, shared.textSecondary]}>
               {t('about.description')}
-            </Text>
-            <Text testID="about-disclaimer" style={[styles.disclaimer, shared.textSecondary]}>
+            </Txt>
+            <Txt testID="about-disclaimer" style={[styles.disclaimer, shared.textSecondary]}>
               {t('about.disclaimer')}
-            </Text>
+            </Txt>
           </View>
-        </View>
+        </SettingsCard>
 
         {/* intervals.icu Links */}
         <SectionTitle level="group">intervals.icu</SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <RowGroup>
             <ExternalLinkRow
               testID="about-link-privacy"
@@ -81,11 +79,11 @@ function AboutScreenContent() {
               url={INTERVALS_URLS.apiTerms}
             />
           </RowGroup>
-        </View>
+        </SettingsCard>
 
         {/* Veloq Links */}
         <SectionTitle level="group">Veloq</SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <RowGroup>
             <ExternalLinkRow
               testID="about-link-veloq-privacy"
@@ -112,7 +110,7 @@ function AboutScreenContent() {
               onPress={() => navigateTo('/licenses')}
             >
               <Icon name="file-document-multiple" size={iconSize.lg} color={themeColors.primary} />
-              <Text style={[styles.linkText, shared.text]}>{t('about.thirdPartyLicenses')}</Text>
+              <Txt style={[styles.linkText, shared.text]}>{t('about.thirdPartyLicenses')}</Txt>
             </Row>
             <ExternalLinkRow
               testID="about-link-source"
@@ -127,18 +125,18 @@ function AboutScreenContent() {
               url={TRACEMATCH_URL}
             />
           </RowGroup>
-        </View>
+        </SettingsCard>
 
         {/* Data Attribution */}
         <SectionTitle level="group">{t('about.dataAttribution')}</SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <DataAttribution />
-        </View>
+        </SettingsCard>
 
         <SectionTitle level="group">{t('about.developer')}</SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <DeveloperRows />
-        </View>
+        </SettingsCard>
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

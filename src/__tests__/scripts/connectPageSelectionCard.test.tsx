@@ -12,10 +12,13 @@ import { MapScreen } from '../../../web/connect/map/MapScreen';
 import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { queryValue, parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
+import { installHashWindow } from '../__shared__/connectHashWindow';
 
 const METHODS = ['map.screen', 'heatmap.underPoint', 'geo.sections', 'geo.section'];
 
 const mockPane = jest.fn();
+installHashWindow('#/map');
+
 jest.mock('../../../web/connect/map/MapPane', () => ({
   MapPane: (props: unknown) => {
     mockPane(props);

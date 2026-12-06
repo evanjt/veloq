@@ -27,6 +27,7 @@ import {
   type MapSheetKind,
   useMapSheetHosts,
 } from '@/shared/app/mapSheetHost';
+import { hostSelection } from '@/shared/app/mapSelection';
 import { useMapSheetStop, useMapSheetStops } from '@/shared/app/mapSheetStop';
 import type { SectionOverlay } from '@/features/maps/components/ActivityMapView';
 
@@ -164,7 +165,12 @@ let mockMapProps: {
   highlightIndex?: number | null;
   sectionOverlays?: SectionOverlay[] | null;
   creationMode?: boolean;
-  onSectionMarkerPress?: (id: string) => void;
+  onMapTap?: (target: { kind: 'section' | 'route'; id: string }) => void;
+  onContextPress?: (event: {
+    coordinate: [number, number];
+    point: [number, number];
+    feature: null;
+  }) => boolean;
 } = {};
 jest.mock('@/features/maps/components/ActivityMapView', () => ({
   ...jest.requireActual('@/features/maps/components/ActivityMapView'),
@@ -279,12 +285,33 @@ describe("an activity's map sheet", () => {
   it("opens the Sections tab on a marker's section", async () => {
     await render(<InHost kind="activity" id="act-7" />);
 
-    await act(async () => mockMapProps.onSectionMarkerPress?.('sec-1'));
+    await act(async () => mockMapProps.onMapTap?.({ kind: 'section', id: 'sec-1' }));
 
     expect(mockSectionsProps.focusSectionId).toBe('sec-1');
     expect(screen.getByTestId('tab-sections').props.accessibilityState).toEqual({
       selected: true,
     });
+    expect(hostSelection(ACTIVITY_HOST, 0)).toEqual({ kind: 'section', id: 'sec-1' });
+  });
+
+  it("opens the Routes tab on the matched route's line and holds it", async () => {
+    await render(<InHost kind="activity" id="act-7" />);
+
+    await act(async () => mockMapProps.onMapTap?.({ kind: 'route', id: 'route-3' }));
+
+    expect(screen.getByTestId('tab-routes').props.accessibilityState).toEqual({ selected: true });
+    expect(hostSelection(ACTIVITY_HOST, 0)).toEqual({ kind: 'route', id: 'route-3' });
+  });
+
+  it('drops the held selection on a tap of bare map', async () => {
+    await render(<InHost kind="activity" id="act-7" />);
+    await act(async () => mockMapProps.onMapTap?.({ kind: 'section', id: 'sec-1' }));
+
+    await act(async () =>
+      mockMapProps.onContextPress?.({ coordinate: [0, 0], point: [0, 0], feature: null })
+    );
+
+    expect(hostSelection(ACTIVITY_HOST, 0)).toBeNull();
   });
 
   it('puts the sheet away while a section is drawn on the map', async () => {

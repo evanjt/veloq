@@ -1497,7 +1497,11 @@ mod tests {
     #[test]
     fn a_session_reports_whether_the_phone_recorded_it() {
         let (_dir, engine) = watch_engine();
-        assert!(!exercise_session_from(&engine.db, "a").unwrap().phone_recorded);
+        assert!(
+            !exercise_session_from(&engine.db, "a")
+                .unwrap()
+                .phone_recorded
+        );
         engine
             .db
             .execute(
@@ -1506,8 +1510,16 @@ mod tests {
                 [],
             )
             .unwrap();
-        assert!(exercise_session_from(&engine.db, "a").unwrap().phone_recorded);
-        assert!(!exercise_session_from(&engine.db, "other").unwrap().phone_recorded);
+        assert!(
+            exercise_session_from(&engine.db, "a")
+                .unwrap()
+                .phone_recorded
+        );
+        assert!(
+            !exercise_session_from(&engine.db, "other")
+                .unwrap()
+                .phone_recorded
+        );
     }
 
     #[test]

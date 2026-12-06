@@ -503,6 +503,31 @@ pub(crate) fn activity_fit_file_from(
     }))
 }
 
+/// Which export files an activity can be written to, read from the rows the two writers read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ExportSources {
+    /// The GPX writer has a finite point to write.
+    pub has_gps_track: bool,
+    /// The FIT writer has a start and timed samples to write, with or without a track.
+    pub has_samples: bool,
+}
+
+/// What the GPX and FIT exports of this activity would find, so a screen offers a format only
+/// when the file exists and says why when it does not.
+pub(crate) fn activity_export_sources(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> ExportSources {
+    ExportSources {
+        has_gps_track: crate::persistence::activities::pooled::gps_track(conn, activity_id)
+            .is_some_and(|points| points.iter().any(is_finite_point)),
+        has_samples: crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
+            .ok()
+            .flatten()
+            .is_some(),
+    }
+}
+
 /// The name an activity is shown under, from its metrics row or else its
 /// activities row.
 fn activity_name(conn: &rusqlite::Connection, activity_id: &str) -> Result<Option<String>, String> {

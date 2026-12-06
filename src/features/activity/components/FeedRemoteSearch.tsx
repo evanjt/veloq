@@ -15,10 +15,11 @@ import type { FfiRemoteActivity } from 'veloqrs';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import { formatDistance, formatDuration, formatShortDateWithYear } from '@/shared/format/format';
 import { downloadRemoteActivity } from '@/shared/native/remoteActivitySearch';
 import { Badge, Button, Card, InlineNotice, Spinner } from '@/shared/ui';
+import { Stack, stackStyle } from '@/shared/ui/Stack';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { useRemoteActivitySearch } from '../hooks/useRemoteActivitySearch';
 import type { FeedFilter } from '../lib/feedFilter';
@@ -32,6 +33,8 @@ interface Props {
 
 /** The server's local start, as a day. */
 const dayOf = (startDateLocal: string) => startDateLocal.slice(0, 10);
+
+const ROW = stackStyle({ row: true, gap: 'sm' });
 
 function RemoteRow({ row, isMetric }: { row: FfiRemoteActivity; isMetric: boolean }) {
   const { t } = useTranslation();
@@ -57,9 +60,12 @@ function RemoteRow({ row, isMetric }: { row: FfiRemoteActivity; isMetric: boolea
       padding="sm"
       testID={`remote-activity-${row.id}`}
       accessibilityRole="button"
-      accessibilityLabel={t('feed.remote.rowLabel', { name, facts: facts.join(', ') })}
+      accessibilityLabel={t('feed.remote.rowLabel', {
+        name,
+        facts: facts.join(', '),
+      })}
       onPress={open}
-      style={styles.row}
+      style={ROW}
     >
       <View style={styles.rowText}>
         <Text style={styles.name} numberOfLines={2}>
@@ -70,7 +76,7 @@ function RemoteRow({ row, isMetric }: { row: FfiRemoteActivity; isMetric: boolea
       <Badge
         tone="neutral"
         size="sm"
-        icon={getActivityIcon(row.sportType)}
+        icon={sportIcon(row.sportType).glyph}
         text={t('feed.remote.notOnDevice')}
         isDark={isDark}
         testID={`remote-activity-${row.id}-mark`}
@@ -101,10 +107,10 @@ export function FeedRemoteSearch({ filter, offered }: Props) {
         />
       )}
       {phase === 'loading' && (
-        <View style={styles.loading}>
+        <Stack row justify="center" gap="sm">
           <Spinner label={t('feed.remote.searching')} />
           <Text style={[styles.facts, { color: ink }]}>{t('feed.remote.searching')}</Text>
-        </View>
+        </Stack>
       )}
       {phase === 'failed' && (
         <InlineNotice tone="error" icon="cloud-alert-outline" title={t('feed.remote.failed')}>
@@ -144,19 +150,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     gap: spacing.sm,
   },
-  loading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
   heading: {
     ...typography.bodySmallBold,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   rowText: {
     flex: 1,

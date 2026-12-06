@@ -361,7 +361,7 @@ export function PreviewMapView({
         <MapControlButton.Glyph name={getStyleIcon(nextStyle)} />
       </MapControlButton>
       {/* One row that scrolls rather than wraps, so the key never stacks over the lines. */}
-      <MapKey isDark={isDark} interactive style={styles.legend} testID="preview-map-key">
+      <MapKey interactive style={styles.legend} testID="preview-map-key">
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}

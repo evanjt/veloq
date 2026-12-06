@@ -14,7 +14,6 @@ import {
   ink,
   layout,
   opacity,
-  type Palette,
   spacing,
   themedStyles,
   typography,
@@ -26,7 +25,7 @@ import type {
   SummaryStat,
   TrainingCardsRead,
 } from '@/features/stats/hooks/useEngineStats';
-import { ChangeChip, ErrorState, ToggleButton, CardHeader, EmptyState } from '@/shared/ui';
+import { ChangeChip, ErrorState, ToggleButton, CardHeader, EmptyState, Stack } from '@/shared/ui';
 import { StatTile } from '@/shared/ui/StatTile';
 import { seasonChange } from '@/features/stats/lib/periodWindows';
 import { seasonColours } from '@/features/stats/lib/seasonColours';
@@ -492,7 +491,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
             <Text testID="season-tooltip" style={[styles.tooltipMonth, isDark && styles.textLight]}>
               {selectedMonthData.month}
             </Text>
-            <View style={styles.tooltipValues}>
+            <Stack row gap="md">
               <StatTile
                 testID="season-tooltip-previous"
                 size="sm"
@@ -514,7 +513,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
               {monthChange ? (
                 <ChangeChip text={monthChange.text} trend={monthChange.trend} isDark={isDark} />
               ) : null}
-            </View>
+            </Stack>
           </>
         ) : (
           <>
@@ -537,9 +536,9 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
               value={`${seasonNumberText(totals.currentTotal, metric)}${unit}`}
             />
             {totalChange ? (
-              <View style={styles.summaryItem}>
+              <Stack row gap="xsPlus">
                 <ChangeChip text={totalChange.text} trend={totalChange.trend} isDark={isDark} />
-              </View>
+              </Stack>
             ) : null}
           </>
         )}
@@ -591,7 +590,7 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
   );
 }
 
-const makeStyles = (palette: Palette) =>
+const makeStyles = () =>
   StyleSheet.create({
     container: {},
     textLight: {
@@ -621,20 +620,10 @@ const makeStyles = (palette: Palette) =>
     summaryActiveDark: {
       backgroundColor: darkColors.statePressed,
     },
-    summaryItem: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      gap: spacing.xsPlus,
-    },
     tooltipMonth: {
       ...typography.bodyBold,
       color: colors.textPrimary,
       minWidth: 40,
-    },
-    tooltipValues: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
     },
     plotRow: {
       flexDirection: 'row',

@@ -47,7 +47,6 @@
     },
     "moreActions": "その他のオプション",
     "terrainRow": "3D地形",
-    "allFigures": "すべての数値",
     "calories": "カロリー",
     "distance": "距離",
     "xAxis": {
@@ -194,6 +193,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "統計カード",
     "zones": {
       "title": "ゾーン"
     },
@@ -344,6 +344,15 @@
     "exportBackup": "バックアップをエクスポート",
     "exportError": "バックアップのエクスポートに失敗しました。",
     "exporting": "エクスポート中…",
+    "exportFormTitle": "データを書き出す",
+    "exportEncrypted": "暗号化",
+    "exportRecommended": "おすすめ",
+    "exportEncryptedDetail": "別のスマートフォンの Veloq、または復元キーを使ってパソコンで開けます。",
+    "exportDecrypted": "暗号化なし",
+    "exportDecryptedDetail": "ファイルは開かれた状態で、保護されていません。",
+    "exportDecryptedWarning": "暗号化されていないファイルの安全な保管はあなたの責任です。ファイルを持つ人は誰でもトレーニング内容を読めます。",
+    "exportOpenGuide": "書き出したファイルをパソコンで開く方法",
+    "exportConfirm": "書き出す",
     "importBackup": "バックアップをインポート",
     "legacyImportMessage": "インポートすると、テーマ、単位、地図の設定、そしてセクションとルートの名前が置き換わります。置き換えられた値は保持されません。",
     "replaceSettings": "設定を置き換える",
@@ -498,7 +507,7 @@
     "aboutTopic": "{{title}}について",
     "sectionStatus": "ステータス",
     "sectionRecoveryKey": "復旧キー",
-    "sectionMore": "その他",
+    "sectionRestore": "復元",
     "recoveryKeyNotSaved": "未保存",
     "recoveryKeySavedOn": "{{date}}に保存",
     "recoveryKeyChange": "変更",
@@ -506,6 +515,7 @@
     "recoveryKeyChangeTitle": "復旧キーを変更しますか？",
     "recoveryKeyChangeMessage": "新しいキーは、以降のバックアップとエクスポートで古いキーに代わります。作成済みのバックアップは古いキーで開けるため、それらがなくなるまで保管してください。",
     "sectionDestinations": "保存先",
+    "sectionExport": "エクスポート",
     "restoreInfo": "復元すると、設定とセクション名がバックアップの内容に置き換わります。新しいスマートフォンでは、先に同じ保存先を設定してから「バックアップを探す」をタップしてください。",
     "notSavedTitle": "バックアップを保存できませんでした",
     "notRestoredTitle": "バックアップを復元できませんでした",
@@ -666,7 +676,12 @@
     "tracksMissing": {
       "title_one": "{{count}}件のルートを取得できませんでした",
       "title_other": "{{count}}件のルートを取得できませんでした",
-      "detail": "ダウンロードを複数回試しましたが、完了しませんでした。「再試行」でもう一度取得します。"
+      "detail": "ダウンロードを複数回試しましたが、完了しませんでした。「再試行」でもう一度取得します。",
+      "asking": "再リクエスト中…",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}}と{{second}}",
+      "namesMore_one": "{{first}}、{{second}}ほか{{count}}件",
+      "namesMore_other": "{{first}}、{{second}}ほか{{count}}件"
     },
     "startupError": {
       "title": "アプリの一部を読み込めませんでした",
@@ -997,7 +1012,7 @@
     "couldNotBuild": "インサイトを作成できませんでした",
     "wellnessFromLastSync": "ウェルネスは最終同期のデータです。{{date}}",
     "sectionPr": "{{name}}でPR",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}}、{{slower}}",
     "sectionTrendFaster_one": "{{count}} 件が速く",
@@ -1087,10 +1102,10 @@
       "trendingDown": "HRV：新しい側の半分が低い",
       "stable": "HRV：明確な変化なし",
       "lastTwoDays": "HRV：直近2回の測定が平均を下回る",
-      "trendingUpBody": "直近7日間のHRVのうち、新しい半分の平均が古い半分を、いつもの日々のばらつきを超えて上回っています。期間平均 {{avg}} ms、{{days}} 件の測定、最新 {{latest}} ms。",
-      "trendingDownBody": "直近7日間のHRVのうち、新しい半分の平均が古い半分を、いつもの日々のばらつきを超えて下回っています。期間平均 {{avg}} ms、{{days}} 件の測定、最新 {{latest}} ms。",
-      "stableBody": "直近7日間のHRVの前半と後半の差は、いつもの日々のばらつきの範囲内です。期間平均 {{avg}} ms、{{days}} 件の測定、最新 {{latest}} ms。",
-      "lastTwoDaysBody": "直近7日間は横ばいでしたが、直近2件の測定は連続した日に、いつもの日々のばらつきを超えて下がりました。最新の {{latest}} ms は、{{days}} 件の測定の期間平均 {{avg}} ms を下回っています。"
+      "trendingUpBody": "直近7日間のHRVのうち、新しい半分の平均が古い半分を、いつもの日々のばらつきを超えて上回っています。",
+      "trendingDownBody": "直近7日間のHRVのうち、新しい半分の平均が古い半分を、いつもの日々のばらつきを超えて下回っています。",
+      "stableBody": "直近7日間のHRVの前半と後半の差は、いつもの日々のばらつきの範囲内です。",
+      "lastTwoDaysBody": "直近7日間は横ばいでしたが、直近2件の測定は連続した日に、いつもの日々のばらつきを超えて下がりました。最新の測定は期間平均を下回っています。"
     },
     "weeklyLoad": {
       "title": "トレーニング負荷が平均比 {{percent}}"
@@ -1098,7 +1113,6 @@
     "stalePr": {
       "title": "{{section}}：PR以降フィットネスが向上",
       "subtitle": "{{visited}}。PR {{prTime}} {{metric}} {{previous}}時、現在{{current}}",
-      "body": "{{visited}}。PRの日は{{metric}}が{{previous}}、現在は{{current}}です。",
       "currentMetric": "現在の{{metric}}",
       "prMetric": "PR時の{{metric}}",
       "metricGain": "{{metric}}の向上",
@@ -1123,7 +1137,7 @@
       "visitedSwim_other": "{{count}}回スイム",
       "visitedOther_one": "{{count}}回",
       "visitedOther_other": "{{count}}回",
-      "sheetSummary": "このPRは{{date}}、{{metric}} {{previous}}のときに記録しました。現在は{{current}}です（{{gain}}）。",
+      "sheetSummary": "このPRは{{date}}、{{metric}} {{previous}}のときに記録しました（{{gain}}）。",
       "sheetEffortPower": "PRのパワー{{power}}、その日のeFTPの{{share}}",
       "sheetEffortRun": "PRのペース{{pace}}、その日のクリティカルスピードの{{share}}",
       "sheetEffortSwim": "PRのペース{{pace}}、その日のCSSの{{share}}",
@@ -1174,10 +1188,12 @@
       "quantity": "心拍数 × ペース",
       "title": "{{name}}で効率が向上",
       "changeTitle": "{{name}}の効率: {{hrChange}} bpm",
-      "changeSubtitle": "{{efforts}}回の走行における平均ペースでの推定変化 {{hrChange}} bpm",
-      "changeBody": "{{name}}での{{efforts}}回の走行で、心拍数とペースの積が上昇しました。平均ペースでは推定 {{hrChange}} bpmに相当します。実測心拍数とは異なる場合があります。",
-      "subtitle": "{{efforts}}回の平均ペースでのモデル値 {{hrChange}}bpm",
-      "body": "{{name}}での{{efforts}}回の走行で、心拍数×ペースが改善しました。平均ペースで換算したモデル値は{{hrChange}}bpmです。心拍数だけは変わっていない可能性があります。",
+      "changeSubtitle_one": "{{count}}回の走行、平均ペースでの推定変化",
+      "changeSubtitle_other": "{{count}}回の走行、平均ペースでの推定変化",
+      "changeBody": "{{name}}での複数回の走行で、心拍数とペースの積が上昇しました。平均ペースで換算したものは推定値です。実測心拍数とは異なる場合があります。",
+      "subtitle_one": "{{count}}回の走行、平均ペースでのモデル値",
+      "subtitle_other": "{{count}}回の走行、平均ペースでのモデル値",
+      "body": "{{name}}での複数回の走行で、心拍数×ペースが改善しました。平均ペースで換算したものはモデル値で、心拍数だけは変わっていない可能性があります。",
       "sheetHeading": "一致した記録の比較",
       "sheetBody": "同じセクションで心拍数とペースの両方がある繰り返しの記録を比較し、時系列で示します。心拍数とペースの両方が記録されたものだけを数えます。",
       "sheetMeta": "記録はセクションを開いて確認できます。"
@@ -1260,7 +1276,7 @@
     "beta": "ベータ版",
     "recentPersonalRecord": "最近の自己ベスト",
     "caption": {
-      "latestAgainstMean": "最新 {{latest}} ms、平均 {{avg}} ms",
+      "mean": "平均 {{avg}}",
       "thisWeekAgainstLast": "今週 {{current}}、先週の同時点 {{previous}}",
       "lastWeekAgainstAverage": "先週 {{current}}、4週間平均 {{previous}}"
     },
@@ -1324,6 +1340,7 @@
     "intro": "Veloqはオープンソースソフトウェアで構築されています。この画面では、サードパーティライブラリとそのライセンスを一覧表示しています。",
     "sectionCoreFramework": "コアフレームワーク",
     "sectionMapData": "地図データ",
+    "sectionAddressData": "アドレスデータ",
     "sectionMapsGraphics": "地図とグラフィック",
     "sectionNativeEngine": "ネイティブエンジン (tracematch)",
     "sectionNetworkingUtilities": "ネットワークとユーティリティ",
@@ -1414,7 +1431,11 @@
     "loadingHeatmap": "ヒートマップを読み込んでいます…",
     "panelFold": "パネルを折りたたむ",
     "timelineFrom": "開始",
-    "timelineTo": "終了"
+    "timelineTo": "終了",
+    "listSwitch": "地図のリスト",
+    "keyLabel": "地図の凡例",
+    "underPoint": "この地点の下",
+    "underPointKind": "この地点の種類"
   },
   "maps": {
     "threeDUnavailable": "地形には接続が必要です。平面の地図を表示しています。",
@@ -1452,6 +1473,8 @@
     "tapSelectStart": "タップして開始点を選択",
     "toggleStyle": "マップスタイルを切り替え",
     "baseSatellite": "衛星",
+    "fitView": "表示範囲に合わせる",
+    "mapControls": "マップ操作",
     "terrain3D": "3D地形",
     "viewDetails": "詳細を表示",
     "zoomToActivity": "アクティビティにズーム",
@@ -1490,7 +1513,18 @@
     "underPointOpenRoute": "ルート{{name}}を開く",
     "underPointOpenSection": "セクション{{name}}を開く",
     "whatIsHere": "この地点の下",
-    "closeCalendarCard": "カレンダーを閉じる"
+    "closeCalendarCard": "カレンダーを閉じる",
+    "layersPanel": "レイヤー",
+    "groupShow": "表示",
+    "groupColourBy": "色分け",
+    "groupBase": "ベースマップ",
+    "groupTerrain": "地形",
+    "keyBy": {
+      "power": "パワーゾーン",
+      "heartrate": "心拍ゾーン",
+      "speed": "走行平均に対する速度",
+      "grade": "勾配"
+    }
   },
   "metrics": {
     "activityCount": "アクティビティ",
@@ -1822,7 +1856,9 @@
     "strengthSummaryDescription": "筋トレセッションの種目、セット、回数、重量を intervals.icu の説明に追加します。"
   },
   "routeDetail": {
-    "routeNotFound": "ルートが見つかりません"
+    "routeNotFound": "ルートが見つかりません",
+    "heroStats": "主要な数値",
+    "directionAverages": "方向別の平均"
   },
   "routeIntelligence": {
     "today": "今日",
@@ -2041,16 +2077,15 @@
     "editBounds": "範囲を編集",
     "sendToWatch": "ウォッチに送信",
     "showOnMap": "地図に表示",
+    "openInMap": "マップで開く",
     "pointsCount_one": "{{count}}ポイント",
     "pointsCount_other": "{{count}}ポイント",
     "resetBounds": "元に戻す",
     "trimPrecisionHint": "ハンドルを上下にドラッグして微調整",
-    "trimMode": "トリム",
     "trimStartEarlier": "開始点を前に移動",
     "trimStartLater": "開始点を後に移動",
     "trimEndEarlier": "終了点を前に移動",
     "trimEndLater": "終了点を後に移動",
-    "expandMode": "拡張",
     "resetBoundsConfirm": "元の開始地点と終了地点に戻しますか？すべてのアクティビティとの一致が再計算されます。",
     "liftGround": "リフト",
     "notLift": "リフトではない",
@@ -2187,7 +2222,6 @@
     "overridesNone": "設定なし",
     "dark": "ダーク",
     "dataSourcesDescription": "アクティビティとウェルネスのデータは intervals.icu から取得され、intervals.icu は下記のプラットフォームと同期します。",
-    "database": "データベース",
     "dateRange": "日付範囲",
     "default": "デフォルト",
     "mixed": "混在",
@@ -2287,7 +2321,6 @@
     "tileCacheLimitHint": "オフラインやローカルでの閲覧のために保持する地図タイルです。上限を上げるとより多く保持します。",
     "tileCacheUsedOfBudget": "{{budget}} 中 {{used}} を使用",
     "tileCacheUsedOfBudgetAtLeast": "{{budget}} 中 {{used}} 以上を使用",
-    "tileCacheFree": "デバイスの空き容量 {{size}}",
     "title": "設定",
     "units": "単位",
     "unitsAuto": "自動",
@@ -2302,7 +2335,6 @@
     "storagePreviews": "3Dプレビュー",
     "storageBackups": "バックアップとコピー",
     "storageOther": "その他",
-    "mapCache": "マップキャッシュ",
     "sizeAtLeast": "{{size}}以上",
     "watchLink": "ウォッチガイド",
     "watchLinkDescription": "このスマートフォンからウォッチにセクションを送れます。ウォッチは指示を通知として表示します。",
@@ -2487,7 +2519,6 @@
     "estimatedFtp": "推定FTP",
     "fromDaysAgo_one": "{{count}}日前から",
     "fromDaysAgo_other": "{{count}}日前から",
-    "gap": "GAP",
     "gradeAdjustedPace": "勾配調整ペース",
     "heartRateZones": "心拍ゾーン",
     "hours": "時間",
@@ -2541,6 +2572,7 @@
     "ftpLabel": "FTP設定 {{value}}",
     "threshold": "閾値",
     "criticalSpeed": "クリティカルスピード",
+    "thresholdPace": "閾値ペース",
     "lthr": "LTHR",
     "noEffortData": "ベストエフォートデータがありません",
     "curveFetched": "最後の同期時点、{{date}}",
@@ -2801,7 +2833,6 @@
     "cancelSelection": "キャンセル",
     "estimatedOneRepMax": "推定1回最大重量",
     "epleyMethod": "Epley: 重量 × (1 + 回数 / 30)。10回を超えるセットは推定しません。",
-    "noEstimate": "推定なし",
     "female": "女性",
     "male": "男性",
     "bodyTypeDefault": "intervals.icu のプロフィールに性別がないため、体型は既定値の <type>{{bodyType}}</type> で表示しています。",
@@ -2919,6 +2950,7 @@
     },
     "recorder": {
       "startEmpty": "空のセッションを開始",
+      "logPast": "過去のセッションを記録",
       "previousSessions": "過去のセッション",
       "savedWorkouts": "保存済みのワークアウト",
       "removedWorkouts": "削除したワークアウト",
@@ -3497,10 +3529,6 @@
     "remoteLink": {
       "title": "リンク済みデバイス",
       "blurb": "Veloqを開いている間、パソコンのブラウザーでこのスマートフォンのアクティビティを閲覧できます。同じWi-Fi上や、ほかのほとんどのネットワークでも動作し、データはスマートフォンからブラウザーへ直接送られます。コードをスキャンしてブラウザーをリンクし、設定で管理します。"
-    },
-    "strengthRecorder": {
-      "title": "筋トレ記録",
-      "blurb": "このスマートフォンで筋トレセッションをセットごとに記録します。過去のセッションから開始し、回数と重量を調整し、種目を追加・並べ替え・グループ化し、種目ごとに休憩時間を設定できます。"
     }
   },
   "remoteLink": {
@@ -3537,21 +3565,34 @@
     "headerUnreachable": "リンク済みのブラウザーに接続できません",
     "disconnectAll": "すべて切断",
     "sheetTitle": "リンク済みデバイス",
-    "connectedSince": "{{time}} から接続中",
-    "notConnected": "未接続",
     "noChanges": "まだ変更はありません",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "リンク済みデバイスを管理",
     "howTitle": "Connectの仕組み",
     "howLinked": "コードをスキャンすると、ブラウザは一度だけリンクされます。ブラウザは自分の鍵を保持し、Veloqが開いている間は自動で再接続します。",
     "howPrivate": "データはこの電話からブラウザへ直接、エンドツーエンドで送られます。サーバーには保存されません。",
+    "howPlace": "接続に表示される国は、この電話の中のアプリの一覧から調べられます。アドレスはどこにも送られません。",
     "howRelay": "リレーが中継するのは接続の設定だけです。データは通りません。",
     "refusedToday_one": "連携していないブラウザからの接続要求を今日は{{count}}件拒否しました。",
     "refusedToday_other": "連携していないブラウザからの接続要求を今日は{{count}}件拒否しました。",
     "howAccess": "リンクは削除するまで続きます。リンク済みのブラウザはライブラリを読み取り、そのページに一覧された変更を行えます。",
     "linkedOn": "{{date}}にリンク",
     "connectedNow": "接続中",
-    "scope": "ライブラリを読み取り、下に一覧された変更を行えます。",
+    "watchScope": "ライブラリを読み取れます。何も変更できません。",
+    "watchOwned": "このリンクはスマートフォンのウォッチのペアリングが管理しています。ペアリングを解除するには、ウォッチアプリまたはスマートフォンのシステム設定を使ってください。",
+    "scopeRead": "ライブラリを閲覧できます。",
+    "scopeEdit": "名前の変更、除外、設定とセクションの変更ができます。",
+    "scopeImport": "アクティビティファイルを取り込めます。",
+    "scopeDelete": "セクションと筋トレを削除できます。",
+    "scopeWordRead": "閲覧",
+    "scopeWordEdit": "編集",
+    "scopeWordImport": "取り込み",
+    "scopeWordDelete": "削除",
+    "scopeReadOnly": "閲覧のみ",
+    "askKindBrowser": "ブラウザーが求めている権限:",
+    "askKindComputer": "コンピューターが求めている権限:",
+    "allowEdit": "変更を許可",
+    "allowImport": "取り込みを許可",
     "connectionsTitle": "接続",
     "noConnections": "接続はまだありません",
     "thisNetwork": "このネットワーク",
@@ -3695,8 +3736,6 @@
       "moreFilters": "その他のフィルター",
       "summary": "サマリー",
       "fitnessTrend": "過去30日間のフィットネス",
-      "sortNote_one": "ここまでに読み込んだ{{count}}件のアクティビティの中で並べ替えています。スクロールすると続きを読み込みます。",
-      "sortNote_other": "ここまでに読み込んだ{{count}}件のアクティビティの中で並べ替えています。スクロールすると続きを読み込みます。",
       "all": "すべて",
       "open": "アクティビティを開く",
       "detailLabel": "アクティビティの詳細",
@@ -3755,7 +3794,9 @@
       "lastAttempt": "最新のアクティビティ",
       "openRoute": "ルートを開く",
       "openSection": "区間を開く",
-      "exclude": "除外",
+      "moreActions": "その他の操作",
+      "excludeFrom": "{{name}} から除外",
+      "includeIn": "{{name}} に含める",
       "rename": "名前を変更",
       "renameLabel": "名前",
       "save": "保存",
@@ -3794,8 +3835,6 @@
       "intervals": "インターバル",
       "showOnHeatmap": "ヒートマップに表示",
       "actions": "アクティビティの操作",
-      "exportGpx": "GPX を書き出す",
-      "exportFit": "FITをエクスポート",
       "openOnIntervals": "intervals.icu で開く",
       "more": "その他",
       "manage": "管理",
@@ -3857,7 +3896,9 @@
       "newer": "新しい",
       "noOlder": "古いアクティビティはありません。",
       "noNewer": "新しいアクティビティはありません。",
-      "createNeedsTrack": "5点以上のGPSトラックが必要です。"
+      "createNeedsTrack": "5点以上のGPSトラックが必要です。",
+      "exportNoTrack": "GPSトラックなし",
+      "exportNoSamples": "記録されたサンプルなし"
     },
     "chart": {
       "elevation": "標高",
@@ -4297,7 +4338,10 @@
       "add": "アクティビティを追加",
       "addSection": "セクションを追加",
       "addExercise": "種目を追加",
-      "openFull": "比較をすべて開く"
+      "openFull": "比較をすべて開く",
+      "chooseActivities": "アクティビティを選択",
+      "chooseSections": "区間を選択",
+      "chooseExercises": "エクササイズを選択"
     },
     "filter": {
       "activities": "アクティビティを絞り込む",
@@ -4306,7 +4350,8 @@
       "exercises": "種目を絞り込む",
       "recordings": "記録を絞り込む",
       "count": "{{shown}} / {{total}}",
-      "clear": "絞り込みをクリア"
+      "clear": "絞り込みをクリア",
+      "clearAll": "フィルターをクリア"
     },
     "table": {
       "count_one": "{{count}}行",
@@ -4331,7 +4376,9 @@
       "allMatchingSelected": "一致する{{matched}}件をすべて選択済み",
       "actionOnMatching": "{{action}}（{{matched}}）",
       "matchingFailed": "一致するアクティビティをすべて読み取れませんでした。何もエクスポートされていません。",
-      "more": "その他"
+      "more": "その他",
+      "noMatch": "一致するものはありません",
+      "noMatchDetail": "このリストの文字列またはオプションでは、表示できる行がありません。"
     },
     "selectionExport": {
       "summary": "{{saved}}件を保存、トラックなし{{noFile}}件、読み取れなかったもの{{failed}}件。",
@@ -4344,8 +4391,6 @@
       "failedNames": "読み取れませんでした：{{names}}。"
     },
     "routes": {
-      "exportGpx": "GPX を書き出す",
-      "exportFit": "FIT を書き出す",
       "exportNeedsUpdate": "電話の Veloq を更新すると、このファイルを書き出せます。",
       "sortNearby": "近い順",
       "sortActivities": "アクティビティ数",
@@ -4375,8 +4420,6 @@
       "traversals": "通過回数",
       "type": "種類",
       "bestTime": "ベストタイム",
-      "shown_one": "{{count}} 件を表示",
-      "shown_other": "{{count}} 件を表示",
       "attemptsExcluded_other": "{{count}} 件のアクティビティを除外しました",
       "attemptsIncluded_other": "{{count}} 件のアクティビティを再び含めました",
       "name": "名前",
@@ -4387,7 +4430,6 @@
       "speed": "速度",
       "version": "バージョン {{n}}",
       "pinned": "固定済み",
-      "activity": "アクティビティ",
       "attempts": "アクティビティ",
       "attemptsExcluded_one": "{{count}} 件のアクティビティを除外しました",
       "attemptsIncluded_one": "{{count}} 件のアクティビティを再び含めました",
@@ -4424,7 +4466,13 @@
       "axisBin": "各範囲の開始からの所要時間",
       "compareLast": "このルートの直近3回と比較",
       "actions": "ルートの操作",
-      "setReferenceNeedsAttempt": "先にアクティビティを選んでください。"
+      "setReferenceNeedsAttempt": "先にアクティビティを選んでください。",
+      "noRoutes": "まだルートがありません",
+      "noRoutesDetail": "Veloqは、同じ道を通るアクティビティをルートにまとめます。",
+      "chipReview": "要確認"
+    },
+    "exportMenu": {
+      "label": "エクスポート"
     },
     "columns": {
       "date": "日付",
@@ -4509,7 +4557,14 @@
       "reading": "{{done}} / {{size}} MB を保存しました",
       "waiting": "接続を再開しました。{{done}} / {{size}} MB から続けます",
       "finished": "エクスポートを保存しました",
-      "failed": "エクスポートに失敗しました"
+      "failed": "エクスポートに失敗しました",
+      "gpxTrack": "GPX トラックを書き出す",
+      "fitActivity": "FIT アクティビティを書き出す",
+      "fitCourse": "FIT コースを書き出す",
+      "bulkGpx": "GPX を ZIP で書き出す",
+      "bulkGpxCount": "{{count}} 件の GPX を ZIP で書き出す",
+      "bulkFit": "FIT を ZIP で書き出す",
+      "bulkFitCount": "{{count}} 件の FIT を ZIP で書き出す"
     },
     "read": {
       "loading": "スマートフォンから読み込んでいます",
@@ -4558,8 +4613,6 @@
       "exportLibrary": "ライブラリをエクスポート"
     },
     "sections": {
-      "acceptAllCount_one": "すべて承認（確認が必要: {{count}}）",
-      "acceptAllCount_other": "すべて承認（確認が必要: {{count}}）",
       "acceptedAll_one": "承認した区間: {{count}}",
       "acceptedAll_other": "承認した区間: {{count}}",
       "accepted": "{{name}}を承認しました",
@@ -4612,7 +4665,6 @@
       "noCurves": "基準と比較できる曲線を持つラップはまだありません。",
       "noHistory": "この区間にはまだ変更がありません。",
       "noValue": "値なし",
-      "none": "一致する区間はありません",
       "noneRetired": "廃止された区間はありません",
       "outsideBand": "距離の範囲外",
       "overTime": "時系列",
@@ -4686,9 +4738,18 @@
       "hidden": "区間を非表示にしました",
       "retire": "一覧から外す",
       "retiredToast": "{{name}}を一覧から外しました",
-      "acceptAllNone": "レビュー待ちのセクションはありません。",
       "acceptSelected": "承認",
-      "editBoundsDisabled": "境界は、GPSトラックのある有効なセクションで編集できます。"
+      "editBoundsDisabled": "境界は、GPSトラックのある有効なセクションで編集できます。",
+      "noSections": "まだ区間がありません",
+      "noneDetail": "Veloqは、アクティビティが同じ場所を複数回通ると区間を見つけます。",
+      "reviewNotice_other": "確認待ちのセクション: {{count}}",
+      "reviewNotice_one": "確認待ちのセクション: {{count}}",
+      "showThem": "表示",
+      "acceptAll": "すべて承認",
+      "newSection": "新しいセクション",
+      "pickActivity": "セクションを作成するアクティビティを選択",
+      "open": "開く",
+      "lastTraversal": "最後の通過"
     },
     "workouts": {
       "open": "ワークアウトを作成",
@@ -4734,7 +4795,9 @@
       "confirmDelete": "{{name}}を削除しますか？",
       "confirmDeleteBody": "このワークアウトはスマートフォンから削除されます。実施済みのセッションはセットを保持します。元に戻すは、通知が開いている間だけ使えます。",
       "colLastDone": "前回実施",
-      "cancel": "キャンセル"
+      "cancel": "キャンセル",
+      "exerciseRemoved": "{{exercise}}を削除しました",
+      "more": "その他"
     },
     "live": {
       "open": "ライブセッションを表示",
@@ -6376,6 +6439,7 @@
   },
   "layout": {
     "editTitle": "この画面を編集",
+    "editCardStats": "カードの表示項目を編集",
     "alwaysShown": "常に表示",
     "moveUp": "{{name}}を上へ",
     "moveDown": "{{name}}を下へ",
@@ -6392,6 +6456,14 @@
     "purposeCommuter": "通勤",
     "purposeStrength": "筋力",
     "purposePoolAndTrack": "プールとトラック",
-    "purposeData": "データ"
+    "purposeData": "データ",
+    "editScreens": "画面を編集",
+    "screenTitle": {
+      "section": "セクション",
+      "route": "ルート",
+      "fitness": "体力",
+      "activity": "アクティビティ",
+      "feed_card": "フィードのカード"
+    }
   }
 }

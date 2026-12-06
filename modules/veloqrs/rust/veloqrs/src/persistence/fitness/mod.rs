@@ -6,6 +6,7 @@
 //! out for itself in [`curves_local`], the stale-PR selection in [`stale_pr`], and the typed
 //! sport settings every reader looks an entry up through in [`sport_settings`].
 
+pub(crate) mod curve_backfill;
 pub(crate) mod curves_local;
 pub(crate) mod derivations;
 pub(crate) mod fitness_series;

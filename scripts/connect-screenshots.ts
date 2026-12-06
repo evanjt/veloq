@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { contactSheet } from './lib/contactSheet';
 import { phoneScript } from '../src/__tests__/__shared__/connectPhoneScripts';
 import {
   COMPARED_RIDES,
@@ -145,7 +146,7 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('canvas.maplibregl-canvas'),
     // Frames the library's own activities, which the map does not open on.
     then: {
-      do: `[...document.querySelectorAll('button')].find((b) => b.textContent === 'Fit all activities')?.click()`,
+      do: `document.querySelector('#map-stage .map-cluster [data-action="fit"]')?.click()`,
       until: 'true',
     },
   },
@@ -566,38 +567,22 @@ export async function captureScreenshots(options: Options): Promise<Report> {
     await shared?.close();
     built.remove();
   }
-  writeFileSync(resolve(options.out, 'index.html'), contactSheet(names, sizes, report.written));
+  writeFileSync(resolve(options.out, 'index.html'), connectSheet(names, sizes, report.written));
   return report;
 }
 
-function contactSheet(names: string[], sizes: Size[], written: string[]): string {
+function connectSheet(names: string[], sizes: Size[], written: string[]): string {
   const shown = new Set(written);
-  const rows = names
-    .map((name) => {
-      const cells = sizes
-        .flatMap((size) =>
-          SCHEMES.map((scheme) => {
-            const file = `${name}-${size.width}-${scheme}.png`;
-            if (!shown.has(file)) return '';
-            return `<figure><a href="${file}"><img src="${file}" loading="lazy" alt="${file}"></a><figcaption>${size.width} ${scheme}</figcaption></figure>`;
-          })
-        )
-        .join('');
-      return cells ? `<section><h2>${name}</h2><div class="row">${cells}</div></section>` : '';
-    })
-    .filter((row) => row !== '')
-    .join('\n');
-  return `<!doctype html>
-<meta charset="utf-8">
-<title>Connect page screenshots</title>
-<style>
-body { font: 14px system-ui, sans-serif; margin: 1rem; }
-.row { display: flex; flex-wrap: wrap; gap: 1rem; }
-figure { margin: 0; width: 24rem; }
-img { width: 100%; border: 1px solid #8884; }
-</style>
-${rows}
-`;
+  const sections = names.map((name) => {
+    const tiles = sizes.flatMap((size) =>
+      SCHEMES.flatMap((scheme) => {
+        const file = `${name}-${size.width}-${scheme}.png`;
+        return shown.has(file) ? [{ file, caption: [`${size.width} ${scheme}`] }] : [];
+      })
+    );
+    return { heading: name, rows: [{ tiles }] };
+  });
+  return contactSheet({ title: 'Connect page screenshots', sections });
 }
 
 function argument(flag: string): string | undefined {

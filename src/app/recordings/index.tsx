@@ -14,6 +14,8 @@ import {
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
+import { Row } from '@/shared/ui/Row';
+import { stackStyle } from '@/shared/ui/Stack';
 import { Shimmer, SkeletonGroup } from '@/shared/ui/Shimmer';
 import { Button } from '@/shared/ui/Button';
 import { useTheme, useMetricSystem } from '@/shared/app';
@@ -31,7 +33,7 @@ import {
   typography,
 } from '@/theme';
 import { formatDateTime, formatDistance, formatDuration } from '@/shared/format/format';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
   useRecordingLibrary,
@@ -47,6 +49,8 @@ import { FitText } from '@/shared/ui/FitText';
 /** Enough placeholder rows to fill a phone screen while the library is read. */
 const PLACEHOLDER_ROWS = 6;
 
+const ENTRY_CARD = stackStyle({ row: true });
+
 /** The list while the library is read, each row the shape of the recording card it becomes. */
 function RecordingRowsSkeleton() {
   return (
@@ -58,7 +62,7 @@ function RecordingRowsSkeleton() {
       <SkeletonGroup>
         {Array.from({ length: PLACEHOLDER_ROWS }, (_, row) => (
           <View key={row} testID="recording-row-skeleton" style={styles.entry}>
-            <Card variant="flat" padding="sm" style={styles.entryCard}>
+            <Card variant="flat" padding="sm" style={ENTRY_CARD}>
               <Shimmer
                 width={iconSize.lg}
                 height={iconSize.lg}
@@ -100,8 +104,11 @@ function RecordingsLibraryScreenContent() {
   // A source with nowhere to send a ride offers no upload for it.
   const sourceUploads = useAuthStore(
     (s) =>
-      sourceFor({ authMethod: s.authMethod, isDemoMode: s.isDemoMode, athleteId: s.athleteId })?.can
-        .uploads !== false
+      sourceFor({
+        authMethod: s.authMethod,
+        isDemoMode: s.isDemoMode,
+        athleteId: s.athleteId,
+      })?.can.uploads !== false
   );
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
@@ -132,60 +139,58 @@ function RecordingsLibraryScreenContent() {
       // never stops, so the row offers it as an action too.
       return (
         <View style={styles.entry}>
-          <Card
-            variant="flat"
-            padding="sm"
-            style={styles.entryCard}
-            testID={`recording-entry-${item.id}`}
-            onPress={() => navigateTo(`/recordings/${item.id}`)}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            actions={
-              offerUpload ? [{ name: 'uploadNow', label: uploadLabel, run: upload }] : undefined
-            }
-          >
-            <Icon
-              name={getActivityIcon(item.activityType)}
-              size={iconSize.lg}
-              color={sportMarkColour(item.activityType, isDark)}
-              style={styles.activityIcon}
-            />
-            <View style={styles.cardBody}>
-              <NameText style={[styles.cardTitle, { color: textPrimary }]}>{item.name}</NameText>
-              <FitText style={[styles.cardMeta, { color: textSecondary }]}>
-                {dateText}
-                {distanceText ? ` · ${distanceText}` : ''}
-                {durationText ? ` · ${durationText}` : ''}
-              </FitText>
-            </View>
-            {showChip ? (
-              <View
-                testID={`recording-status-${item.uploadStatus}`}
-                style={[
-                  styles.statusChip,
-                  { backgroundColor: colorWithOpacity(status.color, opacity.tint2) },
-                ]}
-              >
-                <Icon name={status.icon} size={iconSize.sm} color={status.color} />
-                <Text style={[styles.statusText, { color: status.color }]}>{statusText}</Text>
-              </View>
-            ) : null}
-            {isUploading ? (
-              <View testID={`recording-uploading-${item.id}`} style={styles.rowAction}>
-                <Spinner label={t('recording.library.status.uploading')} />
-              </View>
-            ) : null}
-            {offerUpload ? (
-              <Button
-                testID={`recording-retry-${item.id}`}
-                label={uploadLabel}
-                variant="secondary"
-                size="sm"
-                icon="cloud-upload-outline"
-                onPress={upload}
-                style={styles.uploadAction}
+          <Card variant="flat" padding="none">
+            <Row
+              testID={`recording-entry-${item.id}`}
+              onPress={() => navigateTo(`/recordings/${item.id}`)}
+              behaviour="navigate"
+              accessibilityLabel={label}
+              accessory={
+                isUploading ? (
+                  <View testID={`recording-uploading-${item.id}`} style={styles.rowAction}>
+                    <Spinner label={t('recording.library.status.uploading')} />
+                  </View>
+                ) : offerUpload ? (
+                  <Button
+                    testID={`recording-retry-${item.id}`}
+                    label={uploadLabel}
+                    variant="secondary"
+                    size="sm"
+                    icon="cloud-upload-outline"
+                    onPress={upload}
+                    style={styles.uploadAction}
+                  />
+                ) : undefined
+              }
+            >
+              <SportIcon
+                type={item.activityType}
+                size={iconSize.lg}
+                color={sportMarkColour(item.activityType, isDark)}
               />
-            ) : null}
+              <View style={styles.cardBody}>
+                <NameText style={[styles.cardTitle, { color: textPrimary }]}>{item.name}</NameText>
+                <FitText style={[styles.cardMeta, { color: textSecondary }]}>
+                  {dateText}
+                  {distanceText ? ` · ${distanceText}` : ''}
+                  {durationText ? ` · ${durationText}` : ''}
+                </FitText>
+              </View>
+              {showChip ? (
+                <View
+                  testID={`recording-status-${item.uploadStatus}`}
+                  style={[
+                    styles.statusChip,
+                    {
+                      backgroundColor: colorWithOpacity(status.color, opacity.tint2),
+                    },
+                  ]}
+                >
+                  <Icon name={status.icon} size={iconSize.sm} color={status.color} />
+                  <Text style={[styles.statusText, { color: status.color }]}>{statusText}</Text>
+                </View>
+              ) : null}
+            </Row>
           </Card>
         </View>
       );
@@ -252,16 +257,11 @@ const styles = StyleSheet.create({
   entry: {
     marginBottom: spacing.sm,
   },
-  entryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   activityIcon: {
     marginRight: spacing.sm,
   },
   cardBody: {
     flex: 1,
-    marginRight: spacing.sm,
   },
   cardTitle: {
     ...typography.bodyBold,
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
   },
   uploadAction: {
-    marginLeft: spacing.xs,
+    marginRight: spacing.sm,
   },
   statusChip: {
     flexDirection: 'row',

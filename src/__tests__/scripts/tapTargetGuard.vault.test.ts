@@ -5,19 +5,26 @@ import { dirname, join, resolve } from 'node:path';
 const REPO = resolve(__dirname, '../../..');
 const GUARD = join(REPO, 'scripts/lint-tap-targets.mjs');
 
-function check(source: string, path = 'src/features/example/Chip.tsx') {
+const LITERAL_THEME = {
+  'src/theme/spacing.ts': [
+    'export const spacing = { xxs: 2, xs: 4, sm: 8 } as const;',
+    'export const MIN_TAP_TARGET = { ios: 44, android: 48 };',
+  ].join('\n'),
+};
+
+function check(
+  source: string,
+  path = 'src/features/example/Chip.tsx',
+  theme: Record<string, string> = LITERAL_THEME
+) {
   mkdirSync(join(REPO, '.jest-cache'), { recursive: true });
   const root = mkdtempSync(join(REPO, '.jest-cache/tap-target-'));
   const file = join(root, path);
   mkdirSync(dirname(file), { recursive: true });
   mkdirSync(join(root, 'src/theme'), { recursive: true });
-  writeFileSync(
-    join(root, 'src/theme/spacing.ts'),
-    [
-      'export const spacing = { xxs: 2, xs: 4, sm: 8 } as const;',
-      'export const MIN_TAP_TARGET = { ios: 44, android: 48 };',
-    ].join('\n')
-  );
+  for (const [themePath, themeSource] of Object.entries(theme)) {
+    writeFileSync(join(root, themePath), themeSource);
+  }
   writeFileSync(file, source);
   try {
     const invocation = `process.argv = ['node', ${JSON.stringify(GUARD)}, '--root', ${JSON.stringify(root)}]; await import(${JSON.stringify(GUARD)});`;
@@ -32,6 +39,32 @@ function check(source: string, path = 'src/features/example/Chip.tsx') {
 }
 
 describe('tap target guard', () => {
+  it('reads the floor and the scales through the generated token tables', () => {
+    const result = check(
+      `
+      const styles = StyleSheet.create({ chip: { width: 32, paddingVertical: spacing.xs } });
+      export const Chip = () => <Pressable style={pressable(styles.chip)} onPress={go} />;
+    `,
+      undefined,
+      {
+        'src/theme/tokens.generated.ts': [
+          "export const spacingTokens = { 'space-xs': 4 } as const;",
+          "export const sizeTokens = { 'tap-target-ios': 44, 'tap-target-android': 48 } as const;",
+        ].join('\n'),
+        'src/theme/spacing.ts': [
+          "export const spacing = { xs: spacingTokens['space-xs'] } as const;",
+          'export const MIN_TAP_TARGET = {',
+          "  ios: sizeTokens['tap-target-ios'],",
+          "  android: sizeTokens['tap-target-android'],",
+          '} as const;',
+        ].join('\n'),
+      }
+    );
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('48 point');
+    expect(result.output).toContain('src/features/example/Chip.tsx');
+  });
+
   it('refuses a short pressable style without hit slop', () => {
     const result = check(`
       const styles = StyleSheet.create({ chip: { width: 32, height: 26 } });

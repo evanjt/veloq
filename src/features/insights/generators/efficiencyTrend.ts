@@ -97,12 +97,11 @@ export function generateEfficiencyTrendInsights(
           hrChange,
         }
       ),
+      // The heart rate change is the sheet's hero, so the subtitle carries the
+      // effort count it was modelled over.
       subtitle: t(
         declining ? 'insights.efficiencyTrend.changeSubtitle' : 'insights.efficiencyTrend.subtitle',
-        {
-          hrChange,
-          efforts: trend.effortCount,
-        }
+        { count: trend.effortCount }
       ),
       line: t('insights.line.efficiency', {
         change: printedValue(heartRateChange),
@@ -110,8 +109,6 @@ export function generateEfficiencyTrendInsights(
       }),
       body: t(declining ? 'insights.efficiencyTrend.changeBody' : 'insights.efficiencyTrend.body', {
         name: trend.sectionName,
-        efforts: trend.effortCount,
-        hrChange,
       }),
       navigationTarget: `/section/${trend.sectionId}`,
       timestamp: now,

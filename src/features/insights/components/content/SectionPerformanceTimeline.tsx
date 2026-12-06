@@ -5,7 +5,7 @@ import { useTheme } from '@/shared/app';
 import { formatDuration, safeGetTime } from '@/shared/format/format';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { opacity, ink, colorWithOpacity, themePalette } from '@/theme';
-import { ChartCard, ChartErrorBoundary } from '@/shared/ui';
+import { ChartCard, ComponentErrorBoundary } from '@/shared/ui';
 import type { SectionPerformanceRecord } from '@/features/routes';
 import {
   directionEfforts,
@@ -72,7 +72,7 @@ export const SectionPerformanceTimeline = React.memo(function SectionPerformance
   const title = t('insights.sectionPrSheet.allEfforts', { n: sorted.length });
 
   return (
-    <ChartErrorBoundary height={CHART_HEIGHT}>
+    <ComponentErrorBoundary part="chart" height={CHART_HEIGHT}>
       <ChartCard blockId="section-performance-timeline" title={title}>
         <InsightSeriesChart
           titled={false}
@@ -85,6 +85,6 @@ export const SectionPerformanceTimeline = React.memo(function SectionPerformance
           marker={marker}
         />
       </ChartCard>
-    </ChartErrorBoundary>
+    </ComponentErrorBoundary>
   );
 });

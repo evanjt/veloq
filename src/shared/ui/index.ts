@@ -20,8 +20,6 @@ export type {
   ToggleButtonRowOption,
   ToggleButtonRowProps,
 } from './Button';
-export { DirectionSwitch } from './DirectionSwitch';
-export type { DirectionSwitchProps, SwitchDirection } from './DirectionSwitch';
 export { SegmentedSwitch } from './SegmentedSwitch';
 export type { SegmentedSwitchOption, SegmentedSwitchProps } from './SegmentedSwitch';
 export { PeriodPicker } from './PeriodPicker';
@@ -38,7 +36,6 @@ export {
 } from './Badge';
 export { ChangeChip } from './ChangeChip';
 export { Card } from './Card';
-export { KeyDot } from './KeyDot';
 export { Dot, dotDiameter, type DotSize } from './Dot';
 export { Divider, type DividerInset } from './Divider';
 export {
@@ -66,7 +63,6 @@ export { composeAccessibilityLabel, type AccessibilityLabelPart } from './access
 export type { RowBehaviour, RowProps } from './Row';
 export { Switch, switchColors } from './Switch';
 export type { SwitchColors, SwitchProps } from './Switch';
-export { SelectionRow, type SelectionRowProps } from './SelectionRow';
 export { BlockListEditor, moveBlock } from './BlockListEditor';
 export type { BlockListChoice, BlockListItem } from './BlockListEditor';
 export { SwitchRow } from './SwitchRow';
@@ -83,8 +79,8 @@ export { Icon, hiddenFromScreenReader, type IconName, type IconProps } from './I
 export { TextSeparator } from './TextSeparator';
 export { secretReveal, type SecretReveal } from './secretReveal';
 export type { IconButtonProps } from './IconButton';
-export { Stepper, stepValue } from './Stepper';
-export type { StepperProps, StepperScale } from './Stepper';
+export { Stepper, StepperControl, stepValue } from './Stepper';
+export type { StepperControlProps, StepperProps, StepperScale } from './Stepper';
 export { SheetActions, SheetHeader } from './SheetHeader';
 export type { SheetActionsProps, SheetConfirm, SheetHeaderProps } from './SheetHeader';
 export { CHART_EMPTY_HEIGHT, EmptyState } from './EmptyState';
@@ -118,10 +114,9 @@ export {
 export { ProgressBar, ProgressRow, progressMilestone, progressValue } from './ProgressRow';
 export { SyncErrorBanner } from './SyncErrorBanner';
 export { BodyNotDownloaded } from './BodyNotDownloaded';
-export { TrackFetchNotice } from './TrackFetchNotice';
+export { TrackFetchPill } from './TrackFetchPill';
 export { TrackPreview, normaliseTrackPoints, type NormalisedPoint } from './TrackPreview';
 export { ShaderWarmup } from './ShaderWarmup';
-export { ChartErrorBoundary } from './ChartErrorBoundary';
 export { ComponentErrorBoundary } from './ComponentErrorBoundary';
 export { GlobalErrorBoundary } from './GlobalErrorBoundary';
 export { ScreenErrorBoundary } from './ScreenErrorBoundary';

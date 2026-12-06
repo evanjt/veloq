@@ -67,6 +67,7 @@ import {
   activityCardWriter,
   initialActivityTab,
   keptActivityTab,
+  useCardFocusRoutes,
   useCardFocusSection,
   type ActivityTab,
 } from '../lib/activityCardState';
@@ -269,27 +270,35 @@ export function ActivityDetailCard({
     if (focusSectionId) setChosenTab('sections');
   }
   const handleSectionFocusHandled = useCallback(() => card.sectionShown(), [card]);
+  // A tap on the matched route on the map opens the Routes tab.
+  const focusRoutes = useCardFocusRoutes(hostKey, cardIndex);
+  const [routesTaken, setRoutesTaken] = useState(false);
+  if (focusRoutes !== routesTaken) {
+    setRoutesTaken(focusRoutes);
+    if (focusRoutes) setChosenTab('routes');
+  }
+  useEffect(() => {
+    if (focusRoutes) card.routeShown();
+  }, [card, focusRoutes]);
 
   const heatmapHidden = detail?.heatmapHidden ?? false;
   const handleToggleHeatmapHidden = useCallback(() => {
     if (heatmap.setActivityHeatmapHidden(id, !heatmapHidden)) refreshDetail();
   }, [id, heatmapHidden, refreshDetail]);
 
-  const hasSamples = (streams?.time?.length ?? 0) > 0;
-  const exportAvailability = activityExportAvailability({
-    hasTrack: coordinates.length > 0,
-    hasSamples,
-  });
+  const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
+  const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
+  const exportAvailability = activityExportAvailability({ hasTrack, hasSamples });
   const canExport = exportAvailability.gpx.available || exportAvailability.fit.available;
   const handleExport = useCallback(
     () =>
       openExportSheet({
         subject: 'activity',
         id,
-        hasTrack: coordinates.length > 0,
+        hasTrack,
         hasSamples,
       }),
-    [id, coordinates.length, hasSamples]
+    [id, hasTrack, hasSamples]
   );
 
   const openOnIntervals = useOpenOnIntervals(detail?.intervalsId);
@@ -515,6 +524,8 @@ export function ActivityDetailCard({
           powerZones={detail?.powerZones}
           provenance={detail?.provenance}
           heldBack={detail?.heldBack}
+          blocks={detail?.blocks}
+          onLayoutChanged={refreshDetail}
           transitionSettled={transitionSettled}
           onPointSelect={handlePointSelect}
           onInteractionChange={setChartInteracting}

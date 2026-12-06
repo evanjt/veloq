@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
+import { Stack } from '@/shared/ui/Stack';
 import { colors, darkColors, spacing, typography, layout, zoneColour } from '@/theme';
 import { RPE_MAX, RPE_MIN, rpeZone } from '../lib/rpeZone';
 
@@ -142,12 +143,12 @@ function RpeSliderInner({ value, onValueChange, textSecondary }: RpeSliderProps)
     <View testID="review-rpe" style={styles.rpeSection}>
       <View style={styles.rpeHeader}>
         <Text style={[styles.label, { color: textSecondary }]}>{t('recording.rpe', 'RPE')}</Text>
-        <View style={styles.rpeReading}>
+        <Stack row gap="xs">
           <View style={[styles.rpeSwatch, { backgroundColor: effortColour }]} />
           <Text style={[styles.rpeValue, { color: textPrimary }]}>
             {value} - {band}
           </Text>
-        </View>
+        </Stack>
       </View>
       <Text style={[styles.rpeDescription, { color: textSecondary }]}>
         {t('recording.rpeDescription', '1 = effortless, 10 = maximum effort')}
@@ -224,11 +225,6 @@ const styles = StyleSheet.create({
   label: {
     ...typography.label,
   },
-  rpeReading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   rpeSwatch: {
     width: spacing.smPlus,
     height: spacing.smPlus,
@@ -269,8 +265,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
     marginTop: spacing.xs,
   },
+  // The badge role is the label size in tabular figures.
   rpeScaleLabel: {
-    fontSize: typography.label.fontSize,
-    fontVariant: ['tabular-nums'],
+    ...typography.badge,
   },
 });

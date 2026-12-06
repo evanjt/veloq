@@ -5,6 +5,7 @@ import {
   mapPageBaseUrl,
   nativeCompositeTileUrls,
   nativeTileUrls,
+  registerCompositeSource,
   type CompositeProvider,
 } from '@/features/maps/lib/tileTransport';
 import { TERRAIN_UPSTREAM_TEMPLATE } from '@/features/maps/lib/terrainTemplate';
@@ -19,7 +20,14 @@ import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 import { GERMAN_LAND_BOXES, type GermanLandId } from '@/features/maps/lib/germanLandBoxes';
 import { mapLayerColors } from '@/theme';
 
+/** A style that is drawn: it keys the palette, attribution and snapshot caches. */
 export type MapStyleType = 'light' | 'dark' | 'satellite';
+
+/** A style the athlete can choose; smart resolves to a drawn style at render. */
+export type MapStyleChoice = MapStyleType | 'smart';
+
+/** The basemap smart draws where imagery is not sharp. */
+export type SmartFallback = 'theme' | 'light' | 'dark';
 
 // Satellite source identifiers for attribution
 export type SatelliteSourceId =
@@ -1287,6 +1295,19 @@ export function getCombinedSatelliteAttribution(
     .filter((id) => visible.has(id))
     .map((id) => SATELLITE_SOURCES[id].attribution)
     .join(CREDIT_SEPARATOR);
+}
+
+/**
+ * Hand the engine the satellite composites and their regional members, before
+ * any style is resolved. Launch calls this once the tile store has its path, so
+ * the engine can answer whether a regional provider covers a ground before a
+ * satellite map has ever been opened. [`rewriteSatelliteUrls`] registers the same
+ * composites again when it runs, which the store takes without change.
+ */
+export function registerSatelliteComposites(): void {
+  for (const key of [SATELLITE_GLOBAL_SOURCE, SATELLITE_REGIONS_SOURCE]) {
+    registerCompositeSource(key, satelliteProviders(key));
+  }
 }
 
 /**

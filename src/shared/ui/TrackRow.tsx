@@ -15,16 +15,20 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
-import { iconSize, layout, opacity, spacing, themePalette } from '@/theme';
+import { iconSize, layout, themePalette } from '@/theme';
 
 import { Badge } from './Badge';
 import { Card } from './Card';
 import { Icon, type IconName } from './Icon';
 import { NameText } from './NameText';
 import { Shimmer, SkeletonLine } from './Shimmer';
+import { Stack, stackStyle } from './Stack';
 import { TrackPreview, type NormalisedPoint } from './TrackPreview';
 import type { AccessibleAction } from './accessibleActions';
 import { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH, rowContainers } from './trackRowLayout';
+
+/** The card a track row stands in: its preview, its text and its count side by side. */
+const ROW_CARD = stackStyle({ row: true });
 
 interface TrackRowCount {
   value: number;
@@ -84,7 +88,7 @@ export function TrackRow({
       <Card
         variant="flat"
         padding="sm"
-        style={rowContainers.card}
+        style={ROW_CARD}
         {...(pressTestID ? { testID: pressTestID } : {})}
         onPress={onPress}
         accessibilityRole="button"
@@ -95,22 +99,17 @@ export function TrackRow({
           {points.length > 1 ? (
             <TrackPreview points={points} isDark={isDark} />
           ) : (
-            <View
-              style={[
-                styles.previewPlaceholder,
-                { backgroundColor: isDark ? opacity.overlayDark.light : opacity.overlay.subtle },
-              ]}
-            >
+            <View style={[styles.previewPlaceholder, { backgroundColor: palette.surfaceTinted }]}>
               <Icon name={placeholderIcon} size={iconSize.md} color={palette.iconMuted} />
             </View>
           )}
         </View>
 
         <View style={rowContainers.infoContainer}>
-          <View style={rowContainers.nameRow}>
+          <Stack row>
             <NameText style={[rowContainers.name, { color: palette.textPrimary }]}>{name}</NameText>
             {nameMarks}
-          </View>
+          </Stack>
           <View style={rowContainers.metaRow}>
             {meta}
             {proximity ? (
@@ -125,7 +124,7 @@ export function TrackRow({
           </View>
         </View>
 
-        <View style={styles.countCell}>
+        <Stack row gap="xxs">
           <Badge
             tone="count"
             icon={count.icon}
@@ -139,7 +138,7 @@ export function TrackRow({
             size={iconSize.sm}
             color={palette.iconSecondary}
           />
-        </View>
+        </Stack>
       </Card>
     </View>
   );
@@ -172,10 +171,10 @@ export function TrackMetaTag({
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
   return (
-    <View style={styles.tag} testID={testID}>
+    <Stack row gap="xxs" testID={testID}>
       <Icon name={icon} size={iconSize.xs} color={palette.textSecondary} />
       <Text style={[rowContainers.metaText, { color: palette.textSecondary }]}>{children}</Text>
-    </View>
+    </Stack>
   );
 }
 
@@ -183,7 +182,7 @@ export function TrackMetaTag({
 export function TrackRowSkeleton() {
   return (
     <View testID="row-skeleton" style={rowContainers.wrapper}>
-      <Card variant="flat" padding="sm" style={rowContainers.card}>
+      <Card variant="flat" padding="sm" style={ROW_CARD}>
         <View testID="row-skeleton-preview" style={rowContainers.previewBox}>
           <Shimmer
             width={ROW_PREVIEW_WIDTH}
@@ -192,9 +191,9 @@ export function TrackRowSkeleton() {
           />
         </View>
         <View style={rowContainers.infoContainer}>
-          <View style={rowContainers.nameRow}>
+          <Stack row>
             <SkeletonLine text={rowContainers.name} width="60%" />
-          </View>
+          </Stack>
           <View style={rowContainers.metaRow}>
             <SkeletonLine text={rowContainers.metaText} width="40%" />
           </View>
@@ -211,15 +210,5 @@ const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusXs,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  tag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
-  countCell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
   },
 });

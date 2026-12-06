@@ -544,6 +544,12 @@ pub fn stream_backfill_cancelled() -> bool {
     BACKFILL.cancelled.load(Ordering::SeqCst)
 }
 
+/// Whether a pass holds the single-run slot, for the fixture that waits on it.
+#[cfg(test)]
+pub(crate) fn pass_running() -> bool {
+    BACKFILL.running.load(Ordering::SeqCst)
+}
+
 /// Holds the single-run slot. Release is structural, so a panic cannot leave
 /// the backfill permanently unstartable.
 struct RunGuard;
@@ -2191,6 +2197,25 @@ mod tests {
     /// single-run slot are all process-wide.
     mod pass {
         use super::*;
+
+        /// Scenario: a pass an earlier test started is still in flight when
+        /// the next test takes the crate lock.
+        ///
+        /// Expected behaviour: taking the lock waits for that pass, so the
+        /// next test's own pass is not refused as already running.
+        #[test]
+        fn the_crate_lock_waits_for_a_stream_pass_in_flight() {
+            let _serial = crate::test_globals::serial_global_state();
+            let held = RunGuard::claim().expect("the slot starts free");
+            let release = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                drop(held);
+            });
+            crate::test_globals::drain_backfill();
+            assert!(!pass_running(), "the drain returned with a pass in flight");
+            release.join().expect("release thread");
+        }
+
         use crate::governor::{AuthMethod, Governor, NoopPolicy};
         use crate::net::connectivity;
         use crate::persistence::with_persistent_engine;

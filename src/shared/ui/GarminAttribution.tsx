@@ -1,9 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { Icon } from './Icon';
+import { Stack } from './Stack';
+import { Txt } from './Txt';
 
 /**
  * Helper to check if a device name indicates a Garmin device
@@ -38,20 +40,20 @@ export function DeviceAttribution({ deviceName }: DeviceAttributionProps) {
 
   return (
     <View style={styles.deviceContainer}>
-      <View style={styles.deviceRow}>
+      <Stack row gap="xsPlus">
         <Icon
           name="watch"
           size={iconSize.sm}
           color={isDark ? darkColors.textSecondary : colors.textSecondary}
         />
-        <Text style={[styles.deviceText, isDark && styles.deviceTextDark]}>
+        <Txt role="caption" tone="secondary">
           {t('attribution.recordedWith', { device: deviceName })}
-        </Text>
-      </View>
+        </Txt>
+      </Stack>
       {isGarmin ? (
-        <Text style={[styles.attributionText, isDark && styles.attributionTextDark]}>
+        <Txt role="micro" tone="secondary">
           {t('attribution.garminTrademark')}
-        </Text>
+        </Txt>
       ) : null}
     </View>
   );
@@ -61,24 +63,5 @@ const styles = StyleSheet.create({
   deviceContainer: {
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  deviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
-  },
-  deviceText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  deviceTextDark: {
-    color: darkColors.textSecondary,
-  },
-  attributionText: {
-    ...typography.micro,
-    color: colors.textSecondary,
-  },
-  attributionTextDark: {
-    color: darkColors.textSecondary,
   },
 });

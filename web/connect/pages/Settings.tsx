@@ -10,7 +10,7 @@ import { ExportPane } from '../ExportPane';
 import { GarminPane } from '../GarminPane';
 import { ImportPane } from '../ImportPane';
 import { openSink } from '../archiveSink';
-import { exportFileName } from '../exportArchive';
+import { exportDay, exportFileName } from '../exportArchive';
 import { ThresholdsPane } from '../ThresholdsPane';
 import { deviceLines } from '../link';
 import {
@@ -449,7 +449,7 @@ function SettingsBody({
         <ExportPane
           libraryExport={transfer.snapshot.libraryExport}
           exportLibrary={async (options) => {
-            const day = new Date().toISOString().slice(0, 10);
+            const day = exportDay(new Date());
             // The save picker needs the click, so the file is chosen before the phone is asked.
             const sink = await openSink(exportFileName(options.form, day)).catch(() => null);
             if (sink) await transfer.session.exportLibrary(options, sink);

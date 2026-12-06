@@ -134,7 +134,7 @@ export const TASKS: Task[] = [
   {
     id: 'where-ridden',
     question: 'Where have I ridden? (the map framed on my activities)',
-    steps: [{ click: link('#/map') }, { click: '#map-layers button', text: 'Fit all activities' }],
+    steps: [{ click: link('#/map') }, { click: '#map-stage .map-cluster [data-action="fit"]' }],
     answer: '#map-stage canvas',
     answerName: 'the heatmap framed on the library',
   },

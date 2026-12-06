@@ -164,6 +164,11 @@ const button = (root: ReactTestRenderer, label: string) => {
   return found[0];
 };
 
+const buttons = (root: ReactTestRenderer, label: string) =>
+  root.root.findAll(
+    (node) => node.type === 'button' && node.findAll((n) => n.children.includes(label)).length > 0
+  );
+
 const toasts = (root: ReactTestRenderer) =>
   root.root.findAll((node) => node.props['data-kit'] === 'toast');
 
@@ -173,14 +178,22 @@ const hosts = (root: ReactTestRenderer, type: string) =>
   root.root.findAll((node) => node.type === type);
 const headerOf = (root: ReactTestRenderer) =>
   root.root.findAllByProps({ id: 'section-header' })[0]!;
-const menuTrigger = (root: ReactTestRenderer) =>
+const triggerLabelled = (root: ReactTestRenderer, label: string) =>
   headerOf(root).findAll(
-    (node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu'
+    (node) =>
+      node.type === 'button' && node.props['aria-haspopup'] === 'menu' && nodeText(node) === label
   )[0]!;
+const menuTrigger = (root: ReactTestRenderer) => triggerLabelled(root, 'connectPage.activity.more');
+const exportTrigger = (root: ReactTestRenderer) =>
+  triggerLabelled(root, 'connectPage.exportMenu.label');
 
 /** Chooses `id` from the header's menu. */
-async function chooseFromMenu(root: ReactTestRenderer, id: string) {
-  await act(async () => menuTrigger(root).props.onClick());
+async function chooseFromMenu(
+  root: ReactTestRenderer,
+  id: string,
+  trigger: (root: ReactTestRenderer) => ReactTestInstance = menuTrigger
+) {
+  await act(async () => trigger(root).props.onClick());
   const item = hosts(root, 'button').find(
     (node) => node.props.role === 'menuitem' && nodeText(node) === id
   );
@@ -334,7 +347,10 @@ describe('the section header and its Manage panel', () => {
     const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
     const buttons = headerOf(root).findAll((node) => node.type === 'button');
     const menus = buttons.filter((node) => node.props['aria-haspopup'] === 'menu');
-    expect(menus).toHaveLength(1);
+    expect(menus.map(nodeText)).toEqual([
+      'connectPage.exportMenu.label',
+      'connectPage.activity.more',
+    ]);
     expect(buttons.length - menus.length).toBeLessThanOrEqual(2);
     expect(buttons.map(nodeText)).toEqual(
       expect.arrayContaining(['connectPage.routes.actionAccept', 'connectPage.sections.editBounds'])
@@ -599,13 +615,13 @@ describe('the sections list', () => {
       });
     }
     await act(async () => {
-      button(root, 'connectPage.routes.exportGpx').props.onClick({});
+      button(root, 'connectPage.export.bulkGpxCount').props.onClick({});
     });
     await settle();
 
     expect(saveBytes).toHaveBeenCalledTimes(1);
     const [name, mime, zip] = jest.mocked(saveBytes).mock.calls[0]!;
-    expect(name).toBe('veloq-sections-gpx.zip');
+    expect(name).toMatch(/^veloq-sections-gpx-\d{4}-\d{2}-\d{2}\.zip$/);
     expect(mime).toBe('application/zip');
     const text = new TextDecoder().decode(zip);
     expect(text).toContain(`${ids[0]}.gpx`);
@@ -615,14 +631,14 @@ describe('the sections list', () => {
     await unmount(root);
   });
 
-  it('accepts every detected section with one write and no dialog, and offers Undo', async () => {
+  it('accepts every detected section from the review notice with one write and no dialog, and offers Undo', async () => {
     const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 3 };
     const { phone, writes } = demoPhone({ 'routes.screen': screen });
     const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
     expect(rows(root).length).toBeGreaterThan(0);
 
     await act(async () => {
-      button(root, 'connectPage.sections.acceptAllCount').props.onClick({});
+      button(root, 'connectPage.sections.acceptAll').props.onClick({});
     });
     await settle();
     expect(root.root.findAll((node) => node.props.role === 'dialog')).toHaveLength(0);
@@ -644,7 +660,7 @@ describe('the sections list', () => {
     const { phone, writes } = demoPhone({ 'routes.screen': screen }, true);
     const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
     await act(async () => {
-      button(root, 'connectPage.sections.acceptAllCount').props.onClick({});
+      button(root, 'connectPage.sections.acceptAll').props.onClick({});
     });
     await settle();
     expect(writes).toHaveLength(1);
@@ -653,11 +669,72 @@ describe('the sections list', () => {
     await unmount(root);
   });
 
-  it('offers no accept all when nothing is waiting for review', async () => {
+  it('offers no review notice and no accept all when nothing is waiting for review', async () => {
     const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 0 };
     const { phone } = demoPhone({ 'routes.screen': screen });
     const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
-    expect(button(root, 'connectPage.sections.acceptAllCount').props['aria-disabled']).toBe(true);
+    expect(root.root.findAll((node) => node.props['data-kit'] === 'review-notice')).toHaveLength(0);
+    expect(buttons(root, 'connectPage.sections.acceptAll')).toHaveLength(0);
+    await unmount(root);
+  });
+
+  it('holds no button in the filter bar, the bulk action sitting in the notice above it', async () => {
+    const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 3 };
+    const { phone } = demoPhone({ 'routes.screen': screen });
+    const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
+    const notice = root.root.findAll((node) => node.props['data-kit'] === 'review-notice');
+    expect(notice.length).toBeGreaterThan(0);
+    const bar = root.root.findAll((node) => node.props.className === 'filter-bar')[0]!;
+    const found = bar.findAll(
+      (node) =>
+        node.type === 'button' &&
+        node.props['aria-haspopup'] !== 'menu' &&
+        node.props.role !== 'radio'
+    );
+    expect(found.map((node) => [node.props.role, nodeText(node)])).toEqual([]);
+    await unmount(root);
+  });
+
+  it('turns the To review chip on from the notice, and the read then asks for only those', async () => {
+    const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 3 };
+    const asked: unknown[] = [];
+    const { phone } = demoPhone({
+      'routes.screen': (params: unknown) => {
+        asked.push(params);
+        return screen;
+      },
+    });
+    const root = await mount(
+      phone.wrap(
+        <SectionsPage route={{ screen: 'sections', id: null, query: [['chips', 'review']] }} />
+      )
+    );
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[asked.length - 1]).toMatchObject({
+      sectionFilters: { onlyUnaccepted: true, hideUnaccepted: false },
+    });
+    expect(buttons(root, 'connectPage.sections.showThem')).toHaveLength(0);
+    await unmount(root);
+  });
+
+  it('opens a picker of activities from the New section button', async () => {
+    const { phone } = demoPhone();
+    const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
+    expect(root.root.findAll((node) => node.props.id === 'compare-add')).toHaveLength(0);
+    await act(async () => {
+      button(root, 'connectPage.sections.newSection').props.onClick({});
+    });
+    await settle();
+    expect(root.root.findAll((node) => node.props.id === 'compare-add').length).toBeGreaterThan(0);
+    await unmount(root);
+  });
+
+  it('shows the best time and last traversal of each section', async () => {
+    const { phone } = demoPhone();
+    const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
+    const text = textContent(root.root);
+    expect(text).toContain('connectPage.sections.lastTraversal');
+    expect(text).toContain('5:00');
     await unmount(root);
   });
 });
@@ -1190,10 +1267,10 @@ describe('the section header course exports', () => {
   it('saves the GPX the phone answers as text, and the FIT as the bytes it is written in', async () => {
     const { phone } = demoPhone();
     const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
-    await chooseFromMenu(root, 'connectPage.routes.exportGpx');
+    await chooseFromMenu(root, 'connectPage.export.gpxTrack', exportTrigger);
     expect(saveText).toHaveBeenCalledWith('section-0.gpx', 'application/gpx+xml', '<gpx/>');
 
-    await chooseFromMenu(root, 'connectPage.routes.exportFit');
+    await chooseFromMenu(root, 'connectPage.export.fitCourse', exportTrigger);
     expect(saveBytes).toHaveBeenCalledWith(
       'section-0.fit',
       'application/vnd.ant.fit',
@@ -1202,15 +1279,51 @@ describe('the section header course exports', () => {
     await unmount(root);
   });
 
+  it('leaves the section name to the top bar, off the header line, and orders the menu', async () => {
+    const detail = SCRIPT.results['section.detail'] as { section: object };
+    const { phone } = demoPhone({
+      'section.detail': {
+        ...detail,
+        section: { ...detail.section, name: 'Ridge climb', isUserDefined: false },
+      },
+    });
+    const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
+    const line = nodeText(headerOf(root).findAll((node) => node.type === 'p')[0]!);
+    expect(line).not.toContain('Ridge climb');
+    await act(async () => menuTrigger(root).props.onClick());
+    const ids = hosts(root, 'button')
+      .filter((node) => node.props.role === 'menuitem')
+      .map((node) => nodeText(node));
+    expect(ids).toEqual(['connectPage.activity.manage', 'connectPage.sections.merge']);
+    await unmount(root);
+  });
+
+  it('keeps no export item in the More menu', async () => {
+    const { phone } = demoPhone();
+    const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
+    await act(async () => menuTrigger(root).props.onClick());
+    const items = hosts(root, 'button')
+      .filter((node) => node.props.role === 'menuitem')
+      .map((node) => nodeText(node));
+    expect(items).toContain('connectPage.activity.manage');
+    expect(items.filter((label) => label.includes('export'))).toEqual([]);
+    await unmount(root);
+  });
+
   it('leaves both exports out, with a hint to update the phone, where the phone does not list them', async () => {
     const { phone } = demoPhone({}, false, WITHOUT_SECTION_COURSES);
     const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
+    expect(
+      headerOf(root)
+        .findAll((n) => n.props['aria-haspopup'] === 'menu' && n.type === 'button')
+        .map(nodeText)
+    ).not.toContain('connectPage.exportMenu.label');
     await act(async () => menuTrigger(root).props.onClick());
     const labels = root.root
       .findAll((node) => node.type === 'button')
       .map((node) => textContent(node as ReactTestInstance));
-    expect(labels).not.toContain('connectPage.routes.exportGpx');
-    expect(labels).not.toContain('connectPage.routes.exportFit');
+    expect(labels).not.toContain('connectPage.export.gpxTrack');
+    expect(labels).not.toContain('connectPage.export.fitCourse');
     expect(
       root.root.findAll((node) => node.children.includes('connectPage.routes.exportNeedsUpdate'))
     ).not.toHaveLength(0);

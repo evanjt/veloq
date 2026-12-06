@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { colors, darkColors, spacing, typography } from '@/theme';
-import { settingsStyles } from './settingsStyles';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
@@ -15,16 +14,16 @@ import { InlineNotice, NavRow } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { useGarminConnectorState } from '../hooks/useGarminConnectorState';
 import { useExperimental } from '../lib/experimental';
+import { SettingsCard } from './SettingsCard';
 
 function FilesConnections({ garminShown }: { garminShown: boolean }) {
-  const { isDark } = useTheme();
   const { t } = useTranslation();
   const exitFilesMode = useAuthStore((s) => s.exitFilesMode);
   const [oauthError, setOAuthError] = useState<string | null>(null);
   const { handleOAuthLogin, isLoading: oauthLoading } = useOAuthLogin({ setError: setOAuthError });
 
   return (
-    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+    <SettingsCard>
       {oauthError ? (
         <InlineNotice
           testID="settings-connect-error"
@@ -55,7 +54,7 @@ function FilesConnections({ garminShown }: { garminShown: boolean }) {
           />
         </>
       ) : null}
-    </View>
+    </SettingsCard>
   );
 }
 
@@ -81,7 +80,7 @@ export function AccountConnectionsSection() {
   if (!isDemoMode && !garminShown) return null;
 
   return (
-    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+    <SettingsCard>
       {isDemoMode ? (
         <>
           <SwitchRow
@@ -109,7 +108,7 @@ export function AccountConnectionsSection() {
           testID="settings-nav-garmin"
         />
       ) : null}
-    </View>
+    </SettingsCard>
   );
 }
 

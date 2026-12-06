@@ -3,7 +3,7 @@ import { OrientationLock } from 'expo-screen-orientation';
 import { mapSheetPanelWidth } from '@/shared/app/screenHeaders';
 import type { FullscreenOrientation } from '@/shared/ui/FullscreenSurface';
 
-export type FullscreenPlotOrientation = FullscreenOrientation;
+type FullscreenPlotOrientation = FullscreenOrientation;
 
 /**
  * The orientation a compact window runs in everywhere but the full-screen plot, as the launch

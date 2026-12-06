@@ -21,7 +21,7 @@ import { MethodologySection } from './MethodologySection';
 import { InsightSheetContext } from './InsightSheetContext';
 import { viewInDetailTarget } from '../lib/dataLink';
 import type { Insight } from '@/types';
-import { SheetHeader, SheetScrollView, PressTarget } from '@/shared/ui';
+import { Row, SheetHeader, SheetScrollView, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 interface InsightDetailSheetProps {
@@ -65,7 +65,9 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
     >
       <SheetHeader
         title={insight.title}
-        subtitle={insight.subtitle}
+        // The stale-PR sheet states its current value once, in the hero, so its
+        // header is the title alone. The card keeps the subtitle.
+        subtitle={insight.category === 'stale_pr' ? undefined : insight.subtitle}
         onClose={onClose}
         titleTestID="insight-detail-title"
         leading={
@@ -99,21 +101,16 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
 
       {/* Navigation link */}
       {hasNavTarget ? (
-        <PressTarget
-          accessibilityRole="button"
-          accessibilityLabel={t('insights.viewInDetail')}
-          style={[styles.navLink, isDark && styles.navLinkDark]}
-          onPress={handleNavigate}
-        >
-          <Text style={[styles.navLinkText, isDark && styles.navLinkTextDark]}>
-            {t('insights.viewInDetail')}
-          </Text>
-          <Icon
-            name="chevron-right"
-            size={iconSize.md}
-            color={isDark ? darkColors.textSecondary : colors.textSecondary}
-          />
-        </PressTarget>
+        <View style={styles.navLink}>
+          <Row
+            behaviour="navigate"
+            inset="none"
+            accessibilityLabel={t('insights.viewInDetail')}
+            onPress={handleNavigate}
+          >
+            <Txt role="bodySmallBold">{t('insights.viewInDetail')}</Txt>
+          </Row>
+        </View>
       ) : null}
     </SheetScrollView>
   );
@@ -152,24 +149,7 @@ const styles = StyleSheet.create({
   },
   // Navigation
   navLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     marginHorizontal: layout.screenPadding,
     marginTop: spacing.sm,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderRadius: layout.borderRadiusSm,
-    backgroundColor: opacity.overlay.subtle,
-  },
-  navLinkDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  navLinkText: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
-  },
-  navLinkTextDark: {
-    color: darkColors.textPrimary,
   },
 });

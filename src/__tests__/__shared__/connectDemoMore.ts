@@ -373,6 +373,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
       : null,
     activityCount: ACTIVITIES.length,
     hasGpsTrack: a.sport.gps,
+    hasSamples: true,
     sectionCount: route === null ? 0 : 1,
     routeGroups: route === null ? [] : [routeGroupOf(route)],
     representativeSignature: '',
@@ -411,6 +412,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     heldBack: null,
     provenance: 'intervals',
     heatmapHidden: false,
+    blocks: [],
   };
 }
 
@@ -911,7 +913,7 @@ function routeDetail(index: number): Result<'route.detail'> {
     distanceMeters: routeLength(index),
     elevationGainMeters: Math.round((routeLength(index) / 1000) * 11),
     encodedRepresentative: encodeTrack(LOOPS[index] ?? []),
-    excludedActivityIds: [],
+    excludedAttempts: [],
     mapSignatures: list.slice(-6).map((a) => {
       const track = trackOf(a);
       return {
@@ -922,6 +924,13 @@ function routeDetail(index: number): Result<'route.detail'> {
       };
     }),
     missingTimeStreamIds: [],
+    blocks: [
+      { id: 'stats', shown: true, anchor: false },
+      { id: 'directions', shown: true, anchor: false },
+      { id: 'performance', shown: true, anchor: true },
+      { id: 'calendar', shown: true, anchor: false },
+      { id: 'export', shown: true, anchor: false },
+    ],
   };
 }
 
@@ -967,6 +976,8 @@ function activityPreview(a: DemoActivity): Result<'activity.preview'> {
     avgHr: a.avgHr,
     avgPower: a.avgPower,
     trainingLoad: a.load,
+    hasGpsTrack: a.sport.gps,
+    hasSamples: true,
     track: track.length < 2 ? '' : encodeTrack(track.filter((_, at) => at % step === 0)),
     profile:
       route === null || a.gain <= 0
@@ -988,6 +999,7 @@ function activityPreview(a: DemoActivity): Result<'activity.preview'> {
             name: ROUTE_NAMES[route] ?? null,
             rank: 1 + passes.filter((x) => x.seconds < a.seconds).length,
             attempts: passes.length,
+            excluded: false,
           },
   };
 }

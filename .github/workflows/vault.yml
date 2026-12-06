@@ -38,6 +38,11 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/npm-ci
 
+      # The reference unsealer the tooling suite runs is Python over argon2-cffi and
+      # cryptography, which the runner's Python does not carry.
+      - name: Install the reference unsealer's Python packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-argon2 python3-cryptography
+
       - name: Run the vault tests
         run: npx jest --config config/jest.config.js --selectProjects app dom tooling vault --shard=${{ matrix.shard }}/2
         env:

@@ -46,7 +46,7 @@ appId: ${APP_ID}
     file: navigate-to-fitness.yaml
 - extendedWaitUntil:
     visible:
-      id: "fitness-ctl-value"
+      id: "fitness-ctl"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000

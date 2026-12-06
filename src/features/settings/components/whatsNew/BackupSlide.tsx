@@ -15,10 +15,12 @@ import { useTheme } from '@/shared/app';
 import { isAutoBackupEnabled, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
+import { Card } from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
-import { tourPanelColour } from './tourPanel';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+
+const panelLayout = { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm } as const;
 
 export function BackupSlide() {
   const { isDark } = useTheme();
@@ -27,7 +29,6 @@ export function BackupSlide() {
   const answered = useWhatsNewStore((s) => s.tourOffer.answers.backup);
   const answerSetup = useWhatsNewStore((s) => s.answerSetup);
   const palette = isDark ? darkColors : colors;
-  const panel = tourPanelColour(isDark);
 
   // The run goes on after the tour moves on, and Settings, Backup reports how it went.
   const turnOn = useCallback(() => {
@@ -51,7 +52,7 @@ export function BackupSlide() {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.panel, { backgroundColor: panel }]}>
+      <Card variant="tinted" padding="sm" style={panelLayout}>
         <Icon name="cloud-sync-outline" size={iconSize.md} color={palette.actionPrimary} />
         <Text style={[styles.panelText, { color: palette.textPrimary }]} testID="tour-backup-where">
           {t(
@@ -60,7 +61,7 @@ export function BackupSlide() {
               : 'whatsNew.tutorial.backupWhere'
           )}
         </Text>
-      </View>
+      </Card>
 
       {status ? (
         <Text style={[styles.status, { color: palette.textSecondary }]}>{status}</Text>
@@ -93,13 +94,6 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'stretch',
     paddingVertical: spacing.sm,
-    gap: spacing.sm,
-  },
-  panel: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
     gap: spacing.sm,
   },
   panelText: {

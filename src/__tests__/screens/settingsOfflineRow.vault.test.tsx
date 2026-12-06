@@ -57,7 +57,11 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   getLastBackupTimestamp: jest.fn().mockResolvedValue(null),
 }));
 
+jest.mock('@/features/settings/components/EditScreensRow', () => ({
+  EditScreensRow: () => null,
+}));
 jest.mock('@/features/settings', () => ({
+  mapsHubSubtitle: () => '',
   useMapPreferences: (...args: unknown[]) =>
     jest.requireMock('@/features/settings/stores/MapPreferencesContext').useMapPreferences(...args),
   useDashboardPreferences: jest.requireActual('@/features/settings/stores/summaryCardPreferences')
@@ -70,10 +74,12 @@ jest.mock('@/features/settings', () => ({
   useExperimental: () => false,
   useAutoBackupEnabled: () => true,
   ActivityHistoryRow: () => null,
+  EditScreensRow: () => null,
   OfflineRow: jest.requireActual('@/features/settings/components/OfflineRow').OfflineRow,
   RecordingPermissionSection: () => null,
   settingsStyles: jest.requireActual('@/features/settings/components/settingsStyles')
     .settingsStyles,
+  SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
   SupportSection: () => null,
   FooterSection: () => null,
 }));

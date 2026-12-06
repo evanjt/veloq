@@ -2,9 +2,9 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useLanguageStore, languageLabel } from '@/shared/app/LanguageStore';
-import { colors, darkColors, layout, spacing, stroke } from '@/theme';
+import { colors, darkColors, spacing } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { Button, LanguageList } from '@/shared/ui';
+import { Button, Card, LanguageList } from '@/shared/ui';
 
 /**
  * The trigger is the shared select button, so it reads like every other choice
@@ -48,13 +48,10 @@ export const LanguagePicker = React.memo(function LanguagePicker() {
 
       {/* Language Dropdown */}
       {showLanguages ? (
-        <View
-          style={[
-            styles.languageDropdown,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <LanguageList language={language} onSelect={handleLanguageChange} />
+        <View style={styles.languageDropdown}>
+          <Card variant="outline" padding="none">
+            <LanguageList language={language} onSelect={handleLanguageChange} />
+          </Card>
         </View>
       ) : null}
     </>
@@ -67,9 +64,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   languageDropdown: {
-    borderRadius: layout.borderRadiusMd,
     marginBottom: spacing.md,
-    overflow: 'hidden',
-    borderWidth: stroke.one,
   },
 });

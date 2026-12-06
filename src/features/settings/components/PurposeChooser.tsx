@@ -1,12 +1,13 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { settings } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { SelectionRow } from '@/shared/ui';
+import { Row } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
-import { settingsStyles } from './settingsStyles';
+import { SettingsCard } from './SettingsCard';
 
 /** The purposes the engine knows, in the order they are offered, with their label keys. */
 const PURPOSES = [
@@ -43,16 +44,14 @@ export function PurposeChooser() {
   const secondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <View
-      testID="purpose-chooser"
-      style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark, styles.card]}
-    >
+    <SettingsCard testID="purpose-chooser" spaceAbove="md" padding="compact" gap={spacing.xs}>
       <Text style={[styles.title, { color: isDark ? darkColors.textPrimary : colors.textPrimary }]}>
         {t('layout.purposeTitle')}
       </Text>
       <Text style={[styles.hint, { color: secondary }]}>{t('layout.purposeHint')}</Text>
       {PURPOSES.map(({ name, label }) => (
-        <SelectionRow
+        <Row
+          behaviour="select"
           key={name}
           testID={`purpose-${name}`}
           selected={state.purpose === name}
@@ -64,15 +63,14 @@ export function PurposeChooser() {
           >
             {t(label)}
           </Text>
-        </SelectionRow>
+        </Row>
       ))}
       {note ? <Text style={[styles.hint, { color: secondary }]}>{note}</Text> : null}
-    </View>
+    </SettingsCard>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { padding: spacing.md, gap: spacing.xs, marginTop: spacing.md },
   title: { ...typography.captionBold },
   hint: { ...typography.label, textTransform: 'none' },
   label: { ...typography.body },

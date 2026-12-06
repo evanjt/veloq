@@ -90,6 +90,8 @@ const ROOT = path.join(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const GENERATED = 'modules/veloqrs/src/generated/veloqrs.ts';
 const RUST = 'modules/veloqrs/rust/veloqrs/src';
+/** The shared link crate, which owns the frame layout and the protocol versions. */
+const LINK = 'modules/veloqrs/rust/veloq-link/src';
 
 it('limits native map release to pages with a registered rebuild path', () => {
   const manager = read('modules/veloqrs/android/src/main/java/com/veloq/VeloqWebViewManager.java');
@@ -1265,7 +1267,7 @@ const CONTRACTS: Contract[] = [
       has: /pub load_text: Option<String>,[\s\S]*pub section_prs_text: Option<String>/,
     },
   },
-  ...['veloq_widget_refresh(', 'veloq_push_string_free(', 'veloq_watch_nearby('].map((name) => ({
+  ...['veloq_widget_refresh(', 'veloq_push_string_free('].map((name) => ({
     agree: `the background refresh's ${name.slice(0, -1)} is a symbol Rust exports`,
     a: { file: 'modules/veloq-widget/ios/VeloqWidgetRefreshEngine.h', has: name },
     b: {
@@ -1317,7 +1319,12 @@ const CONTRACTS: Contract[] = [
       has: 'AsyncFunction("prepareEngineForSuspension")',
     },
   },
-  ...['veloq_watch_answer(', 'veloq_watch_hello(', 'veloq_watch_free('].map((name) => ({
+  ...[
+    'veloq_watch_answer(',
+    'veloq_watch_answer_at(',
+    'veloq_watch_hello(',
+    'veloq_watch_free(',
+  ].map((name) => ({
     agree: `VeloqWatchEngine.h declares ${name.slice(0, -1)}, a symbol Rust exports`,
     a: { file: 'modules/veloq-watch/ios/VeloqWatchEngine.h', has: name },
     b: {
@@ -2465,7 +2472,7 @@ describe('the app links the open-export page at the path the site publishes it',
 describe('the connect page and the engine ask the same STUN server', () => {
   it('names one host and port on both sides', () => {
     const rust = fs.readFileSync(
-      path.join(__dirname, '../../../modules/veloqrs/rust/veloqrs/src/remote/stun.rs'),
+      path.join(__dirname, '../../../modules/veloqrs/rust/veloq-link/src/stun.rs'),
       'utf8'
     );
     const engine = /pub const SERVER: &str = "([^"]+)";/.exec(rust)?.[1];
@@ -2475,10 +2482,7 @@ describe('the connect page and the engine ask the same STUN server', () => {
 });
 
 describe('the connect page frames replies the way the engine does', () => {
-  const rust = fs.readFileSync(
-    path.join(__dirname, '../../../modules/veloqrs/rust/veloqrs/src/remote/protocol.rs'),
-    'utf8'
-  );
+  const rust = read(`${LINK}/frames.rs`) + read(`${LINK}/request.rs`);
 
   /** A constant the engine declares, its value a number or a product of numbers. */
   function engine(name: string): number {
@@ -2549,16 +2553,14 @@ describe('the connect page schema follows the engine', () => {
     .filter((name) => name !== 'Methods');
 
   it('speaks the protocol the engine speaks', () => {
-    const engine = /pub const PROTOCOL_VERSION: u32 = (\d+);/.exec(
-      read(`${RUST}/remote/protocol.rs`)
-    )?.[1];
+    const engine = /pub const PROTOCOL_VERSION: u32 = (\d+);/.exec(read(`${LINK}/request.rs`))?.[1];
     expect(methods.protocol).toBe(Number(engine));
     expect(PAGE_PROTOCOL).toBe(methods.protocol);
   });
 
   it('speaks the oldest protocol the engine still answers', () => {
     const engine = /pub const MIN_PROTOCOL_VERSION: u32 = (\d+);/.exec(
-      read(`${RUST}/remote/protocol.rs`)
+      read(`${LINK}/request.rs`)
     )?.[1];
     expect(methods.minProtocol).toBe(Number(engine));
     expect(PAGE_MIN_PROTOCOL).toBe(methods.minProtocol);

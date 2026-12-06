@@ -229,6 +229,36 @@ describe('the lock held on the handset', () => {
     expect(run.stdout).toContain('ran');
   });
 
+  /**
+   * Scenario: the holder line names a pid that no longer runs here (a process in
+   * another pid namespace, or a launcher that exited while its command lives on),
+   * yet a process of the same serial still holds the handset.
+   *
+   * Expected behaviour: the hold is refused and its directory stays.
+   */
+  it('refuses a dead-pid holder line while a live process still holds the serial', async () => {
+    const { host, lockDir, root } = fakeHandset();
+    fs.mkdirSync(lockDir);
+    fs.writeFileSync(
+      path.join(lockDir, 'holder'),
+      `host=alpha pid=2147483646 item=busy since=${nowSeconds()}\n`
+    );
+    const live = spawn('flock', [path.join(root, 'alpha.lock.handset'), 'sleep', '5'], {
+      stdio: 'ignore',
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const run = spawnSync(wrapper, ['echo', 'ran'], {
+      encoding: 'utf8',
+      env: host('alpha'),
+      timeout: 10000,
+    });
+    live.kill();
+    expect(run.status).toBe(75);
+    expect(run.stdout).not.toContain('ran');
+    expect(run.stderr).not.toContain('taking over');
+    expect(fs.existsSync(lockDir)).toBe(true);
+  });
+
   vaultIt('refuses a recent holder on another host even when its pid means nothing here', () => {
     const { host, lockDir } = fakeHandset();
     fs.mkdirSync(lockDir);

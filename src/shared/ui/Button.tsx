@@ -61,8 +61,10 @@ import {
 } from '@/theme';
 import { midWordBreak } from './midWordBreak';
 import { Icon } from './Icon';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
+import { Stack } from './Stack';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
 export type ButtonSize = 'sm' | 'md';
@@ -81,7 +83,11 @@ type MaterialGlyph = keyof typeof MaterialCommunityIcons.glyphMap;
  *   such as Cancel. A button whose press is refused meanwhile is `loading`.
  */
 export type ButtonGlyph =
-  MaterialGlyph | { chrome: ChromeRole } | { name: MaterialGlyph; ink: string } | { spinner: true };
+  | MaterialGlyph
+  | { chrome: ChromeRole }
+  | { name: MaterialGlyph; ink: string }
+  | { sport: string; ink: string }
+  | { spinner: true };
 
 export interface ButtonProps {
   label: string;
@@ -191,6 +197,7 @@ function Glyph({ glyph, size, color }: { glyph: ButtonGlyph; size: number; color
   }
   if ('chrome' in glyph) return <ChromeIcon name={glyph.chrome} size={size} color={color} />;
   if ('spinner' in glyph) return <ActivityIndicator size="small" color={color} />;
+  if ('sport' in glyph) return <SportIcon type={glyph.sport} size={size} color={glyph.ink} />;
   return <Icon name={glyph.name} size={size} color={glyph.ink} />;
 }
 
@@ -263,9 +270,11 @@ export function Button({
         style,
       ]}
     >
-      <View
+      <Stack
+        row
+        gap="xs"
         testID={testID ? `${testID}-content` : undefined}
-        style={[styles.row, loading && styles.hidden]}
+        style={loading ? styles.hidden : undefined}
       >
         {icon !== undefined ? (
           <Glyph glyph={icon} size={glyphSize} color={skin.color} />
@@ -286,7 +295,7 @@ export function Button({
         {opensMenu ? (
           <DisclosureChevron expanded={!!expanded} size={glyphSize} color={skin.color} />
         ) : null}
-      </View>
+      </Stack>
       {loading ? (
         <View
           testID={testID ? `${testID}-spinner-frame` : undefined}
@@ -308,9 +317,17 @@ export function Button({
  * The selected chip's fill, outline and label ink, which every selector chip
  * draws, so a chip built around its own content reads as the same control.
  */
-export function selectedChipPaint(isDark: boolean): { fill: string; outline: string; ink: string } {
+export function selectedChipPaint(isDark: boolean): {
+  fill: string;
+  outline: string;
+  ink: string;
+} {
   const palette = isDark ? darkColors : colors;
-  return { fill: palette.controlOn, outline: palette.focusRing, ink: colors.textOnFill };
+  return {
+    fill: palette.controlOn,
+    outline: palette.focusRing,
+    ink: colors.textOnFill,
+  };
 }
 
 /**
@@ -473,7 +490,7 @@ export function ToggleButton({
         style,
       ]}
     >
-      <View style={styles.row}>
+      <Stack row gap="xs">
         {lineKey ? (
           <View
             testID={testID ? `${testID}-key` : undefined}
@@ -531,7 +548,7 @@ export function ToggleButton({
             </Text>
           )}
         </FitText>
-      </View>
+      </Stack>
     </PressTarget>
   );
 }
@@ -648,11 +665,6 @@ const styles = StyleSheet.create({
     minHeight: BUTTON_HEIGHT.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-  },
-  row: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: spacing.xs,
   },
   // Hidden rather than unmounted, so a loading button measures what an idle one does.
   hidden: {

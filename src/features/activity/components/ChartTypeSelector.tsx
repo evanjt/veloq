@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Txt } from '@/shared/ui/Txt';
 import { useTheme } from '@/shared/app';
 import { chipFrame, selectedChipPaint, PressTarget, usePagerScrollerGesture } from '@/shared/ui';
+import { stackStyle } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
 import {
@@ -77,7 +78,7 @@ export function ChartTypeSelector({
           focusable={false}
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.row, centred && styles.rowCentred]}
+          contentContainerStyle={[CHIP_ROW, centred && styles.rowCentred]}
           onContentSizeChange={onContentSizeChange}
         >
           {available.map((config) => {
@@ -109,7 +110,7 @@ export function ChartTypeSelector({
                   ]}
                 />
                 <Icon name={config.icon} size={iconSize.xs} color={textColor} />
-                <Txt role="badge" dense style={[styles.chipLabel, { color: textColor }]}>
+                <Txt role="badge" dense style={{ color: textColor }}>
                   {label}
                 </Txt>
               </PressTarget>
@@ -136,14 +137,11 @@ export function ChartTypeSelector({
 export const CHIP_HEIGHT = typography.label.lineHeight + 2 * spacing.xs + 2 * stroke.one;
 const CHIP_SLOP = slopToMinTapTarget(CHIP_HEIGHT);
 
+const CHIP_ROW = stackStyle({ row: true, gap: 'xsPlus' });
+
 const styles = StyleSheet.create({
   frame: {
     flexShrink: 1,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
   rowCentred: {
     flexGrow: 1,
@@ -163,9 +161,6 @@ const styles = StyleSheet.create({
     width: spacing.md,
     height: stroke.two,
     borderRadius: layout.borderRadiusFull,
-  },
-  chipLabel: {
-    lineHeight: typography.label.lineHeight,
   },
   trailingFade: {
     position: 'absolute',

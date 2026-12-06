@@ -9,6 +9,7 @@ import {
   pendingRecordExportSettled,
   resumePendingRecordExport,
   type DatabaseRestoreResult,
+  type ExportForm,
   type RecordExportOutcome,
 } from '@/features/settings/lib/backup';
 import { importBackupFile } from '@/features/settings/lib/importBackupFile';
@@ -92,25 +93,26 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
    * `cancelled` when the athlete stopped it, `failed` once the failure has
    * been reported.
    */
-  const doExport = useCallback(async (): Promise<
-    RecordExportOutcome | 'busy' | 'cancelled' | 'failed'
-  > => {
-    if (running.current) return 'busy';
-    running.current = true;
-    setExporting(true);
-    setCancelled(false);
-    try {
-      const outcome = await exportRecordBackup(anchor);
-      await settle(outcome);
-      return outcome;
-    } catch (err) {
-      reportFailure(err);
-      return engineErrorTag(err) === 'Cancelled' ? 'cancelled' : 'failed';
-    } finally {
-      running.current = false;
-      if (live.current) setExporting(false);
-    }
-  }, [anchor, settle, reportFailure]);
+  const doExport = useCallback(
+    async (form: ExportForm): Promise<RecordExportOutcome | 'busy' | 'cancelled' | 'failed'> => {
+      if (running.current) return 'busy';
+      running.current = true;
+      setExporting(true);
+      setCancelled(false);
+      try {
+        const outcome = await exportRecordBackup(form, anchor);
+        await settle(outcome);
+        return outcome;
+      } catch (err) {
+        reportFailure(err);
+        return engineErrorTag(err) === 'Cancelled' ? 'cancelled' : 'failed';
+      } finally {
+        running.current = false;
+        if (live.current) setExporting(false);
+      }
+    },
+    [anchor, settle, reportFailure]
+  );
 
   // The outcome arrives as the run's own rejection, on whichever wait holds it.
   const cancel = useCallback(() => {

@@ -1,0 +1,105 @@
+import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Text } from 'react-native-paper';
+import { useTranslation } from 'react-i18next';
+import type { FfiPairingAsk } from 'veloqrs';
+
+import { useTheme } from '@/shared/app';
+import { Button, SheetHeader, SwitchRow } from '@/shared/ui';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
+
+/** The rights the athlete may switch off; read is always granted. */
+const NARROWABLE_RIGHTS = ['edit', 'import'] as const;
+type NarrowableRight = (typeof NARROWABLE_RIGHTS)[number];
+
+/** The asked rights the athlete has left on, in the order the engine spells them. */
+function grantedRights(ask: FfiPairingAsk, off: ReadonlySet<NarrowableRight>): string[] {
+  return NARROWABLE_RIGHTS.filter((right) => ask.scope.includes(right) && !off.has(right));
+}
+
+/** The athlete's answer to a pairing ask, with the rights an accept grants. */
+export type PairingAnswer = { accept: true; granted: string[] } | { accept: false };
+
+/**
+ * What a proved client asks before it is linked: its name, its kind and the
+ * rights it wants, the body of the pairing ask sheet route. Read is always
+ * given; edit and import are switches the athlete may turn off, on again each
+ * time the sheet opens.
+ */
+export function PairingAskSheet({
+  ask,
+  onAnswer,
+}: {
+  ask: FfiPairingAsk;
+  onAnswer: (answer: PairingAnswer) => void;
+}) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  const muted = [styles.detail, { color: palette.textSecondary }];
+  const [off, setOff] = useState<ReadonlySet<NarrowableRight>>(new Set());
+
+  const allow = (right: NarrowableRight, on: boolean) =>
+    setOff((prev) => {
+      const next = new Set(prev);
+      if (on) next.delete(right);
+      else next.add(right);
+      return next;
+    });
+
+  return (
+    <View style={styles.sheet} testID="pairing-ask">
+      <SheetHeader
+        title={t('remoteLink.confirmTitle', { name: ask.name })}
+        subtitle={t(
+          ask.kind === 'computer' ? 'remoteLink.askKindComputer' : 'remoteLink.askKindBrowser'
+        )}
+      />
+      <View style={styles.body}>
+        <Text style={[styles.text, { color: palette.textPrimary }]}>
+          {t('remoteLink.scopeRead')}
+        </Text>
+        {NARROWABLE_RIGHTS.filter((right) => ask.scope.includes(right)).map((right) => (
+          <SwitchRow
+            key={right}
+            title={t(right === 'edit' ? 'remoteLink.allowEdit' : 'remoteLink.allowImport')}
+            description={t(right === 'edit' ? 'remoteLink.scopeEdit' : 'remoteLink.scopeImport')}
+            value={!off.has(right)}
+            onValueChange={(on) => allow(right, on)}
+            inset="none"
+            testID={`pairing-allow-${right}`}
+          />
+        ))}
+        <Text style={muted}>{t('remoteLink.confirmMessage')}</Text>
+        <Button
+          label={t('remoteLink.confirm')}
+          onPress={() => onAnswer({ accept: true, granted: grantedRights(ask, off) })}
+          testID="pairing-ask-link"
+        />
+        <Button
+          label={t('remoteLink.decline')}
+          onPress={() => onAnswer({ accept: false })}
+          variant="ghost"
+          testID="pairing-ask-decline"
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheet: {
+    flex: 1,
+  },
+  body: {
+    paddingHorizontal: layout.screenPadding,
+    paddingBottom: layout.screenPadding,
+    gap: spacing.sm,
+  },
+  text: {
+    ...typography.body,
+  },
+  detail: {
+    ...typography.caption,
+  },
+});

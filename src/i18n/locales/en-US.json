@@ -32,7 +32,6 @@
   "feed": {
     "notificationsTitle": "You’re missing out on personalized notifications"
   },
-  "fitness": {},
   "formZones": {
     "greyZone": "Gray zone"
   },
@@ -41,10 +40,12 @@
       "hrChange": "Modeled change at average pace"
     },
     "efficiencyTrend": {
-      "changeSubtitle": "Modeled {{hrChange}} bpm at average pace over {{efforts}} efforts",
-      "changeBody": "Over {{efforts}} efforts on {{name}}, heart rate times pace increased. At the average pace this is a modeled {{hrChange}} bpm. Measured heart rate may differ.",
-      "subtitle": "Modeled {{hrChange}} bpm at average pace over {{efforts}} efforts",
-      "body": "Over {{efforts}} efforts on {{name}}, heart rate times pace has improved. At your average pace that is a modeled {{hrChange}} bpm. Your heart rate alone may not have changed."
+      "changeSubtitle_one": "Modeled at average pace over {{count}} effort",
+      "changeSubtitle_other": "Modeled at average pace over {{count}} efforts",
+      "changeBody": "On {{name}}, heart rate times pace increased across repeat efforts. That is modeled at your average pace. Measured heart rate may differ.",
+      "subtitle_one": "Modeled at average pace over {{count}} effort",
+      "subtitle_other": "Modeled at average pace over {{count}} efforts",
+      "body": "On {{name}}, heart rate times pace has improved across repeat efforts. That is modeled at your average pace, and your heart rate alone may not have changed."
     },
     "line": {
       "efficiency": "Modeled HR {{change}} at average pace on {{name}}"
@@ -61,9 +62,11 @@
   },
   "maps": {
     "colorByGradient": "Color by gradient",
+    "groupColourBy": "Color by",
     "tapSelectEnd": "Tap to select end",
     "tapSelectStart": "Tap to select start"
   },
+  "mapScreen": {},
   "recording": {
     "batteryOptNudge": "Long recordings work best with battery optimization off for Veloq.",
     "splitAnnouncementKm": "Kilometer {{index}}, {{pace}}",

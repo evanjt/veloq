@@ -38,7 +38,10 @@ afterAll(() => {
 
 /** True while the process exists and is not a zombie. */
 function survives(pid: number): boolean {
-  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
   const state = ps.stdout.trim();
   return state !== '' && !state.startsWith('Z');
 }
@@ -110,6 +113,7 @@ describe('land gate bounds its other steps', () => {
       'scripts/regenerate-link-files.mjs',
       `import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+// inherits-git-env: deliberate, the gate under test hands this script a git-free environment.
 const child = spawn('sleep', ['600'], { stdio: 'ignore' });
 writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
 setInterval(() => {}, 1000);

@@ -5,8 +5,18 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { elevation, FfiHoldCause } from 'veloqrs';
-import { Button, Card, CollapsibleSection, Dot, EmptyState, RowGroup, Spinner } from '@/shared/ui';
+import { elevation } from 'veloqrs';
+import { holdKey } from '@/shared/format/downloadHold';
+import {
+  Button,
+  Card,
+  CollapsibleSection,
+  Dot,
+  EmptyState,
+  RowGroup,
+  Spinner,
+  Stack,
+} from '@/shared/ui';
 import { summariseBackgroundJobs } from '../lib/backgroundJobsSummary';
 import { Icon } from '@/shared/ui/Icon';
 import { getPhaseDisplayKey } from '@/features/routes';
@@ -257,10 +267,10 @@ function JobRow({ job }: { job: BackgroundJob }) {
       <Icon name={ICONS[job.id]} size={iconSize.md} color={textSecondary} />
       <View style={styles.rowText}>
         <Text style={[styles.title, { color: textPrimary }]}>{t(TITLE_KEYS[job.id])}</Text>
-        <View style={styles.status} testID={`background-job-${job.id}-status`}>
+        <Stack row gap="xs" testID={`background-job-${job.id}-status`}>
           <Dot color={toneInk} />
           <Text style={[styles.detail, { color: toneInk }]}>{t(TONE_LABEL_KEYS[tone])}</Text>
-        </View>
+        </Stack>
         {detail !== null ? (
           <Text
             style={[styles.detail, { color: job.state === 'failed' ? danger : textSecondary }]}
@@ -300,20 +310,6 @@ function JobRow({ job }: { job: BackgroundJob }) {
       ) : null}
     </View>
   );
-}
-
-/** The copy for a hold, naming whoever asked for the wait. The install's own share is what remains. */
-function holdKey(
-  cause: FfiHoldCause
-): 'backgroundJobs.heldByUpstream' | 'backgroundJobs.heldForPool' | 'backgroundJobs.heldByBudget' {
-  switch (cause) {
-    case FfiHoldCause.Upstream:
-      return 'backgroundJobs.heldByUpstream';
-    case FfiHoldCause.Pool:
-      return 'backgroundJobs.heldForPool';
-    default:
-      return 'backgroundJobs.heldByBudget';
-  }
 }
 
 /** Whether a job is working or owes work, which keeps it open on the jobs screen. */
@@ -393,11 +389,6 @@ const styles = StyleSheet.create({
   },
   card: {
     marginBottom: spacing.sm,
-  },
-  status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   rowText: {
     flex: 1,

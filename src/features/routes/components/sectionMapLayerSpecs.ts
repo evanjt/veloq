@@ -23,9 +23,11 @@ import {
   buildEndpointLayers,
   buildUserLocationLayers,
   MAP_3D_SCALE,
+  SECTION_LINE_DASH,
 } from '@/features/maps';
 import type { SectionMapLayers } from './useSectionMapLayers';
 import { SECTION_MAP_BOUNDS_PADDING } from '../lib/sectionMapCamera';
+import { SECTION_EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 
 interface SectionLayerInput extends SectionMapLayers {
@@ -46,6 +48,8 @@ interface SectionLayerInput extends SectionMapLayers {
    * base's route colour.
    */
   deltaBands?: readonly LineBand[] | null;
+  /** A tap on an effort's trace is read, so every trace is hit-tested, drawn or not. */
+  effortsTappable?: boolean;
   /** The stretches of the section line the shown attempt has no data for, cut as geometry. */
   deltaGapsGeoJSON: GeoJSON.FeatureCollection;
   /**
@@ -66,6 +70,12 @@ interface SectionLayerInput extends SectionMapLayers {
    * radius is drawn at `MAP_3D_SCALE`, nothing else changing.
    */
   terrain?: boolean;
+  /**
+   * The section's own slot in the section palette, the colour its list row and
+   * its line on the activity map carry. The section line is dashed in it and the
+   * picked attempt is solid in it. Absent, the base map's route and ink colours.
+   */
+  sectionColour?: string;
 }
 
 /**
@@ -120,7 +130,9 @@ export function buildSectionLayers(
     highlightedTraceFilter,
     hasAllTraces,
     terrain = false,
+    sectionColour,
   } = input;
+  const attemptColour = sectionColour ?? palette.ink;
   const scale = terrain ? MAP_3D_SCALE : 1;
   const size = (px: number) => px * scale;
 
@@ -172,11 +184,23 @@ export function buildSectionLayers(
       filter: highlightedTraceFilter as unknown[] | undefined,
       layout: roundLine,
       paint: {
-        'line-color': palette.ink,
+        'line-color': attemptColour,
         'line-width': size(traceLineWidth),
         'line-opacity': traceVisible ? 1 : 0,
       },
     },
+    // Undrawn and wide enough for a finger, so a tap finds an effort whichever one is shown.
+    ...(input.effortsTappable && hasAllTraces
+      ? [
+          {
+            id: SECTION_EFFORT_HIT_LAYER_ID,
+            type: 'line' as const,
+            source: 'all-traces',
+            layout: roundLine,
+            paint: { 'line-color': palette.ink, 'line-width': size(16), 'line-opacity': 0 },
+          },
+        ]
+      : []),
     {
       id: 'highlighted-lap-casing',
       type: 'line',
@@ -189,7 +213,7 @@ export function buildSectionLayers(
       type: 'line',
       source: 'highlighted-lap',
       layout: roundLine,
-      paint: { 'line-color': palette.ink, 'line-width': size(traceLineWidth) },
+      paint: { 'line-color': attemptColour, 'line-width': size(traceLineWidth) },
     },
     {
       id: 'highlighted-trace-casing',
@@ -203,7 +227,7 @@ export function buildSectionLayers(
       type: 'line',
       source: 'highlighted-trace',
       layout: roundLine,
-      paint: { 'line-color': palette.ink, 'line-width': size(4) },
+      paint: { 'line-color': attemptColour, 'line-width': size(4) },
     }
   );
 
@@ -229,7 +253,12 @@ export function buildSectionLayers(
         paint: {
           ...(deltaBands
             ? { 'line-gradient': lineBandExpression(deltaBands, palette) }
-            : { 'line-color': sectionContext ? palette.muted : palette.route }),
+            : {
+                'line-color': sectionContext ? palette.muted : (sectionColour ?? palette.route),
+                ...(sectionColour && !sectionContext
+                  ? { 'line-dasharray': [...SECTION_LINE_DASH] }
+                  : {}),
+              }),
           'line-width': size(sectionContext ? 2 : 4),
         },
       }
@@ -298,7 +327,8 @@ export function sectionMapSpecs(
     sources: buildSectionSources(input),
     layers: buildSectionLayers(input),
     images: ENDPOINT_AND_DIRECTION_IMAGES,
-    interactiveLayers: undefined,
+    interactiveLayers:
+      input.effortsTappable && input.hasAllTraces ? [SECTION_EFFORT_HIT_LAYER_ID] : undefined,
     bounds: boundsOfLngLat(input.extentCoords, SECTION_MAP_BOUNDS_PADDING),
   };
 }

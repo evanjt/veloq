@@ -5,8 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useSectionPerformances } from '@/features/routes';
 import { useSectionDetail } from '@/shared/native/useSectionDetail';
-import { cardSportType } from '@/features/insights/lib/cardSport';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { Shimmer } from '@/shared/ui/Shimmer';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { SheetTrackDrawing } from './SheetTrackDrawing';
@@ -14,13 +12,12 @@ import { SectionPerformanceTimeline } from './SectionPerformanceTimeline';
 import { RecentEffortsList } from './RecentEffortsList';
 import { formatDuration, formatEpochDayUtc } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import { prRecordOf } from '@/features/insights/lib/directionBests';
 import { insightGraphicColour } from '@/features/insights/lib/insightCategory';
 import type { Insight } from '@/types';
-import { NameText } from '@/shared/ui/NameText';
-import { Icon } from '@/shared/ui/Icon';
 import { Badge } from '@/shared/ui/Badge';
+import { Card } from '@/shared/ui/Card';
 
 interface SectionPRContentProps {
   insight: Insight;
@@ -46,7 +43,6 @@ export const SectionPRContent = React.memo(function SectionPRContent({
   // The record's sport, not the section's: shared ground holds a record in
   // each sport that travels it.
   const bestRecord = useMemo(() => prRecordOf(bests), [bests]);
-  const sportType = cardSportType(prData?.sportType, section?.sportTypes);
   const bestTime = prData?.bestTime ?? bestRecord?.bestTime ?? null;
   const bestTimeFormatted = bestTime != null ? formatDuration(bestTime) : null;
   const effortCount = prData?.standingCount;
@@ -73,24 +69,7 @@ export const SectionPRContent = React.memo(function SectionPRContent({
 
       {/* What the record beat; the time itself is the sheet's figure */}
       {bestTimeFormatted ? (
-        <View style={[styles.statCard, isDark && styles.statCardDark]}>
-          {/* Section name */}
-          {prData?.sectionName ? (
-            <View style={styles.sectionTitleRow}>
-              {sportType ? (
-                <Icon
-                  name={getActivityIcon(sportType)}
-                  size={iconSize.sm}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                  style={styles.sportIcon}
-                />
-              ) : null}
-              <NameText style={[styles.sectionTitle, isDark && styles.sectionTitleDark]}>
-                {prData.sectionName}
-              </NameText>
-            </View>
-          ) : null}
-
+        <Card variant="tinted" padding="md" style={styles.statCard}>
           {/* Delta from previous best */}
           {deltaFormatted ? (
             <Text style={[styles.deltaText, isDark && styles.prTextDark]}>
@@ -129,7 +108,7 @@ export const SectionPRContent = React.memo(function SectionPRContent({
               />
             ) : null}
           </View>
-        </View>
+        </Card>
       ) : null}
 
       {/* Performance timeline chart */}
@@ -141,9 +120,9 @@ export const SectionPRContent = React.memo(function SectionPRContent({
           testID="section-stream-failure"
         />
       ) : isLoading ? (
-        <View style={[styles.shimmerCard, isDark && styles.shimmerCardDark]}>
+        <Card variant="tinted" padding="sm">
           <Shimmer width="100%" height={160} borderRadius={8} />
-        </View>
+        </Card>
       ) : records.length >= 2 ? (
         <SectionPerformanceTimeline
           records={records}
@@ -165,29 +144,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   statCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.md,
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  statCardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  sectionTitleRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    marginBottom: spacing.xxs,
-  },
-  sportIcon: {
-    marginRight: spacing.xs,
-  },
-  sectionTitle: {
-    ...typography.bodySmallBold,
-    color: colors.textSecondary,
-  },
-  sectionTitleDark: {
-    color: darkColors.textSecondary,
   },
   deltaText: {
     ...typography.bodyBold,
@@ -211,13 +169,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     marginTop: spacing.xs,
-  },
-  shimmerCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.sm,
-  },
-  shimmerCardDark: {
-    backgroundColor: opacity.overlayDark.light,
   },
 });

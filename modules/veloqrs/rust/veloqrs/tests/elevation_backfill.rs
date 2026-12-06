@@ -2585,12 +2585,12 @@ fn retry_now_releases_the_withheld_and_only_those() {
         cause: veloqrs::net::resume::HoldCause::Upstream,
     };
     let mut started = false;
-    veloqrs::net::resume::retry_downloads_with(Some(held), || started = true);
+    veloqrs::net::resume::retry_downloads_with(Some(held), |_| started = true);
     assert!(!started);
     assert_eq!(state_of("blocked"), WITHHELD, "a hold releases nothing");
 
     let mut owed_at_start = Vec::new();
-    veloqrs::net::resume::retry_downloads_with(None, || owed_at_start = queue_ids());
+    veloqrs::net::resume::retry_downloads_with(None, |_| owed_at_start = queue_ids());
 
     assert_eq!(owed_at_start, vec!["blocked".to_string()]);
     assert_eq!(state_of("blocked"), UNKNOWN);

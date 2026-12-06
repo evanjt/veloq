@@ -64,6 +64,10 @@
   --colour-surface-page: #F7F8FA;
   --colour-surface: #FFFFFF;
   --colour-surface-raised: #FFFFFF;
+  --colour-surface-tinted: rgba(0, 0, 0, 0.03);
+  --colour-inverse-surface: #262B34;
+  --colour-inverse-text: #EFF1F4;
+  --colour-inverse-action: #7DB3E3;
   --colour-surface-input: #EFF1F4;
   --colour-fill-neutral: #EFF1F4;
   --colour-state-hover: rgba(23, 27, 34, 0.04);
@@ -75,10 +79,12 @@
   --colour-text-disabled: #A9B0BC;
   --colour-text-on-fill: #FFFFFF;
   --colour-text-on-bright: #171B22;
+  --colour-text-on-boundary: #FFFFFF;
   --colour-text-on-gold: #171B22;
   --colour-icon-secondary: #646D7A;
   --colour-icon-muted: #878F9C;
   --colour-border: #E3E6EB;
+  --colour-row-divider: rgba(0, 0, 0, 0.06);
   --colour-card-edge: #E3E6EB;
   --colour-border-strong: #CDD2DA;
   --colour-track: #878F9C;
@@ -322,6 +328,12 @@
   --role-formGreyZone: #878F9C;
   --role-formOptimal: #BF795A;
   --role-formHighRisk: #6B2800;
+  --role-surfaceTinted: rgba(0, 0, 0, 0.03);
+  --role-inverseSurface: #262B34;
+  --role-inverseText: #EFF1F4;
+  --role-inverseAction: #7DB3E3;
+  --role-rowDivider: rgba(0, 0, 0, 0.06);
+  --role-textOnBoundary: #FFFFFF;
   --space-xxs: 2px;
   --space-xs: 4px;
   --space-xs-plus: 6px;
@@ -356,11 +368,12 @@
   --shadow-elevated: 0 2px 3.2px rgba(0, 0, 0, 0.11);
   --shadow-fab: 0 3px 4.8px rgba(0, 0, 0, 0.15);
   --shadow-modal: 0 4px 6.4px rgba(0, 0, 0, 0.19);
+  --shadow-none: 0 0 0 rgba(0, 0, 0, 0);
   --shadow-handle: 0 2px 4px rgba(0, 0, 0, 0.2);
   --opacity-tint-1: 0.06;
   --opacity-tint-2: 0.12;
   --opacity-tint-3: 0.18;
-  --opacity-tint-4: 0.30;
+  --opacity-tint-4: 0.3;
   --opacity-dim: 0.4;
   --opacity-disabled: 0.5;
   --opacity-pressed: 0.7;
@@ -385,10 +398,12 @@
   --duration-message: 600ms;
   --duration-pulse: 800ms;
   --duration-hold: 1500ms;
+  --duration-grace: 3000ms;
   --duration-loop: 2400ms;
-  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
-  --easing-enter: cubic-bezier(0, 0, 0, 1);
-  --easing-exit: cubic-bezier(0.3, 0, 1, 1);
+  --easing-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --easing-enter: cubic-bezier(0, 0, 0.2, 1);
+  --easing-exit: cubic-bezier(0.4, 0, 1, 1);
+  --easing-linear: cubic-bezier(0, 0, 1, 1);
   --easing-pulse: ease-in-out;
   --focus-width: 2px;
   --focus-offset: 2px;
@@ -447,6 +462,10 @@
   --colour-surface-page: #0F1217;
   --colour-surface: #171B22;
   --colour-surface-raised: #1E232B;
+  --colour-surface-tinted: rgba(255, 255, 255, 0.05);
+  --colour-inverse-surface: #EFF1F4;
+  --colour-inverse-text: #262B34;
+  --colour-inverse-action: #2F6699;
   --colour-surface-input: #1E232B;
   --colour-fill-neutral: #262B34;
   --colour-state-hover: rgba(239, 241, 244, 0.06);
@@ -456,9 +475,11 @@
   --colour-text-secondary: #A9B0BC;
   --colour-text-tertiary: #8A93A1;
   --colour-text-disabled: #4E5663;
+  --colour-text-on-boundary: #171B22;
   --colour-icon-secondary: #8A93A1;
   --colour-icon-muted: #646D7A;
   --colour-border: #262B34;
+  --colour-row-divider: rgba(255, 255, 255, 0.06);
   --colour-card-edge: #646D7A;
   --colour-border-strong: #363D48;
   --colour-track: #646D7A;
@@ -596,6 +617,12 @@
   --role-formGreyZone: #646D7A;
   --role-formOptimal: #AC5A33;
   --role-formHighRisk: #FFC1A5;
+  --role-surfaceTinted: rgba(255, 255, 255, 0.05);
+  --role-inverseSurface: #EFF1F4;
+  --role-inverseText: #262B34;
+  --role-inverseAction: #2F6699;
+  --role-rowDivider: rgba(255, 255, 255, 0.06);
+  --role-textOnBoundary: #171B22;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -603,6 +630,10 @@
     --colour-surface-page: #0F1217;
     --colour-surface: #171B22;
     --colour-surface-raised: #1E232B;
+    --colour-surface-tinted: rgba(255, 255, 255, 0.05);
+    --colour-inverse-surface: #EFF1F4;
+    --colour-inverse-text: #262B34;
+    --colour-inverse-action: #2F6699;
     --colour-surface-input: #1E232B;
     --colour-fill-neutral: #262B34;
     --colour-state-hover: rgba(239, 241, 244, 0.06);
@@ -612,9 +643,11 @@
     --colour-text-secondary: #A9B0BC;
     --colour-text-tertiary: #8A93A1;
     --colour-text-disabled: #4E5663;
+    --colour-text-on-boundary: #171B22;
     --colour-icon-secondary: #8A93A1;
     --colour-icon-muted: #646D7A;
     --colour-border: #262B34;
+    --colour-row-divider: rgba(255, 255, 255, 0.06);
     --colour-card-edge: #646D7A;
     --colour-border-strong: #363D48;
     --colour-track: #646D7A;
@@ -752,5 +785,11 @@
     --role-formGreyZone: #646D7A;
     --role-formOptimal: #AC5A33;
     --role-formHighRisk: #FFC1A5;
+    --role-surfaceTinted: rgba(255, 255, 255, 0.05);
+    --role-inverseSurface: #EFF1F4;
+    --role-inverseText: #262B34;
+    --role-inverseAction: #2F6699;
+    --role-rowDivider: rgba(255, 255, 255, 0.06);
+    --role-textOnBoundary: #171B22;
   }
 }

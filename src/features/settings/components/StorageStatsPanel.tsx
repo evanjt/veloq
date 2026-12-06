@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
@@ -20,7 +20,7 @@ import {
   typography,
 } from '@/theme';
 
-import { Button, composeAccessibilityLabel, ProgressBar, Row, StatTile } from '@/shared/ui';
+import { Button, composeAccessibilityLabel, ProgressBar, Row, StatTile, Txt } from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 import { ABSENT } from '@/shared/format/absent';
 
@@ -133,15 +133,9 @@ function StorageBreakdownBar({
               label={usedAndFree}
             />
           </View>
-          <Text
-            style={[
-              styles.storageLegendText,
-              { marginTop: spacing.xxs },
-              isDark && styles.textSecondary,
-            ]}
-          >
+          <Txt role="caption" tone="secondary" style={styles.storageLegendText}>
             {usedAndFree}
-          </Text>
+          </Txt>
         </>
       )}
     </View>
@@ -269,19 +263,17 @@ export function StorageStatsPanel({
       </View>
 
       <View style={[styles.infoRow, isDark && styles.infoRowDark]}>
-        <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
+        <Txt role="bodySmall" tone="secondary">
           {t('settings.dateRange')}
-        </Text>
-        <Text style={[styles.infoValue, isDark && styles.textLight]}>{dateRangeText}</Text>
+        </Txt>
+        <Txt role="bodySmallBold">{dateRangeText}</Txt>
       </View>
 
       <View style={[styles.infoRow, isDark && styles.infoRowDark]}>
-        <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
+        <Txt role="bodySmall" tone="secondary">
           {t('settings.lastSynced')}
-        </Text>
-        <Text style={[styles.infoValue, isDark && styles.textLight]}>
-          {formatDateOrDash(lastSync)}
-        </Text>
+        </Txt>
+        <Txt role="bodySmallBold">{formatDateOrDash(lastSync)}</Txt>
       </View>
 
       {/* The one storage control the athlete has: how much of the device the
@@ -297,17 +289,14 @@ export function StorageStatsPanel({
             formatFileSize(budgetBytes)
           )}
         >
-          <Text style={[styles.infoLabel, isDark && styles.textSecondary]}>
+          <Txt role="bodySmall" tone="secondary">
             {t('settings.tileCacheLimit')}
-          </Text>
+          </Txt>
         </Row>
         <View style={styles.budgetDetail}>
-          <Text
-            testID="settings-tile-cache-subtitle"
-            style={[styles.budgetHint, isDark && styles.textSecondary]}
-          >
+          <Txt testID="settings-tile-cache-subtitle" role="caption" tone="secondary">
             {t('settings.tileCacheLimitHint')}
-          </Text>
+          </Txt>
           {budgetBytes > 0 ? (
             <ProgressBar
               done={usedBytes}
@@ -316,7 +305,7 @@ export function StorageStatsPanel({
               fillTestID="settings-tile-cache-fill"
             />
           ) : null}
-          <Text testID="settings-tile-cache-used" style={footerText}>
+          <Txt testID="settings-tile-cache-used" style={footerText}>
             {basemapTiles
               ? t('settings.tileCacheUsedOfBudget', {
                   used: formatFileSize(usedBytes),
@@ -326,7 +315,7 @@ export function StorageStatsPanel({
                   used: formatFileSize(usedBytes),
                   budget: formatFileSize(budgetBytes),
                 })}
-          </Text>
+          </Txt>
         </View>
       </View>
 
@@ -382,26 +371,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     gap: spacing.xs,
   },
-  budgetHint: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   budgetFooterText: {
     ...typography.caption,
-  },
-  infoLabel: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-  },
-  infoValue: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
-  },
-  textLight: {
-    color: colors.textOnFill,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
   storageBarContainer: {
     paddingHorizontal: spacing.md,
@@ -426,8 +397,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   storageLegendText: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
+    marginTop: spacing.xxs,
   },
   clearCache: {
     alignSelf: 'flex-start',

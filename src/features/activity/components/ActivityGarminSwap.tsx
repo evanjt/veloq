@@ -10,6 +10,7 @@ import { ABSENT } from '@/shared/format';
 import { formatDateTime, formatFileSize } from '@/shared/format/format';
 import { formatDecimal } from '@/shared/format/number';
 import { Badge, Button, DataTable, StatusLine, type DataTableRow } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { useExperimental } from '@/features/settings/light';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
@@ -49,7 +50,7 @@ function GarminSwapBody({ activityId }: Props) {
     <View style={styles.container} testID={`activity-${activityId}-garmin-swap`}>
       {state === FfiSwapState.Checkable ? (
         <>
-          <View style={styles.titleRow}>
+          <Stack row gap="sm">
             <Button
               testID={`activity-${activityId}-garmin-check-button`}
               variant="secondary"
@@ -58,7 +59,7 @@ function GarminSwapBody({ activityId }: Props) {
               loading={busy}
             />
             <Badge tone="neutral" size="sm" isDark={isDark} text={t('activity.garminSwap.badge')} />
-          </View>
+          </Stack>
           <Text style={[styles.detail, { color: palette.textSecondary }]}>
             {t('activity.garminSwap.checkDetail')}
           </Text>
@@ -74,7 +75,7 @@ function GarminSwapBody({ activityId }: Props) {
       ) : null}
       {state === FfiSwapState.Available ? (
         <>
-          <View style={styles.titleRow}>
+          <Stack row gap="sm">
             <Button
               testID={`activity-${activityId}-garmin-swap-button`}
               variant="secondary"
@@ -84,7 +85,7 @@ function GarminSwapBody({ activityId }: Props) {
               opensConfirm
             />
             <Badge tone="neutral" size="sm" isDark={isDark} text={t('activity.garminSwap.badge')} />
-          </View>
+          </Stack>
           <Text style={[styles.detail, { color: palette.textSecondary }]}>
             {t('activity.garminSwap.detail')}
           </Text>
@@ -231,11 +232,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: spacing.lg,
     paddingHorizontal: spacing.md,
-  },
-  titleRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: spacing.sm,
   },
   detail: {
     ...typography.caption,

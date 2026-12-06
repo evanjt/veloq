@@ -10,7 +10,7 @@ import React, {
   ReactNode,
 } from 'react';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
-import type { MapStyleType, TerrainCamera } from '@/features/maps';
+import type { MapStyleChoice, SmartFallback, TerrainCamera } from '@/features/maps';
 import {
   deleteCameraOverride,
   getCameraOverridesSnapshot,
@@ -27,7 +27,7 @@ const ACTIVITY_OVERRIDES_KEY = 'veloq-map-activity-overrides';
 const VALID_TERRAIN_MODES = new Set<Terrain3DMode>(['off', 'smart', 'always']);
 
 export interface ActivityMapOverride {
-  style?: MapStyleType;
+  style?: MapStyleChoice;
   terrain3D?: boolean;
 }
 
@@ -38,9 +38,11 @@ export interface ActivityCameraState {
 }
 
 export interface MapPreferences {
-  defaultStyle: MapStyleType;
-  globalMapStyle?: MapStyleType;
-  activityTypeStyles: Partial<Record<ActivityType, MapStyleType>>;
+  defaultStyle: MapStyleChoice;
+  /** The basemap smart draws where imagery is not sharp. */
+  smartFallback: SmartFallback;
+  globalMapStyle?: MapStyleChoice;
+  activityTypeStyles: Partial<Record<ActivityType, MapStyleChoice>>;
   terrain3DMode: Terrain3DMode;
   terrain3DModeByType: Partial<Record<ActivityType, Terrain3DMode>>;
 }
@@ -48,15 +50,16 @@ export interface MapPreferences {
 interface MapPreferencesContextValue {
   preferences: MapPreferences;
   isLoaded: boolean;
-  setDefaultStyle: (style: MapStyleType) => Promise<void>;
+  setDefaultStyle: (style: MapStyleChoice) => Promise<void>;
+  setSmartFallback: (fallback: SmartFallback) => Promise<void>;
   /** The Explore Map's own style, or null to follow the default style again. */
-  setGlobalMapStyle: (style: MapStyleType | null) => Promise<void>;
-  getGlobalMapStyle: () => MapStyleType;
+  setGlobalMapStyle: (style: MapStyleChoice | null) => Promise<void>;
+  getGlobalMapStyle: () => MapStyleChoice;
   setActivityGroupStyle: (
     activityTypes: ActivityType[],
-    style: MapStyleType | null
+    style: MapStyleChoice | null
   ) => Promise<void>;
-  getStyleForActivity: (activityType: ActivityType, activityId?: string) => MapStyleType;
+  getStyleForActivity: (activityType: ActivityType, activityId?: string) => MapStyleChoice;
   setTerrain3DMode: (activityType: ActivityType | null, mode: Terrain3DMode) => Promise<void>;
   setTerrain3DModeGroup: (activityTypes: ActivityType[], mode: Terrain3DMode) => Promise<void>;
   getTerrain3DMode: (activityType: ActivityType, activityId?: string) => Terrain3DMode;
@@ -73,6 +76,7 @@ interface MapPreferencesContextValue {
 type MapPreferenceActions = Pick<
   MapPreferencesContextValue,
   | 'setDefaultStyle'
+  | 'setSmartFallback'
   | 'setGlobalMapStyle'
   | 'setActivityGroupStyle'
   | 'setTerrain3DMode'
@@ -85,13 +89,16 @@ type MapPreferenceActions = Pick<
 
 const DEFAULT_PREFERENCES: MapPreferences = {
   defaultStyle: 'light',
+  smartFallback: 'theme',
   activityTypeStyles: {},
   terrain3DMode: 'smart',
   terrain3DModeByType: {},
 };
 
 /** Valid map style values */
-const VALID_MAP_STYLES = new Set<MapStyleType>(['light', 'dark', 'satellite']);
+const VALID_MAP_STYLES = new Set<MapStyleChoice>(['light', 'dark', 'satellite', 'smart']);
+
+const VALID_SMART_FALLBACKS = new Set<SmartFallback>(['theme', 'light', 'dark']);
 
 /** Migrate legacy boolean terrain preferences to Terrain3DMode */
 function migrateBooleanTerrain(obj: Record<string, unknown>): {
@@ -138,32 +145,37 @@ function parseStoredPreferences(value: unknown): MapPreferences | null {
   // Validate defaultStyle
   if (
     typeof obj.defaultStyle !== 'string' ||
-    !VALID_MAP_STYLES.has(obj.defaultStyle as MapStyleType)
+    !VALID_MAP_STYLES.has(obj.defaultStyle as MapStyleChoice)
   ) {
     return null;
   }
 
   // Validate activityTypeStyles if present
-  const activityTypeStyles: Partial<Record<ActivityType, MapStyleType>> = {};
+  const activityTypeStyles: Partial<Record<ActivityType, MapStyleChoice>> = {};
   if (typeof obj.activityTypeStyles === 'object' && obj.activityTypeStyles !== null) {
     for (const [key, val] of Object.entries(obj.activityTypeStyles as Record<string, unknown>)) {
-      if (!isActivityType(key) || !VALID_MAP_STYLES.has(val as MapStyleType)) continue;
-      activityTypeStyles[key] = val as MapStyleType;
+      if (!isActivityType(key) || !VALID_MAP_STYLES.has(val as MapStyleChoice)) continue;
+      activityTypeStyles[key] = val as MapStyleChoice;
     }
   }
 
   // Parse optional globalMapStyle
   const globalMapStyle =
     typeof obj.globalMapStyle === 'string' &&
-    VALID_MAP_STYLES.has(obj.globalMapStyle as MapStyleType)
-      ? (obj.globalMapStyle as MapStyleType)
+    VALID_MAP_STYLES.has(obj.globalMapStyle as MapStyleChoice)
+      ? (obj.globalMapStyle as MapStyleChoice)
       : undefined;
+
+  const smartFallback = VALID_SMART_FALLBACKS.has(obj.smartFallback as SmartFallback)
+    ? (obj.smartFallback as SmartFallback)
+    : DEFAULT_PREFERENCES.smartFallback;
 
   // Migrate or parse terrain3D settings
   const { terrain3DMode, terrain3DModeByType } = migrateBooleanTerrain(obj);
 
   return {
-    defaultStyle: obj.defaultStyle as MapStyleType,
+    defaultStyle: obj.defaultStyle as MapStyleChoice,
+    smartFallback,
     ...(globalMapStyle && { globalMapStyle }),
     activityTypeStyles,
     terrain3DMode,
@@ -245,9 +257,9 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
               const override: ActivityMapOverride = {};
               if (
                 typeof entry.style === 'string' &&
-                VALID_MAP_STYLES.has(entry.style as MapStyleType)
+                VALID_MAP_STYLES.has(entry.style as MapStyleChoice)
               ) {
-                override.style = entry.style as MapStyleType;
+                override.style = entry.style as MapStyleChoice;
               }
               if (typeof entry.terrain3D === 'boolean') {
                 override.terrain3D = entry.terrain3D;
@@ -291,7 +303,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
 
   // Set default style - persist inside callback to fix React 18 batching issue
   const setDefaultStyle = useCallback(
-    async (style: MapStyleType) => {
+    async (style: MapStyleChoice) => {
       setPreferences((prev) => {
         const newPrefs = { ...prev, defaultStyle: style };
         savePreferences(newPrefs).catch((error) => {
@@ -305,8 +317,23 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     [savePreferences]
   );
 
+  const setSmartFallback = useCallback(
+    async (fallback: SmartFallback) => {
+      setPreferences((prev) => {
+        const newPrefs = { ...prev, smartFallback: fallback };
+        savePreferences(newPrefs).catch((error) => {
+          if (__DEV__) {
+            console.warn('[MapPreferences] Failed to persist:', error);
+          }
+        });
+        return newPrefs;
+      });
+    },
+    [savePreferences]
+  );
+
   const setGlobalMapStyle = useCallback(
-    async (style: MapStyleType | null) => {
+    async (style: MapStyleChoice | null) => {
       setPreferences((prev) => {
         const { globalMapStyle: _cleared, ...rest } = prev;
         const newPrefs: MapPreferences = style === null ? rest : { ...rest, globalMapStyle: style };
@@ -321,13 +348,13 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     [savePreferences]
   );
 
-  const getGlobalMapStyle = useCallback((): MapStyleType => {
+  const getGlobalMapStyle = useCallback((): MapStyleChoice => {
     return preferences.globalMapStyle ?? preferences.defaultStyle;
   }, [preferences.globalMapStyle, preferences.defaultStyle]);
 
   // Set style for a group of activity types (batch update) - persist inside callback
   const setActivityGroupStyle = useCallback(
-    async (activityTypes: ActivityType[], style: MapStyleType | null) => {
+    async (activityTypes: ActivityType[], style: MapStyleChoice | null) => {
       setPreferences((prev) => {
         const newStyles = { ...prev.activityTypeStyles };
         for (const activityType of activityTypes) {
@@ -352,7 +379,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
   // Get style for a specific activity type, with optional per-activity override
   // In demo mode, Swiss activities default to satellite for scenic mountain imagery
   const getStyleForActivity = useCallback(
-    (activityType: ActivityType, activityId?: string): MapStyleType => {
+    (activityType: ActivityType, activityId?: string): MapStyleChoice => {
       if (activityId) {
         const override = activityOverrides[activityId];
         if (override?.style) return override.style;
@@ -554,6 +581,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
       preferences,
       isLoaded,
       setDefaultStyle,
+      setSmartFallback,
       setGlobalMapStyle,
       getGlobalMapStyle,
       setActivityGroupStyle,
@@ -574,6 +602,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
       preferences,
       isLoaded,
       setDefaultStyle,
+      setSmartFallback,
       setGlobalMapStyle,
       getGlobalMapStyle,
       setActivityGroupStyle,
@@ -595,6 +624,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
   const actions = useMemo<MapPreferenceActions>(
     () => ({
       setDefaultStyle,
+      setSmartFallback,
       setGlobalMapStyle,
       setActivityGroupStyle,
       setTerrain3DMode,
@@ -606,6 +636,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     }),
     [
       setDefaultStyle,
+      setSmartFallback,
       setGlobalMapStyle,
       setActivityGroupStyle,
       setTerrain3DMode,

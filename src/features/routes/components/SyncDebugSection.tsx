@@ -1,10 +1,10 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { Button, EmptyState, Stepper, PressTarget } from '@/shared/ui';
+import { Button, Card, EmptyState, Stepper, PressTarget, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { readFeedCards } from '@/features/activity/light';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
@@ -32,8 +32,8 @@ const COUNT_SCALE = { perStored: 1, step: 1 };
 function StatRow({ label, value, isDark }: { label: string; value: string; isDark: boolean }) {
   return (
     <View style={styles.statRow}>
-      <Text style={[styles.statLabel, isDark && styles.textSecondary]}>{label}</Text>
-      <Text style={[styles.statValue, isDark && styles.textLight]}>{value}</Text>
+      <Txt style={[styles.statLabel, isDark && styles.textSecondary]}>{label}</Txt>
+      <Txt style={[styles.statValue, isDark && styles.textLight]}>{value}</Txt>
     </View>
   );
 }
@@ -56,21 +56,23 @@ function Section({
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <View style={[styles.section, isDark && styles.sectionDark]}>
-      <PressTarget
-        style={styles.sectionHeader}
-        onPress={() => setOpen(!open)}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        accessibilityState={{ expanded: open }}
-      >
-        <View style={styles.sectionHeaderLeft}>
-          <Icon name={icon} size={iconSize.md} color={mutedColor} />
-          <Text style={[styles.sectionTitle, { color: textColor }]}>{title}</Text>
-        </View>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={mutedColor} />
-      </PressTarget>
-      {open ? <View style={styles.sectionContent}>{children}</View> : null}
+    <View style={styles.section}>
+      <Card variant="flat" padding="none">
+        <PressTarget
+          style={styles.sectionHeader}
+          onPress={() => setOpen(!open)}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ expanded: open }}
+        >
+          <Stack row gap="sm">
+            <Icon name={icon} size={iconSize.md} color={mutedColor} />
+            <Txt style={[styles.sectionTitle, { color: textColor }]}>{title}</Txt>
+          </Stack>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={mutedColor} />
+        </PressTarget>
+        {open ? <View style={styles.sectionContent}>{children}</View> : null}
+      </Card>
     </View>
   );
 }
@@ -256,11 +258,11 @@ export function SyncDebugSection() {
       <Section title="Alignment" icon="swap-horizontal" isDark={isDark}>
         <View style={styles.trafficLight}>
           <View style={[styles.trafficDot, { backgroundColor: alignmentColor }]} />
-          <Text style={[styles.trafficText, isDark && styles.textLight]}>
+          <Txt role="bodySmallBold">
             {alignment.missingFromEngine.length === 0 && alignment.extraInEngine.length === 0
               ? 'Aligned'
               : `${alignment.missingFromEngine.length} missing, ${alignment.extraInEngine.length} extra`}
-          </Text>
+          </Txt>
         </View>
         <StatRow label="API Activities" value={String(alignment.apiCount)} isDark={isDark} />
         <StatRow label="Engine Activities" value={String(alignment.engineCount)} isDark={isDark} />
@@ -279,14 +281,14 @@ export function SyncDebugSection() {
         {showMissing ? (
           <View style={styles.idList}>
             {alignment.missingFromEngine.slice(0, 20).map((id) => (
-              <Text key={id} style={[styles.idText, { color: mutedColor }]}>
+              <Txt key={id} style={[styles.idText, { color: mutedColor }]}>
                 {id}
-              </Text>
+              </Txt>
             ))}
             {alignment.missingFromEngine.length > 20 && (
-              <Text style={[styles.idText, { color: mutedColor }]}>
+              <Txt style={[styles.idText, { color: mutedColor }]}>
                 and {alignment.missingFromEngine.length - 20} more
-              </Text>
+              </Txt>
             )}
           </View>
         ) : null}
@@ -304,14 +306,14 @@ export function SyncDebugSection() {
         {showExtra ? (
           <View style={styles.idList}>
             {alignment.extraInEngine.slice(0, 20).map((id) => (
-              <Text key={id} style={[styles.idText, { color: mutedColor }]}>
+              <Txt key={id} style={[styles.idText, { color: mutedColor }]}>
                 {id}
-              </Text>
+              </Txt>
             ))}
             {alignment.extraInEngine.length > 20 && (
-              <Text style={[styles.idText, { color: mutedColor }]}>
+              <Txt style={[styles.idText, { color: mutedColor }]}>
                 and {alignment.extraInEngine.length - 20} more
-              </Text>
+              </Txt>
             )}
           </View>
         ) : null}
@@ -393,14 +395,12 @@ export function SyncDebugSection() {
           label={FORCE_SYNC_LABEL}
         />
         {forceSyncStatus !== '' && (
-          <Text style={[styles.statusText, { color: mutedColor }]}>{forceSyncStatus}</Text>
+          <Txt style={[styles.statusText, { color: mutedColor }]}>{forceSyncStatus}</Txt>
         )}
 
         <View style={styles.removeSection}>
           <View style={styles.stepperRow}>
-            <Text style={[styles.stepperLabel, isDark && styles.textLight]}>
-              {REMOVE_COUNT_LABEL}
-            </Text>
+            <Txt role="bodySmallBold">{REMOVE_COUNT_LABEL}</Txt>
             <Stepper
               testID="sync-debug-remove-count"
               accessibilityLabel={REMOVE_COUNT_LABEL}
@@ -433,9 +433,9 @@ export function SyncDebugSection() {
             icon="nuke"
             label={HARD_RESYNC_LABEL}
           />
-          <Text style={[styles.hintText, { color: mutedColor }]}>
+          <Txt style={[styles.hintText, { color: mutedColor }]}>
             Clears all engine data and triggers a full re-sync from scratch.
-          </Text>
+          </Txt>
         </View>
       </Section>
     </View>
@@ -448,24 +448,13 @@ export function SyncDebugSection() {
 
 const styles = StyleSheet.create({
   section: {
-    backgroundColor: colors.surface,
-    borderRadius: layout.borderRadiusMd,
     marginBottom: spacing.md,
-    overflow: 'hidden',
-  },
-  sectionDark: {
-    backgroundColor: darkColors.surfaceRaised,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: spacing.md,
-  },
-  sectionHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   sectionTitle: {
     ...typography.bodyBold,
@@ -480,7 +469,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   statLabel: {
-    fontSize: typography.bodyCompact.fontSize,
+    ...typography.bodyCompact,
     fontFamily: typography.code.fontFamily,
     color: colors.textSecondary,
   },
@@ -508,10 +497,6 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: layout.borderRadiusFull,
   },
-  trafficText: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
-  },
   expandButton: {
     alignSelf: 'flex-start',
     marginTop: spacing.xs,
@@ -521,15 +506,14 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.sm,
   },
   idText: {
-    fontSize: typography.label.fontSize,
+    ...typography.caption,
     fontFamily: typography.code.fontFamily,
-    lineHeight: 18,
   },
   actionButton: {
     marginBottom: spacing.sm,
   },
   statusText: {
-    fontSize: typography.caption.fontSize,
+    ...typography.caption,
     fontFamily: typography.code.fontFamily,
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.xs,
@@ -542,10 +526,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.sm,
-  },
-  stepperLabel: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
   },
   hardResyncSection: {
     marginTop: spacing.md,

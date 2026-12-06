@@ -4,6 +4,7 @@ import { Text } from 'react-native-paper';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
+import { Txt } from '@/shared/ui/Txt';
 import {
   BODY_INTRINSIC_W,
   BodyPairWithLoupe,
@@ -48,7 +49,6 @@ export function StrengthSlide() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const primaryColor = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
     <View style={styles.container}>
@@ -74,8 +74,12 @@ export function StrengthSlide() {
               rightWeightedSets={pair.rightSets}
             />
             <View style={styles.sides}>
-              <Text style={[styles.side, { color: mutedColor }]}>{muscleName(pair.left, t)}</Text>
-              <Text style={[styles.side, { color: mutedColor }]}>{muscleName(pair.right, t)}</Text>
+              <Txt role="caption" tone="secondary">
+                {muscleName(pair.left, t)}
+              </Txt>
+              <Txt role="caption" tone="secondary">
+                {muscleName(pair.right, t)}
+              </Txt>
             </View>
           </View>
         ))}
@@ -112,8 +116,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: spacing.xs,
-  },
-  side: {
-    fontSize: typography.label.fontSize,
   },
 });

@@ -2,8 +2,8 @@
  * Scenario: a row of the intervals table holds its interval on the map and the sheet lowers to
  * Peek, which mounts the card again when it is raised.
  *
- * Expected behaviour: the table opens on its own so the marked row is in view, and stays closed
- * when nothing is held.
+ * Expected behaviour: the table is open so the marked row is in view, and it is open with nothing
+ * held too, since the activity figures are shown open rather than behind a disclosure.
  */
 
 import React from 'react';
@@ -107,9 +107,9 @@ describe('the intervals table on a card mounted again', () => {
     expect(screen.queryByTestId('intervals-table')).not.toBeNull();
   });
 
-  it('stays closed when nothing is held', async () => {
+  it('is open when nothing is held', async () => {
     const key = openHost('activity', 'glaze-1');
     await renderInSheet(key);
-    expect(screen.queryByTestId('intervals-table')).toBeNull();
+    expect(screen.queryByTestId('intervals-table')).not.toBeNull();
   });
 });

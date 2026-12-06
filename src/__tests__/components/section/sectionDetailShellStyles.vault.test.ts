@@ -35,13 +35,7 @@ describe('the section screen shell styles', () => {
 
   it('keeps the keys the card places itself, with no ground of its own', () => {
     expect(Object.keys(shell)).toEqual(
-      expect.arrayContaining([
-        'scrollView',
-        'listFooterContainer',
-        'rescanRefusal',
-        'rescanRefusalText',
-        'rescanRefusalTextDark',
-      ])
+      expect.arrayContaining(['scrollView', 'listFooterContainer', 'rescanRefusal'])
     );
     expect(StyleSheet.flatten(shell.scrollView)).not.toHaveProperty('backgroundColor');
   });

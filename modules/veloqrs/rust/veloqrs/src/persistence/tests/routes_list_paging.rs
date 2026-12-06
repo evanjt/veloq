@@ -95,6 +95,7 @@ fn all_filters() -> Vec<FfiSectionFilters> {
             hide_auto: bits & 2 != 0,
             hide_disabled: bits & 4 != 0,
             hide_unaccepted: bits & 8 != 0,
+            only_unaccepted: false,
             recent_record_days: 0,
             recent_record_min_outings: 0,
         })
@@ -397,6 +398,7 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
         hide_auto: false,
         hide_disabled,
         hide_unaccepted: false,
+        only_unaccepted: false,
         recent_record_days: 0,
         recent_record_min_outings: 0,
     };

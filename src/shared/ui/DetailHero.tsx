@@ -22,9 +22,12 @@ import {
 } from '@/theme';
 import { FitText } from './FitText';
 import { Icon } from './Icon';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { HeadingControl } from './HeadingControl';
 import { NameText } from './NameText';
 import { Shimmer, SkeletonLine } from './Shimmer';
+import { Stack } from './Stack';
+import { textStyle } from './Txt';
 import { useTheme } from '@/shared/app/useTheme';
 
 type MaterialIconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -51,20 +54,24 @@ export const heroTextStyles = StyleSheet.create({
   },
 });
 
-function surfaceText(palette: typeof colors | typeof darkColors) {
-  return StyleSheet.create({
-    name: { ...typography.statsValue, color: palette.textPrimary },
-    stat: { ...typography.bodyCompactBold, color: palette.textPrimary },
+function surfaceText(isDark: boolean) {
+  const palette = isDark ? darkColors : colors;
+  const { statDivider } = StyleSheet.create({
     statDivider: {
       ...typography.bodyCompact,
       color: palette.textSecondary,
       marginHorizontal: spacing.xsPlus,
     },
   });
+  return {
+    name: textStyle('statsValue', 'primary', isDark),
+    stat: textStyle('bodyCompactBold', 'primary', isDark),
+    statDivider,
+  };
 }
 
-const surfaceTextStyles = surfaceText(colors);
-const surfaceTextStylesDark = surfaceText(darkColors);
+const surfaceTextStyles = surfaceText(false);
+const surfaceTextStylesDark = surfaceText(true);
 
 /**
  * The Peek block a map sheet shows at its lowest stop: the name row, the date line and the
@@ -125,7 +132,7 @@ export interface HeroNameRowProps {
   name: string;
   nameTestID?: string;
   /** Sport-type icon chip shown before the name. */
-  icon?: { name: MaterialIconName; color: string };
+  icon?: { sport: string; color: string } | { name: MaterialIconName; color: string };
   /** When provided, the name is a heading whose pencil opens the rename sheet. */
   editable?: {
     testIDPrefix: string;
@@ -169,10 +176,19 @@ export function HeroNameRow({
   const { text, pencil } = useRowText(onSurface);
 
   return (
-    <View style={styles.nameRow}>
+    <Stack row gap="sm">
       {icon ? (
         <View style={[styles.typeIcon, { backgroundColor: icon.color }]}>
-          <Icon name={icon.name} size={iconSize.sm} color={colors.textOnFill} />
+          {'sport' in icon ? (
+            <SportIcon
+              type={icon.sport}
+              size={iconSize.sm}
+              color={colors.textOnFill}
+              ground={icon.color}
+            />
+          ) : (
+            <Icon name={icon.name} size={iconSize.sm} color={colors.textOnFill} />
+          )}
         </View>
       ) : null}
       {editable ? (
@@ -200,7 +216,7 @@ export function HeroNameRow({
         </NameText>
       )}
       {accessory}
-    </View>
+    </Stack>
   );
 }
 
@@ -291,7 +307,7 @@ export function HeroNameRowSkeleton({
   animated?: boolean;
 }) {
   return (
-    <View testID={testID} style={styles.nameRow}>
+    <Stack row gap="sm" testID={testID}>
       <Shimmer
         width={TYPE_ICON_SIZE}
         height={TYPE_ICON_SIZE}
@@ -299,7 +315,7 @@ export function HeroNameRowSkeleton({
         animated={animated}
       />
       <SkeletonLine text={typography.statsValue} width="60%" animated={animated} />
-    </View>
+    </Stack>
   );
 }
 
@@ -347,11 +363,6 @@ export function HeroStatsRowSkeleton({
 const STAT_SKELETON_WIDTH = spacing.xxl + spacing.md;
 
 const styles = StyleSheet.create({
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   typeIcon: {
     width: TYPE_ICON_SIZE,
     height: TYPE_ICON_SIZE,

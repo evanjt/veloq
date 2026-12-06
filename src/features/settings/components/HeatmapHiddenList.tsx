@@ -9,20 +9,16 @@
 
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { useTheme } from '@/shared/app';
 import { formatShortDateWithYear } from '@/shared/format/format';
 import { Row } from '@/shared/ui/Row';
+import { Txt } from '@/shared/ui/Txt';
 import { heatmap, type FfiHeatmapHiddenActivity } from 'veloqrs';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { themedStyles, typography, type Palette } from '@/theme';
 
 export function HeatmapHiddenList() {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const styles = themedStyles(makeStyles, isDark);
   const [hidden, setHidden] = useState<FfiHeatmapHiddenActivity[]>(() =>
     heatmap.heatmapHiddenActivities()
   );
@@ -38,7 +34,7 @@ export function HeatmapHiddenList() {
   return (
     <View testID="heatmap-hidden-list">
       <Row>
-        <Text style={styles.title}>{t('settings.heatmapHiddenTitle')}</Text>
+        <Txt>{t('settings.heatmapHiddenTitle')}</Txt>
       </Row>
       {hidden.map((activity) => (
         <Row
@@ -49,33 +45,20 @@ export function HeatmapHiddenList() {
           accessibilityLabel={t('settings.heatmapHiddenShowLabel', { name: activity.name })}
         >
           <View style={styles.name}>
-            <Text style={styles.title}>{activity.name}</Text>
-            <Text style={styles.caption}>
+            <Txt>{activity.name}</Txt>
+            <Txt role="caption" tone="secondary">
               {formatShortDateWithYear(wallClockSecondsToLocalDate(activity.date))}
-            </Text>
+            </Txt>
           </View>
-          <Text style={styles.action}>{t('settings.heatmapHiddenShow')}</Text>
+          <Txt>{t('settings.heatmapHiddenShow')}</Txt>
         </Row>
       ))}
     </View>
   );
 }
 
-const makeStyles = (palette: Palette) =>
-  StyleSheet.create({
-    name: {
-      flex: 1,
-    },
-    title: {
-      ...typography.body,
-      color: palette.textPrimary,
-    },
-    caption: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
-    action: {
-      ...typography.body,
-      color: palette.textPrimary,
-    },
-  });
+const styles = StyleSheet.create({
+  name: {
+    flex: 1,
+  },
+});

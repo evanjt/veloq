@@ -252,6 +252,14 @@ pub(crate) struct ActivityNeighbours {
     pub older: Option<String>,
 }
 
+/// The days the tracks given up on span, inclusive, after Retry now asked for
+/// them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReopenedTracks {
+    pub oldest: String,
+    pub newest: String,
+}
+
 /// How many stored tracks sit in each elevation provenance state.
 ///
 /// The question the rest of the system asks is whether the library is
@@ -1351,9 +1359,10 @@ pub(crate) mod pooled {
                                   LIMIT 1), ''),
                         COALESCE(c.start_date_local, '')
                  FROM activity_census c
-                 WHERE c.athlete_id = ?1 AND ({unavailable})
+                 WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})
                  ORDER BY c.start_date_local DESC, c.intervals_id",
                 unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
+                refused = super::CENSUS_TRACK_REFUSED,
             ))?;
             stmt.query_map(params![athlete_id], |row| {
                 Ok(crate::FfiGivenUpTrack {
@@ -3279,6 +3288,7 @@ impl PersistentEngine {
              DELETE FROM retired_ground_pairs;
              DELETE FROM route_group_sizes;
              DELETE FROM linked_devices;
+             DELETE FROM linked_watches;
              DELETE FROM linked_refusals;",
         )?;
         // The session tables are the athlete's own, listed once in
@@ -4419,6 +4429,57 @@ impl PersistentEngine {
             }
         }
         tx.commit()
+    }
+
+    /// Ask again for every track the engine gave up on, on the athlete's
+    /// request. The census row's failure count and mark are cleared and the
+    /// track's job row, which carries its attempts and backoff, is dropped, so
+    /// the next pass owes it and asks the server as for a track never tried.
+    /// A track refused for good stays refused: the server would answer the
+    /// same. `None` when no athlete is signed in or nothing was reopened.
+    pub fn reopen_given_up_tracks(&self) -> SqlResult<Option<ReopenedTracks>> {
+        let Some(athlete_id) = self
+            .get_setting(super::settings_keys::ATHLETE_ID)?
+            .filter(|id| !id.is_empty())
+        else {
+            return Ok(None);
+        };
+        let tx = self.db.unchecked_transaction()?;
+        let reopened: Vec<(String, Option<String>)> = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT c.intervals_id, c.start_date_local FROM activity_census c
+                 WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})",
+                unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
+                refused = CENSUS_TRACK_REFUSED,
+            ))?;
+            stmt.query_map(params![athlete_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<SqlResult<_>>()?
+        };
+        {
+            let mut clear = tx.prepare(
+                "UPDATE activity_census
+                 SET track_fetch_failures = 0, track_failed_sync_date = NULL
+                 WHERE athlete_id = ?1 AND intervals_id = ?2",
+            )?;
+            let mut forget = tx.prepare("DELETE FROM job_attempts WHERE key = ?1")?;
+            for (id, _) in &reopened {
+                clear.execute(params![athlete_id, id])?;
+                forget.execute(params![crate::objects::tracks::track_key(id).as_str()])?;
+            }
+        }
+        tx.commit()?;
+        let days = || {
+            reopened
+                .iter()
+                .filter_map(|(_, start)| start.as_deref().and_then(|s| s.get(..10)))
+        };
+        let (Some(oldest), Some(newest)) = (days().min(), days().max()) else {
+            return Ok(None);
+        };
+        Ok(Some(ReopenedTracks {
+            oldest: oldest.to_string(),
+            newest: newest.to_string(),
+        }))
     }
 
     /// The tracks a GPS pass still owes for an athlete between two local
@@ -5634,13 +5695,20 @@ impl PersistentEngine {
                 .zip(upstream_ids)
                 .filter(|(_, upstream_id)| !claims.contains_key(*upstream_id))
                 .map(
-                    |((_, _, raw), upstream_id)| super::garmin_link::IncomingActivity {
+                    |((_, date, raw), upstream_id)| super::garmin_link::IncomingActivity {
                         upstream_id,
+                        date: *date,
                         raw,
                     },
                 )
                 .collect();
             claims.extend(super::garmin_link::link_incoming(&self.db, &unclaimed)?);
+            let unclaimed: Vec<_> = unclaimed
+                .into_iter()
+                .filter(|a| !claims.contains_key(a.upstream_id))
+                .collect();
+            let files = super::garmin_link::link_incoming_files(&self.db, &unclaimed)?;
+            claims.extend(files);
             drop(unclaimed);
             for (index, upstream_id) in upstream_ids.iter().enumerate() {
                 let Some(claimed) = claims.get(upstream_id) else {

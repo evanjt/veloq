@@ -28,7 +28,16 @@ jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 jest.mock('@/shared/app/NetworkContext', () => ({ useIsOnline: () => true }));
 jest.mock('@/features/settings', () => ({
-  useMapPreferences: () => ({ getStyleForActivity: () => 'dark' }),
+  useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
+    getStyleForActivity: () => 'dark',
+  }),
+}));
+jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
+  useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
+    getStyleForActivity: () => 'dark',
+  }),
 }));
 jest.mock('@/features/routes/components/section', () => ({
   PerformanceChartPanel: () => null,

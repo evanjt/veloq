@@ -1,6 +1,7 @@
 import {
   ALL_DATA_FIELDS,
   MAX_DATA_FIELDS,
+  chosenLayouts,
   defaultDataFields,
   fieldsForMode,
   latestSportInMode,
@@ -23,6 +24,16 @@ describe('defaultDataFields', () => {
       expect(fields).toEqual(['pace', 'distance', 'heartrate', 'movingTime']);
     }
   );
+
+  it('gives an indoor ride moving time, not the elapsed clock the header already shows', () => {
+    expect(defaultDataFields('VirtualRide')).toEqual([
+      'heartrate',
+      'power',
+      'cadence',
+      'movingTime',
+    ]);
+    expect(defaultDataFields('VirtualRide')).not.toContain('timer');
+  });
 
   vaultIt('keeps speed and power for a ride', () => {
     expect(defaultDataFields('Ride')).toEqual(['speed', 'distance', 'heartrate', 'power']);
@@ -115,5 +126,34 @@ describe('a layout stored before defaults followed the sport', () => {
     const { dataFields } = useRecordingPreferences.getState();
     expect(fieldsForMode(dataFields, 'gps', 'Run')).toEqual(defaultDataFields('Run'));
     expect(dataFields.indoor).toEqual(['heartrate', 'calories']);
+  });
+});
+
+describe('the elapsed timer tile', () => {
+  vaultIt('is not offered by the field picker', () => {
+    expect(ALL_DATA_FIELDS).not.toContain('timer');
+  });
+
+  vaultIt('is in no sport default, and the manual default shows moving time', () => {
+    for (const sport of ['Ride', 'Run', 'Swim', 'Yoga', 'VirtualRide', 'Workout'] as const) {
+      expect(defaultDataFields(sport)).not.toContain('timer');
+    }
+    expect(defaultDataFields('Workout')).toEqual(['movingTime', 'distance']);
+  });
+
+  vaultIt('reads back as moving time from a stored layout', () => {
+    expect(
+      chosenLayouts({ gps: ['speed', 'timer', 'heartrate'], manual: ['distance', 'timer'] })
+    ).toEqual({ gps: ['speed', 'movingTime', 'heartrate'], manual: ['distance', 'movingTime'] });
+  });
+
+  vaultIt('drops a stored timer when moving time is already a tile', () => {
+    expect(chosenLayouts({ gps: ['movingTime', 'speed', 'timer'] })).toEqual({
+      gps: ['movingTime', 'speed'],
+    });
+  });
+
+  vaultIt('still gives way to the sport default for a never-chosen legacy layout', () => {
+    expect(chosenLayouts({ manual: ['timer', 'distance'] })).toEqual({});
   });
 });

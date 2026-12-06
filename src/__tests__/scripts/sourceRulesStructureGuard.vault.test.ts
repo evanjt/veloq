@@ -139,7 +139,7 @@ describe('banner-live-region', () => {
     'src/features/maps/components/timeline/SyncProgressBanner.tsx',
     'src/shared/ui/SyncErrorBanner.tsx',
     'src/shared/ui/StartupErrorBanner.tsx',
-    'src/shared/ui/TrackFetchNotice.tsx',
+    'src/shared/ui/TrackFetchPill.tsx',
     'src/shared/app/EngineInitBanner.tsx',
     'src/shared/app/DemoBanner.tsx',
     'src/features/maps/components/TerrainUnavailableNotice.tsx',

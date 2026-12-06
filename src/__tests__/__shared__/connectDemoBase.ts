@@ -696,6 +696,8 @@ export function sectionRows(): Result<'routes.screen'>['sections'] {
       latestIsRecord: index % 2 === 0,
       trend: index % 3 === 0 ? 1 : -1,
       nearbyDistanceMeters: null,
+      bestTimeSecs: 300 + index * 30,
+      lastAttempt: Math.floor(LIBRARY_END / 1000) - index * 86_400,
     };
   });
 }
@@ -1028,6 +1030,7 @@ function insights(): Result<'insights.data'> {
     bestActivityId: null,
   }));
   return {
+    blocks: [],
     currentWeek: week,
     previousWeek: stats(LIBRARY_END - 13 * DAY, LIBRARY_END - 6 * DAY),
     chronicPeriod: stats(LIBRARY_END - 27 * DAY, LIBRARY_END + DAY),
@@ -1137,8 +1140,24 @@ export function baseResults() {
     },
     'status.linkedDevices': {
       devices: [
-        { id: '1', name: 'Studio laptop', createdAt: 1, lastSeenAt: null, connectedSince: 2 },
-        { id: '2', name: 'Desk', createdAt: 1, lastSeenAt: null, connectedSince: null },
+        {
+          id: '1',
+          name: 'Studio laptop',
+          createdAt: 1,
+          lastSeenAt: null,
+          connectedSince: 2,
+          kind: 'browser',
+          scope: ['read'],
+        },
+        {
+          id: '2',
+          name: 'Desk',
+          createdAt: 1,
+          lastSeenAt: null,
+          connectedSince: null,
+          kind: 'browser',
+          scope: ['read'],
+        },
       ],
       thisBrowser: '1',
     },

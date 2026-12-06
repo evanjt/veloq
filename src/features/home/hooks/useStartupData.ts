@@ -8,6 +8,7 @@ import { useEngineOpenCount, useEngineReady } from '@/shared/native/useEngineRea
 import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { decodeCoords, fitness, sync, SyncState } from 'veloqrs';
 import type {
+  FfiLayoutBlock,
   PreviewTrack as PreviewTrackRecord,
   SummaryCardData,
   WellnessSparklines,
@@ -36,6 +37,8 @@ export interface StartupResult {
   sparklines: WellnessSparklines | null;
   /** Whether the held source answers the account search, so the feed offers it */
   remoteSearch: boolean;
+  /** The stats each activity card draws, in order, hidden ones included for the editor */
+  feedCardBlocks: FfiLayoutBlock[];
 }
 
 /** The metrics row for decoding the feed's preview tracks. */
@@ -94,6 +97,7 @@ function fetchStartupData(previewActivityIds: string[]): StartupResult | null {
       // no bundle, read it yourself".
       sparklines: result.sparklines ?? null,
       remoteSearch: result.remoteSearch,
+      feedCardBlocks: result.feedCardBlocks,
     };
   } catch {
     // empty-on-error: null is "keep what is already on screen", so a failed refresh leaves

@@ -5,7 +5,6 @@
 
 import React, { useMemo, useEffect, useState } from 'react';
 import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
@@ -32,12 +31,12 @@ import {
   ink,
   motionPairs,
   spacing,
-  typography,
   themePalette,
   opacity,
 } from '@/theme';
 import { Icon } from '@/shared/ui/Icon';
 import { useSyncPillYield } from '@/shared/ui/syncPillYield';
+import { Txt } from '@/shared/ui/Txt';
 
 interface SyncProgressBannerProps {
   /** Whether the banner is visible */
@@ -160,19 +159,21 @@ export function SyncProgressBanner({ visible = true }: SyncProgressBannerProps) 
             size={iconSize.sm}
             color={colors.textOnFill}
           />
-          <Text style={styles.text} testID="sync-progress-message">
+          <Txt role="bodyCompactBold" style={styles.onFill} testID="sync-progress-message">
             {displayInfo.text}
-          </Text>
+          </Txt>
           {displayInfo.countText ? (
-            <Text style={styles.countText}>{displayInfo.countText}</Text>
+            <Txt role="caption" style={styles.onFill}>
+              {displayInfo.countText}
+            </Txt>
           ) : null}
         </View>
         {libraryLines.length > 0 && (
           <View style={styles.libraryLines} testID="sync-library-coverage">
             {libraryLines.map((line) => (
-              <Text key={line} style={styles.countText}>
+              <Txt key={line} role="caption" style={styles.onFill}>
                 {line}
-              </Text>
+              </Txt>
             ))}
           </View>
         )}
@@ -202,12 +203,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
   },
-  text: {
-    ...typography.bodyCompactBold,
-    color: colors.textOnFill,
-  },
-  countText: {
-    ...typography.caption,
+  onFill: {
     color: colors.textOnFill,
   },
   libraryLines: {

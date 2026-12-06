@@ -292,6 +292,18 @@ describe('formatPrGap', () => {
   });
 });
 
+describe('formatDuration rounding', () => {
+  it.each([
+    [125.6, '2:06'],
+    [125.4, '2:05'],
+    [59.5, '1:00'],
+    [3599.6, '1:00:00'],
+    [409.6, '6:50'],
+  ])('%s seconds reads %s', (seconds, expected) => {
+    expect(formatDuration(seconds)).toBe(expected);
+  });
+});
+
 /**
  * BUG: formatDurationHuman(59.5) returned "60s" instead of one minute - the "< 60"
  * branch ran before rounding. Locked here so the fix stays in place.

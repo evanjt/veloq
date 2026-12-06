@@ -16,6 +16,8 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
+import { useMapSheetCard } from '@/shared/app/MapSheetHost';
+import { focusOnMap } from '@/shared/app/mapSelection';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { formatDuration, formatPower, formatShortDateWithYear } from '@/shared/format/format';
 import { ChartMarkKey } from '@/shared/charts';
@@ -25,7 +27,7 @@ import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scat
 import { iconSize, type Palette, spacing, themedStyles, typography } from '@/theme';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
-import { Card } from '@/shared/ui';
+import { Card, Stack, Txt } from '@/shared/ui';
 import { ButtonRow, type ButtonRowProps } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
 import { NameText } from '@/shared/ui/NameText';
@@ -72,6 +74,7 @@ export function SelectedAttemptCard({
 }: SelectedAttemptCardProps) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
+  const mapCard = useMapSheetCard();
   const isMetric = useMetricSystem();
   const styles = themedStyles(makeStyles, isDark);
 
@@ -129,6 +132,16 @@ export function SelectedAttemptCard({
       testID: 'selected-attempt-open',
     });
   }
+  if (mapCard) {
+    actions.push({
+      variant: 'secondary',
+      size: 'sm',
+      label: t('sections.showOnMap'),
+      accessibilityLabel: `${t('sections.showOnMap')}, ${attempt.activityName}`,
+      onPress: () => focusOnMap(mapCard.hostKey, mapCard.index, { kind: 'effort', id: activityId }),
+      testID: 'selected-attempt-show-on-map',
+    });
+  }
   if (lapCount > 1 && onOpenLaps) {
     actions.push({
       variant: 'secondary',
@@ -179,7 +192,7 @@ export function SelectedAttemptCard({
 
   return (
     <Card variant="flat" padding="sm" testID="selected-attempt-card">
-      <View style={styles.facts} accessible accessibilityLabel={summary}>
+      <Stack row align="start" justify="between" gap="sm" accessible accessibilityLabel={summary}>
         <View style={styles.left}>
           <View style={styles.nameRow}>
             {isThisActivity ? (
@@ -190,7 +203,9 @@ export function SelectedAttemptCard({
             ) : null}
             <NameText style={styles.name}>{attempt.activityName}</NameText>
           </View>
-          <Text style={styles.meta}>{meta.join(' · ')}</Text>
+          <Txt role="caption" tone="secondary">
+            {meta.join(' · ')}
+          </Txt>
         </View>
         <View style={styles.right}>
           <Text
@@ -200,12 +215,17 @@ export function SelectedAttemptCard({
             {headline}
           </Text>
           {standing ? (
-            <Text testID="selected-attempt-standing" style={isRecord ? styles.record : styles.meta}>
+            <Txt
+              testID="selected-attempt-standing"
+              role={isRecord ? 'captionBold' : 'caption'}
+              tone="secondary"
+              style={isRecord ? styles.record : undefined}
+            >
               {standing}
-            </Text>
+            </Txt>
           ) : null}
         </View>
-      </View>
+      </Stack>
       {actions.length > 0 ? (
         <View style={styles.actions}>
           <ButtonRow actions={actions} />
@@ -217,12 +237,6 @@ export function SelectedAttemptCard({
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    facts: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
     left: {
       flex: 1,
     },
@@ -237,10 +251,6 @@ const makeStyles = (palette: Palette) =>
       color: palette.textPrimary,
       flexShrink: 1,
     },
-    meta: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
     right: {
       alignItems: 'flex-end',
       flexShrink: 0,
@@ -250,7 +260,6 @@ const makeStyles = (palette: Palette) =>
       ...typography.pillValue,
     },
     record: {
-      ...typography.captionBold,
       color: palette.achievementText,
     },
     actions: {

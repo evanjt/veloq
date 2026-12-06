@@ -4,22 +4,14 @@
 
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import {
-  chartStreamColour,
-  darkColors,
-  iconSize,
-  layout,
-  type Palette,
-  spacing,
-  themedStyles,
-} from '@/theme';
+import { chartStreamColour, iconSize, layout, type Palette, spacing, themedStyles } from '@/theme';
 import {
   composeAccessibilityLabel,
-  KeyDot,
+  Dot,
   printedStatValue,
   StatTile,
   useTextScaleColumns,
-  PressTarget,
+  Card,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
@@ -43,7 +35,9 @@ export const StatCard = React.memo(function StatCard({ stat, isDark, onPress }: 
   const styles = themedStyles(makeStyles, isDark);
   const width = cardWidth(useTextScaleColumns(GRID_COLUMNS));
   return (
-    <PressTarget
+    <Card
+      variant="tinted"
+      padding="sm"
       accessibilityRole="button"
       accessibilityLabel={composeAccessibilityLabel(
         stat.title,
@@ -51,7 +45,7 @@ export const StatCard = React.memo(function StatCard({ stat, isDark, onPress }: 
         stat.context
       )}
       onPress={() => onPress(stat)}
-      style={[styles.statCard, { width }]}
+      style={{ width }}
     >
       {/* The icon names the measure in the secondary ink; only a stream measure
           carries a colour, as the dot that keys it to its chart line. */}
@@ -60,7 +54,7 @@ export const StatCard = React.memo(function StatCard({ stat, isDark, onPress }: 
           <Icon name={stat.icon} size={iconSize.sm} color={styles.icon.color} />
         </View>
         {stat.stream ? (
-          <KeyDot testID="stat-key-dot" color={chartStreamColour(stat.stream, isDark)} />
+          <Dot testID="stat-key-dot" color={chartStreamColour(stat.stream, isDark)} />
         ) : null}
       </View>
 
@@ -71,20 +65,12 @@ export const StatCard = React.memo(function StatCard({ stat, isDark, onPress }: 
         caption={stat.context}
         accessible={false}
       />
-    </PressTarget>
+    </Card>
   );
 });
 
-// The elevated surface is a role only the dark theme has, so the light card
-// takes the background.
-const makeStyles = (palette: Palette, isDark: boolean) =>
+const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    statCard: {
-      backgroundColor: isDark ? darkColors.fillNeutral : palette.surfacePage,
-      borderRadius: layout.borderRadiusMd,
-      padding: spacing.sm,
-      position: 'relative',
-    },
     markRow: {
       flexDirection: 'row',
       alignItems: 'center',

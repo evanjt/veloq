@@ -179,7 +179,14 @@ fn retry_with(hold: Option<DownloadsHold>, restart: impl FnOnce()) -> RetryNow {
 /// Restart the elevation and the stream download at once, the way the sleeper
 /// does, unless a hold is in force. The governor still decides what is sent.
 pub fn retry_downloads_now() -> RetryNow {
-    retry_downloads_with(downloads_hold(), || {
+    retry_downloads_with(downloads_hold(), |reopened| {
+        if let Some(days) = reopened {
+            crate::objects::gps_pass::request(crate::objects::gps_pass::PassRange {
+                oldest: days.oldest,
+                newest: days.newest,
+                head: Vec::new(),
+            });
+        }
         crate::objects::gps_pass::budget_lifted();
         crate::net::elevation_backfill::start_owed_work();
         crate::net::stream_backfill::autostart_stream_backfill();
@@ -187,16 +194,31 @@ pub fn retry_downloads_now() -> RetryNow {
 }
 
 /// Retry now with the hold and the start supplied. A refused track or series
-/// upstream withheld is asked again here, since asking is what the athlete
-/// pressed, and only then are the downloads started so they find it owed.
-pub fn retry_downloads_with(hold: Option<DownloadsHold>, start: impl FnOnce()) -> RetryNow {
+/// upstream withheld, and a track the engine gave up on, is asked again here,
+/// since asking is what the athlete pressed, and only then are the downloads
+/// started so they find it owed. `start` is handed the days the reopened
+/// tracks span, or `None` when none was reopened. Inside a hold nothing is
+/// cleared, so a held press changes nothing.
+pub fn retry_downloads_with(
+    hold: Option<DownloadsHold>,
+    start: impl FnOnce(Option<crate::persistence::ReopenedTracks>),
+) -> RetryNow {
     retry_with(hold, || {
-        match crate::persistence::with_persistent_engine(|e| e.release_withheld_downloads()) {
-            Some(Err(e)) => log::warn!("[Resume] releasing withheld downloads failed: {e}"),
-            Some(Ok(n)) if n > 0 => log::info!("[Resume] {n} withheld downloads asked again"),
-            _ => {}
-        }
-        start();
+        let reopened = crate::persistence::with_persistent_engine(|e| {
+            if let Err(e) = e.release_withheld_downloads() {
+                log::warn!("[Resume] releasing withheld downloads failed: {e}");
+            }
+            e.reopen_given_up_tracks()
+        });
+        let reopened = match reopened {
+            Some(Ok(days)) => days,
+            Some(Err(e)) => {
+                log::warn!("[Resume] reopening given-up tracks failed: {e}");
+                None
+            }
+            None => None,
+        };
+        start(reopened);
     })
 }
 
@@ -457,14 +479,14 @@ mod tests {
         let _dir = crate::test_globals::init_global_engine("resume_retry.db");
         let mut started = 0;
         assert_eq!(
-            retry_downloads_with(None, || started += 1),
+            retry_downloads_with(None, |_| started += 1),
             RetryNow::Started
         );
         assert_eq!(started, 1);
 
         let held = hold("2026-03-04T10:30:00Z", HoldCause::Budget);
         assert_eq!(
-            retry_downloads_with(Some(held), || started += 1),
+            retry_downloads_with(Some(held), |_| started += 1),
             RetryNow::Held(held)
         );
         assert_eq!(started, 1);

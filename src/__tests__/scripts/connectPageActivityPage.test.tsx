@@ -26,6 +26,7 @@ installHashWindow();
 jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
 type MapProps = {
+  colourControl?: React.ReactNode;
   position: Position | null;
   onPosition: (position: Position | null) => void;
   range?: { from: number; to: number } | null;
@@ -42,7 +43,7 @@ let mapProps: MapProps | null = null;
 jest.mock('../../../web/connect/map/ActivityMap', () => ({
   ActivityMap: (props: MapProps) => {
     mapProps = props;
-    return null;
+    return props.colourControl ?? null;
   },
 }));
 
@@ -159,7 +160,8 @@ describe('the shared detail header', () => {
     const header = byId(root, 'activity-header')[0]!;
     const labels = hosts(header, 'button').map(textOf);
     expect(labels).toContain('connectPage.activity.createSection');
-    expect(labels).not.toContain('connectPage.activity.exportGpx');
+    expect(labels).not.toContain('connectPage.export.gpxTrack');
+    expect(labels).not.toContain('connectPage.export.gpxTrack');
     const link = hosts(header, 'a').find((a) =>
       textOf(a).startsWith('connectPage.activity.openOnIntervals')
     );
@@ -168,8 +170,16 @@ describe('the shared detail header', () => {
     expect(link?.props.target).toBe('_blank');
     expect(link?.props.rel).toContain('noopener');
     expect(hosts(header, 'button').filter((b) => b.props['aria-haspopup'] === 'menu')).toHaveLength(
-      1
+      2
     );
+  });
+
+  it('draws no Export menu for an activity with neither a track nor samples', async () => {
+    const root = await mount({
+      detailData: { ...DETAIL, hasGpsTrack: false, hasSamples: false } as DetailData,
+    });
+    const labels = hosts(byId(root, 'activity-header')[0]!, 'button').map(textOf);
+    expect(labels).not.toContain('connectPage.exportMenu.label');
   });
 
   it('offers no link to intervals.icu for an activity it holds no id there for, and no section cutter without a track', async () => {

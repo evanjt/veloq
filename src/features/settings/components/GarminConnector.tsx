@@ -31,7 +31,7 @@ import {
   type GarminConnectorState,
 } from '../lib/garminConnector';
 import { useExperimental } from '../lib/experimental';
-import { settingsStyles } from './settingsStyles';
+import { SettingsCard } from './SettingsCard';
 
 const STATUS_KEY = {
   [GarminKeyStatus.Connected]: 'garmin.statusConnected',
@@ -219,7 +219,7 @@ export function GarminConnector() {
       : null;
 
   return (
-    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+    <SettingsCard>
       {garminOnly ? null : (
         <>
           <View style={styles.content}>
@@ -377,7 +377,7 @@ export function GarminConnector() {
           ) : null}
         </>
       ) : null}
-    </View>
+    </SettingsCard>
   );
 }
 

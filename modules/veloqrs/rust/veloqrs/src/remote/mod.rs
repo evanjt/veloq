@@ -4,7 +4,7 @@ mod asks;
 pub mod bounds;
 pub mod bytes;
 pub mod client;
-pub mod digest;
+pub mod country;
 pub mod export;
 pub mod import;
 pub mod pairing;
@@ -12,6 +12,7 @@ pub mod peer;
 pub mod phone_ask;
 pub mod preferences;
 pub mod protocol;
+pub mod scope;
 pub mod service;
 pub mod stun;
 pub mod vectors;
@@ -41,11 +42,5 @@ pub(crate) fn install_crypto() {
     ONCE.call_once(|| str0m::crypto::from_feature_flags().install_process_default());
 }
 
-/// An opaque id two peers meet under at the relay: 22 to 128 characters of
-/// URL-safe base64, the rule the relay itself holds.
-pub fn is_room_id(id: &str) -> bool {
-    (22..=128).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
+pub use veloq_link::digest;
+pub use veloq_link::is_room_id;

@@ -11,6 +11,7 @@ use str0m::config::DtlsCert;
 use super::DisconnectReason;
 use super::pairing::{self, Invitation, Pairing, PairingRefusal, SpentSecrets};
 use super::peer::{self, Gate, Peer, Refusal};
+use super::scope::Scopes;
 use crate::persistence::{linked_devices, read_pool, settings_conn};
 
 /// The connections being served, each under the fingerprint it presented.
@@ -164,6 +165,14 @@ impl Gate for EngineGate {
         if !linked(presented) {
             return serde_json::json!({ "id": parsed["id"], "error": "not linked" }).to_string();
         }
+        if super::scope::required(method) != super::scope::Scope::Read {
+            let held = read_pool::with_read_conn(|conn| linked_devices::scope_of(conn, presented))
+                .and_then(Result::ok)
+                .flatten();
+            if let Some(refusal) = super::scope::refusal(held, method) {
+                return serde_json::json!({ "id": parsed["id"], "error": refusal }).to_string();
+            }
+        }
         if let Some(kind) = super::protocol::phone_kind(method) {
             return phone_answer(presented, &parsed, kind);
         }
@@ -192,6 +201,7 @@ impl Gate for EngineGate {
             browser: presented,
             athlete: athlete.as_deref(),
             connections: &connections,
+            reach: super::protocol::Reach::Linked,
         };
         read_pool::with_read_conn(|conn| super::protocol::answer_from(conn, &caller, request))
             .unwrap_or_else(|| {
@@ -421,9 +431,49 @@ pub fn pairing_request() -> Option<String> {
         .and_then(|pairing| pairing.asking().map(str::to_owned))
 }
 
-/// The athlete's answer to the prompt. Accepting links the browser; declining
-/// ends its connection. Returns whether a browser was linked.
+/// What the athlete is asked while a proved client waits: its name, what kind
+/// of client it says it is and the rights it asks for.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiPairingAsk")]
+pub struct PairingAsk {
+    pub name: String,
+    /// `browser` or `computer`.
+    pub kind: String,
+    /// The rights it asks for: `read`, and any of `edit` and `import`.
+    pub scope: Vec<String>,
+}
+
+/// The proved client waiting for the athlete's answer, with the rights it asks.
+pub fn pairing_ask() -> Option<PairingAsk> {
+    PAIRING
+        .lock_recover()
+        .as_ref()
+        .and_then(|pairing| pairing.ask())
+        .map(|ask| PairingAsk {
+            name: ask.name,
+            kind: ask.kind,
+            scope: ask.scope.words_owned(),
+        })
+}
+
+/// The athlete's answer to the prompt, granting everything the client asked.
+/// See [`confirm_pairing_granting`].
 pub fn confirm_pairing(accept: bool) -> Result<bool, String> {
+    confirm(accept, None)
+}
+
+/// The athlete's answer to the prompt, granting the rights in `granted` as far
+/// as the client asked them. Accepting links the client; declining ends its
+/// connection. Returns whether a client was linked. A word that is not a scope
+/// is refused and the prompt stays open.
+pub fn confirm_pairing_granting(accept: bool, granted: &[String]) -> Result<bool, String> {
+    let granted = Scopes::parse(granted.iter().map(String::as_str))
+        .ok_or_else(|| "not a scope".to_owned())?;
+    confirm(accept, Some(granted))
+}
+
+fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
     let (decision, browser, secret) = {
         let mut pairing = PAIRING.lock_recover();
         let Some(pairing) = pairing.as_mut() else {
@@ -431,17 +481,29 @@ pub fn confirm_pairing(accept: bool) -> Result<bool, String> {
         };
         let browser = pairing.invitation.browser.clone();
         let secret = pairing.invitation.secret;
-        (pairing.confirm(accept), browser, secret)
+        let decision = match granted {
+            Some(granted) => pairing.confirm_granting(accept, granted),
+            None => pairing.confirm(accept),
+        };
+        (decision, browser, secret)
     };
     match decision {
-        Some((name, fingerprint)) => {
+        Some(linked) => {
             let now = now();
             let stored = settings_conn::with_settings_conn(|conn| {
-                linked_devices::add(conn, &name, &fingerprint, Some(&secret), now)
+                linked_devices::add_with_scope(
+                    conn,
+                    &linked.name,
+                    &linked.fingerprint,
+                    Some(&secret),
+                    now,
+                    &linked.kind,
+                    linked.scope,
+                )
             })
             .ok_or_else(|| "engine not initialised".to_owned())
             .and_then(|added| added.map(drop).map_err(|error| error.to_string()));
-            close_pairing_for(&fingerprint);
+            close_pairing_for(&linked.fingerprint);
             stored?;
             Ok(true)
         }
@@ -1229,6 +1291,73 @@ mod tests {
             phone,
             r#"{"id":5,"method":"pair.status","params":null}"#,
         )
+    }
+
+    #[test]
+    fn a_client_narrowed_at_pairing_is_refused_what_the_athlete_left_off() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("narrowed.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (client, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let qr = format!(
+            r#"{{"v":2,"kind":"computer","scope":["edit","import"],"room":"room-0123456789abcdefghij","secret":"{}","fp":"{}","exp":{}}}"#,
+            pairing::encode_secret(&[21; 32]),
+            client,
+            now() + 60
+        );
+        begin_pairing(&qr).expect("a pairing opens");
+        let proof = pairing::proof(&[21; 32], pairing::Role::Browser, client, phone);
+        let proved = EngineGate.answer(
+            client,
+            phone,
+            &serde_json::json!({
+                "id": 1,
+                "method": "pair.prove",
+                "params": { "proof": pairing::encode_secret(&proof), "name": "Script" },
+            })
+            .to_string(),
+        );
+        assert!(proved.contains("phoneProof"), "{proved}");
+        let ask = pairing_ask().expect("the athlete is asked");
+        assert_eq!(ask.kind, "computer");
+        assert_eq!(ask.scope, ["read", "edit", "import"]);
+
+        let refused = confirm_pairing_granting(true, &["admin".to_owned()]);
+        assert_eq!(refused, Err("not a scope".to_owned()));
+        assert!(pairing_ask().is_some(), "the prompt stays open");
+        assert_eq!(
+            confirm_pairing_granting(true, &["edit".to_owned()]),
+            Ok(true)
+        );
+
+        let ask = |id: u32, method: &str, params: serde_json::Value| {
+            let request =
+                serde_json::json!({ "id": id, "method": method, "params": params }).to_string();
+            EngineGate.answer(client, phone, &request)
+        };
+        let import = ask(2, "import.begin", serde_json::json!({}));
+        assert!(
+            import.contains("not permitted: this device has no import scope"),
+            "{import}"
+        );
+        let delete = ask(3, "section.delete", serde_json::json!({ "id": "s" }));
+        assert!(
+            delete.contains("not permitted: this device has no delete scope"),
+            "{delete}"
+        );
+        let edit = ask(
+            4,
+            "section.rename",
+            serde_json::json!({ "id": "s", "name": "Col" }),
+        );
+        assert!(!edit.contains("not permitted"), "{edit}");
+        let read = ask(5, "settings.get", serde_json::json!({}));
+        assert!(!read.contains("not permitted"), "{read}");
     }
 
     #[test]

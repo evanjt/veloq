@@ -1,7 +1,7 @@
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 
-import { darkColors, ink } from './colors';
-import { stroke } from './stroke';
+import { ink } from './colors';
+import { themedTokens } from './tokens.generated';
 
 export const mapTextShadow: Pick<TextStyle, 'textShadowOffset' | 'textShadowRadius'> = {
   textShadowOffset: { width: 0, height: 1 },
@@ -115,34 +115,50 @@ type RaisedLevel = 'card' | 'elevated' | 'modal' | 'pill' | 'mapOverlay' | 'fab'
 
 type RaisedStyle = ShadowStyle & Pick<ViewStyle, 'borderWidth' | 'borderColor'>;
 
-const cardEdge = { borderWidth: stroke.one, borderColor: darkColors.cardEdge };
+type Theme = keyof typeof themedTokens;
 
-const raisedStyles: Record<'light' | 'dark', Record<RaisedLevel, RaisedStyle>> = {
-  light: {
-    card: shadows.card,
-    elevated: shadows.elevated,
-    modal: shadows.modal,
-    pill: shadows.pill,
-    mapOverlay: shadows.mapOverlay,
-    fab: shadows.fab,
-  },
-  // A shadow does not read on the near-black dark ground. A card that sits in
-  // the page swaps it for the card edge; anything that floats over content
-  // keeps its shadow and adds the same edge, so it still lifts off a map.
-  dark: {
-    card: { ...shadows.none, ...cardEdge },
-    elevated: { ...shadows.elevated, ...cardEdge },
-    modal: { ...shadows.modal, ...cardEdge },
-    pill: { ...shadows.pill, ...cardEdge },
-    mapOverlay: { ...shadows.mapOverlay, ...cardEdge },
-    fab: { ...shadows.fab, ...cardEdge },
-  },
-};
+const LEVEL_TOKEN = {
+  card: 'raised-card',
+  elevated: 'raised-elevated',
+  modal: 'raised-modal',
+  pill: 'raised-pill',
+  mapOverlay: 'raised-map-overlay',
+  fab: 'raised-fab',
+} as const satisfies Record<RaisedLevel, keyof (typeof themedTokens)[Theme]>;
+
+// The core shadow token a level names, as the preset that draws it on each platform.
+const PRESET = {
+  'shadow-none': shadows.none,
+  'shadow-pill': shadows.pill,
+  'shadow-card': shadows.card,
+  'shadow-map-overlay': shadows.mapOverlay,
+  'shadow-elevated': shadows.elevated,
+  'shadow-fab': shadows.fab,
+  'shadow-modal': shadows.modal,
+} as const;
+
+function raisedStyle(theme: Theme, level: RaisedLevel): RaisedStyle {
+  const set = themedTokens[theme];
+  const width = set['raised-edge-width'];
+  // A zero-width edge draws no border, so a light surface keeps any border its own style sets.
+  return {
+    ...PRESET[set[LEVEL_TOKEN[level]]],
+    ...(width > 0 && { borderWidth: width, borderColor: set['raised-edge'] }),
+  };
+}
+
+const LEVELS = Object.keys(LEVEL_TOKEN) as RaisedLevel[];
+const raisedStyles = Object.fromEntries(
+  (['light', 'dark'] as const).map((theme) => [
+    theme,
+    Object.fromEntries(LEVELS.map((level) => [level, raisedStyle(theme, level)])),
+  ])
+) as Record<Theme, Record<RaisedLevel, RaisedStyle>>;
 
 /**
- * The elevation of a raised surface in one theme: the shadow preset in light,
- * and in dark the edge that replaces or joins it. The one place the dark rule
- * is written, so no surface spreads a preset and leaves the dark branch out.
+ * The elevation of a raised surface in one theme: the shadow and edge the token
+ * file names for that level, so no surface spreads a preset and leaves the dark
+ * edge out.
  */
 export function raised(level: RaisedLevel, isDark: boolean): RaisedStyle {
   return raisedStyles[isDark ? 'dark' : 'light'][level];

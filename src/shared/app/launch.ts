@@ -5,6 +5,7 @@ import {
   handOverGroundTemplates,
   initialiseHeatmapPreference,
   initialiseTileCacheSettings,
+  registerSatelliteComposites,
 } from '@/features/maps';
 import { initialiseRecordingPreferences, initialiseUploadPermission } from '@/features/recording';
 import { initialiseRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
@@ -106,6 +107,9 @@ function openBasemapStore(): void {
   // Before any map page is built, because the pre-seed runs off a sync and a
   // fresh install can sync and lose the radio without a map ever being opened.
   handOverGroundTemplates();
+  // Before any style is resolved, so the engine can judge regional coverage on
+  // the first read rather than after a satellite map has been opened.
+  registerSatelliteComposites();
   // Every launch, not once: the store creates the directory on first use and
   // a cache clear makes a new one, and the attribute lives on the directory.
   if (excludeFromBackup(path) === false) {

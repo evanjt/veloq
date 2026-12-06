@@ -1,20 +1,27 @@
 import { useCallback, useMemo } from 'react';
 import { useTheme } from '@/shared/app';
 import { useIsOnline } from '@/shared/app/NetworkContext';
-import { getNextStyle, type MapStyleType } from '@/features/maps/components/mapStyles';
-import { offlineMapStyle } from '@/features/maps/lib/offlineStyleFallback';
+import {
+  getNextStyle,
+  type MapStyleChoice,
+  type MapStyleType,
+} from '@/features/maps/components/mapStyles';
+import { drawnMapStyle } from '@/features/maps/lib/drawnMapStyle';
+import { useMapPreferences } from '@/features/settings/stores/MapPreferencesContext';
 
 /**
  * The style a map surface draws for the style the athlete chose. Satellite
  * imagery is never kept on the device, so offline it is the theme's vector
- * basemap; the chosen style is not written back.
+ * basemap; the chosen style is not written back. `imagerySharp` is whether imagery
+ * is sharp over what the surface shows, and smart draws satellite only when it is.
  */
-export function useDrawnMapStyle(chosen: MapStyleType): MapStyleType {
+export function useDrawnMapStyle(chosen: MapStyleChoice, imagerySharp?: boolean): MapStyleType {
   const { isDark } = useTheme();
   const isOnline = useIsOnline();
+  const { smartFallback } = useMapPreferences().preferences;
   return useMemo(
-    () => offlineMapStyle(chosen, isOnline, isDark ? 'dark' : 'light'),
-    [chosen, isOnline, isDark]
+    () => drawnMapStyle(chosen, { isOnline, imagerySharp, isDark, fallback: smartFallback }),
+    [chosen, isOnline, imagerySharp, isDark, smartFallback]
   );
 }
 
@@ -26,10 +33,11 @@ export function useDrawnMapStyle(chosen: MapStyleType): MapStyleType {
  * is kept, and for how long, stays with the caller.
  */
 export function useMapStyleToggle(
-  chosen: MapStyleType,
-  choose: (next: MapStyleType) => void
+  chosen: MapStyleChoice,
+  choose: (next: MapStyleType) => void,
+  imagerySharp?: boolean
 ): { drawn: MapStyleType; next: MapStyleType; cycle: () => void } {
-  const drawn = useDrawnMapStyle(chosen);
+  const drawn = useDrawnMapStyle(chosen, imagerySharp);
   const isOnline = useIsOnline();
   const next = useMemo(() => getNextStyle(drawn, { satellite: isOnline }), [drawn, isOnline]);
   const cycle = useCallback(() => choose(next), [choose, next]);

@@ -47,7 +47,6 @@
     },
     "moreActions": "更多选项",
     "terrainRow": "3D 地形",
-    "allFigures": "全部数据",
     "calories": "卡路里",
     "distance": "距离",
     "xAxis": {
@@ -194,6 +193,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "统计卡片",
     "zones": {
       "title": "区间"
     },
@@ -344,6 +344,15 @@
     "exportBackup": "导出备份",
     "exportError": "导出备份失败。",
     "exporting": "正在导出…",
+    "exportFormTitle": "导出你的数据",
+    "exportEncrypted": "已加密",
+    "exportRecommended": "推荐",
+    "exportEncryptedDetail": "可在另一部手机的 Veloq 中打开，或在电脑上使用恢复密钥打开。",
+    "exportDecrypted": "未加密",
+    "exportDecryptedDetail": "文件是公开的，没有保护。",
+    "exportDecryptedWarning": "妥善保管未加密的文件由你负责。任何拿到文件的人都能读取你的训练记录。",
+    "exportOpenGuide": "如何在电脑上打开导出的文件",
+    "exportConfirm": "导出",
     "importBackup": "导入备份",
     "legacyImportMessage": "导入会替换你的主题、单位、地图设置，以及路段和路线的名称。被替换的值不会保留。",
     "replaceSettings": "替换设置",
@@ -498,7 +507,7 @@
     "aboutTopic": "关于{{title}}",
     "sectionStatus": "状态",
     "sectionRecoveryKey": "恢复密钥",
-    "sectionMore": "更多",
+    "sectionRestore": "恢复",
     "recoveryKeyNotSaved": "未保存",
     "recoveryKeySavedOn": "保存于{{date}}",
     "recoveryKeyChange": "更换",
@@ -506,6 +515,7 @@
     "recoveryKeyChangeTitle": "更换恢复密钥？",
     "recoveryKeyChangeMessage": "新密钥将用于之后的备份和导出，取代旧密钥。已有的备份仍可用旧密钥打开，请在它们被删除前保留旧密钥。",
     "sectionDestinations": "保存位置",
+    "sectionExport": "导出",
     "restoreInfo": "恢复会用备份中的内容替换你的设置和路段名称。在新手机上，请先设置相同的位置，然后点按“查找备份”。",
     "notSavedTitle": "备份未保存",
     "notRestoredTitle": "备份未恢复",
@@ -666,7 +676,12 @@
     "tracksMissing": {
       "title_one": "{{count}} 条路线未下载",
       "title_other": "{{count}} 条路线未下载",
-      "detail": "已多次尝试下载，但未成功。点击“重试”会再次请求。"
+      "detail": "已多次尝试下载，但未成功。点击“重试”会再次请求。",
+      "asking": "正在重新请求…",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}}和{{second}}",
+      "namesMore_one": "{{first}}、{{second}}等另外 {{count}} 项",
+      "namesMore_other": "{{first}}、{{second}}等另外 {{count}} 项"
     },
     "startupError": {
       "title": "应用的部分内容未能加载",
@@ -997,7 +1012,7 @@
     "couldNotBuild": "无法生成洞察",
     "wellnessFromLastSync": "健康数据来自上次同步，{{date}}",
     "sectionPr": "{{name}}上的PR",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}}，{{slower}}",
     "sectionTrendFaster_one": "{{count}} 段更快",
@@ -1087,10 +1102,10 @@
       "trendingDown": "HRV：较新的一半更低",
       "stable": "HRV：无明显变化",
       "lastTwoDays": "HRV：最近两次读数低于均值",
-      "trendingUpBody": "最近7天心率变异性中，较新的一半平均值高于较旧的一半，差异超出你日常波动的范围。窗口平均{{avg}}毫秒，共{{days}}次读数，最新{{latest}}毫秒。",
-      "trendingDownBody": "最近7天心率变异性中，较新的一半平均值低于较旧的一半，差异超出你日常波动的范围。窗口平均{{avg}}毫秒，共{{days}}次读数，最新{{latest}}毫秒。",
-      "stableBody": "最近7天心率变异性两半之间的差异，不超出你的日常波动。窗口平均{{avg}}毫秒，共{{days}}次读数，最新{{latest}}毫秒。",
-      "lastTwoDaysBody": "窗口本身保持平稳，但最近两次读数连续两天下降，降幅超出你的日常波动，且最新的{{latest}}毫秒低于窗口平均值{{avg}}毫秒（共{{days}}次读数）。"
+      "trendingUpBody": "最近7天心率变异性中，较新的一半平均值高于较旧的一半，差异超出你日常波动的范围。",
+      "trendingDownBody": "最近7天心率变异性中，较新的一半平均值低于较旧的一半，差异超出你日常波动的范围。",
+      "stableBody": "最近7天心率变异性两半之间的差异，不超出你的日常波动。",
+      "lastTwoDaysBody": "窗口本身保持平稳，但最近两次读数连续两天下降，降幅超出你的日常波动，且最新读数低于窗口平均值。"
     },
     "weeklyLoad": {
       "title": "训练负荷较平均值 {{percent}}"
@@ -1098,7 +1113,6 @@
     "stalePr": {
       "title": "{{section}}：自PR以来体能有所提升",
       "subtitle": "{{visited}}。PR {{prTime}} {{metric}} {{previous}}时，现在{{current}}",
-      "body": "{{visited}}。PR当天{{metric}}为{{previous}}，现在为{{current}}。",
       "currentMetric": "当前{{metric}}",
       "prMetric": "PR时的{{metric}}",
       "metricGain": "{{metric}}增长",
@@ -1123,7 +1137,7 @@
       "visitedSwim_other": "游泳{{count}}次",
       "visitedOther_one": "完成{{count}}次",
       "visitedOther_other": "完成{{count}}次",
-      "sheetSummary": "你在{{date}}创下这个PR，当时{{metric}}为{{previous}}。现在是{{current}}（{{gain}}）。",
+      "sheetSummary": "你在{{date}}创下这个PR，当时{{metric}}为{{previous}}（{{gain}}）。",
       "sheetEffortPower": "PR功率{{power}}，为当天eFTP的{{share}}",
       "sheetEffortRun": "PR配速{{pace}}，为当天临界速度的{{share}}",
       "sheetEffortSwim": "PR配速{{pace}}，为当天CSS的{{share}}",
@@ -1174,10 +1188,12 @@
       "quantity": "心率 × 配速",
       "title": "{{name}}上效率正在提升",
       "changeTitle": "{{name}} 的效率：{{hrChange}} bpm",
-      "changeSubtitle": "{{efforts}} 次活动中平均配速下的估算变化 {{hrChange}} bpm",
-      "changeBody": "在 {{name}} 的 {{efforts}} 次活动中，心率与配速的乘积上升。按平均配速估算为 {{hrChange}} bpm。实际测得的心率可能不同。",
-      "subtitle": "{{efforts}}次中，平均配速下模型值{{hrChange}}bpm",
-      "body": "在{{name}}的{{efforts}}次成绩中，心率乘以配速有所改善。按平均配速换算，模型值为{{hrChange}}bpm。你的心率本身可能没有变化。",
+      "changeSubtitle_one": "平均配速下的估算变化，共 {{count}} 次",
+      "changeSubtitle_other": "平均配速下的估算变化，共 {{count}} 次",
+      "changeBody": "在 {{name}} 的多次活动中，心率与配速的乘积上升。按平均配速估算，这是模型值。实际测得的心率可能不同。",
+      "subtitle_one": "平均配速下的模型值，共 {{count}} 次",
+      "subtitle_other": "平均配速下的模型值，共 {{count}} 次",
+      "body": "在{{name}}的多次成绩中，心率乘以配速有所改善。按平均配速换算，这是模型值，你的心率本身可能没有变化。",
       "sheetHeading": "匹配成绩对比",
       "sheetBody": "比较该路段重复成绩中的心率乘以配速，随时间变化。只统计同时有心率和配速的成绩。",
       "sheetMeta": "打开路段查看对应成绩。"
@@ -1260,7 +1276,7 @@
     "beta": "测试版",
     "recentPersonalRecord": "最近的个人纪录",
     "caption": {
-      "latestAgainstMean": "最新 {{latest}} ms，平均 {{avg}} ms",
+      "mean": "平均 {{avg}}",
       "thisWeekAgainstLast": "本周 {{current}}，上周同期 {{previous}}",
       "lastWeekAgainstAverage": "上周 {{current}}，4周平均 {{previous}}"
     },
@@ -1324,6 +1340,7 @@
     "intro": "Veloq使用开源软件构建。此屏幕列出了第三方库及其许可证。",
     "sectionCoreFramework": "核心框架",
     "sectionMapData": "地图数据",
+    "sectionAddressData": "地址数据",
     "sectionMapsGraphics": "地图与图形",
     "sectionNativeEngine": "原生引擎 (tracematch)",
     "sectionNetworkingUtilities": "网络与工具",
@@ -1414,7 +1431,11 @@
     "loadingHeatmap": "正在加载热力图…",
     "panelFold": "收起面板",
     "timelineFrom": "从",
-    "timelineTo": "到"
+    "timelineTo": "到",
+    "listSwitch": "地图列表",
+    "keyLabel": "地图图例",
+    "underPoint": "此点下方",
+    "underPointKind": "此点下方的类型"
   },
   "maps": {
     "threeDUnavailable": "地形需要联网。现在显示平面地图。",
@@ -1452,6 +1473,8 @@
     "tapSelectStart": "点击选择起点",
     "toggleStyle": "切换地图样式",
     "baseSatellite": "卫星",
+    "fitView": "适应视图",
+    "mapControls": "地图控件",
     "terrain3D": "3D 地形",
     "viewDetails": "查看详情",
     "zoomToActivity": "缩放至活动",
@@ -1490,7 +1513,18 @@
     "underPointOpenRoute": "打开路线{{name}}",
     "underPointOpenSection": "打开路段{{name}}",
     "whatIsHere": "此点下方",
-    "closeCalendarCard": "关闭日历"
+    "closeCalendarCard": "关闭日历",
+    "layersPanel": "图层",
+    "groupShow": "显示",
+    "groupColourBy": "着色依据",
+    "groupBase": "底图",
+    "groupTerrain": "地形",
+    "keyBy": {
+      "power": "功率区间",
+      "heartrate": "心率区间",
+      "speed": "相对本次骑行平均值的速度",
+      "grade": "坡度"
+    }
   },
   "metrics": {
     "activityCount": "活动",
@@ -1822,7 +1856,9 @@
     "strengthSummaryDescription": "将力量训练的动作、组数、次数和重量添加到 intervals.icu 上的说明中。"
   },
   "routeDetail": {
-    "routeNotFound": "未找到路线"
+    "routeNotFound": "未找到路线",
+    "heroStats": "关键数据",
+    "directionAverages": "各方向平均值"
   },
   "routeIntelligence": {
     "today": "今天",
@@ -2041,16 +2077,15 @@
     "editBounds": "编辑边界",
     "sendToWatch": "发送到手表",
     "showOnMap": "在地图上显示",
+    "openInMap": "在地图中打开",
     "pointsCount_one": "{{count}}个点",
     "pointsCount_other": "{{count}}个点",
     "resetBounds": "恢复原始",
     "trimPrecisionHint": "上下拖动滑块以进行更精细的控制",
-    "trimMode": "裁剪",
     "trimStartEarlier": "提前起点",
     "trimStartLater": "推后起点",
     "trimEndEarlier": "提前终点",
     "trimEndLater": "推后终点",
-    "expandMode": "扩展",
     "resetBoundsConfirm": "恢复到原始的起点和终点？与您活动的匹配会重新计算。",
     "liftGround": "缆车",
     "notLift": "不是缆车",
@@ -2187,7 +2222,6 @@
     "overridesNone": "未设置",
     "dark": "深色",
     "dataSourcesDescription": "活动和健康数据来自 intervals.icu，该平台与下方列出的平台同步。",
-    "database": "数据库",
     "dateRange": "日期范围",
     "default": "默认",
     "mixed": "混合",
@@ -2287,7 +2321,6 @@
     "tileCacheLimitHint": "为离线和本地浏览保留的地图瓦片。上限越高，保留的越多。",
     "tileCacheUsedOfBudget": "已用 {{used}}／共 {{budget}}",
     "tileCacheUsedOfBudgetAtLeast": "至少已用 {{used}}／共 {{budget}}",
-    "tileCacheFree": "设备剩余 {{size}}",
     "title": "设置",
     "units": "单位",
     "unitsAuto": "自动",
@@ -2302,7 +2335,6 @@
     "storagePreviews": "3D 预览",
     "storageBackups": "备份和副本",
     "storageOther": "其他",
-    "mapCache": "地图缓存",
     "sizeAtLeast": "至少 {{size}}",
     "watchLink": "手表指南",
     "watchLinkDescription": "让此手机将路段发送到你的手表。手表会以通知的形式显示提示。",
@@ -2487,7 +2519,6 @@
     "estimatedFtp": "估算 FTP",
     "fromDaysAgo_one": "较 {{count}} 天前",
     "fromDaysAgo_other": "较 {{count}} 天前",
-    "gap": "坡度调整配速",
     "gradeAdjustedPace": "坡度调整配速",
     "heartRateZones": "心率区间",
     "hours": "小时",
@@ -2541,6 +2572,7 @@
     "ftpLabel": "FTP 设置 {{value}}",
     "threshold": "阈值",
     "criticalSpeed": "临界速度",
+    "thresholdPace": "阈值配速",
     "lthr": "LTHR",
     "noEffortData": "暂无最佳成绩数据",
     "curveFetched": "来自上次同步，{{date}}",
@@ -2801,7 +2833,6 @@
     "cancelSelection": "取消",
     "estimatedOneRepMax": "估算单次最大重量",
     "epleyMethod": "Epley：重量 × (1 + 次数 / 30)。超过10次不提供估算。",
-    "noEstimate": "无估算",
     "female": "女性",
     "male": "男性",
     "bodyTypeDefault": "你的 intervals.icu 个人资料未设置性别，体型按默认值显示为<type>{{bodyType}}</type>。",
@@ -2919,6 +2950,7 @@
     },
     "recorder": {
       "startEmpty": "开始空白训练",
+      "logPast": "记录过去的训练",
       "previousSessions": "之前的训练",
       "savedWorkouts": "已保存的训练",
       "removedWorkouts": "已删除的训练",
@@ -3497,10 +3529,6 @@
     "remoteLink": {
       "title": "已关联的设备",
       "blurb": "在 Veloq 打开期间，可在电脑的浏览器中浏览这部手机上的活动。在同一 Wi-Fi 下以及大多数其他网络中都可使用，你的数据直接从手机发送到浏览器。扫描二维码即可关联浏览器，并在设置中管理。"
-    },
-    "strengthRecorder": {
-      "title": "力量训练记录",
-      "blurb": "在此手机上逐组记录力量训练：从之前的训练开始，调整次数和重量，添加、重新排列和组合动作，并为每个动作设置休息时间。"
     }
   },
   "remoteLink": {
@@ -3537,21 +3565,34 @@
     "headerUnreachable": "无法连接到已关联的浏览器",
     "disconnectAll": "全部断开连接",
     "sheetTitle": "已关联的设备",
-    "connectedSince": "自 {{time}} 起已连接",
-    "notConnected": "未连接",
     "noChanges": "暂无更改",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "管理已关联的设备",
     "howTitle": "Connect 的工作方式",
     "howLinked": "扫描代码只需关联一次浏览器。它保留自己的密钥，并在 Veloq 打开期间自动重新连接。",
     "howPrivate": "你的数据直接从这部手机传到浏览器，端到端传输，没有服务器存储。",
+    "howPlace": "连接所显示的国家在这部手机上查询，依据的是应用内的列表。地址不会发送到任何地方。",
     "howRelay": "中继只传递连接的建立，从不传输你的数据。",
     "refusedToday_one": "今天已拒绝 {{count}} 个来自未关联浏览器的连接请求。",
     "refusedToday_other": "今天已拒绝 {{count}} 个来自未关联浏览器的连接请求。",
     "howAccess": "关联会一直保留，直到你移除。已关联的浏览器可以读取你的资料库，并进行其页面上列出的更改。",
     "linkedOn": "关联于 {{date}}",
     "connectedNow": "当前已连接",
-    "scope": "可以读取你的资料库，并进行下方列出的更改。",
+    "watchScope": "可以读取你的资料库，不能更改任何内容。",
+    "watchOwned": "此链接由手机的手表配对管理。要取消配对，请使用手表应用或手机的系统设置。",
+    "scopeRead": "可以读取你的资料库。",
+    "scopeEdit": "可以重命名、排除，以及更改设置和路段。",
+    "scopeImport": "可以导入活动文件。",
+    "scopeDelete": "可以删除路段和力量训练。",
+    "scopeWordRead": "读取",
+    "scopeWordEdit": "编辑",
+    "scopeWordImport": "导入",
+    "scopeWordDelete": "删除",
+    "scopeReadOnly": "仅读取",
+    "askKindBrowser": "浏览器请求：",
+    "askKindComputer": "电脑请求：",
+    "allowEdit": "允许更改",
+    "allowImport": "允许导入",
     "connectionsTitle": "连接",
     "noConnections": "暂无连接",
     "thisNetwork": "此网络",
@@ -3695,8 +3736,6 @@
       "moreFilters": "更多筛选",
       "summary": "摘要",
       "fitnessTrend": "过去 30 天的体能",
-      "sortNote_other": "已在目前载入的 {{count}} 项活动中排序；滚动时会载入更多。",
-      "sortNote_one": "已在目前载入的 {{count}} 项活动中排序；滚动时会载入更多。",
       "all": "全部",
       "open": "打开活动",
       "detailLabel": "活动详情",
@@ -3755,7 +3794,9 @@
       "lastAttempt": "最近一次活动",
       "openRoute": "打开路线",
       "openSection": "打开路段",
-      "exclude": "排除",
+      "moreActions": "更多操作",
+      "excludeFrom": "从 {{name}} 中排除",
+      "includeIn": "纳入 {{name}}",
       "rename": "重命名",
       "renameLabel": "名称",
       "save": "保存",
@@ -3794,8 +3835,6 @@
       "intervals": "间歇",
       "showOnHeatmap": "在热力图中显示",
       "actions": "活动操作",
-      "exportGpx": "导出 GPX",
-      "exportFit": "导出 FIT",
       "openOnIntervals": "在 intervals.icu 上打开",
       "more": "更多",
       "manage": "管理",
@@ -3857,7 +3896,9 @@
       "newer": "较新",
       "noOlder": "没有更早的活动。",
       "noNewer": "没有更新的活动。",
-      "createNeedsTrack": "需要至少五个点的 GPS 轨迹。"
+      "createNeedsTrack": "需要至少五个点的 GPS 轨迹。",
+      "exportNoTrack": "无 GPS 轨迹",
+      "exportNoSamples": "无已记录的样本"
     },
     "chart": {
       "elevation": "海拔",
@@ -4297,7 +4338,10 @@
       "add": "添加活动",
       "addSection": "添加路段",
       "addExercise": "添加练习",
-      "openFull": "打开完整对比"
+      "openFull": "打开完整对比",
+      "chooseActivities": "选择活动",
+      "chooseSections": "选择路段",
+      "chooseExercises": "选择练习"
     },
     "filter": {
       "activities": "筛选活动",
@@ -4306,7 +4350,8 @@
       "exercises": "筛选动作",
       "recordings": "筛选录制",
       "count": "{{shown}} / {{total}}",
-      "clear": "清除筛选"
+      "clear": "清除筛选",
+      "clearAll": "清除筛选"
     },
     "table": {
       "count_one": "{{count}} 行",
@@ -4331,7 +4376,9 @@
       "allMatchingSelected": "已选择全部 {{matched}} 项匹配项",
       "actionOnMatching": "{{action}}（{{matched}}）",
       "matchingFailed": "无法读取所有匹配的活动。未导出任何内容。",
-      "more": "更多"
+      "more": "更多",
+      "noMatch": "没有匹配项",
+      "noMatchDetail": "此列表的文字或选项没有留下任何行。"
     },
     "selectionExport": {
       "summary": "已保存 {{saved}} 项，{{noFile}} 项无轨迹，{{failed}} 项无法读取。",
@@ -4344,8 +4391,6 @@
       "failedNames": "无法读取：{{names}}。"
     },
     "routes": {
-      "exportGpx": "导出 GPX",
-      "exportFit": "导出 FIT",
       "exportNeedsUpdate": "更新手机上的 Veloq 即可导出该文件。",
       "sortNearby": "附近",
       "sortActivities": "活动数",
@@ -4375,8 +4420,6 @@
       "traversals": "经过次数",
       "type": "类型",
       "bestTime": "最佳时间",
-      "shown_one": "显示 {{count}} 项",
-      "shown_other": "显示 {{count}} 项",
       "attemptsExcluded_other": "已排除 {{count}} 项活动",
       "attemptsIncluded_other": "已重新纳入 {{count}} 项活动",
       "name": "名称",
@@ -4387,7 +4430,6 @@
       "speed": "速度",
       "version": "版本 {{n}}",
       "pinned": "已置顶",
-      "activity": "活动",
       "attempts": "活动",
       "attemptsExcluded_one": "已排除 {{count}} 项活动",
       "attemptsIncluded_one": "已重新纳入 {{count}} 项活动",
@@ -4424,7 +4466,13 @@
       "axisBin": "用时，从每个区间的起点计算",
       "compareLast": "与此路线的最近三次比较",
       "actions": "路线操作",
-      "setReferenceNeedsAttempt": "请先选择一项活动。"
+      "setReferenceNeedsAttempt": "请先选择一项活动。",
+      "noRoutes": "暂无路线",
+      "noRoutesDetail": "Veloq 会把走同一条路的活动归并为路线。",
+      "chipReview": "待审核"
+    },
+    "exportMenu": {
+      "label": "导出"
     },
     "columns": {
       "date": "日期",
@@ -4509,7 +4557,14 @@
       "reading": "已保存 {{done}} / {{size}} MB",
       "waiting": "连接已恢复,从 {{done}} / {{size}} MB 继续",
       "finished": "导出已保存",
-      "failed": "导出失败"
+      "failed": "导出失败",
+      "gpxTrack": "导出 GPX 轨迹",
+      "fitActivity": "导出 FIT 活动",
+      "fitCourse": "导出 FIT 路线",
+      "bulkGpx": "将 GPX 导出为 ZIP",
+      "bulkGpxCount": "将 {{count}} 个 GPX 导出为 ZIP",
+      "bulkFit": "将 FIT 导出为 ZIP",
+      "bulkFitCount": "将 {{count}} 个 FIT 导出为 ZIP"
     },
     "read": {
       "loading": "正在从手机读取",
@@ -4558,8 +4613,6 @@
       "exportLibrary": "导出资料库"
     },
     "sections": {
-      "acceptAllCount_one": "全部接受（{{count}} 个待审阅）",
-      "acceptAllCount_other": "全部接受（{{count}} 个待审阅）",
       "acceptedAll_one": "已接受的路段：{{count}}",
       "acceptedAll_other": "已接受的路段：{{count}}",
       "accepted": "已接受{{name}}",
@@ -4612,7 +4665,6 @@
       "noCurves": "还没有圈具备可与参考比较的曲线。",
       "noHistory": "此路段尚无变更。",
       "noValue": "无数值",
-      "none": "没有匹配的路段",
       "noneRetired": "没有已停用的路段",
       "outsideBand": "超出距离范围",
       "overTime": "随时间",
@@ -4686,9 +4738,18 @@
       "hidden": "已隐藏该路段",
       "retire": "移出列表",
       "retiredToast": "已将{{name}}移出列表",
-      "acceptAllNone": "没有等待审核的路段。",
       "acceptSelected": "接受",
-      "editBoundsDisabled": "对已启用且有 GPS 轨迹的路段可以编辑边界。"
+      "editBoundsDisabled": "对已启用且有 GPS 轨迹的路段可以编辑边界。",
+      "noSections": "暂无路段",
+      "noneDetail": "当你的活动多次经过同一片区域时，Veloq 会找出路段。",
+      "reviewNotice_other": "{{count}} 个路段待审核",
+      "reviewNotice_one": "{{count}} 个路段待审核",
+      "showThem": "显示",
+      "acceptAll": "全部接受",
+      "newSection": "新建路段",
+      "pickActivity": "选择要从中创建路段的活动",
+      "open": "打开",
+      "lastTraversal": "最近一次经过"
     },
     "workouts": {
       "open": "创建训练",
@@ -4734,7 +4795,9 @@
       "confirmDelete": "删除{{name}}？",
       "confirmDeleteBody": "该训练将从手机中移除。已完成的训练会保留其组。 撤销仅在通知打开时可用。",
       "colLastDone": "上次完成",
-      "cancel": "取消"
+      "cancel": "取消",
+      "exerciseRemoved": "已移除{{exercise}}",
+      "more": "更多"
     },
     "live": {
       "open": "查看实时训练",
@@ -6376,6 +6439,7 @@
   },
   "layout": {
     "editTitle": "编辑此屏幕",
+    "editCardStats": "编辑卡片数据",
     "alwaysShown": "始终显示",
     "moveUp": "上移{{name}}",
     "moveDown": "下移{{name}}",
@@ -6392,6 +6456,14 @@
     "purposeCommuter": "通勤",
     "purposeStrength": "力量",
     "purposePoolAndTrack": "泳池与田径场",
-    "purposeData": "数据"
+    "purposeData": "数据",
+    "editScreens": "编辑屏幕",
+    "screenTitle": {
+      "section": "路段",
+      "route": "路线",
+      "fitness": "体能",
+      "activity": "活动",
+      "feed_card": "动态卡片"
+    }
   }
 }

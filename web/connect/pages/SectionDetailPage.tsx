@@ -23,6 +23,8 @@ import {
   elapsed,
   km,
   kmh,
+  dayText,
+  dayTextOf,
   metricUnits,
   signedDuration,
 } from "../format";
@@ -38,6 +40,13 @@ import { compareAction } from "../compareAction";
 import { SectionMap } from "../map/SectionMap";
 import { refusalText } from "../link";
 import { go, queryValue, withQuery, type Route } from "../router";
+import {
+  nextOrder,
+  orderRows,
+  readTableOrder,
+  sortProp,
+  writeTableOrder,
+} from "../tableOrder";
 import { deltaLinesOf, directionOf, overTimeOf } from "../detailChart";
 import { historyRowsOf, trendBandOf } from "../routesDetail";
 import {
@@ -62,7 +71,12 @@ import {
   includeLaps,
   lapActions,
   lapRows,
+  LAP_COLUMNS,
+  LAP_DEFAULT,
+  lapFirstDescending,
+  lapValue,
   undoOf,
+  type LapColumn,
   type LapRow,
   type LapWrite,
 } from "../sectionLaps";
@@ -101,6 +115,7 @@ import {
   type Column,
   type ButtonVariant,
   type ManageRow,
+  ExportMenu,
   type MenuItem,
 } from "../ui";
 import { useBatch, type Batch, type Write } from "../useBatch";
@@ -118,9 +133,6 @@ type Detail = Methods["section.detail"]["result"];
 type Section = NonNullable<Detail["section"]>;
 
 const NO_NAME = "connectPage.routes.unnamedSection";
-
-const dateOf = (seconds: number) =>
-  new Date(seconds * 1000).toISOString().slice(0, 10);
 
 type View = "time" | "spread" | "delta";
 const VIEWS: readonly View[] = ["time", "spread", "delta"];
@@ -429,17 +441,7 @@ function Header({
   const { t } = useTranslation();
   const name = section.name ?? "";
   const { run: exportRun } = useSingleExport();
-  const exports = courseMenu(
-    queries,
-    "section",
-    id,
-    sport,
-    {
-      gpx: t("connectPage.routes.exportGpx"),
-      fit: t("connectPage.routes.exportFit"),
-    },
-    exportRun,
-  );
+  const exports = courseMenu(t, queries, "section", id, sport, exportRun);
   const items: MenuItem[] = [
     {
       id: "manage",
@@ -447,14 +449,12 @@ function Header({
       onSelect: onManage,
     },
     { id: "merge", label: t("connectPage.sections.merge"), onSelect: onMerge },
-    ...exports.items,
   ];
   return (
     <DetailHeader
       id="section-header"
       glyph={<StatusBadges status={statusOf(section)} />}
       meta={[
-        name || t(NO_NAME),
         typeName(t, section.sectionType),
         km(section.distanceMeters),
         section.avgGradePercent === null
@@ -473,6 +473,10 @@ function Header({
           : undefined
       }
       actionsLabel={t("connectPage.sections.actions")}
+      exportItems={exports.items}
+      exports={
+        <ExportMenu label={t("connectPage.exportMenu.label")} items={exports.items} />
+      }
       primary={[
         section.isUserDefined ? null : (
           <Button
@@ -508,7 +512,7 @@ function Header({
       menu={{
         label: t("connectPage.sections.actions"),
         trigger: t("connectPage.activity.more"),
-        items,
+        groups: { manage: items },
       }}
     />
   );
@@ -710,7 +714,7 @@ function Stats({ performance }: { performance: Performance }) {
             <td data-numeric>
               {row.avgTime === null ? null : elapsed(row.avgTime * 1000)}
             </td>
-            <td>{row.last === null ? null : dateOf(row.last)}</td>
+            <td>{row.last === null ? null : dayText(row.last)}</td>
           </tr>
         ))}
       </tbody>
@@ -780,7 +784,7 @@ function OverTime({
         label={t("connectPage.routes.performanceChart")}
         empty={t("connectPage.routes.noAttempts")}
         none={t("connectPage.sections.noValue")}
-        categories={points.map((point) => dateOf(point.date))}
+        categories={points.map((point) => dayText(point.date))}
         x={{
           values: points.map((point) => point.date * 1000),
           kind: "time",
@@ -815,7 +819,7 @@ function OverTime({
           <a href={`#/activity/${encodeURIComponent(named.activityId)}`}>
             {named.name}
           </a>
-          {` · ${dateOf(named.date)} · ${elapsed(named.seconds * 1000)}`}
+          {` · ${dayText(named.date)} · ${elapsed(named.seconds * 1000)}`}
         </p>
       ) : null}
     </div>
@@ -894,7 +898,7 @@ function AheadBehind({
       (entry) => entry.activityId === activityId,
     );
     return point
-      ? `${dateOf(point.activityDate)} ${point.activityName}`
+      ? `${dayText(point.activityDate)} ${point.activityName}`
       : activityId;
   };
   return (
@@ -916,7 +920,7 @@ function AheadBehind({
               <a href={`#/activity/${encodeURIComponent(series.referenceId)}`}>
                 {known
                   ? t("connectPage.routes.referenceIs", {
-                      date: dateOf(known.activityDate),
+                      date: dayText(known.activityDate),
                       time: attemptTime(known.sectionTime),
                     })
                   : t("connectPage.sections.behindReference")}
@@ -1017,9 +1021,16 @@ function Laps({
   } | null>(null);
   const chosen =
     held?.id === id ? held.keys : readIds(queryValue(route, "ids"));
-  const rows = useMemo(
+  const order = readTableOrder(route, "section-laps", LAP_COLUMNS, LAP_DEFAULT);
+  const built = useMemo(
     () => lapRows(performance.lapRecords),
     [performance.lapRecords],
+  );
+  const rows = useMemo(
+    () => orderRows(built, order, lapValue),
+    // `order` is read afresh from the address each render; its two fields are what it holds.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [built, order.column, order.descending],
   );
   useEffect(() => {
     if (chosen.length > 0) onSelect(rowActivities(rows, chosen));
@@ -1140,7 +1151,8 @@ function Laps({
     {
       key: "date",
       header: t("connectPage.strength.colDate"),
-      cell: (row) => dateOf(row.date),
+      sortable: true,
+      cell: (row) => dayText(row.date),
     },
     {
       key: "name",
@@ -1160,12 +1172,14 @@ function Laps({
       key: "time",
       header: t("connectPage.facts.time"),
       numeric: true,
+      sortable: true,
       cell: (row) => elapsed(row.time * 1000),
     },
     {
       key: "speed",
       header: t("connectPage.routes.speed"),
       numeric: true,
+      sortable: true,
       cell: (row) => kmh(row.pace),
     },
     {
@@ -1220,6 +1234,17 @@ function Laps({
         labels={labels}
         columns={columns}
         rows={rows}
+        sort={sortProp(order)}
+        onSort={(key) =>
+          go(
+            writeTableOrder(
+              route,
+              "section-laps",
+              nextOrder(order, key as LapColumn, lapFirstDescending(key)),
+              LAP_DEFAULT,
+            ),
+          )
+        }
         rowKey={(row) => row.id}
         rowProps={(row) => ({ "data-excluded": row.excluded || undefined })}
         href={(row) => `#/activity/${encodeURIComponent(row.activityId)}`}
@@ -1278,7 +1303,7 @@ function History({
               <ol className="history">
                 {rows.map((row) => (
                   <li key={row.id} data-pinned={row.pinned}>
-                    <time dateTime={row.at}>{row.at.slice(0, 10)}</time>{" "}
+                    <time dateTime={row.at}>{dayTextOf(row.at)}</time>{" "}
                     <HistoryHeadline
                       event={data.history.find((event) => event.id === row.id)}
                     />
@@ -1296,7 +1321,7 @@ function History({
               {data.geometryVersions.map((version) => (
                 <li key={version.version} data-pinned={version.pinned}>
                   {t("connectPage.routes.version", { n: version.version })} ·{" "}
-                  {version.createdAt.slice(0, 10)}
+                  {dayTextOf(version.createdAt)}
                   {version.pinned
                     ? ` · ${t("connectPage.routes.pinned")}`
                     : ""}{" "}
@@ -1499,7 +1524,7 @@ function Retired({
       </h2>
       <p>
         {t("connectPage.sections.retiredBody", {
-          date: retirement.at.slice(0, 10),
+          date: dayTextOf(retirement.at),
         })}
         {retirement.into ? (
           <>

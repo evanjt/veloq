@@ -1,10 +1,21 @@
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Platform, View, StyleSheet, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
-import { Button, Card, ProgressRow, Row, SectionTitle, StatusLine, SwitchRow } from '@/shared/ui';
+import {
+  Button,
+  Card,
+  NavRow,
+  ProgressRow,
+  Row,
+  SectionTitle,
+  StatusLine,
+  SwitchRow,
+  Txt,
+  textStyle,
+} from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
-import { RowDivider } from '@/shared/ui/RowGroup';
+import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { SyncState, FfiSyncStep, settings } from 'veloqrs';
@@ -44,6 +55,7 @@ import {
   discardRecordImport,
   discardUnplacedRecords,
   resumeRecordImport,
+  type ExportForm,
 } from '@/features/settings/lib/backup';
 import { engineErrorTag } from '@/shared/native/engineError';
 import {
@@ -54,8 +66,9 @@ import {
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
 import { onBackupCarrierSignedIn } from '@/features/settings/lib/autobackup/autoBackup';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { settingsStyles } from './settingsStyles';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { InfoButton } from './InfoButton';
 import { RecoveryKeyRow } from './RecoveryKeyRow';
 import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
@@ -75,11 +88,6 @@ import { router } from 'expo-router';
 
 /** Back Up Now: every carrier, whatever the schedule says. */
 const forcedBackup = () => performBackup(true);
-
-/** Every failure line in this section, in the error tone of the active theme. */
-function errorStyle(isDark: boolean) {
-  return [styles.detail, styles.error, isDark && styles.errorDark];
-}
 
 interface BackupRunStatus {
   tone: 'error' | 'success';
@@ -158,33 +166,37 @@ function CarrierFailure({
   testID: string;
 }) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   if (!failure) return null;
   return (
-    <Text testID={testID} style={errorStyle(isDark)}>
+    <Txt testID={testID} role="caption" tone="danger">
       {t('backup.lastAttemptFailed', {
         date: formatFullDate(new Date(failure.at)),
       })}
       {'\n'}
       {t(failureMessageKey(failure.kind))}
-    </Text>
+    </Txt>
   );
 }
 
 /** When one destination last took a backup, or that it has not yet. */
 function DestinationLastBackup({ at, testID }: { at: number | null; testID: string }) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   return (
-    <Text testID={testID} style={[styles.detail, isDark && settingsStyles.textSecondary]}>
+    <Txt testID={testID} role="caption" tone="secondary">
       {at === null
         ? t('backup.lastBackupNever')
         : t('backup.lastBackup', { date: formatFullDate(new Date(at)) })}
-    </Text>
+    </Txt>
   );
 }
 
-export function BackupSection() {
+/**
+ * Which page of the backup screen to render: the summary, or one page behind a
+ * row. `all` renders every page together so one test can drive every control.
+ */
+type BackupPart = 'summary' | 'destinations' | 'export' | 'restore' | 'all';
+
+export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
 
@@ -529,6 +541,11 @@ export function BackupSection() {
     exporting: dbExporting,
     stillRunning: exportStillRunning,
   } = useExportRecordBackup(exportAnchor);
+  const openSheet = useSheetOpener();
+  const chooseExportForm = useCallback(async () => {
+    const chosen = await openSheet<null, ExportForm>('sheets/export-form', null);
+    if (chosen.kind === 'selected') void exportRecordBackup(chosen.value);
+  }, [openSheet, exportRecordBackup]);
   const { importDatabaseBackup, importing: dbImporting } = useImportDatabaseBackup();
   const handleImportBackup = useCallback(async () => {
     await importDatabaseBackup();
@@ -560,9 +577,16 @@ export function BackupSection() {
 
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
   const labelStyle = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
-  const detailStyle = [styles.detail, isDark && settingsStyles.textSecondary];
-  const errorLine = errorStyle(isDark);
+  const detailStyle = textStyle('caption', 'secondary', isDark);
   const divider = <RowDivider />;
+
+  const destinationNames = [
+    t('backup.statusDevice'),
+    ...(icloudOn ? [carrierName(t, 'icloud')] : []),
+    ...(folderName ? [carrierName(t, 'folder')] : []),
+    ...(driveAccount ? [carrierName(t, 'googleDrive')] : []),
+    ...(webdavSet ? [carrierName(t, 'webdav')] : []),
+  ].join(', ');
 
   const runStatus = describeBackupRun(t, backupResult, backupError, runResult, {
     webdav: getWebdavConfig()?.url ?? '',
@@ -573,419 +597,469 @@ export function BackupSection() {
 
   return (
     <>
-      <SectionTitle level="group">{t('backup.sectionStatus')}</SectionTitle>
-      <Card variant="flat" padding="none">
-        <SwitchRow
-          icon="cloud-sync-outline"
-          title={t('backup.autoBackup')}
-          description={t('backup.autoBackupScope')}
-          descriptionTestID="backup-holds"
-          value={autoEnabled}
-          onValueChange={handleToggleAutoBackup}
-          testID="backup-auto-switch"
-        />
-        {divider}
-        <Row>
-          <Icon name="history" size={iconSize.lg} color={iconColor} />
-          <View style={styles.fill}>
-            <BackupStatusLine
-              testID="backup-last-run-text"
-              status={backupStatus}
-              running={backingUp}
-            />
-            {carrierFailures.device ? (
-              <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
-            ) : null}
-            {backupCancelled ? (
-              <StatusLine tone="info" message={t('common.cancelled')}>
-                <Text testID="backup-cancelled" style={detailStyle}>
-                  {t('common.cancelled')}
-                </Text>
-              </StatusLine>
-            ) : null}
-            {runStatus ? (
-              <StatusLine tone={runStatus.tone} message={runStatus.spoken}>
-                {runStatus.saved ? (
-                  <Text
-                    testID="backup-success-message"
-                    style={[styles.detail, styles.success, isDark && styles.successDark]}
-                  >
-                    {runStatus.saved.join('\n')}
-                  </Text>
-                ) : null}
-                {runStatus.carriers.map((carrier) => (
-                  <Text
-                    key={carrier.id}
-                    testID={`backup-carrier-${carrier.state}-${carrier.id}`}
-                    style={errorLine}
-                  >
-                    {carrier.lines.join('\n')}
-                  </Text>
-                ))}
-                {runStatus.error !== null && (
-                  <Text testID="backup-error-message" style={errorLine}>
-                    {runStatus.error}
-                  </Text>
-                )}
-              </StatusLine>
-            ) : null}
-          </View>
-          <Button
-            testID="backup-now-button"
-            label={backingUp ? t('common.cancel') : t('backup.backupNow')}
-            variant="secondary"
-            size="sm"
-            onPress={handleBackupNow}
-          />
-        </Row>
-      </Card>
-
-      {/* Neither platform's own backup gets a row: Android's is off for the app, and on
-          iPhone the cloud backup named is iCloud Drive, which Veloq writes and can list. */}
-      <SectionTitle level="group">{t('backup.sectionDestinations')}</SectionTitle>
-      <Card variant="flat" padding="none">
-        {icloudSupported ? (
-          <>
-            <View testID="backup-carrier-icloud">
-              <SwitchRow
-                icon="apple-icloud"
-                title={t('backup.carrierIcloud')}
-                description={t('backup.carrierIcloudDescription')}
-                value={icloudOn}
-                onValueChange={handleToggleIcloud}
-                testID="backup-icloud-switch"
-              />
-              {icloudOn ? (
-                <View style={styles.failure}>
-                  {icloudState === 'unavailable' ? (
-                    <Text testID="backup-icloud-unavailable" style={errorLine}>
-                      {t(failureMessageKey('icloud_unavailable'))}
-                    </Text>
-                  ) : (
-                    <DestinationLastBackup
-                      at={destinationStamps.icloud}
-                      testID="backup-carrier-last-icloud"
-                    />
-                  )}
-                  <CarrierFailure
-                    failure={carrierFailures.icloud}
-                    testID="backup-carrier-failure-icloud"
-                  />
-                </View>
-              ) : null}
-            </View>
-          </>
-        ) : null}
-        {icloudSupported ? divider : null}
-        <View testID="backup-carrier-folder">
-          <Row>
-            <Icon name="folder-outline" size={iconSize.lg} color={iconColor} />
-            <View style={styles.fill}>
-              <Text style={labelStyle}>{t('backup.carrierFolder')}</Text>
-              <Text style={detailStyle}>{folderName ?? t('backup.carrierFolderNone')}</Text>
-              {folderName ? (
-                <DestinationLastBackup
-                  at={destinationStamps.folder}
-                  testID="backup-carrier-last-folder"
+      {part === 'summary' || part === 'all' ? (
+        <>
+          <SectionTitle level="group">{t('backup.sectionStatus')}</SectionTitle>
+          <Card variant="flat" padding="none">
+            <Row>
+              <Icon name="history" size={iconSize.lg} color={iconColor} />
+              <View style={styles.fill}>
+                <BackupStatusLine
+                  testID="backup-last-run-text"
+                  status={backupStatus}
+                  running={backingUp}
                 />
-              ) : null}
-            </View>
-            {folderName ? (
+                {carrierFailures.device ? (
+                  <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
+                ) : null}
+                {backupCancelled ? (
+                  <StatusLine tone="info" message={t('common.cancelled')}>
+                    <Txt testID="backup-cancelled" role="caption" tone="secondary">
+                      {t('common.cancelled')}
+                    </Txt>
+                  </StatusLine>
+                ) : null}
+                {runStatus ? (
+                  <StatusLine tone={runStatus.tone} message={runStatus.spoken}>
+                    {runStatus.saved ? (
+                      <Txt
+                        testID="backup-success-message"
+                        role="caption"
+                        style={[styles.success, isDark && styles.successDark]}
+                      >
+                        {runStatus.saved.join('\n')}
+                      </Txt>
+                    ) : null}
+                    {runStatus.carriers.map((carrier) => (
+                      <Txt
+                        key={carrier.id}
+                        testID={`backup-carrier-${carrier.state}-${carrier.id}`}
+                        role="caption"
+                        tone="danger"
+                      >
+                        {carrier.lines.join('\n')}
+                      </Txt>
+                    ))}
+                    {runStatus.error !== null && (
+                      <Txt testID="backup-error-message" role="caption" tone="danger">
+                        {runStatus.error}
+                      </Txt>
+                    )}
+                  </StatusLine>
+                ) : null}
+              </View>
               <Button
-                testID={Platform.OS === 'android' ? 'backup-folder-stop' : 'backup-folder-remove'}
-                label={
-                  Platform.OS === 'android'
-                    ? t('backup.carrierFolderStop')
-                    : t('backup.carrierFolderRemove')
-                }
-                variant="ghost"
+                testID="backup-now-button"
+                label={backingUp ? t('common.cancel') : t('backup.backupNow')}
+                variant="secondary"
                 size="sm"
-                onPress={handleRemoveFolder}
+                onPress={handleBackupNow}
               />
+            </Row>
+          </Card>
+
+          <Card variant="flat" padding="none">
+            <RowGroup>
+              <SwitchRow
+                icon="cloud-sync-outline"
+                title={t('backup.autoBackup')}
+                description={t('backup.autoBackupScope')}
+                descriptionTestID="backup-holds"
+                value={autoEnabled}
+                onValueChange={handleToggleAutoBackup}
+                testID="backup-auto-switch"
+              />
+              <RecoveryKeyRow />
+            </RowGroup>
+          </Card>
+
+          <Card variant="flat" padding="none">
+            <RowGroup>
+              <NavRow
+                testID="backup-restore-row"
+                icon="backup-restore"
+                title={t('backup.sectionRestore')}
+                onPress={() => router.push('/backup-restore')}
+              />
+              <NavRow
+                testID="backup-destinations-row"
+                icon="cloud-sync-outline"
+                title={t('backup.sectionDestinations')}
+                subtitle={destinationNames}
+                onPress={() => router.push('/backup-destinations')}
+              />
+              <NavRow
+                testID="backup-export-row"
+                icon="database-export-outline"
+                title={t('backup.sectionExport')}
+                onPress={() => router.push('/backup-export')}
+              />
+            </RowGroup>
+          </Card>
+        </>
+      ) : null}
+
+      {part === 'destinations' || part === 'all' ? (
+        <>
+          {/* Neither platform's own backup gets a row: Android's is off for the app, and on
+          iPhone the cloud backup named is iCloud Drive, which Veloq writes and can list. */}
+          <Card variant="flat" padding="none">
+            {icloudSupported ? (
+              <>
+                <View testID="backup-carrier-icloud">
+                  <SwitchRow
+                    icon="apple-icloud"
+                    title={t('backup.carrierIcloud')}
+                    description={t('backup.carrierIcloudDescription')}
+                    value={icloudOn}
+                    onValueChange={handleToggleIcloud}
+                    testID="backup-icloud-switch"
+                  />
+                  {icloudOn ? (
+                    <View style={styles.failure}>
+                      {icloudState === 'unavailable' ? (
+                        <Txt testID="backup-icloud-unavailable" role="caption" tone="danger">
+                          {t(failureMessageKey('icloud_unavailable'))}
+                        </Txt>
+                      ) : (
+                        <DestinationLastBackup
+                          at={destinationStamps.icloud}
+                          testID="backup-carrier-last-icloud"
+                        />
+                      )}
+                      <CarrierFailure
+                        failure={carrierFailures.icloud}
+                        testID="backup-carrier-failure-icloud"
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              </>
             ) : null}
-            <Button
-              testID="backup-folder-choose"
-              label={folderName ? t('backup.carrierFolderChange') : t('backup.carrierFolderChoose')}
-              variant="secondary"
-              size="sm"
-              onPress={handleChooseFolder}
-            />
-          </Row>
-          {carrierFailures.folder ? (
-            <View style={styles.failure}>
-              <CarrierFailure
-                failure={carrierFailures.folder}
-                testID="backup-carrier-failure-folder"
-              />
-            </View>
-          ) : null}
-        </View>
-        {driveSupported ? (
-          <>
-            {divider}
-            <View testID="backup-carrier-google-drive">
+            {icloudSupported ? divider : null}
+            <View testID="backup-carrier-folder">
               <Row>
-                <Icon name="google-drive" size={iconSize.lg} color={iconColor} />
+                <Icon name="folder-outline" size={iconSize.lg} color={iconColor} />
                 <View style={styles.fill}>
-                  <Text style={labelStyle}>{t('backup.carrierGoogleDrive')}</Text>
-                  <Text testID="backup-google-drive-account" style={detailStyle}>
-                    {driveAccount ?? t('backup.carrierGoogleDriveNone')}
-                  </Text>
-                  {driveAccount ? (
+                  <Text style={labelStyle}>{t('backup.carrierFolder')}</Text>
+                  <Txt role="caption" tone="secondary">
+                    {folderName ?? t('backup.carrierFolderNone')}
+                  </Txt>
+                  {folderName ? (
                     <DestinationLastBackup
-                      at={destinationStamps.googleDrive}
-                      testID="backup-carrier-last-google-drive"
+                      at={destinationStamps.folder}
+                      testID="backup-carrier-last-folder"
                     />
                   ) : null}
                 </View>
-                {driveAccount ? (
+                {folderName ? (
                   <Button
-                    testID="backup-google-drive-sign-out"
-                    label={t('backup.carrierGoogleDriveSignOut')}
+                    testID={
+                      Platform.OS === 'android' ? 'backup-folder-stop' : 'backup-folder-remove'
+                    }
+                    label={
+                      Platform.OS === 'android'
+                        ? t('backup.carrierFolderStop')
+                        : t('backup.carrierFolderRemove')
+                    }
                     variant="ghost"
                     size="sm"
-                    onPress={handleGoogleDriveSignOut}
-                    disabled={signingInToDrive}
+                    onPress={handleRemoveFolder}
                   />
                 ) : null}
-                {(!driveAccount || carrierFailures.googleDrive?.kind === 'signin') && (
-                  <Button
-                    testID="backup-google-drive-sign-in"
-                    label={t('backup.carrierGoogleDriveSignIn')}
-                    variant="secondary"
-                    size="sm"
-                    onPress={handleGoogleDriveSignIn}
-                    loading={signingInToDrive}
-                  />
-                )}
+                <Button
+                  testID="backup-folder-choose"
+                  label={
+                    folderName ? t('backup.carrierFolderChange') : t('backup.carrierFolderChoose')
+                  }
+                  variant="secondary"
+                  size="sm"
+                  onPress={handleChooseFolder}
+                />
               </Row>
-              {driveAccount && carrierFailures.googleDrive ? (
+              {carrierFailures.folder ? (
                 <View style={styles.failure}>
                   <CarrierFailure
-                    failure={carrierFailures.googleDrive}
-                    testID="backup-carrier-failure-google-drive"
+                    failure={carrierFailures.folder}
+                    testID="backup-carrier-failure-folder"
                   />
                 </View>
               ) : null}
-              <View style={styles.failure}>
-                <Text style={detailStyle}>{t('backup.carrierGoogleDriveDescription')}</Text>
-              </View>
             </View>
-          </>
-        ) : null}
-        {divider}
-        <View testID="backup-carrier-webdav">
-          <Row>
-            <Icon name="server-network" size={iconSize.lg} color={iconColor} />
-            <View style={styles.fill}>
-              <Text style={labelStyle}>{t('backup.backendWebdav')}</Text>
-              {webdavSet ? (
-                <DestinationLastBackup
-                  at={destinationStamps.webdav}
-                  testID="backup-carrier-last-webdav"
-                />
+            {driveSupported ? (
+              <>
+                {divider}
+                <View testID="backup-carrier-google-drive">
+                  <Row>
+                    <Icon name="google-drive" size={iconSize.lg} color={iconColor} />
+                    <View style={styles.fill}>
+                      <Text style={labelStyle}>{t('backup.carrierGoogleDrive')}</Text>
+                      <Txt testID="backup-google-drive-account" role="caption" tone="secondary">
+                        {driveAccount ?? t('backup.carrierGoogleDriveNone')}
+                      </Txt>
+                      {driveAccount ? (
+                        <DestinationLastBackup
+                          at={destinationStamps.googleDrive}
+                          testID="backup-carrier-last-google-drive"
+                        />
+                      ) : null}
+                    </View>
+                    {driveAccount ? (
+                      <Button
+                        testID="backup-google-drive-sign-out"
+                        label={t('backup.carrierGoogleDriveSignOut')}
+                        variant="ghost"
+                        size="sm"
+                        onPress={handleGoogleDriveSignOut}
+                        disabled={signingInToDrive}
+                      />
+                    ) : null}
+                    {(!driveAccount || carrierFailures.googleDrive?.kind === 'signin') && (
+                      <Button
+                        testID="backup-google-drive-sign-in"
+                        label={t('backup.carrierGoogleDriveSignIn')}
+                        variant="secondary"
+                        size="sm"
+                        onPress={handleGoogleDriveSignIn}
+                        loading={signingInToDrive}
+                      />
+                    )}
+                  </Row>
+                  {driveAccount && carrierFailures.googleDrive ? (
+                    <View style={styles.failure}>
+                      <CarrierFailure
+                        failure={carrierFailures.googleDrive}
+                        testID="backup-carrier-failure-google-drive"
+                      />
+                    </View>
+                  ) : null}
+                  <View style={styles.failure}>
+                    <Txt role="caption" tone="secondary">
+                      {t('backup.carrierGoogleDriveDescription')}
+                    </Txt>
+                  </View>
+                </View>
+              </>
+            ) : null}
+            {divider}
+            <View testID="backup-carrier-webdav">
+              <Row>
+                <Icon name="server-network" size={iconSize.lg} color={iconColor} />
+                <View style={styles.fill}>
+                  <Text style={labelStyle}>{t('backup.backendWebdav')}</Text>
+                  {webdavSet ? (
+                    <DestinationLastBackup
+                      at={destinationStamps.webdav}
+                      testID="backup-carrier-last-webdav"
+                    />
+                  ) : null}
+                </View>
+              </Row>
+              {carrierFailures.webdav ? (
+                <View style={styles.failure}>
+                  <CarrierFailure
+                    failure={carrierFailures.webdav}
+                    testID="backup-carrier-failure-webdav"
+                  />
+                </View>
               ) : null}
-            </View>
-          </Row>
-          {carrierFailures.webdav ? (
-            <View style={styles.failure}>
-              <CarrierFailure
-                failure={carrierFailures.webdav}
-                testID="backup-carrier-failure-webdav"
+              <WebdavConfigForm
+                ref={webdavForm}
+                onConfigChange={handleWebdavChanged}
+                onRemoved={handleWebdavChanged}
               />
             </View>
-          ) : null}
-          <WebdavConfigForm
-            ref={webdavForm}
-            onConfigChange={handleWebdavChanged}
-            onRemoved={handleWebdavChanged}
-          />
-        </View>
-      </Card>
+          </Card>
+        </>
+      ) : null}
 
-      <SectionTitle level="group">{t('backup.sectionRecoveryKey')}</SectionTitle>
-      <Card variant="flat" padding="none">
-        <RecoveryKeyRow />
-      </Card>
-
-      <SectionTitle level="group">{t('backup.sectionMore')}</SectionTitle>
-      <Card variant="flat" padding="none">
-        <Row
-          ref={exportAnchor}
-          testID="backup-export-button"
-          behaviour="act"
-          onPress={exportRecordBackup}
-          accessibilityLabel={dbExporting ? t('backup.exporting') : t('backup.exportBackup')}
-          disabled={dbExporting}
-          accessory={
-            <InfoButton
-              testID="backup-info-export"
-              title={t('backup.exportBackup')}
-              message={t('backup.exportInfo')}
-            />
-          }
-        >
-          <Icon name="database-export-outline" size={iconSize.lg} color={iconColor} />
-          <Text style={labelStyle}>
-            {dbExporting ? t('backup.exporting') : t('backup.exportBackup')}
-          </Text>
-        </Row>
-        {exportStillRunning ? (
-          <Row>
-            <View style={styles.fill}>
-              <StatusLine tone="pending" message={t('settings.stillRunning')}>
-                <Text testID="backup-export-still-running" style={detailStyle}>
-                  {t('settings.stillRunning')}
-                </Text>
-              </StatusLine>
-            </View>
-            <Button
-              testID="backup-export-cancel"
-              label={t('common.cancel')}
-              variant="secondary"
-              size="sm"
-              onPress={cancelRecordExport}
-            />
-          </Row>
-        ) : null}
-        {recordExportCancelled && !dbExporting ? (
-          <Row>
-            <StatusLine tone="info" message={t('common.cancelled')}>
-              <Text testID="backup-export-cancelled" style={detailStyle}>
-                {t('common.cancelled')}
+      {part === 'export' || part === 'all' ? (
+        <>
+          <Card variant="flat" padding="none">
+            <Row
+              ref={exportAnchor}
+              testID="backup-export-button"
+              behaviour="act"
+              onPress={() => void chooseExportForm()}
+              accessibilityLabel={dbExporting ? t('backup.exporting') : t('backup.exportBackup')}
+              disabled={dbExporting}
+              accessory={
+                <InfoButton
+                  testID="backup-info-export"
+                  title={t('backup.exportBackup')}
+                  message={t('backup.exportInfo')}
+                />
+              }
+            >
+              <Icon name="database-export-outline" size={iconSize.lg} color={iconColor} />
+              <Text style={labelStyle}>
+                {dbExporting ? t('backup.exporting') : t('backup.exportBackup')}
               </Text>
-            </StatusLine>
-          </Row>
-        ) : null}
-        {divider}
-        <Row
-          testID="backup-import-button"
-          behaviour="act"
-          onPress={handleImportBackup}
-          accessibilityLabel={dbImporting ? t('backup.importing') : t('backup.importBackup')}
-          disabled={dbImporting}
-          busy={dbImporting}
-        >
-          <Icon name="database-import-outline" size={iconSize.lg} color={iconColor} />
-          <Text style={labelStyle}>
-            {dbImporting ? t('backup.importing') : t('backup.importBackup')}
-          </Text>
-        </Row>
-        {importPaused ? (
-          <>
-            {divider}
-            <Row>
-              <Icon name="pause-circle-outline" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                <Text testID="backup-import-paused" style={labelStyle}>
-                  {t('backup.importPaused')}
-                </Text>
-                <ButtonRow
-                  actions={[
-                    {
-                      testID: 'backup-import-resume-button',
-                      label: t('common.retry'),
-                      variant: 'secondary',
-                      size: 'sm',
-                      onPress: handleResumeImport,
-                      loading: resumingImport,
-                    },
-                    {
-                      testID: 'backup-import-discard-button',
-                      label: t('backup.discardImport'),
-                      variant: 'ghost',
-                      size: 'sm',
-                      onPress: handleDiscardImport,
-                      disabled: resumingImport,
-                    },
-                  ]}
-                />
-              </View>
             </Row>
-          </>
-        ) : null}
-        {fetchingActivities ? (
-          <>
-            {divider}
-            <Row testID="backup-restore-fetch">
-              <Icon name="download-outline" size={iconSize.lg} color={iconColor} />
-              <ProgressRow
-                label={t('backup.unplacedActivityPending')}
-                done={fetchDone}
-                total={fetchTotal}
-                counts={`${fetchDone}/${fetchTotal}`}
-                countsTestID="backup-restore-fetch-counts"
-                barTestID="backup-restore-fetch-progress"
-                labelStyle={labelStyle}
-                detailStyle={detailStyle}
-              />
-            </Row>
-          </>
-        ) : null}
-        {waitingRecords.length > 0 && (
-          <>
-            {divider}
-            <Row testID="backup-unplaced-records">
-              <Icon name="timer-sand" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                <Text style={labelStyle}>
-                  {t('backup.unplacedRecords', { count: waitingRecords.length })}
-                </Text>
-                <View style={styles.actions}>
-                  <Button
-                    testID="backup-unplaced-discard-button"
-                    label={t('backup.discardImport')}
-                    variant="ghost"
-                    size="sm"
-                    onPress={handleDiscardWaiting}
-                  />
+            {exportStillRunning ? (
+              <Row>
+                <View style={styles.fill}>
+                  <StatusLine tone="pending" message={t('settings.stillRunning')}>
+                    <Txt testID="backup-export-still-running" role="caption" tone="secondary">
+                      {t('settings.stillRunning')}
+                    </Txt>
+                  </StatusLine>
                 </View>
-              </View>
-            </Row>
-          </>
-        )}
-        {restoreDrops.length > 0 && (
-          <>
+                <Button
+                  testID="backup-export-cancel"
+                  label={t('common.cancel')}
+                  variant="secondary"
+                  size="sm"
+                  onPress={cancelRecordExport}
+                />
+              </Row>
+            ) : null}
+            {recordExportCancelled && !dbExporting ? (
+              <Row>
+                <StatusLine tone="info" message={t('common.cancelled')}>
+                  <Txt testID="backup-export-cancelled" role="caption" tone="secondary">
+                    {t('common.cancelled')}
+                  </Txt>
+                </StatusLine>
+              </Row>
+            ) : null}
             {divider}
-            <Row testID="backup-restore-drops">
-              <Icon name="information-outline" size={iconSize.lg} color={iconColor} />
-              <View style={styles.fill}>
-                {restoreDrops.map((line) => (
-                  <Text key={line} style={labelStyle}>
-                    {line}
-                  </Text>
-                ))}
-              </View>
+            <ExportPrivacyRow />
+          </Card>
+        </>
+      ) : null}
+
+      {part === 'restore' || part === 'all' ? (
+        <>
+          <Card variant="flat" padding="none">
+            <Row
+              testID="backup-import-button"
+              behaviour="act"
+              onPress={handleImportBackup}
+              accessibilityLabel={dbImporting ? t('backup.importing') : t('backup.importBackup')}
+              disabled={dbImporting}
+              busy={dbImporting}
+            >
+              <Icon name="database-import-outline" size={iconSize.lg} color={iconColor} />
+              <Text style={labelStyle}>
+                {dbImporting ? t('backup.importing') : t('backup.importBackup')}
+              </Text>
             </Row>
-          </>
-        )}
-        {unplacedReadError ? (
-          <Row>
-            <Text testID="backup-unplaced-read-error" style={errorLine}>
-              {t('backup.unplacedReadError')}
-            </Text>
-          </Row>
-        ) : null}
-        {divider}
-        <Row
-          testID="backup-history-button"
-          behaviour="act"
-          onPress={handleOpenHistory}
-          accessibilityLabel={t('backup.history')}
-          accessory={
-            <InfoButton
-              testID="backup-info-restore"
-              title={t('backup.history')}
-              message={t('backup.restoreInfo')}
-            />
-          }
-        >
-          <Icon name="cloud-download-outline" size={iconSize.lg} color={iconColor} />
-          <Text style={labelStyle}>{t('backup.history')}</Text>
-        </Row>
-        {divider}
-        <ExportPrivacyRow />
-      </Card>
+            {importPaused ? (
+              <>
+                {divider}
+                <Row>
+                  <Icon name="pause-circle-outline" size={iconSize.lg} color={iconColor} />
+                  <View style={styles.fill}>
+                    <Text testID="backup-import-paused" style={labelStyle}>
+                      {t('backup.importPaused')}
+                    </Text>
+                    <ButtonRow
+                      actions={[
+                        {
+                          testID: 'backup-import-resume-button',
+                          label: t('common.retry'),
+                          variant: 'secondary',
+                          size: 'sm',
+                          onPress: handleResumeImport,
+                          loading: resumingImport,
+                        },
+                        {
+                          testID: 'backup-import-discard-button',
+                          label: t('backup.discardImport'),
+                          variant: 'ghost',
+                          size: 'sm',
+                          onPress: handleDiscardImport,
+                          disabled: resumingImport,
+                        },
+                      ]}
+                    />
+                  </View>
+                </Row>
+              </>
+            ) : null}
+            {fetchingActivities ? (
+              <>
+                {divider}
+                <Row testID="backup-restore-fetch">
+                  <Icon name="download-outline" size={iconSize.lg} color={iconColor} />
+                  <ProgressRow
+                    label={t('backup.unplacedActivityPending')}
+                    done={fetchDone}
+                    total={fetchTotal}
+                    counts={`${fetchDone}/${fetchTotal}`}
+                    countsTestID="backup-restore-fetch-counts"
+                    barTestID="backup-restore-fetch-progress"
+                    labelStyle={labelStyle}
+                    detailStyle={detailStyle}
+                  />
+                </Row>
+              </>
+            ) : null}
+            {waitingRecords.length > 0 && (
+              <>
+                {divider}
+                <Row testID="backup-unplaced-records">
+                  <Icon name="timer-sand" size={iconSize.lg} color={iconColor} />
+                  <View style={styles.fill}>
+                    <Text style={labelStyle}>
+                      {t('backup.unplacedRecords', { count: waitingRecords.length })}
+                    </Text>
+                    <View style={styles.actions}>
+                      <Button
+                        testID="backup-unplaced-discard-button"
+                        label={t('backup.discardImport')}
+                        variant="ghost"
+                        size="sm"
+                        onPress={handleDiscardWaiting}
+                      />
+                    </View>
+                  </View>
+                </Row>
+              </>
+            )}
+            {restoreDrops.length > 0 && (
+              <>
+                {divider}
+                <Row testID="backup-restore-drops">
+                  <Icon name="information-outline" size={iconSize.lg} color={iconColor} />
+                  <View style={styles.fill}>
+                    {restoreDrops.map((line) => (
+                      <Text key={line} style={labelStyle}>
+                        {line}
+                      </Text>
+                    ))}
+                  </View>
+                </Row>
+              </>
+            )}
+            {unplacedReadError ? (
+              <Row>
+                <Txt testID="backup-unplaced-read-error" role="caption" tone="danger">
+                  {t('backup.unplacedReadError')}
+                </Txt>
+              </Row>
+            ) : null}
+            {divider}
+            <Row
+              testID="backup-history-button"
+              behaviour="act"
+              onPress={handleOpenHistory}
+              accessibilityLabel={t('backup.history')}
+              accessory={
+                <InfoButton
+                  testID="backup-info-restore"
+                  title={t('backup.history')}
+                  message={t('backup.restoreInfo')}
+                />
+              }
+            >
+              <Icon name="cloud-download-outline" size={iconSize.lg} color={iconColor} />
+              <Text style={labelStyle}>{t('backup.history')}</Text>
+            </Row>
+          </Card>
+        </>
+      ) : null}
     </>
   );
 }
@@ -993,10 +1067,6 @@ export function BackupSection() {
 const styles = StyleSheet.create({
   fill: {
     flex: 1,
-  },
-  detail: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
   actions: {
     flexDirection: 'row',
@@ -1011,11 +1081,5 @@ const styles = StyleSheet.create({
   },
   successDark: {
     color: darkColors.successText,
-  },
-  error: {
-    color: colors.errorText,
-  },
-  errorDark: {
-    color: darkColors.errorText,
   },
 });

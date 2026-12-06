@@ -34,10 +34,11 @@ import {
   iconSize,
   layout,
   motionPresets,
-  raised,
+  slopToMinTapTarget,
   spacing,
   typography,
 } from '@/theme';
+import { elevatedGround } from './elevatedGround';
 import { composeAccessibilityLabel } from './accessibilityLabel';
 import { Button } from './Button';
 import { Icon } from './Icon';
@@ -72,7 +73,7 @@ interface FloatingPillProps {
   /** Makes the pill the action variant: one button, with a trailing chevron. */
   onPress?: () => void;
   /** The pill's second action, reached by a long press and offered to assistive technology. */
-  secondaryAction?: { label: string; onAction: () => void };
+  secondaryAction?: { label: string; onAction: () => void } | undefined;
   /** What the action pill's button is called, when the title alone does not say it. */
   accessibilityLabel?: string;
   /** Makes the pill the notice variant, with this labelled button at its trailing edge. */
@@ -83,6 +84,9 @@ interface FloatingPillProps {
 }
 
 const SECONDARY_ACTION = 'longpress';
+
+// The notice body is at least the pill's height inside its padding, and slop lifts that to the target.
+const NOTICE_BODY_SLOP = slopToMinTapTarget(controlHeight.buttonSm - 2 * spacing.xs);
 
 export function FloatingPill({
   icon,
@@ -104,7 +108,7 @@ export function FloatingPill({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   useAnnounceOnAppear(announcement);
-  const surface = [styles.pill, raised('pill', isDark), { backgroundColor: palette.surfaceRaised }];
+  const surface = [styles.pill, elevatedGround('pill', isDark)];
   // A live region with no name speaks its children, glyphs included, so it is named by its words.
   const spoken = composeAccessibilityLabel(title, detail);
 
@@ -139,10 +143,11 @@ export function FloatingPill({
     </>
   );
 
+  const onAccessibilityAction = (event: AccessibilityActionEvent) => {
+    if (event.nativeEvent.actionName === SECONDARY_ACTION) secondaryAction?.onAction();
+  };
+
   if (onPress) {
-    const onAccessibilityAction = (event: AccessibilityActionEvent) => {
-      if (event.nativeEvent.actionName === SECONDARY_ACTION) secondaryAction?.onAction();
-    };
     return (
       <Animated.View {...motionPresets.pill} style={styles.action} pointerEvents="box-none">
         <Pressable
@@ -175,7 +180,25 @@ export function FloatingPill({
         accessibilityLabel={spoken}
         testID={testID}
       >
-        {content}
+        {secondaryAction ? (
+          <Pressable
+            style={pressable(styles.noticeBody)}
+            android_ripple={pressRipple}
+            hitSlop={NOTICE_BODY_SLOP}
+            onLongPress={secondaryAction.onAction}
+            accessibilityRole="button"
+            accessibilityLabel={spoken}
+            accessibilityActions={[{ name: SECONDARY_ACTION, label: secondaryAction.label }]}
+            onAccessibilityAction={onAccessibilityAction}
+            testID={`${testID}-body`}
+          >
+            {content}
+          </Pressable>
+        ) : (
+          <View style={styles.noticeBody} testID={`${testID}-body`}>
+            {content}
+          </View>
+        )}
         {action ? (
           <Button
             label={action.label}
@@ -226,6 +249,12 @@ const styles = StyleSheet.create({
   },
   action: {
     maxWidth: '100%',
+  },
+  noticeBody: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   lead: {
     minWidth: iconSize.sm,

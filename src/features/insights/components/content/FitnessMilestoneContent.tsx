@@ -3,12 +3,13 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, opacity, spacing, typography, verdictColor } from '@/theme';
+import { colors, darkColors, layout, spacing, typography, verdictColor } from '@/theme';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import type { Insight } from '@/types';
 import { SheetContext } from './SheetContext';
 import { verdictRung } from '@/shared/format/trend';
 import { ChangeChip } from '@/shared/ui/ChangeChip';
+import { Card, Stack, Txt } from '@/shared/ui';
 import { InsightHistoryChart } from '../InsightHistoryChart';
 
 /**
@@ -84,9 +85,9 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
       {hasHistory ? (
         <InsightHistoryChart history={history} category={insight.category} />
       ) : (
-        <View style={[styles.timelineCard, isDark && styles.timelineCardDark]}>
+        <Card variant="tinted" padding="md">
           {/* Previous value */}
-          <View style={styles.timelineEntry}>
+          <Stack row align="start">
             <View style={styles.timelineDotColumn}>
               <View style={[styles.timelineDot, { backgroundColor: lineColor }]} />
               <View style={[styles.timelineLine, { backgroundColor: lineColor }]} />
@@ -95,15 +96,15 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
               <Text style={[styles.timelineLabel, isDark && styles.timelineLabelDark]}>
                 {previousDate ? `${previousPoint.label} · ${previousDate}` : previousPoint.label}
               </Text>
-              <Text style={[styles.timelineValue, isDark && styles.timelineValueDark]}>
+              <Txt role="metricValue">
                 {String(previousPoint.value)}
                 {previousPoint.unit ? ` ${previousPoint.unit}` : ''}
-              </Text>
+              </Txt>
             </View>
-          </View>
+          </Stack>
 
           {/* Current value */}
-          <View style={styles.timelineEntry}>
+          <Stack row align="start">
             <View style={styles.timelineDotColumn}>
               <View
                 style={[
@@ -118,8 +119,8 @@ export const FitnessMilestoneContent = React.memo(function FitnessMilestoneConte
                 {currentDate ? `${currentPoint.label} · ${currentDate}` : currentPoint.label}
               </Text>
             </View>
-          </View>
-        </View>
+          </Stack>
+        </Card>
       )}
 
       <SheetContext heading={contextHeading} body={contextSummary} />
@@ -133,18 +134,6 @@ const styles = StyleSheet.create({
   },
   changeChip: {
     alignSelf: 'center',
-  },
-  timelineCard: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusMd,
-    padding: spacing.md,
-  },
-  timelineCardDark: {
-    backgroundColor: opacity.overlayDark.light,
-  },
-  timelineEntry: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
   },
   timelineDotColumn: {
     width: 20,
@@ -179,12 +168,5 @@ const styles = StyleSheet.create({
   },
   timelineLabelDark: {
     color: darkColors.textSecondary,
-  },
-  timelineValue: {
-    ...typography.metricValue,
-    color: colors.textPrimary,
-  },
-  timelineValueDark: {
-    color: darkColors.textPrimary,
   },
 });

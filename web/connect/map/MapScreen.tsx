@@ -35,7 +35,7 @@ import {
   write,
 } from "../router";
 import { isDarkScheme } from "../appearance";
-import { clock, km } from "../format";
+import { clock, dayText, dayTextOf, km } from "../format";
 import { useSportName } from "../names";
 import { Preview } from "../ObjectPreview";
 import { SelectionCard } from "../SelectionCard";
@@ -61,7 +61,7 @@ import {
   type Column,
 } from "../ui";
 import { listPaneWidths } from "../ui/listPane";
-import { MapControls } from "./MapControls";
+import { MapLayersPanel } from "./MapControls";
 import { MapPane } from "./MapPane";
 import { MapTimeline } from "./MapTimeline";
 import type { PickedFeature } from "./hit";
@@ -98,7 +98,6 @@ import {
   recencyAge,
   selectionRef,
   sportFamilyOf,
-  dayLabel,
   timelineDay,
   timelineIndex,
   toggleFamily,
@@ -814,7 +813,7 @@ export function MapScreen({
     {
       key: "last",
       header: t("connectPage.workouts.colLastDone"),
-      cell: (row) => (row.lastDate === null ? "" : isoDay(row.lastDate)),
+      cell: (row) => (row.lastDate === null ? "" : dayText(row.lastDate)),
     },
   ];
   const order = parseOrder(state.sort, ACTIVITY_COLUMNS, ACTIVITY_ORDER);
@@ -835,7 +834,7 @@ export function MapScreen({
       key: "date",
       header: t("connectPage.columns.date"),
       sortable: true,
-      cell: (a) => isoDay(a.date),
+      cell: (a) => dayText(a.date),
     },
     {
       key: "name",
@@ -945,7 +944,7 @@ export function MapScreen({
   return (
     <section id="map-screen">
       <SplitPane
-        label={t("maps.layerActivities")}
+        label={listLabel(state.list)}
         storageKey="connect.map.listWidth"
         {...listPaneWidths()}
         fill
@@ -956,10 +955,10 @@ export function MapScreen({
             <aside
               id="map-list"
               className="map-panel"
-              aria-label={t("maps.layerActivities")}
+              aria-label={listLabel(state.list)}
             >
               <div className="map-panel-head">
-                <h2>{t("maps.layerActivities")}</h2>
+                <h2>{listLabel(state.list)}</h2>
                 {foldButton}
               </div>
               <div className="map-filters">
@@ -970,60 +969,61 @@ export function MapScreen({
                   value={needle}
                   onChange={setNeedle}
                 />
-                <PeriodPicker
-                  value={state.range}
-                  onChange={(range) =>
-                    change({
-                      range:
-                        range.kind === "preset" && range.id === "allTime"
-                          ? null
-                          : range,
-                      since: null,
-                      until: null,
-                    })
-                  }
-                />
-                <ChipGroup label={t("connectPage.library.sportLabel")}>
-                  {familyCounts.map(({ family, count }) => {
-                    const name = familyName(family);
-                    return (
-                      <Chip
-                        compact
-                        count={count}
-                        key={family}
-                        selected={familyChipOn(state.sports, name, available)}
-                        onToggle={() =>
-                          change({
-                            sports: toggleFamily(state.sports, name, available),
-                          })
-                        }
-                      >
-                        {t(`connectPage.families.${family}` as ParseKeys)}
-                      </Chip>
-                    );
-                  })}
-                </ChipGroup>
-                <SegmentedControl
-                  hideLabel
-                  fill
-                  label={t("connectPage.columns.distance")}
-                  value={state.band}
-                  options={bandOptions}
-                  onChange={(band) => change({ band })}
-                />
+                {state.list === "activities" ? (
+                  <>
+                    <PeriodPicker
+                      value={state.range}
+                      onChange={(range) =>
+                        change({
+                          range:
+                            range.kind === "preset" && range.id === "allTime"
+                              ? null
+                              : range,
+                          since: null,
+                          until: null,
+                        })
+                      }
+                    />
+                    <ChipGroup label={t("connectPage.library.sportLabel")}>
+                      {familyCounts.map(({ family, count }) => {
+                        const name = familyName(family);
+                        return (
+                          <Chip
+                            compact
+                            count={count}
+                            key={family}
+                            selected={familyChipOn(
+                              state.sports,
+                              name,
+                              available,
+                            )}
+                            onToggle={() =>
+                              change({
+                                sports: toggleFamily(
+                                  state.sports,
+                                  name,
+                                  available,
+                                ),
+                              })
+                            }
+                          >
+                            {t(`connectPage.families.${family}` as ParseKeys)}
+                          </Chip>
+                        );
+                      })}
+                    </ChipGroup>
+                    <SegmentedControl
+                      hideLabel
+                      fill
+                      label={t("connectPage.columns.distance")}
+                      value={state.band}
+                      options={bandOptions}
+                      onChange={(band) => change({ band })}
+                    />
+                  </>
+                ) : null}
               </div>
               <div className="map-list-head">
-                <SegmentedControl
-                  hideLabel
-                  fill
-                  label={t("maps.layers")}
-                  value={state.list}
-                  options={LISTS.map((list) => ({
-                    value: list,
-                    label: `${listLabel(list)} ${counts[list]}`,
-                  }))}
-                  onChange={(list) => change({ list })}
-                />
                 <p id="map-summary">
                   {t("mapScreen.activitySummary", {
                     count: screen?.screen.activityCount ?? 0,
@@ -1037,6 +1037,17 @@ export function MapScreen({
                     : ""}
                 </p>
               </div>
+              <SegmentedControl
+                hideLabel
+                fill
+                label={t("mapScreen.listSwitch")}
+                value={state.list}
+                options={LISTS.map((list) => ({
+                  value: list,
+                  label: `${listLabel(list)} ${counts[list]}`,
+                }))}
+                onChange={(list) => change({ list })}
+              />
               <div className="map-list-table">
                 {state.list === "activities" ? (
                   <DataTable
@@ -1110,8 +1121,8 @@ export function MapScreen({
                   variant="ghost"
                   onClick={() => change({ panel: true })}
                 >
-                  {t("maps.layerActivities")}
-                  <Badge>{String(held.activities.length)}</Badge>
+                  {listLabel(state.list)}
+                  <Badge>{String(counts[state.list])}</Badge>
                 </Button>
               </div>
             ) : null}
@@ -1168,6 +1179,7 @@ export function MapScreen({
                 onView={setView}
                 onBox={onBox}
                 onEscape={clearArea}
+                onFit={fitAll}
               />
             </ContextMenu>
             <output id="map-hover" aria-live="polite">
@@ -1190,63 +1202,55 @@ export function MapScreen({
                 {blocked === "loading" ? (
                   <p id="map-loading">{t("mapScreen.loadingHeatmap")}</p>
                 ) : reason ? (
-                  <EmptyReason reason={reason} />
+                  <EmptyReason
+                    reason={reason}
+                    onClear={() =>
+                      change({ range: null, sports: [], band: "all" })
+                    }
+                  />
                 ) : null}
               </div>
             ) : null}
 
-            <MapControls
+            <MapLayersPanel
               base={base}
               onBase={(choice) => change({ base: choice })}
               terrain={state.terrain}
               onTerrain={(terrain) => change({ terrain })}
-              before={
-                <>
-                  <ChipGroup label={t("maps.layers")}>
-                    {LAYERS.map((layer) => (
-                      <Chip
-                        compact
-                        key={layer}
-                        selected={state.layers.includes(layer)}
-                        onToggle={() =>
-                          change({ layers: toggle(state.layers, layer) })
-                        }
-                      >
-                        {layerLabel(layer)}
-                      </Chip>
-                    ))}
-                  </ChipGroup>
-                  <SegmentedControl
-                    hideLabel
-                    fill
-                    label={t("maps.layerActivities")}
-                    value={state.colour}
-                    options={COLOURINGS.map((colouring) => ({
-                      value: colouring,
-                      label:
-                        colouring === "sport"
-                          ? t("connectPage.columns.sport")
-                          : t("maps.keyRecencyAxis"),
-                    }))}
-                    onChange={(colour) => change({ colour })}
-                  />
-                </>
+              show={LAYERS.map((layer) => ({
+                id: layer,
+                label: layerLabel(layer),
+                swatch:
+                  layer === "starts" && state.colour === "sport"
+                    ? sportSwatch(base)
+                    : swatch(layer, pagePalette(base)),
+                on: state.layers.includes(layer),
+                onToggle: () => change({ layers: toggle(state.layers, layer) }),
+              }))}
+              colour={
+                <SegmentedControl
+                  hideLabel
+                  fill
+                  label={t("maps.layerActivities")}
+                  value={state.colour}
+                  options={COLOURINGS.map((colouring) => ({
+                    value: colouring,
+                    label:
+                      colouring === "sport"
+                        ? t("connectPage.columns.sport")
+                        : t("maps.keyRecencyAxis"),
+                  }))}
+                  onChange={(colour) => change({ colour })}
+                />
               }
               after={
-                <div className="map-actions">
-                  <Button size="sm" onClick={fitAll}>
-                    {t("maps.fitAll")}
-                  </Button>
-                  {box ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setBox(null)}
-                    >
+                box ? (
+                  <div className="map-actions">
+                    <Button size="sm" variant="ghost" onClick={() => setBox(null)}>
                       {t("mapScreen.emptyClearFilters")}
                     </Button>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null
               }
             />
 
@@ -1255,27 +1259,9 @@ export function MapScreen({
                 id="map-legend"
                 className="map-float"
                 role="group"
-                aria-label={t("maps.layers")}
+                aria-label={t("maps.layerActivities")}
               >
-                {LAYERS.map((layer) => (
-                  <Button
-                    key={layer}
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={state.layers.includes(layer)}
-                    onClick={() =>
-                      change({ layers: toggle(state.layers, layer) })
-                    }
-                  >
-                    <span
-                      className="map-swatch"
-                      style={{ background: swatch(layer, pagePalette(base)) }}
-                      aria-hidden="true"
-                    />
-                    {layerLabel(layer)}
-                  </Button>
-                ))}
-                <ul id="map-key" aria-label={t("maps.layerActivities")}>
+                <ul id="map-key" aria-label={t("mapScreen.keyLabel")}>
                   {state.colour === "sport" ? (
                     familyCounts.map(({ family }) => {
                       const name = familyName(family);
@@ -1327,7 +1313,7 @@ export function MapScreen({
               />
               <output id="map-timeline-day">
                 {days
-                  ? `${dayLabel(dayAt(sinceAt), i18n.language)} – ${dayLabel(dayAt(untilAt), i18n.language)}`
+                  ? `${dayTextOf(dayAt(sinceAt))} – ${dayTextOf(dayAt(untilAt))}`
                   : ""}
               </output>
             </div>
@@ -1343,7 +1329,7 @@ export function MapScreen({
                 {selection.kind === "point" ? (
                   <>
                     <h2>
-                      {t("maps.layerActivities")}
+                      {t("mapScreen.underPoint")}
                       {underPoint ? (
                         <Badge>{String(underPoint.total)}</Badge>
                       ) : null}
@@ -1387,6 +1373,12 @@ function swatch(layer: Layer, palette: Palette): string {
   }
 }
 
+/** The sport colours the activity lines are drawn in, side by side. */
+const sportSwatch = (base: PageBase) =>
+  `linear-gradient(to right, ${Object.values(sportFamilyColours[toneOf(base)])
+    .map((colours) => colours[0])
+    .join(", ")})`;
+
 /** The age colour's ramp, newest first. */
 const ramp = (palette: Palette) =>
   `linear-gradient(to right, ${[...palette.heat].reverse().join(", ")})`;
@@ -1413,8 +1405,10 @@ function replaceHash(state: MapState) {
 /** Why the map draws nothing, in the phone's own words. */
 function EmptyReason({
   reason,
+  onClear,
 }: {
   reason: NonNullable<Screen["screen"]["emptyReason"]>;
+  onClear: () => void;
 }) {
   const { t } = useTranslation();
   if (reason === "noActivities") {
@@ -1432,6 +1426,9 @@ function EmptyReason({
         <p>
           {t("mapScreen.emptyFilteredHint", { count: reason.filtered.mapped })}
         </p>
+        <Button size="sm" onClick={onClear}>
+          {t("mapScreen.emptyClearFilters")}
+        </Button>
       </div>
     );
   }
@@ -1500,7 +1497,7 @@ function UnderPointList({
         <SegmentedControl
           hideLabel
           id="map-under-kind"
-          label={t("maps.layerActivities")}
+          label={t("mapScreen.underPointKind")}
           value={shown}
           options={options.map((option) => ({
             value: option.kind,
@@ -1555,7 +1552,7 @@ function UnderPointList({
               key: "last",
               header: t("connectPage.workouts.colLastDone"),
               cell: (g: UnderPointGroup) =>
-                g.lastDate === null ? "" : isoDay(g.lastDate),
+                g.lastDate === null ? "" : dayText(g.lastDate),
             },
           ]}
           rows={groups}
@@ -1579,7 +1576,7 @@ function UnderPointList({
             {
               key: "date",
               header: t("connectPage.columns.date"),
-              cell: (a: UnderPointActivity) => isoDay(a.date),
+              cell: (a: UnderPointActivity) => dayText(a.date),
             },
             {
               key: "name",

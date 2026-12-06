@@ -71,7 +71,6 @@ jest.mock('@/features/maps', () => ({
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   ATTRIBUTION_CLEARANCE: 26,
   AttributionOverlay: () => null,
-  FILTER_CHIP: { fill: 'teal', ink: 'black' },
   getPeriodStart: (period: 'all') =>
     jest.requireActual('@/features/maps/lib/mapPeriod').getPeriodStart(period, mockPinnedNow),
   groupTypesByCategory: (types: string[]) =>

@@ -3,7 +3,7 @@
  * resolves to 400 on one platform and 600 on the other, or it lacks a style
  * the style guide names, so a screen re-picks size and weight by hand.
  *
- * Expected behaviour: `typography` holds exactly the guide's 28 styles, each
+ * Expected behaviour: `typography` holds exactly the guide's 30 styles, each
  * with the guide's size, line height, weight and letter spacing, and every
  * weight is 400, 600 or 700.
  */
@@ -38,14 +38,16 @@ const GUIDE: Record<string, Spec> = {
   captionBold: [12, 16, '600'],
   label: [11, 14, '600', 0.4],
   badge: [11, 14, '600'],
+  tabLabel: [11, 14, '400'],
+  tabLabelSelected: [11, 14, '700'],
   micro: [10, 12, '400', 0.2],
   pillLabel: [9, 11, '600', 0.3],
   code: [13, 20, '400'],
 };
 
 describe('the type scale', () => {
-  it("holds exactly the guide's 28 styles", () => {
-    expect(Object.keys(GUIDE)).toHaveLength(28);
+  it("holds exactly the guide's 30 styles", () => {
+    expect(Object.keys(GUIDE)).toHaveLength(30);
     expect(Object.keys(typography).sort()).toEqual(Object.keys(GUIDE).sort());
   });
 

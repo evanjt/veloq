@@ -57,6 +57,8 @@ import {
 import { buildRouteLayers, routeMapSpecs } from './routeMapLayerSpecs';
 import { useStableBy } from '@/shared/app/useStableBy';
 import { useThrottledValue } from '@/shared/ui/useThrottledValue';
+import { effortAtTap } from '../lib/effortAtTap';
+import type { ChartDirection } from '../lib/scatterData';
 import { scrubMarkerCollection, scrubMarkerPoint } from '../lib/scrubMarker';
 import type { ActivityType, RouteGroup, RoutePoint } from '@/types';
 import type { SectionDeltaLine } from '../lib/deltaLayout';
@@ -90,6 +92,10 @@ interface RouteMapViewProps {
   onPress?: (() => void) | undefined;
   /** Opens the library section or route a tap landed on, returning whether it named one. */
   onContextPress?: ((event: MapPressEvent) => boolean) | undefined;
+  /** Called with the activity whose effort trace a tap landed on. */
+  onEffortPress?: ((activityId: string) => void) | undefined;
+  /** The direction the chart is on: the route line draws its delta bands in that direction. */
+  shownDirection?: ChartDirection | null | undefined;
   /** Activity signatures for trace rendering (activity ID -> points) */
   activitySignatures?: Record<string, { points: RoutePoint[] }> | undefined;
   /** The attempt the chart's delta plot shows, which colours the route line. */
@@ -123,6 +129,8 @@ export function RouteMapView({
   enableFullscreen = false,
   onPress,
   onContextPress,
+  onEffortPress,
+  shownDirection = null,
   activitySignatures = {},
   deltaLine = null,
   scrubDistanceM = null,
@@ -251,6 +259,7 @@ export function RouteMapView({
     showActivity: highlightedTrace.features.length > 0,
     showDelta: deltaBands !== null,
     showDeltaGaps: deltaGapsGeoJSON.features.length > 0,
+    direction: shownDirection,
   };
   const pickedAttempt = {
     activityId: highlightedActivityId,
@@ -292,6 +301,8 @@ export function RouteMapView({
           routeContext,
           deltaBands,
           scrubGeoJSON,
+          effortsTappable: onEffortPress !== undefined,
+          shownDirection,
         }),
         detailLayers.context
       ),
@@ -308,6 +319,8 @@ export function RouteMapView({
       routeContext,
       deltaBands,
       scrubGeoJSON,
+      onEffortPress,
+      shownDirection,
     ]
   );
   // The extent moves only with the route, not with what is picked on it.
@@ -344,9 +357,14 @@ export function RouteMapView({
   const closeFullscreen = useCallback(() => setIsFullscreen(false), []);
   const handleSurfacePress = useCallback(
     (event: MapPressEvent) => {
+      const effort = onEffortPress ? effortAtTap(event.features ?? []) : null;
+      if (effort !== null) {
+        onEffortPress?.(effort);
+        return;
+      }
       if (!onContextPress?.(event)) onPress?.();
     },
-    [onPress, onContextPress]
+    [onPress, onContextPress, onEffortPress]
   );
 
   const initialCamera = useMemo(
@@ -390,7 +408,7 @@ export function RouteMapView({
         rotateEnabled={interactive}
         // The fullscreen map covers the hero, so the hero holds no map under it.
         released={!screenFocused || isFullscreen}
-        onPress={onPress || onContextPress ? handleSurfacePress : undefined}
+        onPress={onPress || onContextPress || onEffortPress ? handleSurfacePress : undefined}
         onRegionDidChange={trackAttribution}
       />
       <AttributionOverlay

@@ -41,6 +41,13 @@ import {
   representativePointsOf,
 } from '../lib/buildRouteGroup';
 import { routeHeadline } from '../lib/routeHeadline';
+import {
+  ROUTE_LAYOUT_SCREEN,
+  routeHeroShown,
+  routeHiddenCount,
+  routeLinkRows,
+} from '../lib/routeLayout';
+import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { detailDateLine, detailPeekStats } from '../lib/detailPeek';
 import { detailCardWriter } from '../lib/detailCardState';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
@@ -50,15 +57,24 @@ import type { SectionDeltaLine } from '../lib/deltaLayout';
 import { useDebugStore } from '@/features/settings';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { openExportSheet } from '@/shared/app/exportSheet';
+import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
 import { MapSheetCardCloseSpace, useOpenDetail } from '@/shared/app/MapSheetCards';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
-import { ErrorState, HeroNameRow, HeroStatsRow, useBottomClearance } from '@/shared/ui';
+import {
+  Button,
+  ErrorState,
+  HeroNameRow,
+  HeroStatsRow,
+  IconButton,
+  useBottomClearance,
+} from '@/shared/ui';
+import { Icon } from '@/shared/ui/Icon';
+import { focusOnMap } from '@/shared/app/mapSelection';
 import { HeroDateLine, HeroPeek } from '@/shared/ui/DetailHero';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 
 import { useFFITimer } from '@/shared/debug/useFFITimer';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import type {
   FfiAttemptHistograms,
@@ -66,7 +82,7 @@ import type {
   FfiSectionSportCount,
   FfiSectionTrendCurves,
 } from 'veloqrs';
-import { spacing } from '@/theme';
+import { iconSize, spacing } from '@/theme';
 
 const EMPTY_SPORT_COUNTS: FfiSectionSportCount[] = [];
 const EMPTY_EXCLUDED_POINTS: FfiSectionChartPoint[] = [];
@@ -112,6 +128,17 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const { getPageMetrics } = useFFITimer();
 
   const engineGroup = detail?.group;
+  const layoutBlocks = useMemo(() => detail?.blocks ?? [], [detail?.blocks]);
+  const editLayout = useCallback(() => {
+    void openLayoutSheet({
+      screen: ROUTE_LAYOUT_SCREEN,
+      title: t('layout.editTitle'),
+      blocks: layoutBlocks,
+      labels: layoutBlockLabels(ROUTE_LAYOUT_SCREEN, t),
+    }).then((changed) => {
+      if (changed) refreshDetail();
+    });
+  }, [layoutBlocks, t, refreshDetail]);
 
   // The delta curves are drawn from the attempts' time streams, so the gap the
   // detail read reported is fetched while the chart draws from moving times.
@@ -223,10 +250,25 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const heroTitle = routeGroup ? customName || routeGroup.name : undefined;
 
   // The header floats over the map the sheet leaves, named after the route.
-  const headerOptions = useMemo(
-    () => overMapHeaderOptions({ title: heroTitle, isDark }),
-    [heroTitle, isDark]
+  const showOnMap = useCallback(
+    () => focusOnMap(hostKey, cardIndex, { kind: 'route', id }),
+    [hostKey, cardIndex, id]
   );
+  const headerOptions = useMemo(() => {
+    const options = overMapHeaderOptions({ title: heroTitle, isDark });
+    return {
+      ...options,
+      headerRight: () => (
+        <IconButton
+          testID="route-show-on-map"
+          accessibilityLabel={t('sections.showOnMap')}
+          onPress={showOnMap}
+        >
+          <Icon name="map-outline" size={iconSize.md} color={options.headerTintColor} />
+        </IconButton>
+      ),
+    };
+  }, [heroTitle, isDark, showOnMap, t]);
   useMapSheetHostHeader(headerOptions);
 
   // The sport on screen colours and styles the map as well as the card.
@@ -247,6 +289,33 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   }
 
   const displayName = customName || routeGroup.name;
+
+  const { above, below } = routeLinkRows(layoutBlocks);
+  const hidden = routeHiddenCount(layoutBlocks);
+  const cardLinks = (rows: ReturnType<typeof routeLinkRows>['above']) =>
+    rows.length > 0 ? (
+      <DetailCardLinks
+        subject="route"
+        rows={rows}
+        onOpenCalendar={() =>
+          openDetail({
+            kind: 'route-calendar',
+            id,
+            params: { range: routeTimeRange, sport: effectiveSportType ?? '' },
+          })
+        }
+        onOpenExport={
+          representativePoints && representativePoints.length > 0
+            ? () =>
+                openExportSheet({
+                  subject: 'route',
+                  id,
+                  sport: effectiveSportType,
+                })
+            : undefined
+        }
+      />
+    ) : null;
 
   // The sport on screen colours the icon and the map placeholder. Forward is drawn
   // in one colour of its own on every view of the page.
@@ -284,22 +353,26 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             nameTestID="route-detail-name"
             accessory={<MapSheetCardCloseSpace />}
             icon={{
-              name: getActivityIcon(displayType),
+              sport: displayType,
               color: activityColor,
             }}
             editable={{ testIDPrefix: 'route', onStartEdit: startRename }}
           />
           {dateLine ? <HeroDateLine testID="route-card-date-line">{dateLine}</HeroDateLine> : null}
-          <HeroStatsRow
-            onSurface
-            testID="route-detail-stats"
-            stats={detailPeekStats(peekInput, t, isMetric)}
-          />
-          <DirectionLines
-            forwardLine={performance?.forwardLine}
-            reverseLine={performance?.reverseLine}
-            basis={attemptBasis(effectiveSportType, true)}
-          />
+          {routeHeroShown(layoutBlocks, 'stats') ? (
+            <HeroStatsRow
+              onSurface
+              testID="route-detail-stats"
+              stats={detailPeekStats(peekInput, t, isMetric)}
+            />
+          ) : null}
+          {routeHeroShown(layoutBlocks, 'directions') ? (
+            <DirectionLines
+              forwardLine={performance?.forwardLine}
+              reverseLine={performance?.reverseLine}
+              basis={attemptBasis(effectiveSportType, true)}
+            />
+          ) : null}
         </HeroPeek>
 
         {performanceReadError !== undefined ? (
@@ -315,6 +388,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
         {!!engineGroup?.activityIds.length && (
           <SectionContentArea
             subject="route"
+            above={cardLinks(above)}
             isDark={isDark}
             combinedChartData={combinedChartData}
             trendCurves={performance?.trendCurves ?? NO_TREND_CURVES}
@@ -346,20 +420,14 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             sportOptions={sportOptions}
             onSelectSport={setSelectedSportType}
           >
-            <DetailCardLinks
-              subject="route"
-              onOpenCalendar={() =>
-                openDetail({
-                  kind: 'route-calendar',
-                  id,
-                  params: { range: routeTimeRange, sport: effectiveSportType ?? '' },
-                })
-              }
-              onOpenExport={
-                representativePoints && representativePoints.length > 0
-                  ? () => openExportSheet({ subject: 'route', id, sport: effectiveSportType })
-                  : undefined
-              }
+            {cardLinks(below)}
+            <Button
+              testID="route-layout-edit"
+              label={hidden > 0 ? t('layout.hiddenEdit', { count: hidden }) : t('layout.editTitle')}
+              variant="ghost"
+              size="sm"
+              onPress={editLayout}
+              style={styles.hiddenBlocks}
             />
           </SectionContentArea>
         )}

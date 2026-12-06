@@ -7,6 +7,7 @@ import { colors, layout, opacity, spacing, typography, zoneColour } from '@/them
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { formatPercent } from '@/shared/format';
 import { denseExtent } from '@/shared/ui/DenseText';
+import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 
 import { ChartSurface } from './ChartSurface';
@@ -88,7 +89,7 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
           const length = longest > 0 ? (band.seconds / longest) * 100 : 0;
           const primary = filled ? (band.primary ?? ABSENT) : ABSENT;
           return (
-            <View key={band.key} style={[styles.row, { paddingVertical: rowPadding }]}>
+            <Stack key={band.key} row style={{ paddingVertical: rowPadding }}>
               <Txt role="captionBold" dense style={[styles.label, isDark && styles.textOnDark]}>
                 {band.label}
               </Txt>
@@ -128,7 +129,7 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
                   </Txt>
                 )}
               </View>
-            </View>
+            </Stack>
           );
         })}
       </View>
@@ -140,10 +141,6 @@ const styles = StyleSheet.create({
   // The rows set their own height, so the surface is sized by them rather than filling.
   plot: {
     flex: 0,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   // The zone is named in text colour beside its fill, never in the fill's colour.
   label: {

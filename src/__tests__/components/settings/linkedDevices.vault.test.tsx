@@ -46,8 +46,17 @@ const LIVE = {
   createdAt: 1_699_000_000,
   lastSeenAt: 1_700_000_000,
   connectedSince: 1_700_000_000,
+  kind: 'browser',
+  scope: ['read', 'edit'],
 };
-const IDLE = { id: '9', name: 'Chrome on Android', createdAt: 1_698_000_000, lastSeenAt: null };
+const IDLE = {
+  id: '9',
+  name: 'Chrome on Android',
+  createdAt: 1_698_000_000,
+  lastSeenAt: null,
+  kind: 'browser',
+  scope: ['read'],
+};
 
 beforeAll(async () => {
   await initialiseI18n('en-GB');

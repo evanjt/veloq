@@ -149,3 +149,26 @@ it('passes generated native projects that are on disk and ignored', () => {
 
   expect(runGuard(root).status).toBe(0);
 });
+
+it('fails on a tracked compiled Python file, and names it', () => {
+  const root = fixture({
+    '.gitignore': 'node_modules/\n',
+    'src/app.ts': 'export const a = 1;\n',
+    'scripts/__pycache__/helper.cpython-314.pyc': 'bytecode',
+  });
+
+  const { status, output } = runGuard(root);
+
+  expect(status).toBe(1);
+  expect(output).toContain('scripts/__pycache__/helper.cpython-314.pyc');
+});
+
+it('passes when no compiled Python file is tracked', () => {
+  const root = fixture({
+    '.gitignore': 'node_modules/\n__pycache__/\n*.pyc\n',
+    'src/app.ts': 'export const a = 1;\n',
+    'scripts/helper.py': 'print(1)\n',
+  });
+
+  expect(runGuard(root).status).toBe(0);
+});

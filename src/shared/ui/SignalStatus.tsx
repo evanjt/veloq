@@ -17,6 +17,7 @@ import { colors, darkColors, iconSize, layout, spacing, stroke, typography } fro
 import { Icon } from './Icon';
 import { noticePalette, type NoticePalette, type PaletteTone } from './noticePalette';
 import { PressTarget } from './PressTarget';
+import { stackStyle } from './Stack';
 
 export type SignalLevel = 'idle' | 'ok' | 'warn' | 'bad';
 
@@ -62,6 +63,8 @@ export function signalGround(level: SignalLevel, isDark: boolean): NoticePalette
  * control beside it clips to this radius so the tint reads as one shape.
  */
 export const SIGNAL_LINE_RADIUS = layout.borderRadiusMd;
+
+const MICRO_ROW = stackStyle({ row: true, gap: 'xxs' });
 
 interface SignalStatusProps {
   level: SignalLevel;
@@ -118,7 +121,7 @@ export function SignalStatus({
       ? [styles.line, ...groundStyle]
       : variant === 'chip'
         ? [styles.chip, ...groundStyle]
-        : styles.micro;
+        : MICRO_ROW;
 
   if (onPress) {
     return (
@@ -143,11 +146,6 @@ export function SignalStatus({
 }
 
 const styles = StyleSheet.create({
-  micro: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-  },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -93,6 +93,7 @@ describe('the engine query', () => {
         hideAuto: false,
         hideDisabled: true,
         hideUnaccepted: false,
+        onlyUnaccepted: false,
         recentRecordDays: 0,
         recentRecordMinOutings: 0,
       });
@@ -103,7 +104,8 @@ describe('the engine query', () => {
         hideCustom: false,
         hideAuto: true,
         hideDisabled: false,
-        hideUnaccepted: true,
+        hideUnaccepted: false,
+        onlyUnaccepted: true,
         recentRecordDays: 0,
         recentRecordMinOutings: 0,
       });

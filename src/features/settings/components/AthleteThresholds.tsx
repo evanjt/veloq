@@ -15,7 +15,7 @@ import {
   readThresholdEntry,
   toThresholdDisplay,
 } from '../lib/thresholdEntry';
-import { settingsStyles } from './settingsStyles';
+import { SettingsCard } from './SettingsCard';
 
 function fieldLabel(t: TFunction, field: FfiThresholdField): string {
   switch (field) {
@@ -155,14 +155,13 @@ function SportThresholds({
   onChangeText: FigureFieldProps['onChangeText'];
 }) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   return (
     <>
       <SectionTitle level="group" testID={`threshold-group-${sport.sport}`}>
         {sportTitle(t, sport.sport)}
       </SectionTitle>
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+      <SettingsCard>
         <View style={styles.group}>
           {sport.figures.map((figure) => {
             const key = draftKey(sport.sport, figure.field);
@@ -178,7 +177,7 @@ function SportThresholds({
             );
           })}
         </View>
-      </View>
+      </SettingsCard>
     </>
   );
 }

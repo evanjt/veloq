@@ -10,6 +10,7 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { Line, Path, Rect, vec } from '@shopify/react-native-skia';
+import { Card } from '@/shared/ui';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { useTheme } from '@/shared/app';
 import {
@@ -25,7 +26,6 @@ import { directionColour, PLOT_LABEL_KEYS } from '@/features/routes';
 import {
   colors,
   darkColors,
-  layout,
   mapPalette,
   spacing,
   typography,
@@ -34,7 +34,6 @@ import {
   opacity,
   type MapDivStep,
 } from '@/theme';
-import { tourPanelColour } from './tourPanel';
 import {
   TOUR_DEMO_ATTEMPTS,
   demoDeltaCurves,
@@ -82,23 +81,21 @@ function Panel({
   width,
   caption,
   captionColor,
-  background,
   children,
   overlay,
 }: {
   width: number;
   caption: string;
   captionColor: string;
-  background: string;
   children: React.ReactNode;
   overlay?: React.ReactNode;
 }) {
   return (
     <View style={{ width }}>
-      <View style={[styles.panel, { backgroundColor: background }]}>
+      <Card variant="tinted" padding="none">
         <Canvas style={{ width, height: PANEL_HEIGHT }}>{children}</Canvas>
         {overlay}
-      </View>
+      </Card>
       <Text style={[styles.caption, { color: captionColor }]}>{caption}</Text>
     </View>
   );
@@ -109,7 +106,6 @@ export function SectionPerformanceSlide() {
   const { isDark } = useTheme();
   const { width: gridWidth, onLayout } = useMeasuredWidth();
   const palette = isDark ? darkColors : colors;
-  const background = tourPanelColour(isDark);
   // The demo line sits on a panel of the app theme, so it takes that base's ramp.
   const stretchRamp = mapPalette(isDark ? 'dark' : 'light').div;
   const gridColor = isDark
@@ -182,7 +178,6 @@ export function SectionPerformanceSlide() {
             width={panelWidth}
             caption={t(PLOT_LABEL_KEYS.scatter)}
             captionColor={captionColor}
-            background={background}
             overlay={
               <Text style={[styles.rLabel, { color: palette.textPrimary }]}>
                 {t('whatsNew.v040.sectionPageTrendR', { r: r === null ? '' : formatDecimal(r, 2) })}
@@ -214,7 +209,6 @@ export function SectionPerformanceSlide() {
             width={panelWidth}
             caption={t(PLOT_LABEL_KEYS.histogram)}
             captionColor={captionColor}
-            background={background}
           >
             {pictures.bars.map((bar, i) => (
               <Rect
@@ -227,12 +221,7 @@ export function SectionPerformanceSlide() {
               />
             ))}
           </Panel>
-          <Panel
-            width={panelWidth}
-            caption={t(PLOT_LABEL_KEYS.delta)}
-            captionColor={captionColor}
-            background={background}
-          >
+          <Panel width={panelWidth} caption={t(PLOT_LABEL_KEYS.delta)} captionColor={captionColor}>
             <Line
               p1={vec(PAD, PANEL_HEIGHT / 2)}
               p2={vec(panelWidth - PAD, PANEL_HEIGHT / 2)}
@@ -261,7 +250,6 @@ export function SectionPerformanceSlide() {
             width={panelWidth}
             caption={t('whatsNew.v040.sectionPageLine')}
             captionColor={captionColor}
-            background={background}
           >
             {pictures.stretches.map((stretch, i) => (
               <Line
@@ -287,16 +275,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  panel: {
-    borderRadius: layout.borderRadiusMd,
-    overflow: 'hidden',
-  },
   caption: {
     ...typography.caption,
     marginTop: spacing.xs,
   },
   rLabel: {
-    ...typography.micro,
+    ...typography.caption,
     position: 'absolute',
     right: spacing.xs,
     bottom: spacing.xs,

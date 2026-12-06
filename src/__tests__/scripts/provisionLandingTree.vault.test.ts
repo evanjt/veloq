@@ -264,6 +264,22 @@ describe('node_modules', () => {
     expect(readlinkSync(link(fx, 'veloqrs'))).toBe(join(fx.landing, 'modules/veloqrs'));
   });
 
+  it('refuses an install of its own that lacks a package the landing tree declares, naming it', () => {
+    const fx = fixture();
+    mkdirSync(join(fx.landing, 'node_modules'));
+    write(fx.landing, 'node_modules/.package-lock.json', '{ "lockfileVersion": 3 }\n');
+    write(
+      fx.landing,
+      'package.json',
+      `${JSON.stringify({ name: 'host', private: true, dependencies: { 'probe-pkg': '1.0.0' } })}\n`
+    );
+
+    const { status, output } = provision(fx);
+
+    expect(status).not.toBe(0);
+    expect(output).toContain('probe-pkg');
+  });
+
   it('picks up a package the main checkout gained since the last landing', () => {
     const fx = fixture();
     expect(provision(fx).status).toBe(0);

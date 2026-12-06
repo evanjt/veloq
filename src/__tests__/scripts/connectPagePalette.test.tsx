@@ -15,6 +15,7 @@ import { chordStep, chordTarget, isPaletteKey, pageHref, rank } from '../../../w
 import type { NavKey } from '../../../web/connect/pages';
 import { listPageActions, registerPageActions } from '../../../web/connect/paletteActions';
 import { listShortcuts, registerShortcut } from '../../../web/connect/shortcuts';
+import { DetailHeader } from '../../../web/connect/ui/DetailHeader';
 import { fakePhone } from '../__shared__/connectPhone';
 
 jest.mock('react-i18next', () => ({
@@ -106,6 +107,10 @@ describe('the command palette', () => {
     await act(async () => {
       input(root).props.onChange({ currentTarget: { value: 'collapse side' } });
     });
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await settle();
     await act(async () => {
       input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
     });
@@ -289,6 +294,10 @@ describe('page actions', () => {
       input(root).props.onChange({ currentTarget: { value: 'export tr' } });
     });
     await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await settle();
+    await act(async () => {
       input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
     });
     expect(run).toHaveBeenCalledTimes(1);
@@ -314,5 +323,107 @@ describe('pageHref', () => {
 
   it('gives the activities address for a key no sidebar entry holds', () => {
     expect(pageHref('nowhere' as NavKey)).toBe('#/activities');
+  });
+});
+
+describe('a detail header and the palette', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('offers its export and menu items while mounted, and runs the one chosen', async () => {
+    const exportGpx = jest.fn();
+    const manage = jest.fn();
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        session.wrap(
+          <DetailHeader
+            glyph={null}
+            meta="meta"
+            exportItems={[{ id: 'export-gpx', label: 'Export GPX file', onSelect: exportGpx }]}
+            menu={{
+              label: 'Actions',
+              trigger: 'More',
+              groups: { manage: [{ id: 'manage', label: 'Manage item', onSelect: manage }] },
+            }}
+          />
+        )
+      );
+    });
+    expect(listPageActions().map((action) => action.label)).toEqual([
+      'Export GPX file',
+      'Manage item',
+    ]);
+    listPageActions()[0]?.run();
+    expect(exportGpx).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      root.unmount();
+    });
+    expect(listPageActions()).toEqual([]);
+  });
+});
+
+describe('Enter in the palette', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('waits for the reads of the typed name, then opens its result', async () => {
+    const navigate = jest.fn();
+    const session = phone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        session.wrap(<CommandPalette open onClose={() => {}} navigate={navigate} actions={[]} />)
+      );
+    });
+    await act(async () => {
+      input(root).props.onChange({ currentTarget: { value: 'gorge climb' } });
+    });
+    await act(async () => {
+      input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await settle();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith({ screen: 'section', id: 's9', query: [] });
+    root.unmount();
+  });
+
+  it('opens the exact name above a loose page match', async () => {
+    const navigate = jest.fn();
+    const session = fakePhone((method: string) => {
+      if (method === 'routes.screen') {
+        return {
+          groups: [],
+          sections: [{ id: 's1', name: 'Routes', distanceMeters: 1, visitCount: 1 }],
+        };
+      }
+      if (method === 'feed.page') return { cards: [], more: false, matchedCount: 0 };
+      if (method === 'strength.picker') return { rows: [], equipment: [], muscles: [] };
+      if (method === 'strength.workouts') return { workouts: [] };
+      return { recordings: [] };
+    });
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        session.wrap(<CommandPalette open onClose={() => {}} navigate={navigate} actions={[]} />)
+      );
+    });
+    await act(async () => {
+      input(root).props.onChange({ currentTarget: { value: 'Routes' } });
+    });
+    await act(async () => {
+      input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await settle();
+    expect(navigate).toHaveBeenCalledWith({ screen: 'section', id: 's1', query: [] });
+    root.unmount();
   });
 });

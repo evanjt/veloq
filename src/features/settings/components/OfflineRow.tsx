@@ -7,8 +7,8 @@ import { useTheme } from '@/shared/app';
 import { useIsOnline } from '@/shared/app/NetworkContext';
 import { Icon } from '@/shared/ui/Icon';
 import { Row } from '@/shared/ui/Row';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { settingsStyles } from './settingsStyles';
+import { colors, darkColors, iconSize, typography } from '@/theme';
+import { SettingsCard } from './SettingsCard';
 
 /**
  * The offline state as a row at the head of Settings, while the device has no
@@ -25,9 +25,7 @@ export function OfflineRow() {
   const palette = isDark ? darkColors : colors;
 
   return (
-    <View
-      style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark, styles.card]}
-    >
+    <SettingsCard spaceAbove="md">
       <Row testID="settings-offline-row">
         <Icon name="cloud-off-outline" size={iconSize.lg} color={palette.warningText} />
         <View style={styles.text}>
@@ -39,14 +37,11 @@ export function OfflineRow() {
           </Text>
         </View>
       </Row>
-    </View>
+    </SettingsCard>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    marginTop: spacing.md,
-  },
   text: {
     flex: 1,
   },

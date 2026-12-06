@@ -12,12 +12,13 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import type { PreviewResult } from 'veloqrs';
 import { formatDecimal } from '@/shared/format';
+import { Txt } from '@/shared/ui/Txt';
 
 interface PreviewRunCostProps {
   pool: PreviewResult['pool'];
@@ -36,19 +37,19 @@ export function PreviewRunCost({ pool, elapsedMs }: PreviewRunCostProps) {
 
   return (
     <View style={styles.wrap}>
-      <Text style={[styles.line, { color: secondary }]} testID="preview-run-cost">
+      <Txt style={[styles.line, { color: secondary }]} testID="preview-run-cost">
         {t('settings.previewPoolCost', {
           count: pool.activities,
           duration: formatElapsed(elapsedMs),
         })}
-      </Text>
-      <Text style={[styles.line, { color: secondary }]} testID="preview-run-scope">
+      </Txt>
+      <Txt style={[styles.line, { color: secondary }]} testID="preview-run-scope">
         {t('settings.previewPoolScope')}
-      </Text>
+      </Txt>
       {pool.unreadable > 0 && (
-        <Text style={[styles.line, { color: secondary }]} testID="preview-run-unreadable">
+        <Txt style={[styles.line, { color: secondary }]} testID="preview-run-unreadable">
           {t('settings.previewPoolUnreadable', { count: pool.unreadable })}
-        </Text>
+        </Txt>
       )}
     </View>
   );

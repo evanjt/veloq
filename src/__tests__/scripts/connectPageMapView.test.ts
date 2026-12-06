@@ -27,7 +27,6 @@ import {
   toggleFamily,
   monthMarks,
   monthLabel,
-  dayLabel,
   timelineDay,
   timelineIndex,
   within,
@@ -322,10 +321,6 @@ describe('the timeline labels', () => {
   it('names only January when the months are too many to name', () => {
     expect(monthLabel('2026-02', 'en-GB', true)).toBe('');
     expect(monthLabel('2026-01', 'en-GB', true)).toBe('Jan 2026');
-  });
-
-  it('writes a day in the locale', () => {
-    expect(dayLabel('2026-03-01', 'en-GB')).toBe('1 Mar 2026');
   });
 });
 

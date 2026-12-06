@@ -28,6 +28,8 @@ interface ActivityCardContextMenuProps {
   activity: FeedCard;
   /** Whether the card draws a map; only then does the menu offer its style, 3D and reset. */
   hasMap: boolean;
+  /** Opens the editor of the stats every feed card draws. Absent offers no entry. */
+  onEditStats?: (() => void) | undefined;
   /** The card the menu belongs to. */
   children: React.ReactElement;
 }
@@ -80,6 +82,7 @@ export function ActivityCardContextMenu({
   onDismiss,
   activity,
   hasMap,
+  onEditStats,
   children,
 }: ActivityCardContextMenuProps) {
   const { t } = useTranslation();
@@ -164,7 +167,18 @@ export function ActivityCardContextMenu({
           },
         ]
       : [];
-    const always = [details, ...share];
+    const editStats: ContextMenuEntry[] = onEditStats
+      ? [
+          {
+            key: 'editStats',
+            label: t('layout.editCardStats'),
+            icon: 'tune-variant',
+            systemIcon: 'slider.horizontal.3',
+            onPress: onEditStats,
+          },
+        ]
+      : [];
+    const always = [details, ...share, ...editStats];
     if (!hasMap) return always;
     const mapEntries: ContextMenuEntry[] = [
       {
@@ -204,6 +218,7 @@ export function ActivityCardContextMenu({
     href,
     webId,
     handleShare,
+    onEditStats,
     hasMap,
     currentStyle,
     handleStyleSelect,

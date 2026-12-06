@@ -29,7 +29,7 @@ const VIEWPORT = { width: 1440, height: 900 };
 const INSET_REM = 0.625;
 
 /** The floating controls of the embedded maps, the activity's colour control among them. */
-const EMBEDDED_OVERLAYS = '.map-float, #activity-colour';
+const EMBEDDED_OVERLAYS = '.map-float';
 
 type Box = { left: number; right: number; top: number; bottom: number };
 

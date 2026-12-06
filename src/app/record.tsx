@@ -9,8 +9,10 @@ import {
   ToggleButton,
   useBottomClearance,
   Spinner,
-  PressTarget,
+  Card,
+  composeAccessibilityLabel,
 } from '@/shared/ui';
+import { Stack as UiStack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import {
   OpenSettingsButton,
@@ -36,7 +38,7 @@ import {
   typography,
   stroke,
 } from '@/theme';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
   getRecordingMode,
@@ -254,7 +256,7 @@ function RecordScreenContent() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <View style={styles.headerActions}>
+            <UiStack row style={styles.headerActions}>
               <IconButton
                 testID="record-library"
                 onPress={() => navigateTo('/recordings')}
@@ -269,7 +271,7 @@ function RecordScreenContent() {
               >
                 <Icon name="cog-outline" size={iconSize.lg} color={textSecondary} />
               </IconButton>
-            </View>
+            </UiStack>
           ),
         }}
       />
@@ -336,15 +338,21 @@ function RecordScreenContent() {
         >
           {/* Today's planned workout - only when something is planned */}
           {todayEvents.map((event) => (
-            <PressTarget
+            <Card
               key={event.id}
+              variant="outline"
               testID={`record-event-${event.id}`}
-              style={[styles.eventCard, { borderColor: border }]}
+              style={eventCardLayout}
               onPress={() => start(toActivityType(event.sport), event.id)}
               accessibilityRole="button"
+              accessibilityLabel={composeAccessibilityLabel(
+                event.name,
+                event.movingTime != null ? formatDuration(event.movingTime) : undefined,
+                t('recording.followWorkout')
+              )}
             >
-              <Icon
-                name={getActivityIcon(toActivityType(event.sport))}
+              <SportIcon
+                type={toActivityType(event.sport)}
                 size={iconSize.lg}
                 color={sportMarkColour(toActivityType(event.sport), isDark)}
                 style={styles.eventIcon}
@@ -365,7 +373,7 @@ function RecordScreenContent() {
               >
                 {t('recording.followWorkout')}
               </Text>
-            </PressTarget>
+            </Card>
           ))}
 
           {/* The paired sensors, or the way to add one */}
@@ -390,7 +398,7 @@ function RecordScreenContent() {
                 selected={selected}
                 onPress={() => setChosenSport(type)}
                 // The sport's own colour is part of how its chip is told apart.
-                icon={{ name: getActivityIcon(type), ink: sportMarkColour(type, isDark) }}
+                icon={{ sport: type, ink: sportMarkColour(type, isDark) }}
               />
             );
           })}
@@ -436,11 +444,7 @@ function SportSurface({
       testID={`record-surface-${mode}`}
       style={[styles.sportSurface, { backgroundColor: colorWithOpacity(surface, 0.6) }]}
     >
-      <Icon
-        name={getActivityIcon(sport)}
-        size={iconSize.xxl}
-        color={sportMarkColour(sport, isDark)}
-      />
+      <SportIcon type={sport} size={iconSize.xxl} color={sportMarkColour(sport, isDark)} />
       <SectionTitle style={styles.sportSurfaceTitle}>
         {t(`activityTypes.${sport}` as never, sport) as string}
       </SectionTitle>
@@ -573,10 +577,10 @@ function GpsStatusLine({
   );
 }
 
+const eventCardLayout = { flexDirection: 'row', alignItems: 'center' } as const;
+
 const styles = StyleSheet.create({
   headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: ICON_BUTTON_GAP,
   },
   surface: {
@@ -630,16 +634,6 @@ const styles = StyleSheet.create({
   },
   panelScrollContent: {
     gap: spacing.md,
-  },
-  eventCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: layout.minTapTarget,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: layout.borderRadius,
-    borderWidth: stroke.hairline,
-    overflow: 'hidden',
   },
   eventIcon: {
     marginRight: spacing.sm,

@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useSectionTrim } from '@/features/routes/hooks/useSectionTrim';
 import { getEngine } from '@/shared/native/engine';
 import type { FrequentSection } from '@/types';
+import { encodeTrack } from '../__shared__/trackBytes';
 
 const mockInvalidateQueries = jest.fn();
 
@@ -11,6 +12,7 @@ jest.mock('veloqrs', () =>
     sections: require('../__shared__/veloqrsStub').namespacesOver(() =>
       require('@/shared/native/engine').getEngine()
     ).sections,
+    decodeCoords: jest.requireActual('../../../modules/veloqrs/src/coords').decodeCoords,
   })
 );
 jest.mock('@/shared/native/engine', () => {
@@ -30,11 +32,24 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 
 const polyline = Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i * 0.0001, lng: 7 }));
-const section = { id: 'sec1', polyline, distanceMeters: 200 } as unknown as FrequentSection;
+const section = {
+  id: 'sec1',
+  polyline,
+  distanceMeters: 200,
+  representativeActivityId: 'rep',
+} as unknown as FrequentSection;
+const track = polyline.map((p) => ({ latitude: p.lat, longitude: p.lng }));
 const ride = { activityId: 'a1', name: 'Morning ride', date: 1_710_200_000 };
 
 async function trimWith(departed: Promise<unknown[] | null>) {
-  const engine = { runSectionBoundsEdit: jest.fn(() => departed) };
+  const engine = {
+    getSectionExtensionTrack: jest.fn(() => ({
+      encodedTrack: encodeTrack(track),
+      sectionStartIdx: 0,
+      sectionEndIdx: track.length - 1,
+    })),
+    runSectionBoundsEdit: jest.fn(() => departed),
+  };
   (getEngine as jest.Mock).mockReturnValue(engine);
   const onRefresh = jest.fn();
   const hook = await renderHook(() => useSectionTrim(section, onRefresh, true));
@@ -57,8 +72,9 @@ describe('useSectionTrim departed rides', () => {
     await act(() => hook.result.current.confirmTrim());
 
     expect(engine.runSectionBoundsEdit).toHaveBeenCalledWith({
-      kind: 'trim',
+      kind: 'expand',
       sectionId: 'sec1',
+      activityId: 'rep',
       startIndex: 2,
       endIndex: 15,
     });

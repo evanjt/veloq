@@ -39,6 +39,7 @@ export function makePerspectiveMap({ pitch, elevation = () => 0, unit = 1 }: Fak
     east * Math.cos(bearing) - north * Math.sin(bearing),
     east * Math.sin(bearing) + north * Math.cos(bearing),
   ];
+  const listeners: Record<string, (() => void)[]> = {};
   const map = {
     state,
     getContainer: () => ({ clientWidth: WIDTH, clientHeight: HEIGHT }),
@@ -124,6 +125,15 @@ export function makePerspectiveMap({ pitch, elevation = () => 0, unit = 1 }: Fak
       const at: Pt = [state.center[0] + east, state.center[1] - north];
       const altitude = (EYE * Math.cos(p)) / scale();
       return { position: { toLngLat: () => at, toAltitude: () => altitude } };
+    },
+    once: (event: string, listener: () => void) => {
+      (listeners[event] ??= []).push(listener);
+    },
+    /** Runs and drops what was registered once for `event`, as the library does when it fires. */
+    fire: (event: string) => {
+      const waiting = listeners[event] ?? [];
+      listeners[event] = [];
+      waiting.forEach((listener) => listener());
     },
     easeTo: () => {
       throw new Error('a zero duration moves with jumpTo');

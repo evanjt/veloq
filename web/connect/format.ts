@@ -122,12 +122,46 @@ export const rate = (bytesPerSecond: number) =>
     ? `${Math.round(bytesPerSecond)} B/s`
     : `${oneDecimal(bytesPerSecond / 1000)} kB/s`;
 
-/** A moment in the phone's local time, as the page writes a start: `2026-11-06 06:00`. */
+const DAY_WORDS = { day: 'numeric', month: 'short', year: 'numeric' } as const;
+
+let dayFormats: {
+  locale: string;
+  wall: Intl.DateTimeFormat;
+  local: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+} | null = null;
+
+/** The day and time formatters for the page locale, built once per locale. */
+function formatsNow() {
+  if (dayFormats?.locale !== locale) {
+    dayFormats = {
+      locale,
+      // The engine's dates are the wall-clock digits stored as UTC, so their day is read in UTC.
+      wall: new Intl.DateTimeFormat(locale, { ...DAY_WORDS, timeZone: 'UTC' }),
+      local: new Intl.DateTimeFormat(locale, DAY_WORDS),
+      time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
+    };
+  }
+  return dayFormats;
+}
+
+/** A wall-clock second as its calendar day in the page locale, `16 Aug 2026`. The one writer of a day. */
+export function dayText(seconds: number): string {
+  return formatsNow().wall.format(new Date(seconds * 1000));
+}
+
+/** A `YYYY-MM-DD` day, or an ISO date-time, as the day `dayText` writes; empty when it names no day. */
+export function dayTextOf(day: string): string {
+  const at = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(at) ? '' : dayText(at / 1000);
+}
+
+/** A moment in the phone's local time, as the page writes a start: `16 Aug 2026 06:05`. */
 export function localDateTime(milliseconds: number | null | undefined) {
   if (milliseconds == null) return null;
   const at = new Date(milliseconds);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  const formats = formatsNow();
+  return `${formats.local.format(at)} ${formats.time.format(at)}`;
 }
 
 /** Whether distances are written in metres and kilometres. */

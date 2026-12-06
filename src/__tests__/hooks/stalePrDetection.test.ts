@@ -64,11 +64,12 @@ describe('stalePROpportunityToInsight', () => {
     expect(insight.methodology!.description).toContain('insights.stalePr.methodology');
   });
 
-  it('includes fitness values in body', () => {
+  it('keeps the record in the sheet summary, and leaves the current value out of it', () => {
     const insight = stalePROpportunityToInsight(opportunity, mockT);
-    expect(insight.body).toContain('200 W');
-    expect(insight.body).toContain('220 W');
-    expect(insight.body).toContain('Hill Climb');
+    const summary = insight.supportingData!.stalePrSections![0]!.summary;
+    expect(summary).toContain('200 W');
+    expect(summary).not.toContain('220');
+    expect(insight.body).toBeUndefined();
   });
 
   vaultIt('uses Date.now() when no timestamp provided', () => {
@@ -104,7 +105,8 @@ describe('stalePROpportunityToInsight', () => {
       unit: '/km',
     };
     const insight = stalePROpportunityToInsight(paceOpportunity, mockT);
-    expect(insight.body).toContain('insights.stalePr.metricRunningCriticalSpeed');
-    expect(insight.body).not.toContain('metricCyclingEftp');
+    const summary = insight.supportingData!.stalePrSections![0]!.summary;
+    expect(summary).toContain('insights.stalePr.metricRunningCriticalSpeed');
+    expect(summary).not.toContain('metricCyclingEftp');
   });
 });

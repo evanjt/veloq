@@ -18,7 +18,7 @@
 
 import { settings } from 'veloqrs';
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { formatFileSize } from '@/shared/format/format';
@@ -34,7 +34,7 @@ import {
   nextStreamRetentionDays,
 } from '../lib/streamRetention';
 
-import { Button, Row } from '@/shared/ui';
+import { Button, Row, Stack, Txt } from '@/shared/ui';
 import { confirmAction } from '@/shared/ui/dialog';
 
 export { STREAM_RETENTION_CHOICES_DAYS } from '../lib/streamRetention';
@@ -108,16 +108,16 @@ export function StreamHistoryRow({ isDark }: StreamHistoryRowProps) {
     return (
       <Row testID="settings-stream-history">
         <View style={styles.failureRow}>
-          <Text style={[styles.name, isDark && styles.textSecondary]}>
+          <Txt role="bodySmall" tone="secondary">
             {t('settings.streamHistory')}
-          </Text>
-          <Text
+          </Txt>
+          <Txt
             testID="settings-stream-failed"
             style={[styles.failure, isDark && styles.textSecondary]}
             numberOfLines={2}
           >
             {t(store.failureKey)}
-          </Text>
+          </Txt>
         </View>
       </Row>
     );
@@ -154,7 +154,7 @@ export function StreamHistoryRow({ isDark }: StreamHistoryRowProps) {
       value={formatFileSize(bytes)}
       valueTestID="settings-stream-bytes"
       accessory={
-        <View style={styles.actions}>
+        <Stack row gap="sm">
           {days !== DEFAULT_STREAM_RETENTION_DAYS && (
             <Button
               testID="settings-stream-reset"
@@ -171,12 +171,12 @@ export function StreamHistoryRow({ isDark }: StreamHistoryRowProps) {
             variant="ghost"
             size="sm"
           />
-        </View>
+        </Stack>
       }
     >
-      <Text style={[styles.name, isDark && styles.textSecondary]}>
+      <Txt role="bodySmall" tone="secondary">
         {t('settings.streamHistory')}
-      </Text>
+      </Txt>
     </Row>
   );
 }
@@ -188,21 +188,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  name: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-  },
   failure: {
     ...typography.bodySmall,
     flexShrink: 1,
     marginLeft: spacing.sm,
     textAlign: 'right',
     color: colors.textSecondary,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   textSecondary: {
     color: darkColors.textSecondary,

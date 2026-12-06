@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { formatDateOrDash } from '@/shared/format/format';
 import { colors, darkColors, duration, iconSize, spacing, stroke, typography } from '@/theme';
-import { Button, Spinner } from '@/shared/ui';
+import { Button, Spinner, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { openHistoryRange } from '@/shared/app/historyRange';
 import { useLargeText } from '@/shared/ui/useLargeText';
@@ -56,7 +56,9 @@ export function DateRangeSummary({
           style={[styles.syncBanner, isDark && styles.syncBannerDark]}
         >
           <Spinner label={syncMessage} style={styles.syncIcon} />
-          <Text style={[styles.syncText, isDark && styles.textSecondary]}>{syncMessage}</Text>
+          <Txt role="bodyCompact" tone="secondary">
+            {syncMessage}
+          </Txt>
         </Animated.View>
       ) : heldMessage ? (
         <View testID="routes-held-banner" style={styles.syncBanner}>
@@ -66,26 +68,30 @@ export function DateRangeSummary({
             color={isDark ? darkColors.textSecondary : colors.textSecondary}
             style={styles.syncIcon}
           />
-          <Text style={[styles.syncText, isDark && styles.textSecondary]}>{heldMessage}</Text>
+          <Txt role="bodyCompact" tone="secondary">
+            {heldMessage}
+          </Txt>
         </View>
       ) : null}
 
       {/* Summary row */}
-      <View
+      <Stack
+        row
+        justify="between"
         testID="routes-date-range-summary"
-        style={[styles.summaryRow, stacked && styles.summaryRowStacked]}
+        style={stacked ? styles.summaryRowStacked : undefined}
       >
         <View style={[styles.dateInfo, stacked && styles.dateInfoStacked]}>
-          <View style={styles.countRow}>
+          <Stack row>
             {isLoading ? (
               <Spinner label={t('mapScreen.loadingActivities')} style={styles.syncIcon} />
             ) : null}
-            <Text style={[styles.countText, isDark && styles.textLight]}>
+            <Txt role="bodySmallBold" style={isDark ? styles.textLight : undefined}>
               {isLoading
                 ? t('mapScreen.loadingActivities')
                 : t('sections.activitiesCount', { count: activityCount })}
-            </Text>
-          </View>
+            </Txt>
+          </Stack>
           {!isLoading && oldestDate && newestDate ? (
             <Text style={[styles.dateText, isDark && styles.textSecondary]}>
               {formatDateOrDash(oldestDate)} - {formatDateOrDash(newestDate)}
@@ -100,7 +106,7 @@ export function DateRangeSummary({
           icon="calendar-expand-horizontal"
           label={t('routesScreen.expandDateRange')}
         />
-      </View>
+      </Stack>
     </View>
   );
 }
@@ -127,15 +133,6 @@ const styles = StyleSheet.create({
   syncIcon: {
     marginRight: spacing.xs,
   },
-  syncText: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   summaryRowStacked: {
     flexDirection: 'column',
     alignItems: 'flex-start',
@@ -147,14 +144,6 @@ const styles = StyleSheet.create({
     // Takes its own height, not the leftover space of the column.
     flex: 0,
     alignSelf: 'stretch',
-  },
-  countRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  countText: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
   },
   dateText: {
     ...typography.caption,

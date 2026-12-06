@@ -545,3 +545,49 @@ fn a_ride_with_no_rows_exports_no_file() {
         crate::persistence::export::ActivityFit::NoRows
     ));
 }
+
+fn drop_track(engine: &PersistentEngine, key: &str) {
+    engine
+        .db
+        .execute(
+            "DELETE FROM gps_tracks WHERE activity_id = ?1",
+            params![key],
+        )
+        .unwrap();
+}
+
+/// Scenario: a swim or trainer ride holds a time index and series and no track.
+///
+/// Expected behaviour: the export sources and the activity screen read say FIT is writable and
+/// GPX is not, and the FIT export agrees by answering a file.
+#[test]
+fn a_ride_with_samples_and_no_track_offers_fit_and_not_gpx() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    drop_track(&engine, "i100");
+
+    let sources = crate::persistence::export::activity_export_sources(&engine.db, "i100");
+    assert!(!sources.has_gps_track);
+    assert!(sources.has_samples);
+    let detail = crate::persistence::screens::pooled::activity_detail_data(&engine.db, "i100", 2);
+    assert!(detail.has_samples);
+    assert!(matches!(
+        exported_fit(&engine, "i100"),
+        crate::persistence::export::ActivityFit::Ready(_)
+    ));
+}
+
+#[test]
+fn a_ride_with_a_track_offers_both_and_an_absent_one_neither() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+
+    let both = crate::persistence::export::activity_export_sources(&engine.db, "i100");
+    assert!(both.has_gps_track && both.has_samples);
+    let none = crate::persistence::export::activity_export_sources(&engine.db, "absent");
+    assert!(!none.has_gps_track && !none.has_samples);
+    assert!(
+        !crate::persistence::screens::pooled::activity_detail_data(&engine.db, "absent", 2)
+            .has_samples
+    );
+}

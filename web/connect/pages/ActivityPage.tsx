@@ -25,6 +25,7 @@ import {
   Tabs,
   type Column,
   type ManageGroup,
+  ExportMenu,
   type MenuItem,
 } from '../ui';
 import type { FfiActivityRecord, FfiExerciseSession, FfiPoolSwim, Methods } from '../schema';
@@ -45,7 +46,7 @@ import {
   type StatGroupKey,
   type StatKey,
 } from '../activity';
-import { activityFormatListed, exportActivityFile } from '../activityFiles';
+import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { SportGlyph } from '../SportGlyph';
 import { sportMark } from '../preview';
@@ -58,7 +59,6 @@ import { useEdit } from '../useEdit';
 import { CompareAdd } from '../CompareAdd';
 import { settledNow, wallSeconds } from '../fitness';
 import { exerciseKey, type PickerRow } from '../workoutBuilder';
-import { usePageActionsRegistered } from '../paletteActions';
 import { usePageName } from '../shell/pageName';
 import type { PageProps } from './types';
 import { ActivityMap } from '../map/ActivityMap';
@@ -284,7 +284,9 @@ export function ActivityPage(props: {
   const [range, setRange] = useState<IndexRange | null>(null);
   const [pickedLap, setPickedLap] = useState<string | null>(null);
   // While a section is being cut the range is its ends, whatever sets it.
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(
+    queryValue(props.route ?? EMPTY_ROUTE, 'create') === '1'
+  );
   const [managing, setManaging] = useState(false);
   // The activity against its last attempts on its route, opened in place, and why it did not open.
   // The address holds it as `compare`, so a reload or a shared link opens it again.
@@ -372,6 +374,27 @@ export function ActivityPage(props: {
                 compare={compareSet(compared ?? [])}
                 range={range}
                 colour={colour}
+                colourControl={
+                  colourChoices.length > 0 ? (
+                    <SegmentedControl
+                      hideLabel
+                      id="activity-colour"
+                      label={t('connectPage.activity.colourBy')}
+                      value={colourBy}
+                      options={[
+                        {
+                          value: 'none',
+                          label: t('connectPage.activity.colourNone'),
+                        },
+                        ...colourChoices.map((entry) => ({
+                          value: entry.value,
+                          label: t(entry.label),
+                        })),
+                      ]}
+                      onChange={setColourBy}
+                    />
+                  ) : undefined
+                }
                 create={
                   creating
                     ? {
@@ -384,25 +407,6 @@ export function ActivityPage(props: {
                     : null
                 }
               />
-              {colourChoices.length > 0 ? (
-                <SegmentedControl
-                  hideLabel
-                  id="activity-colour"
-                  label={t('connectPage.activity.colourBy')}
-                  value={colourBy}
-                  options={[
-                    {
-                      value: 'none',
-                      label: t('connectPage.activity.colourNone'),
-                    },
-                    ...colourChoices.map((entry) => ({
-                      value: entry.value,
-                      label: t(entry.label),
-                    })),
-                  ]}
-                  onChange={setColourBy}
-                />
-              ) : null}
             </div>
           ) : null}
           {creating && props.queries && data ? (
@@ -517,23 +521,17 @@ function ActivityHeader(props: {
   const mark = sportMark(record?.sportType);
   const provenance = detailData?.provenance;
   const intervalsId = detailData?.intervalsId;
+  const exportItems = activityExportItems({
+    t,
+    queries,
+    id: props.id,
+    facts: detailData,
+    run,
+  });
+  const compare: MenuItem[] = [];
   const items: MenuItem[] = [];
-  if (queries && detailData?.hasGpsTrack && activityFormatListed(queries, 'gpx')) {
-    items.push({
-      id: 'export-gpx',
-      label: t('connectPage.activity.exportGpx'),
-      onSelect: () => void run('gpx', () => exportActivityFile(queries, 'gpx', props.id), true),
-    });
-  }
-  if (queries && detailData?.hasGpsTrack && activityFormatListed(queries, 'fit')) {
-    items.push({
-      id: 'export-fit',
-      label: t('connectPage.activity.exportFit'),
-      onSelect: () => void run('fit', () => exportActivityFile(queries, 'fit', props.id), true),
-    });
-  }
   if (props.onCompareLast) {
-    items.push({
+    compare.push({
       id: 'compare-last',
       label: t('connectPage.activity.compareLast'),
       onSelect: props.onCompareLast,
@@ -546,9 +544,6 @@ function ActivityHeader(props: {
       onSelect: props.onManage,
     });
   }
-  usePageActionsRegistered(
-    items.map((item) => ({ id: item.id, label: item.label, run: item.onSelect }))
-  );
   return (
     <DetailHeader
       id="activity-header"
@@ -593,6 +588,8 @@ function ActivityHeader(props: {
             },
           }
         : {})}
+      exports={<ExportMenu label={t('connectPage.exportMenu.label')} items={exportItems} />}
+      exportItems={exportItems}
       primary={[
         queries && detailData?.hasGpsTrack ? (
           <Button
@@ -608,7 +605,7 @@ function ActivityHeader(props: {
       menu={{
         label: t('connectPage.activity.actions'),
         trigger: t('connectPage.activity.more'),
-        items,
+        groups: { open: compare, manage: items },
       }}
     />
   );

@@ -11,7 +11,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { Icon, Row, Spinner } from '@/shared/ui';
+import { Icon, Row, Spinner, Txt } from '@/shared/ui';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, typography } from '@/theme';
@@ -64,11 +64,13 @@ export function BackupEntryRow({
         <Text testID={`${testID}-title`} style={[styles.title, { color: action }]}>
           {title}
         </Text>
-        <Text testID={`${testID}-kind`} style={[styles.detail, isDark && styles.detailDark]}>
+        <Txt testID={`${testID}-kind`} role="caption" tone="secondary">
           {kind}
-        </Text>
+        </Txt>
         {details ? (
-          <Text style={[styles.detail, isDark && styles.detailDark]}>{details}</Text>
+          <Txt role="caption" tone="secondary">
+            {details}
+          </Txt>
         ) : null}
       </View>
       {busy ? <Spinner label={title} testID={`${testID}-spinner`} /> : null}
@@ -82,12 +84,5 @@ const styles = StyleSheet.create({
   },
   title: {
     ...typography.body,
-  },
-  detail: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  detailDark: {
-    color: darkColors.textSecondary,
   },
 });

@@ -1,6 +1,5 @@
 import {
   sortByDateId,
-  getActivityIcon,
   isPaceSport,
   readsAsPace,
   isCyclingActivity,
@@ -31,19 +30,6 @@ describe('sortByDateId', () => {
     ]);
     expect(items.map((i) => i.id)).toEqual(originalOrder);
     expect(sortByDateId([])).toEqual([]);
-  });
-});
-
-describe('icon & color lookup', () => {
-  vaultIt('falls back to heart-pulse for an unmapped activity type', () => {
-    expect(getActivityIcon('SomeUnknownActivity')).toBe('heart-pulse');
-  });
-
-  vaultIt('gives every generated sport except Other an icon of its own', () => {
-    const withFallbackIcon = ACTIVITY_TYPES.filter(
-      (type) => type !== 'Other' && getActivityIcon(type) === 'heart-pulse'
-    );
-    expect(withFallbackIcon).toEqual([]);
   });
 });
 

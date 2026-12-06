@@ -14,6 +14,7 @@ export { GridCell, PageGrid } from './PageGrid';
 export { StatStrip, StatTile, sparkPoints, type StatDelta } from './StatTile';
 export { Chip, ChipGroup } from './Chip';
 export { DetailHeader } from './DetailHeader';
+export { orderedMenu, type MenuGroups } from './menuGroups';
 export { ChartControls, DetailPage } from './DetailPage';
 export {
   DataTable,
@@ -32,6 +33,7 @@ export { FilePicker } from './FilePicker';
 export { Checkbox, ChipButton, Switch, TextField, TitleButton } from './Controls';
 export { ManagePanel, NameField, type ManageGroup, type ManageRow } from './ManagePanel';
 export { ConfirmDialog, Dialog } from './Dialog';
+export { ExportMenu } from './ExportMenu';
 export { ContextMenu, Menu, type MenuItem } from './Menu';
 export { SplitPane } from './SplitPane';
 export { Tabs, type TabItem } from './Tabs';

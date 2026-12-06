@@ -16,7 +16,7 @@ import { formatPullMonth } from '@/shared/net/garminPullKey';
 
 import { garminPullLine, offersPullNow, offersRetryGivenUp } from '../lib/garminPullLine';
 import { useGarminPull } from '../hooks/useGarminPull';
-import { Button, Row } from '@/shared/ui';
+import { Button, Row, Txt } from '@/shared/ui';
 import { ExperimentalOnly } from './ExperimentalOnly';
 
 interface GarminPullRowProps {
@@ -65,7 +65,9 @@ function GarminPullRowBody({ isDark }: GarminPullRowProps) {
       }
     >
       <View style={styles.block}>
-        <Text style={[styles.name, isDark && styles.textSecondary]}>{t('garmin.pullTitle')}</Text>
+        <Txt role="bodySmall" tone="secondary">
+          {t('garmin.pullTitle')}
+        </Txt>
         <Text
           testID="settings-garmin-pull-detail"
           style={[styles.detail, isDark && styles.textSecondary]}
@@ -94,10 +96,6 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: colors.textSecondary,
     marginTop: spacing.xs,
-  },
-  name: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
   },
   textSecondary: {
     color: darkColors.textSecondary,

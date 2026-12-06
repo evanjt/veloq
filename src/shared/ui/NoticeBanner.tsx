@@ -29,6 +29,7 @@ import { controlHeight, iconSize, motionPresets, spacing, stroke, typography } f
 import { Icon } from './Icon';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
+import { Stack } from './Stack';
 import { useAnnounceOnAppear } from './useAnnounceOnAppear';
 import { useLargeText } from './useLargeText';
 import { noticePalette, type NoticeTone } from './noticePalette';
@@ -94,7 +95,7 @@ export function NoticeBanner({
         ]}
       >
         <View testID={`${testID}-content`} style={[styles.content, stacked && styles.stacked]}>
-          <View style={[styles.headline, !stacked && styles.headlineBeside]}>
+          <Stack row gap="sm" style={!stacked && styles.headlineBeside}>
             <Icon name={icon} size={iconSize.sm} color={ground.icon} />
             <View style={styles.text}>
               <Text style={[styles.title, { color: ground.text }]}>{title}</Text>
@@ -104,9 +105,9 @@ export function NoticeBanner({
                 </Text>
               ))}
             </View>
-          </View>
+          </Stack>
           {hasControls ? (
-            <View style={styles.controls}>
+            <Stack row justify="end" gap="xs">
               {actions.map((action) => (
                 <Button
                   key={action.label}
@@ -127,7 +128,7 @@ export function NoticeBanner({
                   <Icon name="close" size={iconSize.sm} color={ground.subtext} />
                 </IconButton>
               ) : null}
-            </View>
+            </Stack>
           ) : null}
         </View>
       </View>
@@ -151,11 +152,6 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'stretch',
   },
-  headline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   // Beside the controls the text takes the width they leave. Stacked, the
   // column's height is its content, so a flex child would grow from nothing
   // into no spare height and draw at zero.
@@ -171,11 +167,5 @@ const styles = StyleSheet.create({
   },
   detail: {
     ...typography.caption,
-  },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: spacing.xs,
   },
 });

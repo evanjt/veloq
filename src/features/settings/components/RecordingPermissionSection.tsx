@@ -1,13 +1,10 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useWriteAccessMissing } from '@/features/recording';
 import { NavRow } from '@/shared/ui';
-import { settingsStyles } from './settingsStyles';
-import { spacing } from '@/theme';
+import { SettingsCard } from './SettingsCard';
 
 /**
  * A pointer from the hub to recording settings while the write permission is
@@ -17,16 +14,13 @@ import { spacing } from '@/theme';
  * group of its own further down.
  */
 export function RecordingPermissionSection() {
-  const { isDark } = useTheme();
   const { t } = useTranslation();
   const missing = useWriteAccessMissing();
 
   if (!missing) return null;
 
   return (
-    <View
-      style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark, styles.notice]}
-    >
+    <SettingsCard spaceAbove="md">
       <NavRow
         icon="shield-alert-outline"
         tone="warning"
@@ -34,12 +28,6 @@ export function RecordingPermissionSection() {
         onPress={() => navigateTo('/recording-settings')}
         testID="settings-recording-permission-link"
       />
-    </View>
+    </SettingsCard>
   );
 }
-
-const styles = StyleSheet.create({
-  notice: {
-    marginTop: spacing.md,
-  },
-});

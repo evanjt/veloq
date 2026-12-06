@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { refusalText } from './link';
 import type { Methods } from './schema';
 import { useToast } from './ui';
+import type { ToastOpen } from './ui/Toast';
 import { UNLESS_STORED, type Matcher, type QueryClient } from './query';
 
 export type Write = { method: keyof Methods; params: object };
@@ -30,7 +31,8 @@ export type Batch = {
     writes: readonly Write[],
     message: string,
     undo: Undo,
-    undoLabel: string
+    undoLabel: string,
+    open?: (answers: readonly unknown[]) => ToastOpen | undefined
   ) => Promise<boolean>;
 };
 
@@ -84,7 +86,7 @@ export function useBatch(
   const textOf = (error: Error) => refusalText(error, t) || failed;
   return {
     refusal,
-    async run(writes, message, undo, undoLabel) {
+    async run(writes, message, undo, undoLabel, open) {
       if (writes.length === 0) return true;
       const { answers, refused } = await sendAll(phone, writes, reads);
       // A fixed list is cut to the writes accepted, and a function is given those answers only.
@@ -98,7 +100,7 @@ export function useBatch(
         return false;
       }
       setRefusal(null);
-      toast(message, undoOf(takenBack(), undoLabel));
+      toast(message, undoOf(takenBack(), undoLabel), 'success', open?.(answers));
       return true;
     },
   };

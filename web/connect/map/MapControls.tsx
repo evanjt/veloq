@@ -1,14 +1,16 @@
-// The control group at the top right of every map page: the base map and the terrain, which every
-// map has, with the page's own controls (the Map page's layers, colouring and fit) around them.
-// One group, so the three pages place and word it the same way.
+// The Layers panel every map carries at its top right: a button that opens headed groups, Show
+// for the layers the page draws, Colour by for what colours the lines, Base map and Terrain.
+// One component, so every page places and words the group the same way, and each layer has
+// one toggle.
 
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isDarkScheme } from '../appearance';
-import { Chip, ChipGroup, SegmentedControl } from '../ui';
+import { Button, Chip, SegmentedControl } from '../ui';
 import { BASES } from './view';
+import type { TrackKey } from './activityLayers';
 import { baseForScheme, type PageBase } from './style';
 
 /** The base and terrain a page without them in its address keeps for as long as it is open. */
@@ -18,56 +20,130 @@ export function useMapStyle() {
   return { base, setBase, terrain, setTerrain };
 }
 
-export function MapControls(props: {
+/** One layer of the Show group: its name, the colour it is drawn in, and whether it is on. */
+export interface ShowLayer {
+  id: string;
+  label: string;
+  /** A CSS background: the layer's own colour or ramp. */
+  swatch: string;
+  on: boolean;
+  onToggle: (on: boolean) => void;
+}
+
+export function MapLayersPanel(props: {
   base: PageBase;
   onBase: (base: PageBase) => void;
   terrain: boolean;
   onTerrain: (terrain: boolean) => void;
-  /** The page's own controls above the base map. */
-  before?: ReactNode;
-  /** The page's own controls below the terrain. */
+  /** The layers the page draws, each toggled once here. */
+  show?: readonly ShowLayer[];
+  /** What the page colours its lines by: the control that chooses, shown under Colour by. */
+  colour?: ReactNode;
+  /** The page's own actions below the groups. */
   after?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const group = (name: string, heading: string, body: ReactNode) => (
+    <section data-group={name} aria-label={heading} className="map-layers-group">
+      <h3 className="map-layers-heading">{heading}</h3>
+      {body}
+    </section>
+  );
   return (
     <div id="map-layers" className="map-float" role="group" aria-label={t('maps.layers')}>
-      {props.before}
-      <SegmentedControl
-        hideLabel
-        fill
-        label={t('maps.toggleStyle')}
-        value={props.base}
-        options={BASES.map((choice) => ({
-          value: choice,
-          label:
-            choice === 'satellite'
-              ? t('maps.baseSatellite')
-              : t(`connectPage.settings.options.${choice}`),
-        }))}
-        onChange={props.onBase}
-      />
-      <ChipGroup label={t('maps.terrain3D')}>
-        <Chip compact selected={props.terrain} onToggle={() => props.onTerrain(!props.terrain)}>
-          {t('maps.terrain3D')}
-        </Chip>
-      </ChipGroup>
-      {props.after}
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen(!open)}
+      >
+        {t('maps.layersPanel')}
+      </Button>
+      <div id={bodyId} hidden={!open} className="map-layers-body">
+        {open ? (
+          <>
+            {props.show && props.show.length > 0
+              ? group(
+                  'show',
+                  t('maps.groupShow'),
+                  <div className="map-layers-toggles">
+                    {props.show.map((layer) => (
+                      <Chip
+                        compact
+                        key={layer.id}
+                        selected={layer.on}
+                        onToggle={() => layer.onToggle(!layer.on)}
+                      >
+                        <span
+                          className="map-swatch"
+                          style={{ background: layer.swatch }}
+                          aria-hidden="true"
+                        />
+                        {layer.label}
+                      </Chip>
+                    ))}
+                  </div>
+                )
+              : null}
+            {props.colour ? group('colour', t('maps.groupColourBy'), props.colour) : null}
+            {group(
+              'base',
+              t('maps.groupBase'),
+              <SegmentedControl
+                hideLabel
+                fill
+                label={t('maps.toggleStyle')}
+                value={props.base}
+                options={BASES.map((choice) => ({
+                  value: choice,
+                  label:
+                    choice === 'satellite'
+                      ? t('maps.baseSatellite')
+                      : t(`connectPage.settings.options.${choice}`),
+                }))}
+                onChange={props.onBase}
+              />
+            )}
+            {group(
+              'terrain',
+              t('maps.groupTerrain'),
+              <div className="map-layers-toggles">
+                <Chip
+                  compact
+                  selected={props.terrain}
+                  onToggle={() => props.onTerrain(!props.terrain)}
+                >
+                  {t('maps.terrain3D')}
+                </Chip>
+              </div>
+            )}
+            {props.after}
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-/** The Layers chip of a list page: the other list's lines under this one's. */
-export function OtherListLayer(props: {
-  kind: 'routes' | 'sections';
-  on: boolean;
-  onToggle: (on: boolean) => void;
-}) {
-  const { t } = useTranslation();
+/** The key of a coloured track: each band in its colour with the values that bound it. */
+export function TrackKeyCard(props: { caption: string; trackKey: TrackKey }) {
+  if (props.trackKey.items.length === 0) return null;
   return (
-    <ChipGroup label={t('maps.layers')}>
-      <Chip compact selected={props.on} onToggle={() => props.onToggle(!props.on)}>
-        {props.kind === 'routes' ? t('maps.layerSections') : t('maps.layerRoutes')}
-      </Chip>
-    </ChipGroup>
+    <div id="map-colour-key" className="map-float" role="group" aria-label={props.caption}>
+      <p className="map-key-caption">
+        {props.caption} ({props.trackKey.unit})
+      </p>
+      <ul className="map-key-items">
+        {props.trackKey.items.map((item) => (
+          <li key={item.label}>
+            <span className="map-swatch" style={{ background: item.colour }} aria-hidden="true" />
+            {item.label}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

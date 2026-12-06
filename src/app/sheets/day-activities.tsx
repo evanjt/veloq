@@ -7,9 +7,8 @@ import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { composeAccessibilityLabel, Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
 import { goBack } from '@/shared/app/navigation';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
   formatClockTime,
@@ -71,8 +70,8 @@ function DayActivitiesSheetContent() {
               accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
               onPress={() => resolve(activity.id)}
             >
-              <Icon
-                name={getActivityIcon(activity.type)}
+              <SportIcon
+                type={activity.type}
                 size={iconSize.lg}
                 color={sportMarkColour(activity.type, isDark)}
               />

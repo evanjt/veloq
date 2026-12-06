@@ -9,7 +9,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { Badge, ChangeChip, ChartCard } from '@/shared/ui';
+import { Badge, ChangeChip, ChartCard, Stack, Txt } from '@/shared/ui';
 import {
   lanesSummary,
   Sparkline,
@@ -109,7 +109,7 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
       }
       style={{ gap: spacing.xs }}
     >
-      <View style={styles.detailLine}>
+      <Stack row gap="sm">
         <Text
           testID="section-efficiency-detail"
           style={[styles.detail, isDark && styles.detailDark]}
@@ -127,7 +127,7 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
             isDark={isDark}
           />
         ) : null}
-      </View>
+      </Stack>
 
       <View onLayout={onLayout}>
         {reading ? (
@@ -151,27 +151,19 @@ export function SectionEfficiencyCard({ trend, isDark }: SectionEfficiencyCardPr
         )}
       </View>
 
-      <Text testID="section-efficiency-axis" style={[styles.caption, isDark && styles.captionDark]}>
+      <Txt role="caption" tone="secondary" testID="section-efficiency-axis">
         {t('sections.aerobicEfficiencyInverted')}
-      </Text>
-      <Text
-        testID="section-efficiency-caption"
-        style={[styles.caption, isDark && styles.captionDark]}
-      >
+      </Txt>
+      <Txt role="caption" tone="secondary" testID="section-efficiency-caption">
         {t('sections.aerobicEfficiencyCaption', {
           quantity: t('insights.efficiencyTrend.quantity'),
         })}
-      </Text>
+      </Txt>
     </ChartCard>
   );
 }
 
 const styles = StyleSheet.create({
-  detailLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   detail: {
     ...typography.bodySmall,
     color: colors.textSecondary,
@@ -182,12 +174,5 @@ const styles = StyleSheet.create({
   },
   plot: {
     height: CHART_HEIGHT,
-  },
-  caption: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  captionDark: {
-    color: darkColors.textSecondary,
   },
 });

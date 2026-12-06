@@ -7,7 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
-import { chartStyles, spacing, typography } from '@/theme';
+import { Stack } from '@/shared/ui/Stack';
+import { chartStyles, typography } from '@/theme';
 
 import { ChartSurface } from './ChartSurface';
 import { ChartDot, ReticleMark, ScrubDot } from './ChartMarks';
@@ -121,7 +122,7 @@ export const Sparkline = React.memo(function Sparkline({
   const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
 
   return (
-    <View style={[styles.row, chartStyles.plotDirection]}>
+    <Stack row gap="xs" style={chartStyles.plotDirection}>
       <View>
         <ChartSurface
           summary={reading.summary}
@@ -171,16 +172,11 @@ export const Sparkline = React.memo(function Sparkline({
           </FitText>
         </View>
       ) : null}
-    </View>
+    </Stack>
   );
 });
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   range: {
     width: SPARKLINE_RANGE_WIDTH,
     justifyContent: 'space-between',

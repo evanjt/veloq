@@ -31,6 +31,7 @@ import { useTheme } from '@/shared/app';
 import { iconSize, layout, spacing, themePalette, typography } from '@/theme';
 import { Icon } from './Icon';
 import { PressTarget } from './PressTarget';
+import { Stack } from './Stack';
 
 /** The way a header's value moved, and the ink its arrow takes when the move reads good or bad. */
 export interface CardHeaderTrend {
@@ -95,8 +96,9 @@ export function CardHeader({
 
   const figure =
     shown != null ? (
-      <View
-        style={styles.valueRow}
+      <Stack
+        row
+        gap="xs"
         accessibilityElementsHidden={onValuePress == null}
         importantForAccessibility={onValuePress == null ? 'no-hide-descendants' : 'auto'}
       >
@@ -114,7 +116,7 @@ export function CardHeader({
         >
           {shown}
         </Text>
-      </View>
+      </Stack>
     ) : null;
 
   const titleBlock = (
@@ -189,11 +191,6 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     ...typography.caption,
-  },
-  valueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   valueTarget: {
     minHeight: layout.minTapTarget,

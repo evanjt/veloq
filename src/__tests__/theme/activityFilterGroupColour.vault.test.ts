@@ -9,7 +9,7 @@
  * the card.
  */
 
-import { FILTER_CHIP, sportMarkColour } from '@/features/maps/lib/activityCategories';
+import { filterChip, sportMarkColour } from '@/features/maps/lib/activityCategories';
 import { SPORT_FAMILY_ORDER } from '@/shared/activity/sportCategories';
 import { colors, darkColors } from '@/theme';
 
@@ -68,7 +68,11 @@ describe('the Other hue stands as its own mark', () => {
 });
 
 describe('the map tab period and distance chips pick a readable fill and ink', () => {
-  it('the selected period and distance chip clears 4.5:1', () => {
-    expect(contrastRatio(FILTER_CHIP.ink, FILTER_CHIP.fill)).toBeGreaterThanOrEqual(BARS.text);
-  });
+  it.each([false, true])(
+    'the selected period and distance chip clears 4.5:1 (dark: %s)',
+    (isDark) => {
+      const chip = filterChip(isDark);
+      expect(contrastRatio(chip.ink, chip.fill)).toBeGreaterThanOrEqual(BARS.text);
+    }
+  );
 });

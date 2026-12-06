@@ -144,7 +144,7 @@ describe('select all on a paged feed', () => {
   it('exports only the held rows until the matching scope is chosen', async () => {
     const { root, stand } = await mountSelectedAll();
     await act(async () => {
-      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+      buttonNamed(root, 'connectPage.export.bulkGpxCount').props.onClick();
     });
     await settle();
     expect(exportedIds(stand)).toHaveLength(PAGE);
@@ -160,7 +160,7 @@ describe('select all on a paged feed', () => {
     await act(async () => {
       buttonNamed(
         root,
-        'connectPage.table.actionOnMatching:connectPage.routes.exportGpx'
+        'connectPage.table.actionOnMatching:connectPage.export.bulkGpx'
       ).props.onClick();
     });
     await settle();
@@ -182,7 +182,7 @@ describe('select all on a paged feed', () => {
     });
     await settle();
     await act(async () => {
-      buttonNamed(root, 'connectPage.routes.exportGpx').props.onClick();
+      buttonNamed(root, 'connectPage.export.bulkGpxCount').props.onClick();
     });
     await settle();
     expect(exportedIds(stand)).toHaveLength(PAGE - 1);

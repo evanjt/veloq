@@ -1,0 +1,106 @@
+name: Unseal Release
+
+# Builds the command-line unsealer, which writes the rides of a sealed backup
+# out as FIT files, for the three desktop platforms and attaches the binaries
+# to the tag's release once that release exists.
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Test and E2E Gate run on a push to main, never on a tag, so binaries for a
+  # tag on a sha that failed there would be built and attached unless this read comes first.
+  main-gates:
+    name: Check Main Gates
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout (for the gate check)
+        uses: actions/checkout@v7
+
+      - name: Test and E2E Gate on main for the tagged sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-main-gates.mjs "${{ github.sha }}"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: main-gates
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            binary: veloq-unseal
+          - os: macos-15
+            target: aarch64-apple-darwin
+            binary: veloq-unseal
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            binary: veloq-unseal.exe
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned to the channel rust-toolchain.toml names.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Test
+        working-directory: modules/veloqrs/rust
+        run: cargo test --locked -p veloq-unseal --target ${{ matrix.target }}
+
+      - name: Build
+        working-directory: modules/veloqrs/rust
+        run: cargo build --locked --release -p veloq-unseal --target ${{ matrix.target }}
+
+      - name: Name the binary for its platform
+        shell: bash
+        working-directory: modules/veloqrs/rust
+        run: |
+          mkdir -p dist
+          ext="${{ matrix.binary }}"
+          ext="${ext#veloq-unseal}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/veloq-unseal-${{ matrix.target }}${ext}"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: veloq-unseal-${{ matrix.target }}
+          path: modules/veloqrs/rust/dist/*
+
+  attach:
+    name: Attach to the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: veloq-unseal-*
+          merge-multiple: true
+          path: dist
+
+      - name: Upload to the release when it exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            echo "::notice::Release $TAG does not exist yet; the binaries stay attached to this run."
+          fi

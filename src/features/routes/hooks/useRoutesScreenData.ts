@@ -72,6 +72,7 @@ const NO_FILTERS: SectionHiddenFilters = {
   hideAuto: false,
   hideDisabled: false,
   hideUnaccepted: false,
+  onlyUnaccepted: false,
   recentRecordDays: 0,
   recentRecordMinOutings: 0,
 };

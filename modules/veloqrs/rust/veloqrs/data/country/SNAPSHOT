@@ -1,0 +1,13 @@
+taken 2026-12-04
+source the delegated-extended statistics of the five regional internet registries:
+  https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest
+  https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest
+  https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest
+  https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest
+  https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest
+licence Free to download and use, with no warranty
+  the conditions of use are those in the APNIC file header; the other four registries publish
+  theirs as public statistics. The files record where a block was first allocated, not where an
+  address is in use.
+kept allocated and assigned blocks with a two-letter country code; IPv6 as /64 prefixes.
+ranges 143826 IPv4, 69529 IPv6

@@ -2,12 +2,7 @@ import type { ParseKeys } from 'i18next';
 import type { FfiExperimentalExamples } from 'veloqrs';
 
 export type ExperimentalFeatureKey =
-  | 'efficiencyTrends'
-  | 'sectionCorrelations'
-  | 'garminUpdate'
-  | 'climbingBests'
-  | 'remoteLink'
-  | 'strengthRecorder';
+  'efficiencyTrends' | 'sectionCorrelations' | 'garminUpdate' | 'climbingBests' | 'remoteLink';
 
 interface ExperimentalFeature {
   key: ExperimentalFeatureKey;
@@ -60,11 +55,5 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
     titleKey: 'experimental.remoteLink.title',
     blurbKey: 'experimental.remoteLink.blurb',
     route: '/linked-devices',
-  },
-  {
-    key: 'strengthRecorder',
-    titleKey: 'experimental.strengthRecorder.title',
-    blurbKey: 'experimental.strengthRecorder.blurb',
-    route: '/recording/WeightTraining',
   },
 ];

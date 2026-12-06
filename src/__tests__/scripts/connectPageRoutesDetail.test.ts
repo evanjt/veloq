@@ -123,7 +123,7 @@ describe('the attempts table', () => {
     expect(pressedAttempts(start, 'date')).toEqual({ column: 'date', descending: false });
     expect(pressedAttempts(start, 'time')).toEqual({ column: 'time', descending: false });
     expect(pressedAttempts(start, 'speed')).toEqual({ column: 'speed', descending: true });
-    expect(ATTEMPT_COLUMNS).toEqual(['date', 'time', 'gap', 'rank', 'speed']);
+    expect(ATTEMPT_COLUMNS).toEqual(['name', 'date', 'time', 'gap', 'rank', 'speed']);
   });
 });
 

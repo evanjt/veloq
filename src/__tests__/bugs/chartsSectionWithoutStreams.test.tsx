@@ -149,6 +149,16 @@ it('shows the interval table for an activity with no streams', async () => {
   expect(queryByTestId('activity-streams')).toBeNull();
 });
 
+it('draws the interval rows without a press, behind no disclosure', async () => {
+  const { getByTestId, queryByRole } = await renderSection({
+    streams: undefined,
+    intervalsData: intervals,
+  });
+
+  expect(getByTestId('intervals-table')).toBeTruthy();
+  expect(queryByRole('button', { expanded: false })).toBeNull();
+});
+
 it('shows the Zones row for an activity with power zones and no streams', async () => {
   const { getByTestId } = await renderSection({ streams: undefined, powerZones });
 

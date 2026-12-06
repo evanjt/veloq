@@ -10,7 +10,8 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { chartStyles, layout, spacing } from '@/theme';
-import { KeyDot } from '@/shared/ui/KeyDot';
+import { Dot } from '@/shared/ui/Dot';
+import { Stack } from '@/shared/ui/Stack';
 import { ChartMarkKey, TriangleKey, type ChartMarkKeyKind } from './ChartMarks';
 
 /**
@@ -56,7 +57,7 @@ function KeyMark({ entry }: { entry: ChartKeyEntry }) {
   const testID = entry.markTestID;
   switch (entry.kind) {
     case 'dot':
-      return <KeyDot color={entry.color} testID={testID} />;
+      return <Dot color={entry.color} testID={testID} />;
     case 'swatch':
       return <View testID={testID} style={[styles.swatch, { backgroundColor: entry.color }]} />;
     case 'cell':
@@ -88,7 +89,7 @@ export function ChartKey({ entries, isDark, testID, style, maxFontSizeMultiplier
   return (
     <View style={[styles.key, style]} testID={testID}>
       {entries.map((entry, index) => (
-        <View key={index} style={styles.entry} testID={entry.testID}>
+        <Stack key={index} row gap="xsPlus" testID={entry.testID}>
           <KeyMark entry={entry} />
           <Text
             testID={entry.labelTestID}
@@ -97,7 +98,7 @@ export function ChartKey({ entries, isDark, testID, style, maxFontSizeMultiplier
           >
             {entry.label}
           </Text>
-        </View>
+        </Stack>
       ))}
     </View>
   );
@@ -111,11 +112,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     columnGap: spacing.md,
     rowGap: spacing.xs,
-  },
-  entry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xsPlus,
   },
   swatch: {
     width: SWATCH_WIDTH,

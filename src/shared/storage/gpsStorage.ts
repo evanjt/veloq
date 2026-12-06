@@ -246,6 +246,23 @@ export async function clearAuthOnly(queryClient: { clear: () => void }): Promise
 }
 
 /**
+ * The engine's share of the wipe. A closed engine is opened on the database to
+ * wipe it, which cannot work when there is no database: a cleared install has
+ * nothing to wipe, and failing there refused demo entry for a library that was
+ * never there. A database that exists and cannot be wiped still rejects.
+ */
+export async function wipeEngineLibrary(
+  engine: { ready: boolean; clear: (openIfClosed?: string) => Promise<void> },
+  dbPath: string | null
+): Promise<void> {
+  if (engine.ready === false && dbPath) {
+    const info = await FileSystem.getInfoAsync(`file://${dbPath}`);
+    if (!info.exists) return;
+  }
+  await engine.clear(dbPath ?? undefined);
+}
+
+/**
  * Empty the Rust basemap tile store, whose pinned ground maps the athlete's
  * activity bounds. The store's own clear keeps the directory and the
  * excluded-from-backup attribute on it. When the store was never opened, a
@@ -260,7 +277,9 @@ async function clearBasemapTiles(): Promise<void> {
   } catch {
     const documents = FileSystem.documentDirectory;
     if (documents) {
-      await FileSystem.deleteAsync(`${documents}basemap-tiles`, { idempotent: true });
+      await FileSystem.deleteAsync(`${documents}basemap-tiles`, {
+        idempotent: true,
+      });
     }
   }
 }
@@ -338,8 +357,20 @@ export async function wipeLibrary(): Promise<void> {
   // cannot be read as the one an older build's ownerless data was left beside.
   const { settleOwnerlessAdoptions } =
     require('@/features/recording') as typeof import('@/features/recording');
-  await settleOwnerlessAdoptions();
-  if (engine) await engine.clear(dbPath ?? undefined);
+  try {
+    await settleOwnerlessAdoptions();
+  } catch (error) {
+    log.warn('The wipe could not settle the ownerless adoptions:', error);
+    throw error;
+  }
+  if (engine) {
+    try {
+      await wipeEngineLibrary(engine, dbPath);
+    } catch (error) {
+      log.warn('The wipe could not clear the engine:', error);
+      throw error;
+    }
+  }
 
   const { forgetPendingRecordExport } = require('@/features/settings/lib/backup');
   forgetPendingRecordExport();

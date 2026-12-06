@@ -4,8 +4,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import type { FeedCard } from '@/types';
+import type { FfiLayoutBlock } from 'veloqrs';
 import { toActivityType } from '@/types';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { formatRelativeDateTime, formatPrGap } from '@/shared/format/format';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
@@ -33,7 +34,7 @@ import { ActivitySyncFailureChip } from './ActivitySyncFailure';
 import { ActivityStubAction } from './ActivityStubAction';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
 import { SkylineBar } from './SkylineBar';
-import { cardPrimaryStats } from '../lib/cardPrimaryStats';
+import { cardPrimaryStats, cardStatOrder } from '../lib/cardPrimaryStats';
 import { StrengthActivityCard, type StrengthCardData } from '@/features/strength';
 import { debug } from '@/shared/debug/debug';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
@@ -46,6 +47,7 @@ import {
   HeroStatsRow,
   Divider,
 } from '@/shared/ui';
+import { Stack, stackStyle } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import { Badge, BADGE_HEIGHT } from '@/shared/ui/Badge';
 import { Card } from '@/shared/ui/Card';
@@ -53,9 +55,15 @@ import { contextMenuHoldIsNative } from '@/shared/ui/ContextMenu';
 import { activityCardA11yLabel, routeChipSpeech } from '../lib/activityCardA11yLabel';
 import { freshLoginTimeline } from '@/shared/debug/freshLoginTimeline';
 
-import { CARD_HEIGHT, cardContainers } from '@/features/activity/lib/cardLayout';
+import {
+  CARD_HEIGHT,
+  SECONDARY_ROW_SLOP,
+  cardContainers,
+} from '@/features/activity/lib/cardLayout';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
 import { navigateTo } from '@/shared/app/navigation';
+import { openLayoutSheet } from '@/shared/app/layoutSheet';
+import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { NameText } from '@/shared/ui/NameText';
 import { FitText } from '@/shared/ui/FitText';
 
@@ -72,6 +80,13 @@ interface ActivityCardProps {
   snapshotReady?: boolean | undefined;
   /** What a strength card paints, from the feed's one batched read. Absent draws an ordinary card. */
   strengthData?: StrengthCardData | undefined;
+  /**
+   * The stats along the primary row as the feed's engine read arranged them,
+   * hidden ones included. Absent draws distance, time and climb.
+   */
+  statLayout?: readonly FfiLayoutBlock[] | undefined;
+  /** Called once the athlete changed the stats, so the feed reads the new layout. */
+  onStatLayoutChanged?: (() => void) | undefined;
   /** Forces re-render when theme changes (enableFreeze suppresses useColorScheme updates) */
   colorScheme?: boolean | undefined;
   /** Section highlights for this activity (PRs, trends) from batch FFI query */
@@ -192,6 +207,8 @@ export const ActivityCard = React.memo(
     sectionHighlights,
     routeHighlight,
     strengthData,
+    statLayout,
+    onStatLayoutChanged,
   }: ActivityCardProps) {
     // Log actual function body execution (not useEffect which is deferred)
     if (__DEV__ && (index ?? 0) < 3) {
@@ -226,6 +243,21 @@ export const ActivityCard = React.memo(
     const handleLongPress = useCallback(() => {
       setMenuVisible(true);
     }, []);
+
+    // Every feed card draws the same stats, so the editor opened from one arranges them all.
+    const editStats = useMemo(() => {
+      if (!statLayout) return undefined;
+      return () => {
+        void openLayoutSheet({
+          screen: 'feed_card',
+          title: t('layout.editCardStats'),
+          blocks: statLayout,
+          labels: layoutBlockLabels('feed_card', t),
+        }).then((changed) => {
+          if (changed) onStatLayoutChanged?.();
+        });
+      };
+    }, [statLayout, onStatLayoutChanged, t]);
 
     const showsRouteChip =
       !!routeHighlight &&
@@ -268,7 +300,11 @@ export const ActivityCard = React.memo(
                 },
               ]
             : []),
-          { name: 'longpress', label: t('activity.moreActions'), run: handleLongPress },
+          {
+            name: 'longpress',
+            label: t('activity.moreActions'),
+            run: handleLongPress,
+          },
         ]),
       [showsRouteChip, showsSectionChip, syncFailed, openActivity, retrySync, handleLongPress, t]
     );
@@ -277,7 +313,6 @@ export const ActivityCard = React.memo(
     // A body with no sport falls back to Other in every helper, as it always has.
     const sport = toActivityType(activity.sportType);
     const activityColor = sportMarkColour(sport, isDark);
-    const iconName = getActivityIcon(sport);
     const mapStyle = getStyleForActivity(sport, activity.id);
     const theme = getGradientTheme(isDark, mapStyle);
     const hasGpsData = activity.hasGps;
@@ -312,6 +347,7 @@ export const ActivityCard = React.memo(
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
           onPress={handlePress}
+          hitSlop={SECONDARY_ROW_SLOP}
           style={styles.secondaryStats}
         >
           {!!activity.trainingLoad && (
@@ -379,6 +415,7 @@ export const ActivityCard = React.memo(
           onDismiss={() => setMenuVisible(false)}
           activity={activity}
           hasMap={hasMap}
+          onEditStats={editStats}
         >
           {card}
         </ActivityCardContextMenu>
@@ -409,13 +446,13 @@ export const ActivityCard = React.memo(
     }
 
     const stats = cardPrimaryStats(activity, isMetric);
+    const statOrder = cardStatOrder(statLayout);
     // The card speaks its own stats, so the labels here are never read.
-    const primaryStatEntries = [stats.distance, stats.duration, stats.elevation].map((text) =>
-      text != null ? { text, label: text } : null
-    );
-    const primaryStatTestIDs = ['distance', 'duration', 'elevation'].map(
-      (name) => `activity-card-${activity.id}-${name}`
-    );
+    const primaryStatEntries = statOrder.map((name) => {
+      const text = stats[name];
+      return text != null ? { text, label: text } : null;
+    });
+    const primaryStatTestIDs = statOrder.map((name) => `activity-card-${activity.id}-${name}`);
     const syncFailureChip = syncFailed ? (
       <ActivitySyncFailureChip
         activityId={activity.id}
@@ -434,7 +471,7 @@ export const ActivityCard = React.memo(
             onLongPress={onHold}
             delayLongPress={DELIBERATE_HOLD_MS}
             accessibilityRole="button"
-            accessibilityLabel={activityCardA11yLabel({ activity, isMetric }, t)}
+            accessibilityLabel={activityCardA11yLabel({ activity, isMetric, statOrder }, t)}
             {...cardActions}
             ripple="over"
           >
@@ -446,12 +483,17 @@ export const ActivityCard = React.memo(
                 importantForAccessibility="no-hide-descendants"
               >
                 {/* Header: icon + name/date stacked + no-map indicator */}
-                <View style={styles.compactHeader}>
+                <Stack row>
                   <View style={[styles.iconContainer, { backgroundColor: activityColor }]}>
-                    <Icon name={iconName} size={iconSize.sm} color={colors.textOnFill} />
+                    <SportIcon
+                      type={sport}
+                      size={iconSize.sm}
+                      color={colors.textOnFill}
+                      ground={activityColor}
+                    />
                   </View>
                   <View style={styles.compactTitleColumn}>
-                    <View style={styles.compactNameRow}>
+                    <Stack row>
                       <NameText style={[styles.compactName, { color: compactTextColor }]}>
                         {activity.name}
                       </NameText>
@@ -461,13 +503,13 @@ export const ActivityCard = React.memo(
                         color={compactMutedColor}
                         style={styles.compactNoMapIcon}
                       />
-                    </View>
+                    </Stack>
                     <FitText style={[styles.compactDateSubtitle, { color: compactMutedColor }]}>
                       {formatRelativeDateTime(activity.startDateLocal)}
                     </FitText>
                     {syncFailureChip}
                   </View>
-                </View>
+                </Stack>
 
                 {/* Primary stats */}
                 <View style={styles.compactPrimaryRow}>
@@ -510,6 +552,7 @@ export const ActivityCard = React.memo(
         isMetric,
         sectionHighlights,
         routeHighlight,
+        statOrder,
       },
       t
     );
@@ -551,13 +594,14 @@ export const ActivityCard = React.memo(
     // map and under them in flow.
     const header = (
       <>
-        <View
-          style={styles.overlayHeader}
-          pointerEvents="box-none"
-          testID={`activity-card-${activity.id}-title-row`}
-        >
+        <Stack row pointerEvents="box-none" testID={`activity-card-${activity.id}-title-row`}>
           <View style={[styles.iconContainer, { backgroundColor: activityColor }]}>
-            <Icon name={iconName} size={iconSize.sm} color={colors.textOnFill} />
+            <SportIcon
+              type={sport}
+              size={iconSize.sm}
+              color={colors.textOnFill}
+              ground={activityColor}
+            />
           </View>
           <View style={styles.overlayTitleColumn}>
             <NameText
@@ -571,7 +615,10 @@ export const ActivityCard = React.memo(
             <FitText
               style={[
                 styles.overlayDateSubtitle,
-                { color: textTheme.textSecondary, textShadowColor: textTheme.shadow },
+                {
+                  color: textTheme.textSecondary,
+                  textShadowColor: textTheme.shadow,
+                },
               ]}
             >
               {formatRelativeDateTime(activity.startDateLocal)}
@@ -579,7 +626,7 @@ export const ActivityCard = React.memo(
             {syncFailureChip}
           </View>
           {largeText ? null : routeChip}
-        </View>
+        </Stack>
         {largeText ? routeChip : null}
       </>
     );
@@ -593,6 +640,7 @@ export const ActivityCard = React.memo(
         <PressTarget
           accessible={false}
           accessibilityRole="none"
+          accessibilityLabel={cardLabel}
           onPress={handlePress}
           style={[styles.primaryRow, largeText && styles.flowPrimaryRow]}
         >
@@ -623,7 +671,7 @@ export const ActivityCard = React.memo(
                   testID={`activity-card-${activity.id}-section-chip`}
                   onPress={() => openActivity('sections')}
                   hitSlop={CHIP_SLOP}
-                  style={styles.trendBadge}
+                  style={TREND_BADGE}
                 >
                   {(() => {
                     const { faster: improving, slower: declining, prs: prCount } = sectionCounts;
@@ -784,6 +832,8 @@ export const ActivityCard = React.memo(
           prev.sectionHighlights,
           prev.routeHighlight,
           prev.strengthData,
+          prev.statLayout,
+          prev.onStatLayoutChanged,
         ],
       },
       {
@@ -796,6 +846,8 @@ export const ActivityCard = React.memo(
           next.sectionHighlights,
           next.routeHighlight,
           next.strengthData,
+          next.statLayout,
+          next.onStatLayoutChanged,
         ],
       }
     )
@@ -808,6 +860,8 @@ const CHIP_SLOP = slopToMinTapTarget(BADGE_HEIGHT.md);
 // The header and footer sit over the press overlay so their own controls take
 // the tap. The layer scale has no rung between raised and sticky.
 const ABOVE_PRESS_OVERLAY = layers.raised + 1;
+
+const TREND_BADGE = stackStyle({ row: true, gap: 'xs' });
 
 const styles = StyleSheet.create({
   // Past the dense cap: name, map and stats stacked in the card's flow.
@@ -859,10 +913,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.lg,
     zIndex: ABOVE_PRESS_OVERLAY,
   },
-  overlayHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   iconContainer: {
     width: 28,
     height: 28,
@@ -910,11 +960,6 @@ const styles = StyleSheet.create({
     marginLeft: spacing.sm,
     flexShrink: 1,
   },
-  trendBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   primaryStats: {
     alignItems: 'baseline',
     marginTop: 0,
@@ -942,7 +987,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.smPlus,
     gap: spacing.smPlus,
-    minHeight: layout.minTapTarget,
   },
   secondaryStat: {
     flexDirection: 'row',
@@ -957,17 +1001,9 @@ const styles = StyleSheet.create({
   compactContent: {
     padding: spacing.smPlus,
   },
-  compactHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   compactTitleColumn: {
     flex: 1,
     marginLeft: spacing.sm,
-  },
-  compactNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   compactName: {
     ...typography.cardTitle,

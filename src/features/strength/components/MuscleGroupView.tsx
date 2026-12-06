@@ -29,7 +29,7 @@ import { useMuscleGroups } from '../hooks/useExerciseSets';
 import { useMuscleDetail } from '../hooks/useMuscleDetail';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { BodyPairWithLoupe } from './BodyPairWithLoupe';
-import { IconButton, useHeroHeaderBottom } from '@/shared/ui';
+import { IconButton, Stack as UiStack, Txt, textTone, useHeroHeaderBottom } from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -171,7 +171,7 @@ export function MuscleGroupView({
               {muscleDetail ? (
                 <>
                   <RowDivider inset="none" space="xs" />
-                  <View style={styles.detailHeaderRow}>
+                  <UiStack row gap="xs">
                     <View
                       style={[
                         styles.detailDot,
@@ -183,15 +183,15 @@ export function MuscleGroupView({
                         },
                       ]}
                     />
-                    <Text style={styles.detailName}>{muscleDetail.name}</Text>
+                    <Txt role="bodyCompactBold">{muscleDetail.name}</Txt>
                     <IconButton
                       accessibilityLabel={t('common.close', 'Close')}
                       onPress={() => setSelectedMuscle(null)}
                     >
-                      <Icon name="close" size={iconSize.xs} color={styles.detailStat.color} />
+                      <Icon name="close" size={iconSize.xs} color={textTone('secondary', isDark)} />
                     </IconButton>
-                  </View>
-                  <Text style={styles.detailStat}>
+                  </UiStack>
+                  <Txt role="caption" tone="secondary">
                     {t('activity.muscle.setCount', {
                       count: muscleDetail.totalSets,
                     })}{' '}
@@ -199,11 +199,11 @@ export function MuscleGroupView({
                     {t('activity.muscle.repsCount', {
                       count: muscleDetail.totalReps,
                     })}
-                  </Text>
+                  </Txt>
                   {muscleDetail.volumeKg > 0 && (
-                    <Text style={styles.detailStat}>
+                    <Txt role="caption" tone="secondary">
                       {formatWeightRounded(muscleDetail.volumeKg, isMetric)}
-                    </Text>
+                    </Txt>
                   )}
                   <ScrollView
                     style={styles.detailExList}
@@ -301,28 +301,14 @@ const makeStyles = (palette: Palette) =>
       paddingTop: spacing.xl,
     },
     hintText: {
-      fontSize: typography.pillLabel.fontSize,
+      ...typography.caption,
       color: palette.textSecondary,
       marginTop: spacing.xs,
-    },
-    detailHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
     },
     detailDot: {
       width: 8,
       height: 8,
       borderRadius: layout.borderRadiusFull,
-    },
-    detailName: {
-      ...typography.bodyCompactBold,
-      color: palette.textPrimary,
-    },
-    detailStat: {
-      fontSize: typography.label.fontSize,
-      color: palette.textSecondary,
-      lineHeight: 16,
     },
     detailExList: {
       maxHeight: 120,
@@ -350,7 +336,7 @@ const makeStyles = (palette: Palette) =>
       flexShrink: 1,
     },
     detailExSub: {
-      ...typography.micro,
+      ...typography.caption,
       color: palette.textSecondary,
       paddingLeft: spacing.sm,
     },

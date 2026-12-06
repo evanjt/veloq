@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, fireEvent, render, type RenderAPI } from '@testing-library/react-native';
+import { act, fireEvent, render, within, type RenderAPI } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 
 import { SectionInlinePlot } from '@/features/activity/components/SectionInlinePlot';
@@ -84,7 +84,7 @@ function contrastRatio(a: string, b: string): number {
 
 /** The flattened style of the nearest filled view behind a piece of text. */
 function filledAncestorStyle(screen: RenderAPI, text: string): Record<string, unknown> {
-  const label = screen.getByText(text);
+  const label = screen.getByText(text, { hidden: true });
   for (let node = label.parent; node; node = node.parent) {
     const style = typeof node.props.style === 'function' ? null : node.props.style;
     const flat: Record<string, unknown> = StyleSheet.flatten(style) ?? {};
@@ -97,7 +97,7 @@ function filledAncestorStyle(screen: RenderAPI, text: string): Record<string, un
 
 /** The colour of a piece of text and of the nearest fill drawn behind it. */
 function inkAndGround(screen: RenderAPI, text: string): [string, string] {
-  const label = screen.getByText(text);
+  const label = screen.getByText(text, { hidden: true });
   const ink = StyleSheet.flatten(label.props.style)?.color as string;
   return [ink, filledAncestorStyle(screen, text).backgroundColor as string];
 }
@@ -327,8 +327,8 @@ describe('SectionInlinePlot', () => {
       encounter({ sectionId: 'sec-63', direction: 'reverse' }),
     ]);
 
-    expect(getAllByText('1')).toHaveLength(1);
-    expect(getAllByText('Mont d’Orge')).toHaveLength(1);
+    expect(getAllByText('1', { hidden: true })).toHaveLength(1);
+    expect(getAllByText('Mont d’Orge', { hidden: true })).toHaveLength(1);
     expect(queryByText('2')).toBeNull();
   });
 
@@ -637,5 +637,16 @@ describe('SectionInlinePlot hold', () => {
       fireEvent(card, 'responderRelease', touch);
     });
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the card header', () => {
+  it('opens the section through the shared navigation row', () => {
+    const screen = renderGroup([encounter({ sectionId: 'weir' })]);
+
+    const header = screen.getByTestId('section-open-0', { hidden: true });
+
+    expect(within(header).getByTestId('row-chevron', { hidden: true })).toBeTruthy();
+    expect(within(header).getByText('Mont d’Orge', { hidden: true })).toBeTruthy();
   });
 });

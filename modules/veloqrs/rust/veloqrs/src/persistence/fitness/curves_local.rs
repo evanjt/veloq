@@ -662,7 +662,7 @@ fn pace_points(streams: &[StreamDto], time: Option<&[f64]>) -> Vec<f32> {
     best_times(&clock, &cumulative, &PACE_DISTANCES)
 }
 
-fn curve_kinds_for(sport: &str) -> Vec<&'static str> {
+pub(crate) fn curve_kinds_for(sport: &str) -> Vec<&'static str> {
     if crate::sport::is_cycling(sport) {
         vec!["power"]
     } else if crate::sport::is_running(sport)

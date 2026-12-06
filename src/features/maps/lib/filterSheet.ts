@@ -48,10 +48,8 @@ export function mapControlColumnBottom(insetTop: number): number {
 /**
  * Tallest the filter sheet may grow on a screen `screenHeight` tall: the space between the foot
  * of the control column and the keyboard, past which its filters scroll. The keyboard lifts the
- * sheet by its height, so the cap drops by the same amount. While the keyboard is up the sheet
- * reaches up to the top controls instead, over the column, because between the column and the
- * keyboard of a short screen there is no room for the search field. Nothing is bounded before
- * the screen is measured.
+ * sheet by its height, so the cap drops by the same amount, and the sheet stays under the column
+ * with the keyboard up too. Nothing is bounded before the screen is measured.
  */
 export function filterSheetMaxHeight(
   screenHeight: number,
@@ -60,8 +58,7 @@ export function filterSheetMaxHeight(
 ): number | undefined {
   if (screenHeight <= 0) return undefined;
   const lift = Math.max(0, keyboardLift);
-  const top = lift > 0 ? mapTopControlsBottom(insetTop) : mapControlColumnBottom(insetTop);
-  return Math.max(0, screenHeight - top - lift);
+  return Math.max(0, screenHeight - mapControlColumnBottom(insetTop) - lift);
 }
 
 /**

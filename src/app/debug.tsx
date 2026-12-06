@@ -1,23 +1,15 @@
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Platform, type ViewInstance } from 'react-native';
+import { View, StyleSheet, Platform, type ViewInstance } from 'react-native';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import Constants from 'expo-constants';
-import { Button, ScreenScrollView, PressTarget, Stack } from '@/shared/ui';
+import { Button, Card, ScreenScrollView, PressTarget, Stack } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { Icon } from '@/shared/ui/Icon';
 import { shareText } from '@/features/settings/light';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  spacing,
-  themePalette,
-  typography,
-  stroke,
-} from '@/theme';
+import { colors, darkColors, iconSize, spacing, themePalette, typography, stroke } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
@@ -109,22 +101,24 @@ function CollapsibleSection({
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <View style={[styles.section, isDark && styles.sectionDark]}>
-      <PressTarget
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        accessibilityState={{ expanded: open }}
-        testID={testID}
-        style={styles.sectionHeader}
-        onPress={() => setOpen(!open)}
-      >
-        <View style={styles.sectionHeaderLeft}>
-          <Icon name={icon} size={iconSize.md} color={mutedColor} />
-          <Text style={[styles.sectionTitle, { color: textColor }]}>{title}</Text>
-        </View>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={mutedColor} />
-      </PressTarget>
-      {open ? <View style={styles.sectionContent}>{children}</View> : null}
+    <View style={styles.section}>
+      <Card variant="raised" padding="none">
+        <PressTarget
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ expanded: open }}
+          testID={testID}
+          style={styles.sectionHeader}
+          onPress={() => setOpen(!open)}
+        >
+          <Stack row gap="sm">
+            <Icon name={icon} size={iconSize.md} color={mutedColor} />
+            <Txt style={[styles.sectionTitle, { color: textColor }]}>{title}</Txt>
+          </Stack>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={mutedColor} />
+        </PressTarget>
+        {open ? <View style={styles.sectionContent}>{children}</View> : null}
+      </Card>
     </View>
   );
 }
@@ -138,8 +132,10 @@ interface StatRowProps {
 function StatRow({ label, value, isDark }: StatRowProps) {
   return (
     <View style={styles.statRow}>
-      <Text style={[styles.statLabel, isDark && styles.textSecondary]}>{label}</Text>
-      <Text style={[styles.statValue, isDark && styles.textLight]}>{value}</Text>
+      <Txt role="code" tone="secondary">
+        {label}
+      </Txt>
+      <Txt style={[styles.statValue, isDark && styles.textLight]}>{value}</Txt>
     </View>
   );
 }
@@ -195,10 +191,10 @@ function SupportCardDebug({ isDark }: { isDark: boolean }) {
       <StatRow label="Dismissed" value={permanentlyDismissed ? 'Yes' : 'No'} isDark={isDark} />
       <StatRow label="Legacy purchaser" value={isLegacyPurchaser ? 'Yes' : 'No'} isDark={isDark} />
 
-      <Text
+      <Txt
         style={[
           {
-            fontSize: typography.caption.fontSize,
+            ...typography.caption,
             marginTop: spacing.sm,
             marginBottom: spacing.xs,
           },
@@ -206,7 +202,7 @@ function SupportCardDebug({ isDark }: { isDark: boolean }) {
         ]}
       >
         Set last shown:
-      </Text>
+      </Txt>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         {presets.map((p) => (
           <Button
@@ -335,12 +331,12 @@ function BackgroundNotificationsDebug({
       testID="debug-section-background-notifications"
     >
       <View style={[styles.tableHeader, { borderBottomColor: themePalette(isDark).border }]}>
-        <Text style={[styles.tableHeaderText, { color: mutedColor }]}>Native push worker</Text>
+        <Txt style={[styles.tableHeaderText, { color: mutedColor }]}>Native push worker</Txt>
       </View>
       {!dashboard.ok ? (
-        <Text style={[styles.emptyText, { color: mutedColor }]}>
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>
           {`Could not read native push runs: ${engineErrorText(dashboard.error)}`}
-        </Text>
+        </Txt>
       ) : pushRuns.length > 0 ? (
         pushRuns.map((run) => (
           <View
@@ -348,18 +344,20 @@ function BackgroundNotificationsDebug({
             style={[styles.taskRunRow, { borderBottomColor: themePalette(isDark).border }]}
           >
             <View style={styles.taskRunHeader}>
-              <Text style={[styles.statValue, { color: textColor }]}>{run.outcome}</Text>
-              <Text style={[styles.statLabel, { color: mutedColor }]}>{formatRunTime(run.ts)}</Text>
+              <Txt style={[styles.statValue, { color: textColor }]}>{run.outcome}</Txt>
+              <Txt role="code" tone="secondary">
+                {formatRunTime(run.ts)}
+              </Txt>
             </View>
-            <Text style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
+            <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
               {[run.activityId, run.detail].filter(Boolean).join(' · ')}
-            </Text>
+            </Txt>
           </View>
         ))
       ) : (
-        <Text style={[styles.emptyText, { color: mutedColor }]}>
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>
           No native push runs recorded yet.
-        </Text>
+        </Txt>
       )}
 
       <View
@@ -369,7 +367,7 @@ function BackgroundNotificationsDebug({
           { borderBottomColor: themePalette(isDark).border },
         ]}
       >
-        <Text style={[styles.tableHeaderText, { color: mutedColor }]}>JavaScript task</Text>
+        <Txt style={[styles.tableHeaderText, { color: mutedColor }]}>JavaScript task</Txt>
       </View>
       {runs.length > 0 ? (
         <>
@@ -379,16 +377,16 @@ function BackgroundNotificationsDebug({
               style={[styles.taskRunRow, { borderBottomColor: themePalette(isDark).border }]}
             >
               <View style={styles.taskRunHeader}>
-                <Text style={[styles.statValue, { color: textColor }]}>{run.stage}</Text>
-                <Text style={[styles.statLabel, { color: mutedColor }]}>
+                <Txt style={[styles.statValue, { color: textColor }]}>{run.stage}</Txt>
+                <Txt role="code" tone="secondary">
                   {new Date(run.ts).toLocaleTimeString()}
-                </Text>
+                </Txt>
               </View>
-              <Text style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
+              <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
                 {[run.eventType, run.activityId, run.sourceShape, run.detail]
                   .filter(Boolean)
                   .join(' · ') || ABSENT}
-              </Text>
+              </Txt>
             </View>
           ))}
           <Button
@@ -401,9 +399,9 @@ function BackgroundNotificationsDebug({
           />
         </>
       ) : (
-        <Text style={[styles.emptyText, { color: mutedColor }]}>
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>
           No background task runs recorded yet.
-        </Text>
+        </Txt>
       )}
     </CollapsibleSection>
   );
@@ -463,9 +461,9 @@ function RequestBudgetDebug({
       testID="debug-section-request-budget"
     >
       {!dashboard.ok ? (
-        <Text style={[styles.emptyText, { color: mutedColor }]}>
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>
           {`Could not read the request budget: ${engineErrorText(dashboard.error)}`}
-        </Text>
+        </Txt>
       ) : budget ? (
         <>
           <StatRow
@@ -475,9 +473,9 @@ function RequestBudgetDebug({
           />
           <StatRow label="Budget pair seen" value={pairSeen(budget)} isDark={isDark} />
           {scheme === 'apiKey' && (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               The API key path sends no budget pair, so the budget hold does not apply.
-            </Text>
+            </Txt>
           )}
           <StatRow
             label="Cooldown until"
@@ -547,26 +545,26 @@ function RequestBudgetDebug({
                 onValueChange={toggleCap}
                 testID="debug-backfill-cap-switch"
               />
-              <Text style={[styles.emptyText, { color: mutedColor }]}>{CAP_WARNING}</Text>
+              <Txt style={[styles.emptyText, { color: mutedColor }]}>{CAP_WARNING}</Txt>
               {capError != null && (
-                <Text
+                <Txt
                   style={[styles.emptyText, { color: mutedColor }]}
                   testID="debug-backfill-cap-error"
                 >
                   {`Could not change the backfill cap: ${capError}`}
-                </Text>
+                </Txt>
               )}
             </>
           )}
-          <Text style={[styles.emptyText, { color: mutedColor }]}>
+          <Txt style={[styles.emptyText, { color: mutedColor }]}>
             Sign-in calls through the OAuth proxy spend the same shared limits and are not counted
             here.
-          </Text>
+          </Txt>
         </>
       ) : (
-        <Text style={[styles.emptyText, { color: mutedColor }]}>
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>
           No request budget is kept in this build.
-        </Text>
+        </Txt>
       )}
     </CollapsibleSection>
   );
@@ -705,11 +703,11 @@ function DebugScreenContent() {
               />
             </>
           ) : !statsRead.ok ? (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               {`Could not read engine stats: ${engineErrorText(statsRead.error)}`}
-            </Text>
+            </Txt>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Text>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Txt>
           )}
         </CollapsibleSection>
 
@@ -733,9 +731,9 @@ function DebugScreenContent() {
               />
               <StatRow label="Observer" value={events.observerError ?? 'OK'} isDark={isDark} />
               {eventChannels.length === 0 ? (
-                <Text style={[styles.emptyText, { color: mutedColor }]}>
+                <Txt style={[styles.emptyText, { color: mutedColor }]}>
                   No announcement has reached JavaScript this process.
-                </Text>
+                </Txt>
               ) : (
                 eventChannels.map((channel) => (
                   <StatRow
@@ -748,7 +746,7 @@ function DebugScreenContent() {
               )}
             </>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Text>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Txt>
           )}
         </CollapsibleSection>
 
@@ -760,39 +758,39 @@ function DebugScreenContent() {
               <View
                 style={[styles.tableHeader, { borderBottomColor: themePalette(isDark).border }]}
               >
-                <Text style={[styles.tableHeaderText, styles.methodCol, { color: mutedColor }]}>
+                <Txt style={[styles.tableHeaderText, styles.methodCol, { color: mutedColor }]}>
                   Method
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   Calls
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   Avg
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   Max
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   p95
-                </Text>
+                </Txt>
               </View>
               {ffiMethods.map(([name, m]) => (
                 <View key={name} style={styles.tableRow}>
                   <FitText style={[styles.tableCell, styles.methodCol, { color: textColor }]}>
                     {name}
                   </FitText>
-                  <Text style={[styles.tableCell, styles.numCol, { color: textColor }]}>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: textColor }]}>
                     {m.calls}
-                  </Text>
-                  <Text style={[styles.tableCell, styles.numCol, { color: getAvgColor(m.avgMs) }]}>
+                  </Txt>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: getAvgColor(m.avgMs) }]}>
                     {m.avgMs.toFixed(0)}
-                  </Text>
-                  <Text style={[styles.tableCell, styles.numCol, { color: textColor }]}>
+                  </Txt>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: textColor }]}>
                     {m.maxMs.toFixed(0)}
-                  </Text>
-                  <Text style={[styles.tableCell, styles.numCol, { color: textColor }]}>
+                  </Txt>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: textColor }]}>
                     {m.p95Ms.toFixed(1)}
-                  </Text>
+                  </Txt>
                 </View>
               ))}
               <Button
@@ -805,9 +803,9 @@ function DebugScreenContent() {
               />
             </>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               No FFI metrics recorded yet. Use the app with debug mode enabled.
-            </Text>
+            </Txt>
           )}
         </CollapsibleSection>
 
@@ -821,17 +819,17 @@ function DebugScreenContent() {
           testID="debug-section-preview-queue"
         >
           {queueReport ? (
-            <Text
+            <Txt
               selectable
               style={[styles.tableCell, { color: textColor }]}
               testID="debug-preview-queue-report"
             >
               {queueReport}
-            </Text>
+            </Txt>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               No preview pool has run this process.
-            </Text>
+            </Txt>
           )}
         </CollapsibleSection>
 
@@ -843,17 +841,17 @@ function DebugScreenContent() {
           testID="debug-section-sensor-links"
         >
           {sensorLinkReport ? (
-            <Text
+            <Txt
               selectable
               style={[styles.tableCell, { color: textColor }]}
               testID="debug-sensor-links-report"
             >
               {sensorLinkReport}
-            </Text>
+            </Txt>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               No sensor has connected this process.
-            </Text>
+            </Txt>
           )}
         </CollapsibleSection>
 
@@ -862,31 +860,31 @@ function DebugScreenContent() {
           {timelineRuns.length > 0 ? (
             timelineRuns.map((run, i) => (
               <View key={`${run.startedAtMs}-${i}`} testID={`sync-timeline-run-${i}`}>
-                <Text style={[styles.tableCell, { color: textColor }]}>
+                <Txt style={[styles.tableCell, { color: textColor }]}>
                   {`${run.outcome} ${run.totalMs ?? '-'} ms, build ${run.build ?? 'unstamped'}, ${run.clock} time`}
-                </Text>
-                <Text style={[styles.tableCell, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableCell, { color: mutedColor }]}>
                   {Object.entries(run.milestones)
                     .map(([name, ms]) => `${name} ${ms === null ? 'unobserved' : `${ms} ms`}`)
                     .join(', ')}
-                </Text>
-                <Text style={[styles.tableCell, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableCell, { color: mutedColor }]}>
                   {run.openedTrack === null
                     ? 'opened track unobserved'
                     : `opened track +${run.openedTrack.openedAtMs} ms, waited ${run.openedTrack.waitMs === null ? 'unobserved' : `${run.openedTrack.waitMs} ms`}`}
-                </Text>
+                </Txt>
                 {run.steps.map((s) => (
-                  <Text
+                  <Txt
                     key={`${s.step}-${s.startMs}`}
                     style={[styles.tableCell, { color: mutedColor }]}
                   >
                     {`${s.step} +${s.startMs} ms, ${s.durationMs === null ? 'open' : `${s.durationMs} ms`}`}
-                  </Text>
+                  </Txt>
                 ))}
               </View>
             ))
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>No sync observed yet.</Text>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>No sync observed yet.</Txt>
           )}
         </CollapsibleSection>
 
@@ -897,40 +895,40 @@ function DebugScreenContent() {
               <View
                 style={[styles.tableHeader, { borderBottomColor: themePalette(isDark).border }]}
               >
-                <Text style={[styles.tableHeaderText, styles.methodCol, { color: mutedColor }]}>
+                <Txt style={[styles.tableHeaderText, styles.methodCol, { color: mutedColor }]}>
                   Source
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   Hits
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   Misses
-                </Text>
-                <Text style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
+                </Txt>
+                <Txt style={[styles.tableHeaderText, styles.numCol, { color: mutedColor }]}>
                   Fetches
-                </Text>
+                </Txt>
               </View>
               {tileCounts.map((row) => (
                 <View key={row.source} style={styles.tableRow}>
                   <FitText style={[styles.tableCell, styles.methodCol, { color: textColor }]}>
                     {row.source}
                   </FitText>
-                  <Text style={[styles.tableCell, styles.numCol, { color: textColor }]}>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: textColor }]}>
                     {row.hits}
-                  </Text>
-                  <Text style={[styles.tableCell, styles.numCol, { color: textColor }]}>
+                  </Txt>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: textColor }]}>
                     {row.misses}
-                  </Text>
-                  <Text style={[styles.tableCell, styles.numCol, { color: textColor }]}>
+                  </Txt>
+                  <Txt style={[styles.tableCell, styles.numCol, { color: textColor }]}>
                     {row.fetches}
-                  </Text>
+                  </Txt>
                 </View>
               ))}
             </>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               No tiles requested since start or the last reset.
-            </Text>
+            </Txt>
           )}
         </CollapsibleSection>
 
@@ -943,9 +941,9 @@ function DebugScreenContent() {
               <StatRow label="GC Count" value={String(mem.gcCount)} isDark={isDark} />
             </>
           ) : (
-            <Text style={[styles.emptyText, { color: mutedColor }]}>
+            <Txt style={[styles.emptyText, { color: mutedColor }]}>
               Hermes internals not available
-            </Text>
+            </Txt>
           )}
         </CollapsibleSection>
 
@@ -981,24 +979,13 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   section: {
-    backgroundColor: colors.surface,
-    borderRadius: layout.borderRadiusMd,
     marginBottom: spacing.md,
-    overflow: 'hidden',
-  },
-  sectionDark: {
-    backgroundColor: darkColors.surfaceRaised,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: spacing.md,
-  },
-  sectionHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   sectionTitle: {
     ...typography.bodyBold,
@@ -1012,18 +999,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: spacing.xs,
   },
-  statLabel: {
-    fontSize: typography.bodyCompact.fontSize,
-    fontFamily: typography.code.fontFamily,
-    color: colors.textSecondary,
-  },
   statValue: {
     ...typography.bodyCompactBold,
     fontFamily: typography.code.fontFamily,
     color: colors.textPrimary,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
   textLight: {
     color: darkColors.textPrimary,
@@ -1046,7 +1025,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   tableCell: {
-    fontSize: typography.caption.fontSize,
+    ...typography.caption,
     fontFamily: typography.code.fontFamily,
   },
   methodCol: {
@@ -1068,7 +1047,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   taskRunDetail: {
-    fontSize: typography.label.fontSize,
+    ...typography.caption,
     fontFamily: typography.code.fontFamily,
   },
   actionButton: {

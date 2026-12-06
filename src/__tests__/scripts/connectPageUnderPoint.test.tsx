@@ -21,8 +21,10 @@ import {
   type UnderPointAnswer,
 } from '../../../web/connect/map/underPoint';
 import type { Methods } from '../../../web/connect/schema';
+import { dayText } from '../../../web/connect/format';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
+import { installHashWindow } from '../__shared__/connectHashWindow';
 
 const activity = (id: string, date: number) => ({
   id,
@@ -197,6 +199,8 @@ const MAP_SCREEN: Methods['map.screen']['result'] = {
 };
 
 const mockPane = jest.fn();
+installHashWindow('#/map');
+
 jest.mock('../../../web/connect/map/MapPane', () => ({
   MapPane: (props: unknown) => {
     mockPane(props);
@@ -294,6 +298,6 @@ describe('a click on the heatmap of the global map', () => {
     const cells = (groupRow as ReactTestInstance)
       .findAll((node) => node.type === 'td')
       .map((cell) => textOf(cell));
-    expect(cells).toEqual(expect.arrayContaining(['Ride', '2023-11-14']));
+    expect(cells).toEqual(expect.arrayContaining(['Ride', dayText(1_700_000_000)]));
   });
 });

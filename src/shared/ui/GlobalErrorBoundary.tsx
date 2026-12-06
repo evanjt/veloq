@@ -243,10 +243,9 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   devError: {
-    fontSize: typography.bodyCompact.fontSize,
+    ...typography.code,
     textAlign: 'center',
     marginTop: spacing.lg,
-    fontFamily: typography.code.fontFamily,
   },
   actions: {
     marginTop: spacing.lg,

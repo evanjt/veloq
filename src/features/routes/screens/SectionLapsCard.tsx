@@ -34,6 +34,21 @@ export interface SectionLapsCardProps {
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
 }
 
+/** Scrolls the ref's scroll to `target` a frame after the layout that reports it, false when there is no scroll yet. */
+function scrollRowIntoView(
+  scrollRef: React.RefObject<ScrollViewInstance | null>,
+  target: ViewInstance,
+  animated: boolean
+): boolean {
+  const scroll = scrollRef.current;
+  const content = scroll?.getInnerViewRef?.();
+  if (!scroll || !content) return false;
+  target.measureLayout(content, (_x: number, y: number) => {
+    requestAnimationFrame(() => scroll.scrollTo({ y: Math.max(0, y - spacing.sm), animated }));
+  });
+  return true;
+}
+
 /** A section's laps: every activity that rode it more than once, lap by lap. */
 export function SectionLapsCard({
   id,
@@ -89,17 +104,14 @@ export function SectionLapsCard({
   const scrolledToFocus = useRef(false);
   const scrollToFocus = useCallback(
     (target: ViewInstance) => {
-      const scroll = scrollRef.current;
-      const content = scroll?.getInnerViewRef?.();
-      if (scrolledToFocus.current || !scroll || !content) return;
-      scrolledToFocus.current = true;
-      // The scroll learns its new content size a frame after the layout that reports the target.
-      target.measureLayout(content, (_x: number, y: number) => {
-        requestAnimationFrame(() =>
-          scroll.scrollTo({ y: Math.max(0, y - spacing.sm), animated: false })
-        );
-      });
+      if (scrolledToFocus.current) return;
+      scrolledToFocus.current = scrollRowIntoView(scrollRef, target, false);
     },
+    [scrollRef]
+  );
+  // The row the map's selection marks is scrolled to each time it changes.
+  const scrollToMarked = useCallback(
+    (target: ViewInstance) => scrollRowIntoView(scrollRef, target, true),
     [scrollRef]
   );
   const excludeLap = useCallback(
@@ -164,6 +176,7 @@ export function SectionLapsCard({
         records={records}
         focusActivityId={activityId}
         onFocusLayout={activityId ? scrollToFocus : undefined}
+        onMarkedRow={scrollToMarked}
         onExcludeLap={excludeLap}
         onIncludeLap={includeLap}
       />

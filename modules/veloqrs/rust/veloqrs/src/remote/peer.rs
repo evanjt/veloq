@@ -316,22 +316,11 @@ impl Peer {
     }
 }
 
-/// The `sha-256 AB:CD:…` fingerprint an SDP announces, in the one spelling
-/// pins are stored under.
-pub fn offered_fingerprint(sdp: &str) -> Option<String> {
-    sdp.lines().find_map(|line| {
-        let value = line.trim().strip_prefix("a=fingerprint:")?;
-        let (hash, hex) = value.split_once(' ')?;
-        Some(normalise(hash, hex))
-    })
-}
+pub use veloq_link::pairing::offered_fingerprint;
 
+/// A fingerprint's hash name and hex in the one spelling pins are kept under.
 fn normalise(hash: &str, hex: &str) -> String {
-    format!(
-        "{} {}",
-        hash.trim().to_ascii_lowercase(),
-        hex.trim().to_ascii_uppercase()
-    )
+    veloq_link::pairing::spelled(&format!("{hash} {hex}")).unwrap_or_default()
 }
 
 /// Parse an offer and refuse it unless the browser that made it is pinned.

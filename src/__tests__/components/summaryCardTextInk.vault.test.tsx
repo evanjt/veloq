@@ -3,7 +3,7 @@
  * lines, HRV, resting heart rate and supporting metrics in every hero mode.
  *
  * Expected behaviour: no text is set in a series, sport or zone colour. A value
- * is the theme's primary text and a label its secondary text, and a series
+ * is the theme's primary text and a label its secondary text (the link ink on a label that opens its detail), and a series
  * value carries a key dot in the colour its line is drawn in.
  */
 
@@ -16,7 +16,7 @@ import { SummaryCard } from '@/features/home/components/SummaryCard';
 import { useSummaryCardData } from '@/features/home/hooks/useSummaryCardData';
 import { summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
 import { useDashboardPreferences } from '@/features/settings/stores/summaryCardPreferences';
-import { colors, darkColors } from '@/theme';
+import { colors, darkColors, verdictColor, type VerdictRung } from '@/theme';
 import { summaryCardBundle } from '../__shared__/summaryCardBundle';
 
 const mockScheme = { current: 'light' as 'light' | 'dark' };
@@ -100,6 +100,8 @@ function textColours(tree: Awaited<ReturnType<typeof renderCard>>): string[] {
     .filter((c): c is string => typeof c === 'string');
 }
 
+const VERDICT_RUNGS: VerdictRung[] = ['negative', 'caution', 'positive', 'neutral', 'record'];
+
 const CASES = (['light', 'dark'] as const).flatMap((scheme) =>
   (['fitness', 'form', 'hrv'] as const).flatMap((hero) =>
     [true, false].map((sparkline) => [scheme, hero, sparkline] as const)
@@ -117,7 +119,15 @@ describe('the summary card text', () => {
       const colours = textColours(tree);
       expect(colours.length).toBeGreaterThan(0);
       for (const colour of colours) {
-        expect([palette.textPrimary, palette.textSecondary]).toContain(colour);
+        // A supporting metric opens its detail, so its label is the link ink, its unit is the
+        // tertiary text, and its change glyph is drawn in the verdict rung of its direction.
+        expect([
+          palette.textPrimary,
+          palette.textSecondary,
+          palette.textTertiary,
+          palette.actionLink,
+          ...VERDICT_RUNGS.map((rung) => verdictColor(rung, scheme === 'dark')),
+        ]).toContain(colour);
       }
     }
   );

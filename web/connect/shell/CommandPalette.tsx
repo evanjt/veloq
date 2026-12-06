@@ -8,7 +8,7 @@
 // Escape closes.
 
 import type { ParseKeys } from 'i18next';
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -33,7 +33,11 @@ import { stepIndex } from '../ui/behaviour';
 import { TextField } from '../ui/Controls';
 import { Dialog } from '../ui/Dialog';
 import { matchesFilter } from '../ui/filterText';
+import { dayTextOf } from '../format';
 import { useRead } from '../useRead';
+
+const sameName = (label: string, query: string) =>
+  label.trim().toLocaleLowerCase() === query.toLocaleLowerCase();
 
 export type PaletteAction = { id: string; label: string; run: () => void };
 
@@ -81,6 +85,8 @@ type Entry = {
   run: () => void;
   /** True for a show-all row, drawn quieter. */
   more?: boolean;
+  /** True for an item the phone holds whose name is the typed text, which Enter prefers. */
+  exact?: boolean;
 };
 
 type Section = { id: string; heading: string; entries: Entry[] };
@@ -110,6 +116,7 @@ function OpenPalette(props: PaletteProps) {
   const [text, setText] = useState('');
   const [needle, setNeedle] = useState('');
   const [at, setAt] = useState(0);
+  const confirmed = useRef(false);
   const [recent, setRecent] = useState(readRecent);
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const listId = useId();
@@ -176,8 +183,10 @@ function OpenPalette(props: PaletteProps) {
       id: found.id,
       label: found.label,
       ...(found.detail ? { detail: found.detail } : {}),
+      ...(remoteIds.has(found.id) && sameName(found.label, query) ? { exact: true } : {}),
       run: found.run ?? open({ ...found, route: found.route as Route }),
     });
+    const remoteIds = new Set<string>();
     const heading = (kind: Kind) => t(GROUP_TITLES[kind]);
 
     const pages: Found[] = NAV.flatMap((group) => group.entries).map((page) => ({
@@ -223,7 +232,9 @@ function OpenPalette(props: PaletteProps) {
         id: `activity:${card.id}`,
         kind: 'activity',
         label: card.name,
-        detail: [card.startDateLocal?.slice(0, 10), card.sportType].filter(Boolean).join(' · '),
+        detail: [card.startDateLocal ? dayTextOf(card.startDateLocal) : null, card.sportType]
+          .filter(Boolean)
+          .join(' · '),
         route: { screen: 'activity', id: card.id, query: [] },
       })),
       ...(lists.data?.groups ?? []).map<Found>((group) => ({
@@ -261,6 +272,7 @@ function OpenPalette(props: PaletteProps) {
           route: { screen: 'recording', id: row.id, query: [] },
         })),
     ];
+    for (const found of remote) remoteIds.add(found.id);
     // A scattered match on a name is offered only when nothing else matched, so a name typed whole is not buried.
     const named = [...rank(pages, query), ...rank(settings, query), ...actions];
     const tight = named.filter((hit) => (score(hit.label, query) ?? LOOSE) < LOOSE);
@@ -304,11 +316,29 @@ function OpenPalette(props: PaletteProps) {
 
   const entries = sections.flatMap((section) => section.entries);
   const current = Math.min(at, Math.max(entries.length - 1, 0));
+  // The reads for the typed name are still on their way, so the rows shown are not yet its answer.
+  const waiting =
+    query !== '' &&
+    (query !== needle ||
+      [activities, lists, exercises, workouts, recordings].some((read) => read.loading));
+
+  function choose() {
+    const exact = at === 0 ? entries.find((entry) => entry.exact) : undefined;
+    (exact ?? entries[current])?.run();
+  }
+
+  useEffect(() => {
+    if (!confirmed.current || waiting) return;
+    confirmed.current = false;
+    choose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      entries[current]?.run();
+      if (waiting) confirmed.current = true;
+      else choose();
       return;
     }
     const to = stepIndex(event.key, current, entries.length);
@@ -341,6 +371,7 @@ function OpenPalette(props: PaletteProps) {
         onChange={(value) => {
           setText(value);
           setAt(0);
+          confirmed.current = false;
         }}
         onKeyDown={onKeyDown}
       />

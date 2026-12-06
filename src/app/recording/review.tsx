@@ -27,7 +27,6 @@ import {
   type ButtonProps,
 } from '@/shared/ui';
 import { selectLabel } from '@/shared/ui/SelectButton';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 
 import {
@@ -281,7 +280,11 @@ function ReviewScreenContent() {
   const isProcessing = isUploading;
   // The header back hides while a save is in flight, and Android's back control is held with it.
   useBackIntercept(
-    recordingBackAction({ status: recordingStatus, isLocked: false, isProcessing }) === 'consume',
+    recordingBackAction({
+      status: recordingStatus,
+      isLocked: false,
+      isProcessing,
+    }) === 'consume',
     ignoreBack
   );
   // Save and Discard return to the root, which the guard lets through as the app's own navigation.
@@ -333,7 +336,10 @@ function ReviewScreenContent() {
           the one back, and it goes with the swipe while an upload is in flight. */}
       <Stack.Screen
         options={{
-          ...(hasGps && { ...overMapHeaderOptions({ isDark }), headerLargeTitle: false }),
+          ...(hasGps && {
+            ...overMapHeaderOptions({ isDark }),
+            headerLargeTitle: false,
+          }),
           headerShown: true,
           headerBackVisible: !isProcessing,
           gestureEnabled: !isProcessing,
@@ -379,7 +385,7 @@ function ReviewScreenContent() {
             variant="secondary"
             size="sm"
             opensMenu
-            icon={{ name: getActivityIcon(type), ink: activityColor }}
+            icon={{ sport: type, ink: activityColor }}
             label={sportName}
             accessibilityLabel={selectLabel(t('recording.changeType'), sportName)}
             disabled={isProcessing}

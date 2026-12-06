@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Image, type ScrollViewInstance } from 'react-native';
+import { View, StyleSheet, Image, type ScrollViewInstance } from 'react-native';
 import {
   canDrawProfilePhoto,
   NavRow,
@@ -9,6 +9,8 @@ import {
   ScreenScrollView,
   SectionTitle,
 } from '@/shared/ui';
+import { Stack as UiStack } from '@/shared/ui/Stack';
+import { textStyle, Txt } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
@@ -30,6 +32,7 @@ import {
   BackgroundJobsHeaderItem,
   RemoteLinkHeaderItem,
   ActivityHistoryRow,
+  EditScreensRow,
   OfflineRow,
   RecordingPermissionSection,
   FooterSection,
@@ -41,6 +44,7 @@ import {
   useGarminConnectorState,
   useExperimental,
   type GarminConnectorState,
+  SettingsCard,
 } from '@/features/settings';
 import { useLanguageStore, languageLabel } from '@/shared/app/LanguageStore';
 import { useThemePreferenceStore } from '@/shared/app/ThemeProvider';
@@ -96,13 +100,7 @@ function AccountRow({
   );
 
   return (
-    <View
-      style={[
-        settingsStyles.sectionCard,
-        isDark && settingsStyles.sectionCardDark,
-        styles.accountCard,
-      ]}
-    >
+    <SettingsCard spaceAbove="md">
       <Row
         testID="settings-account-row"
         behaviour="navigate"
@@ -127,15 +125,15 @@ function AccountRow({
           )}
         </View>
         <View style={styles.accountInfo}>
-          <NameText style={[styles.accountName, isDark && settingsStyles.textLight]}>
+          <NameText style={textStyle('bodyBold', 'primary', isDark)}>
             {athlete?.name || t('settings.account')}
           </NameText>
-          <Text style={[styles.accountBadge, isDark && settingsStyles.textSecondary]}>
+          <Txt style={[styles.accountBadge, isDark && settingsStyles.textSecondary]}>
             {badgeLabel}
-          </Text>
+          </Txt>
         </View>
       </Row>
-    </View>
+    </SettingsCard>
   );
 }
 
@@ -274,10 +272,10 @@ function SettingsScreenContent() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <View style={styles.headerRight}>
+            <UiStack row gap="xs">
               <RemoteLinkHeaderItem />
               <BackgroundJobsHeaderItem />
-            </View>
+            </UiStack>
           ),
         }}
       />
@@ -305,7 +303,7 @@ function SettingsScreenContent() {
         <SectionTitle level="group" testID="settings-group-shows">
           {t('settings.groupShows', 'Appearance')}
         </SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <RowGroup>
             <SpokeRow
               route="display-settings"
@@ -325,13 +323,14 @@ function SettingsScreenContent() {
               subtitle={summaryCardEnabled ? t('common.on') : t('common.off')}
               testID="settings-nav-summary-card"
             />
+            <EditScreensRow />
           </RowGroup>
-        </View>
+        </SettingsCard>
 
         <SectionTitle level="group" testID="settings-group-collects">
           {t('settings.groupCollects', 'Data & recording')}
         </SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <RowGroup>
             <ActivityHistoryRow />
             <SpokeRow
@@ -359,14 +358,14 @@ function SettingsScreenContent() {
               testID="settings-nav-notifications"
             />
           </RowGroup>
-        </View>
+        </SettingsCard>
 
         {/* Detection is a computation, but what the athlete manages on that
               screen is the catalogue it keeps, so it sits here. */}
         <SectionTitle level="group" testID="settings-group-keeps">
           {t('settings.groupKeeps', 'Library & backup')}
         </SectionTitle>
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <RowGroup>
             <SpokeRow
               route="detection-settings"
@@ -401,7 +400,7 @@ function SettingsScreenContent() {
               testID="settings-nav-cache"
             />
           </RowGroup>
-        </View>
+        </SettingsCard>
 
         <SupportSection />
 
@@ -412,15 +411,6 @@ function SettingsScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  accountCard: {
-    marginTop: spacing.md,
-    marginHorizontal: layout.screenPadding,
-  },
   accountPhoto: {
     width: 36,
     height: 36,
@@ -435,10 +425,6 @@ const styles = StyleSheet.create({
   },
   accountInfo: {
     flex: 1,
-  },
-  accountName: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
   },
   accountBadge: {
     ...typography.caption,

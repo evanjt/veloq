@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { formatPercent } from '@/shared/format';
 import Slider from '@react-native-community/slider';
 import { useTranslation } from 'react-i18next';
@@ -22,18 +22,9 @@ import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { useTheme } from '@/shared/app/useTheme';
 import { formatDistance } from '@/shared/format/format';
-import { PressTarget } from '@/shared/ui';
+import { Card, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  spacing,
-  typography,
-  stroke,
-  themePalette,
-} from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography, themePalette } from '@/theme';
 import {
   GROUPING_PARAM_RANGES,
   isPastGroupingRange,
@@ -42,6 +33,7 @@ import {
 } from '../../lib/groupingParams';
 import type { ParamEditorSheetInput } from '../../lib/paramEditorSheet';
 import { distanceEditorUnit, toEditorText, type EditorUnit } from '../../lib/paramUnits';
+import { Txt } from '@/shared/ui/Txt';
 
 interface GroupingParamPanelProps {
   params: GroupingParams;
@@ -62,8 +54,6 @@ export function GroupingParamPanel({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const surface = isDark ? darkColors.surface : colors.surface;
-  const border = isDark ? darkColors.border : colors.border;
   const openSheet = useSheetOpener();
 
   const set = (key: GroupingParamKey) => (value: number) => onChange({ ...params, [key]: value });
@@ -92,8 +82,10 @@ export function GroupingParamPanel({
   const endsLabel = t('settings.groupingEndsApart', { distance: endsApart });
 
   return (
-    <View
-      style={[styles.card, { backgroundColor: surface, borderColor: border }]}
+    <Card
+      variant="outline"
+      padding="compact"
+      style={{ gap: spacing.xs }}
       testID="grouping-param-panel"
     >
       <ParamRow
@@ -116,7 +108,7 @@ export function GroupingParamPanel({
         isDark={isDark}
         disabled={disabled}
       />
-    </View>
+    </Card>
   );
 }
 
@@ -154,7 +146,7 @@ function ParamRow({
         accessibilityHint={t('settings.sectionParamEditHint')}
         style={styles.editRow}
       >
-        <Text style={[styles.paramLabel, { color: txt }]}>{label}</Text>
+        <Txt style={[styles.paramLabel, { color: txt }]}>{label}</Txt>
         <Icon name="pencil" size={iconSize.sm} color={txt} />
       </PressTarget>
       <Slider
@@ -175,12 +167,9 @@ function ParamRow({
         thumbTintColor={themePalette(isDark).actionPrimary}
       />
       {isPastGroupingRange(paramKey, value) && (
-        <Text
-          testID={`grouping-range-note-${paramKey}`}
-          style={[styles.paramLabel, { color: txt }]}
-        >
+        <Txt testID={`grouping-range-note-${paramKey}`} style={[styles.paramLabel, { color: txt }]}>
           {t('settings.sectionParamPastRange')}
-        </Text>
+        </Txt>
       )}
     </View>
   );
@@ -189,13 +178,6 @@ function ParamRow({
 const PARAM_ROW_MIN_HEIGHT = layout.minTapTarget;
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: layout.borderRadius,
-    borderWidth: stroke.hairline,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.xs,
-  },
   paramRow: { justifyContent: 'center', minHeight: PARAM_ROW_MIN_HEIGHT },
   editRow: {
     flexDirection: 'row',

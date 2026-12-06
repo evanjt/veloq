@@ -58,12 +58,19 @@ export type ExportForm = 'encrypted' | 'decrypted';
 export interface ExportOptions {
   /** Unix seconds: keep rides that start at this time or later; all when null. */
   since: number | null;
+  /** Unix seconds: keep rides that start at this time or earlier; all when null. */
+  until: number | null;
   form: ExportForm;
 }
 
 /** The saved file's name, as the phone's own export names it: the form shows in the name. */
 export function exportFileName(form: ExportForm, day: string): string {
   return form === 'encrypted' ? `veloq-export-${day}.sealed.zip` : `veloq-export-${day}.zip`;
+}
+
+/** The day an export is stamped with, as `YYYY-MM-DD` in UTC. */
+export function exportDay(now: Date): string {
+  return now.toISOString().slice(0, 10);
 }
 
 export interface PullArchive {

@@ -30,7 +30,6 @@ jest.mock('@/features/maps', () => ({
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   ATTRIBUTION_CLEARANCE: 26,
   AttributionOverlay: () => null,
-  FILTER_CHIP: { fill: 'teal', ink: 'black' },
   DEFAULT_MAP_PERIOD: 'all',
   getPeriodStart: () => new Date('2026-01-01'),
   groupTypesByCategory: (types: string[]) =>

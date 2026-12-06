@@ -23,6 +23,8 @@ type Shared = {
   names: (slug: string) => string;
   chosen: string | null;
   onChoose: (slug: string) => void;
+  /** Draws the legend of shade steps; a figure that only filters leaves it out. */
+  legend?: boolean;
 };
 
 /** The legend's entries: untrained first, then each step with the most sets it covers. */
@@ -91,14 +93,20 @@ export function BodyFigure(props: Shared) {
         <View label={t('connectPage.strength.bodyFront')} side="front" gender={gender} {...props} />
         <View label={t('connectPage.strength.bodyBack')} side="back" gender={gender} {...props} />
       </div>
-      <div className="body-figure-legend" role="group" aria-label={t('strength.relativeVolume')}>
-        {shadeLegend(props.shadeCeilings).map((step) => (
-          <span key={step.shade} className="body-figure-step" data-shade={step.shade || undefined}>
-            <span className="body-figure-swatch" data-shade={step.shade || undefined} />
-            {step.label}
-          </span>
-        ))}
-      </div>
+      {props.legend === false ? null : (
+        <div className="body-figure-legend" role="group" aria-label={t('strength.relativeVolume')}>
+          {shadeLegend(props.shadeCeilings).map((step) => (
+            <span
+              key={step.shade}
+              className="body-figure-step"
+              data-shade={step.shade || undefined}
+            >
+              <span className="body-figure-swatch" data-shade={step.shade || undefined} />
+              {step.label}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

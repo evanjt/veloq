@@ -6,13 +6,13 @@
  * the part of the map the header and the sheet's settled stop leave visible, or beside the side
  * panel at regular width.
  */
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { I18nManager, Platform, StyleSheet, View } from 'react-native';
 
 import { ROUTE_MAP_FIT_PADDING, RouteMapView } from './RouteMapView';
 import { Icon } from '@/shared/ui/Icon';
 import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
-import { mapSheetHostKey } from '@/shared/app/mapSheetHost';
+import { mapSheetHostKey, useHostCardCount } from '@/shared/app/mapSheetHost';
 import {
   mapSheetCoveredCorner,
   mapSheetCoveredHeight,
@@ -21,6 +21,7 @@ import {
 } from '@/shared/app/mapSheetStop';
 import { useContextPress, useInMapSurfaceSlot, visibleMapInset } from '@/features/maps';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
+import { selectOnMap } from '@/shared/app/mapSelection';
 import { useTheme } from '@/shared/app';
 import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
@@ -36,7 +37,9 @@ import {
   useCardAttempt,
   useCardDeltaLine,
   useCardScrub,
+  useCardShownDirection,
   useCardSport,
+  detailCardWriter,
 } from '../lib/detailCardState';
 import { toActivityType } from '../types';
 
@@ -58,6 +61,16 @@ export function RouteDetailMap({ routeId, pageActivityId }: RouteDetailMapProps)
   const { activityId, lapPoints, date } = useCardAttempt(hostKey);
   const sport = useCardSport(hostKey);
   const deltaLine = useCardDeltaLine(hostKey);
+  const shownDirection = useCardShownDirection(hostKey);
+  // The map belongs to the card on top of its host, so a tap on an effort lands there.
+  const topIndex = Math.max(0, useHostCardCount(hostKey) - 1);
+  const pickEffort = useCallback(
+    (picked: string) => {
+      detailCardWriter(hostKey, topIndex).selectAttempt(picked);
+      selectOnMap(hostKey, topIndex, { kind: 'effort', id: picked });
+    },
+    [hostKey, topIndex]
+  );
   const { isDark } = useTheme();
   const scrubDistanceM = useCardScrub(hostKey);
   const { stop } = useMapSheetStop(hostKey);
@@ -104,6 +117,8 @@ export function RouteDetailMap({ routeId, pageActivityId }: RouteDetailMapProps)
       {routeGroup && engineGroup?.activityIds.length ? (
         <RouteMapView
           onContextPress={handleContextPress}
+          onEffortPress={pickEffort}
+          shownDirection={shownDirection}
           routeGroup={routeGroup}
           selectedSportType={sport ? displayType : undefined}
           height={height}

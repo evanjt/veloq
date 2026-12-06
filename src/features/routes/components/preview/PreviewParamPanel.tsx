@@ -25,7 +25,7 @@
  */
 
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { useTranslation } from 'react-i18next';
 import type { PreviewParams } from 'veloqrs';
@@ -57,6 +57,7 @@ import {
 import type { ParamEditorSheetInput } from '../../lib/paramEditorSheet';
 import { distanceEditorUnit, toEditorText, type EditorUnit } from '../../lib/paramUnits';
 import { formatDecimal } from '@/shared/format';
+import { Txt } from '@/shared/ui/Txt';
 
 interface PreviewParamPanelProps {
   params: PreviewParams;
@@ -163,14 +164,14 @@ export function PreviewParamPanel({
       )}
 
       <View style={styles.presetRow}>
-        <Text
+        <Txt
           style={[
             styles.presetLabel,
             { color: isDark ? darkColors.textSecondary : colors.textSecondary },
           ]}
         >
           {t('settings.sectionPresets')}
-        </Text>
+        </Txt>
         {DETECTION_PRESET_NAMES.map((name) => (
           <ToggleButton
             key={name}
@@ -228,7 +229,7 @@ function ParamRow({
         accessibilityHint={t('settings.sectionParamEditHint')}
         style={styles.editRow}
       >
-        <Text style={[styles.paramLabel, { color: txt }]}>{label}</Text>
+        <Txt style={[styles.paramLabel, { color: txt }]}>{label}</Txt>
         <Icon name="pencil" size={iconSize.sm} color={txt} />
       </PressTarget>
       <Slider
@@ -250,9 +251,9 @@ function ParamRow({
         thumbTintColor={themePalette(isDark).actionPrimary}
       />
       {isPastTestedRange(paramKey, value) && (
-        <Text testID={`param-range-note-${paramKey}`} style={[styles.paramLabel, { color: txt }]}>
+        <Txt testID={`param-range-note-${paramKey}`} style={[styles.paramLabel, { color: txt }]}>
           {t('settings.sectionParamPastRange')}
-        </Text>
+        </Txt>
       )}
     </View>
   );

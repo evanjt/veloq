@@ -16,6 +16,9 @@ import type { Route } from '../../../web/connect/router';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
+import { installHashWindow } from '../__shared__/connectHashWindow';
+
+installHashWindow('#/map');
 
 jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
@@ -59,7 +62,9 @@ const ROUTE_DETAIL = {
   group: { customName: 'Loop' },
   distanceMeters: 1000,
   elevationGainMeters: 10,
-  excludedActivityIds: ['gone1'],
+  excludedAttempts: [
+    { activityId: 'gone1', name: 'Old ride', date: 1_700_000_000, movingTime: 900 },
+  ],
 };
 
 const LISTED = {
@@ -67,6 +72,8 @@ const LISTED = {
   distanceMeters: 1200,
   avgGradePercent: 5.4,
   trend: 0.3,
+  bestTimeSecs: null,
+  lastAttempt: null,
   latestIsRecord: false,
   sectionType: 'auto',
   isUserDefined: false,
@@ -219,7 +226,12 @@ async function press(root: ReactTestRenderer, key: string) {
 async function openManage(root: ReactTestRenderer) {
   const trigger = root.root
     .findByProps({ id: 'route-header' })
-    .findAll((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')[0]!;
+    .findAll(
+      (node) =>
+        node.type === 'button' &&
+        node.props['aria-haspopup'] === 'menu' &&
+        node.findAll((n) => n.children.includes('connectPage.activity.more')).length > 0
+    )[0]!;
   await act(async () => trigger.props.onClick());
   const manage = root.root.findAll(
     (node) =>

@@ -140,11 +140,6 @@
   fill: currentcolor;
 }
 
-#sort-note {
-  color: var(--text-muted);
-  font-size: var(--web-type-body-size);
-}
-
 #filters {
   display: contents;
 }
@@ -179,11 +174,6 @@
   display: flex;
   justify-content: center;
   padding: var(--space-md) 0;
-}
-
-.open-activity {
-  display: inline-block;
-  margin-top: var(--space-md);
 }
 
 #compare-table {
@@ -355,10 +345,6 @@
   align-items: center;
   gap: var(--space-sm);
   margin: 0;
-}
-
-.preview .actions .open-activity {
-  margin-top: 0;
 }
 
 .preview-rename {

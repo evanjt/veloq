@@ -44,9 +44,12 @@ export {
 export { applyOpenedBackup, receiveOpenedBackup } from './lib/openedBackup';
 export { runLaunchRestores } from './lib/launchRestore';
 export { useLastBackupTimestamp, useAutoBackupEnabled } from './hooks/useLastBackupTimestamp';
-export { resumeRecordImport } from './lib/backup';
+export { resumeRecordImport, type ExportForm } from './lib/backup';
+export { ExportFormSheet } from './components/ExportFormSheet';
+export { PairingAskSheet, type PairingAnswer } from './components/PairingAskSheet';
 export { sweepIdleBackupFiles } from './lib/backupCache';
 export { settingsStyles } from './components/settingsStyles';
+export { SettingsCard } from './components/SettingsCard';
 export { TERRAIN_LABELS, mapsHubSubtitle } from './lib/mapOverrides';
 export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
@@ -93,6 +96,7 @@ export {
   GarminPullRow,
   StreamBackfillRow,
   StreamHistoryRow,
+  EditScreensRow,
   DeveloperRows,
   FooterSection,
   MapsSection,

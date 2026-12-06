@@ -9,28 +9,19 @@
  */
 
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 
+import { Card } from '@/shared/ui/Card';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { Icon } from '@/shared/ui/Icon';
 import { MenuCheck } from '@/shared/ui/ContextMenu';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
-import {
-  colors,
-  colorWithOpacity,
-  darkColors,
-  iconSize,
-  ink,
-  layers,
-  layout,
-  raised,
-  spacing,
-  typography,
-} from '@/theme';
+import { colors, darkColors, iconSize, layers, layout, spacing, typography } from '@/theme';
 import { MAP_CONTROL_SIZE, MapControlButton } from './MapControlButton';
+import { Txt } from '@/shared/ui/Txt';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -67,7 +58,7 @@ function MenuRow({ row, isDark }: { row: MapLayerRow; isDark: boolean }) {
         color={checked ? palette.actionPrimary : palette.textSecondary}
       />
       <View style={styles.menuLabelColumn}>
-        <Text style={[styles.menuLabel, { color: palette.textPrimary }]}>{row.label}</Text>
+        <Txt style={[styles.menuLabel, { color: palette.textPrimary }]}>{row.label}</Txt>
         {row.layerKey}
       </View>
       {isToggle ? <MenuCheck checked={checked} color={palette.actionPrimary} /> : null}
@@ -141,28 +132,24 @@ export function MapLayersMenu({
         accessibilityLabel={t('common.close')}
         accessibilityRole="button"
       />
-      <View
-        testID={testID}
-        style={[
-          styles.menu,
-          raised('mapOverlay', isDark),
-          isDark && styles.surfaceDark,
-          { top, right },
-        ]}
-      >
-        {rows.map((row) => (
-          <MenuRow key={row.testID} row={row} isDark={isDark} />
-        ))}
-        {actions.length > 0 ? (
-          <>
-            <View style={styles.menuDividerGap}>
-              <RowDivider inset="none" />
-            </View>
-            {actions.map((row) => (
+      <View testID={testID} style={[styles.menu, { top, right }]}>
+        <Card variant="floating" padding="none">
+          <View style={styles.menuRows}>
+            {rows.map((row) => (
               <MenuRow key={row.testID} row={row} isDark={isDark} />
             ))}
-          </>
-        ) : null}
+            {actions.length > 0 ? (
+              <>
+                <View style={styles.menuDividerGap}>
+                  <RowDivider inset="none" />
+                </View>
+                {actions.map((row) => (
+                  <MenuRow key={row.testID} row={row} isDark={isDark} />
+                ))}
+              </>
+            ) : null}
+          </View>
+        </Card>
       </View>
     </>
   );
@@ -177,15 +164,12 @@ export function layersMenuPlacement(top: number, buttonsAbove: number, edge: num
 }
 
 const styles = StyleSheet.create({
-  surfaceDark: {
-    backgroundColor: darkColors.surfaceRaised,
-  },
   menu: {
     position: 'absolute',
     zIndex: layers.mapOverlay,
     width: layout.mapLayersMenuWidth,
-    borderRadius: layout.borderRadiusMd,
-    backgroundColor: colorWithOpacity(ink.white, 0.95),
+  },
+  menuRows: {
     paddingVertical: spacing.xs,
   },
   menuRow: {

@@ -13,7 +13,7 @@ type PreviewKeyCounts = Pick<PreviewResult['counts'], 'unchanged' | 'changed' | 
 
 type PreviewKeyId = 'current' | 'unchanged' | 'changed' | 'new' | 'gone' | 'area';
 
-export interface PreviewKeyEntry {
+interface PreviewKeyEntry {
   id: PreviewKeyId;
   swatch: string;
   dashed: boolean;

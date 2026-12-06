@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { remote } from 'veloqrs';
-import { confirmAction } from '@/shared/ui/dialog';
+import { remote, type FfiPairingAsk } from 'veloqrs';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
+import type { PairingAnswer } from '../components/PairingAskSheet';
 import { remoteLink } from '../lib/remoteLinkSession';
 
 /**
@@ -22,12 +22,16 @@ const GIVE_UP_MS = 130_000;
 
 /**
  * Linking a browser: scan its code, wait in its room for it to prove the
- * secret, then ask the athlete. Only an accept pins the browser.
+ * secret, then ask the athlete in the pairing ask sheet with the kind and
+ * rights it asks. Only an accept pins it, holding the rights the athlete left
+ * on. Dismissing the sheet declines.
  */
 export function useDevicePairing(onLinked: () => void, inviteCode?: string | undefined) {
-  const { t } = useTranslation();
   const [phase, setPhase] = useState<PairingPhase>('idle');
   const room = useRef<string | null>(null);
+  const openSheet = useSheetOpener();
+  // Held while the ask sheet is open, so a poll restarted under it never opens a second one.
+  const asking = useRef(false);
 
   const leaveRoom = useCallback(() => {
     if (room.current) remoteLink.leave(room.current);
@@ -64,6 +68,28 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     setPhase('idle');
   }, [leaveRoom]);
 
+  const answer = useCallback(
+    (answered: PairingAnswer) => {
+      // The screen left mid-ask has already cancelled the pairing and left the room.
+      if (room.current === null) return;
+      remote.confirmPairingGranting(answered.accept, answered.accept ? answered.granted : []);
+      leaveRoom();
+      setPhase('idle');
+      if (answered.accept) onLinked();
+    },
+    [leaveRoom, onLinked]
+  );
+
+  const ask = useCallback(
+    async (asked: FfiPairingAsk) => {
+      asking.current = true;
+      const result = await openSheet<FfiPairingAsk, PairingAnswer>('sheets/pairing-ask', asked);
+      asking.current = false;
+      answer(result.kind === 'selected' ? result.value : { accept: false });
+    },
+    [openSheet, answer]
+  );
+
   useEffect(() => {
     if (phase !== 'waiting') return undefined;
     const giveUp = setTimeout(() => {
@@ -73,31 +99,18 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
       setPhase('expired');
     }, GIVE_UP_MS);
     const poll = setInterval(() => {
-      const name = remote.pairingRequest();
-      if (name === null) return;
+      if (asking.current) return;
+      const asked = remote.pairingAsk();
+      if (asked === null) return;
       clearInterval(poll);
       clearTimeout(giveUp);
-      const finish = (accept: boolean) => {
-        remote.confirmPairing(accept);
-        leaveRoom();
-        setPhase('idle');
-        if (accept) onLinked();
-      };
-      confirmAction({
-        title: t('remoteLink.confirmTitle', { name }),
-        message: t('remoteLink.confirmMessage'),
-        confirmLabel: t('remoteLink.confirm'),
-        cancelLabel: t('remoteLink.decline'),
-        required: true,
-        onConfirm: () => finish(true),
-        onCancel: () => finish(false),
-      });
+      void ask(asked);
     }, POLL_MS);
     return () => {
       clearInterval(poll);
       clearTimeout(giveUp);
     };
-  }, [phase, leaveRoom, onLinked, t]);
+  }, [phase, leaveRoom, ask]);
 
   // Leaving the screen mid-pairing ends it rather than leaving a room open.
   useEffect(
@@ -105,10 +118,16 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
       if (room.current) {
         remote.cancelPairing();
         remoteLink.leave(room.current);
+        room.current = null;
       }
     },
     []
   );
 
-  return { phase, scan, read, cancel };
+  return {
+    phase,
+    scan,
+    read,
+    cancel,
+  };
 }

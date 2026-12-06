@@ -25,6 +25,7 @@ import {
   attemptGap,
   attemptTime,
   clock as clockOf,
+  dayText,
   km,
   kmh,
   signedDuration,
@@ -90,6 +91,7 @@ import {
   SegmentedControl,
   Skeleton,
   type Column,
+  ExportMenu,
   type MenuItem,
 } from "../ui";
 import { compareAction } from "../compareAction";
@@ -165,9 +167,6 @@ export function pickedSide(
 /** A duration as the table writes it; empty for none. */
 const clock = (seconds: number) => clockOf(seconds) ?? "";
 
-const dateOf = (seconds: number) =>
-  new Date(seconds * 1000).toISOString().slice(0, 10);
-
 export type View = "time" | "spread" | "delta";
 export const VIEWS: readonly View[] = ["time", "spread", "delta"];
 
@@ -224,7 +223,7 @@ function RouteChart({
       if (!point) return [];
       return [
         {
-          name: `${dateOf(point.activityDate)} ${point.activityName}`,
+          name: `${dayText(point.activityDate)} ${point.activityName}`,
           colour: compareLineColour(
             attemptColour(activityId, selected) ?? compareColour(0),
           ),
@@ -263,7 +262,7 @@ function RouteChart({
       empty={t("connectPage.routes.noAttempts")}
       none={t("connectPage.routes.none")}
       categories={points.map(
-        (point) => `${dateOf(point.activityDate)} ${point.activityName}`,
+        (point) => `${dayText(point.activityDate)} ${point.activityName}`,
       )}
       series={[
         {
@@ -334,7 +333,7 @@ function DeltaView({
   );
   const nameOf = (activityId: string) => {
     const row = attempts.find((attempt) => attempt.activityId === activityId);
-    return row ? `${dateOf(row.date)} ${row.name}` : activityId;
+    return row ? `${dayText(row.date)} ${row.name}` : activityId;
   };
   return (
     <>
@@ -342,7 +341,7 @@ function DeltaView({
         {referenceRow ? (
           <a href={`#/activity/${encodeURIComponent(referenceRow.activityId)}`}>
             {t("connectPage.routes.referenceIs", {
-              date: dateOf(referenceRow.date),
+              date: dayText(referenceRow.date),
               time: attemptTime(referenceRow.movingTime),
             })}
           </a>
@@ -448,6 +447,7 @@ function AttemptsTable({
   const ranked = rankedAttempts(rows);
   const ordered = attemptsOf(ranked, order) as Row[];
   const headers: Record<AttemptColumn, string> = {
+    name: t("connectPage.routes.name"),
     date: t("connectPage.strength.colDate"),
     time: t("connectPage.facts.time"),
     gap: t("connectPage.routes.gap"),
@@ -455,7 +455,8 @@ function AttemptsTable({
     speed: t("connectPage.routes.speed"),
   };
   const cells: Record<AttemptColumn, Column<Row>["cell"]> = {
-    date: (row) => dateOf(row.date),
+    name: (row) => row.name,
+    date: (row) => dayText(row.date),
     time: (row) => attemptTime(row.movingTime),
     gap: (row) => (row.gap === 0 ? "–" : attemptGap(row.gap)),
     rank: (row) => String(row.rank),
@@ -465,7 +466,8 @@ function AttemptsTable({
     key: column,
     header: headers[column],
     sortable: true,
-    numeric: column !== "date",
+    numeric: column !== "date" && column !== "name",
+    clip: column === "name",
     defaultHidden: column === "speed",
     cell: cells[column],
   }));
@@ -520,7 +522,7 @@ function AttemptsTable({
         rows={ordered}
         rowKey={(row) => row.activityId}
         rowActions={rowActions}
-        rowName={(row) => dateOf(row.date)}
+        rowName={(row) => row.name || dayText(row.date)}
         marker={{
           header: null,
           label: t("connectPage.table.colour"),
@@ -566,14 +568,14 @@ function AttemptsTable({
   );
 }
 
-type Excluded = { id: string };
+type Excluded = RouteDetailResult["excludedAttempts"][number];
 
 /** The attempts left out of the route's figures, each to bring back. */
 function ExcludedTable({
-  ids,
+  rows,
   onInclude,
 }: {
-  ids: readonly string[];
+  rows: readonly Excluded[];
   onInclude: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
@@ -581,27 +583,41 @@ function ExcludedTable({
   return (
     <details className="excluded" open>
       <summary>
-        {t("connectPage.routes.excludedHeading", { n: ids.length })}
+        {t("connectPage.routes.excludedHeading", { n: rows.length })}
       </summary>
       <DataTable
         label={t("connectPage.routes.excludedTable")}
         labels={labels}
         columns={[
           {
-            key: "id",
-            header: t("connectPage.routes.activity"),
+            key: "name",
+            header: t("connectPage.routes.name"),
             clip: true,
-            cell: (row: Excluded) => row.id,
+            cell: (row: Excluded) => row.name || "–",
+          },
+          {
+            key: "date",
+            header: t("connectPage.strength.colDate"),
+            cell: (row: Excluded) => (row.date > 0 ? dayText(row.date) : "–"),
+          },
+          {
+            key: "time",
+            header: t("connectPage.facts.time"),
+            numeric: true,
+            cell: (row: Excluded) =>
+              row.movingTime > 0 ? attemptTime(row.movingTime) : "–",
           },
         ]}
-        rows={ids.map((id) => ({ id }))}
-        rowKey={(row) => row.id}
+        rows={[...rows]}
+        rowKey={(row) => row.activityId}
+        rowName={(row) => row.name || row.activityId}
+        href={(row) => `#/activity/${encodeURIComponent(row.activityId)}`}
         selectable
         bulkActions={[
           {
             key: "include",
             label: t("connectPage.routes.includeSelected"),
-            run: (chosen) => onInclude(chosen.map((row) => row.id)),
+            run: (chosen) => onInclude(chosen.map((row) => row.activityId)),
           },
         ]}
       />
@@ -792,17 +808,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
     delta: t("connectPage.routes.viewDelta"),
   };
   const attempts = attemptsOfModel(model);
-  const exports = courseMenu(
-    queries,
-    "route",
-    id,
-    null,
-    {
-      gpx: t("connectPage.routes.exportGpx"),
-      fit: t("connectPage.routes.exportFit"),
-    },
-    exportRun,
-  );
+  const exports = courseMenu(t, queries, "route", id, null, exportRun);
   return (
     <DetailPage
       id="route-page"
@@ -813,7 +819,6 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
             id="route-header"
             glyph={null}
             meta={[
-              detail.group?.customName || t("connectPage.routes.unnamedRoute"),
               t("maps.activitiesCount", { count: detail.activityCount }),
               km(detail.distanceMeters),
               `${t("connectPage.facts.climbing")}: ${Math.round(detail.elevationGainMeters)} m`,
@@ -826,17 +831,25 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
                 : undefined
             }
             actionsLabel={t("connectPage.routes.actions")}
+            exportItems={exports.items}
+            exports={
+              <ExportMenu
+                label={t("connectPage.exportMenu.label")}
+                items={exports.items}
+              />
+            }
             menu={{
               label: t("connectPage.routes.actions"),
               trigger: t("connectPage.activity.more"),
-              items: [
-                {
-                  id: "manage",
-                  label: t("connectPage.activity.manage"),
-                  onSelect: () => setManaging(true),
-                },
-                ...exports.items,
-              ] satisfies MenuItem[],
+              groups: {
+                manage: [
+                  {
+                    id: "manage",
+                    label: t("connectPage.activity.manage"),
+                    onSelect: () => setManaging(true),
+                  },
+                ] satisfies MenuItem[],
+              },
             }}
           />
           {managing ? (
@@ -944,9 +957,9 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
       ) : (
         <Skeleton label={t("connectPage.routes.reading")} />
       )}
-      {detail.excludedActivityIds.length > 0 ? (
+      {detail.excludedAttempts.length > 0 ? (
         <ExcludedTable
-          ids={detail.excludedActivityIds}
+          rows={detail.excludedAttempts}
           onInclude={(ids) => void change(ids, false)}
         />
       ) : null}

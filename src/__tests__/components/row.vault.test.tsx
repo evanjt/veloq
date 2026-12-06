@@ -5,7 +5,9 @@ import { fireEvent, render, within } from '@testing-library/react-native';
 import { IconButton } from '@/shared/ui';
 import { Row } from '@/shared/ui/Row';
 import { NavRow } from '@/shared/ui/NavRow';
-import { layout } from '@/theme';
+import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
+import { Icon } from '@/shared/ui/Icon';
+import { colors, iconSize, layout } from '@/theme';
 
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -87,6 +89,39 @@ describe('Row', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('draws a radio and no chevron on a row that chooses among its siblings', async () => {
+    const onPress = jest.fn();
+    const { getByRole, getByTestId, queryByTestId } = await render(
+      <Row behaviour="select" selected onPress={onPress} accessibilityLabel="Road" testID="row">
+        <Text>Road</Text>
+      </Row>
+    );
+
+    const row = getByRole('radio', { name: 'Road' });
+    expect(row.props.accessibilityState).toMatchObject({ selected: true });
+    expect(StyleSheet.flatten(row.props.style) as object).toMatchObject({
+      minHeight: layout.minTapTarget,
+    });
+    expect(getByTestId('row-radio-dot')).toBeTruthy();
+    expect(queryByTestId('row-chevron', { includeHiddenElements: true })).toBeNull();
+    await fireEvent.press(row);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws an empty radio on a select row that is not chosen', async () => {
+    const { getByRole, getByTestId, queryByTestId } = await render(
+      <Row behaviour="select" selected={false} onPress={() => {}} accessibilityLabel="Gravel">
+        <Text>Gravel</Text>
+      </Row>
+    );
+
+    expect(getByRole('radio', { name: 'Gravel' }).props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    expect(queryByTestId('row-radio-dot')).toBeNull();
+    expect(getByTestId('row-radio')).toBeTruthy();
+  });
+
   it('renders an inline-control row without a button role or chevron', async () => {
     const { queryByRole, queryByTestId, getByTestId } = await render(
       <Row testID="row">
@@ -112,5 +147,68 @@ describe('NavRow', () => {
       minHeight: layout.minTapTarget,
     });
     expect(getAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(1);
+  });
+});
+
+describe('Row select', () => {
+  it('draws a check on the chosen row only and announces it as selected', async () => {
+    const { getByTestId, queryByTestId } = await render(
+      <>
+        <Row behaviour="select" selected onPress={jest.fn()} accessibilityLabel="Kennel" testID="a">
+          <Text>Kennel</Text>
+        </Row>
+        <Row
+          behaviour="select"
+          selected={false}
+          onPress={jest.fn()}
+          accessibilityLabel="Paddock"
+          testID="b"
+        >
+          <Text>Paddock</Text>
+        </Row>
+      </>
+    );
+
+    expect(getByTestId('a').props.accessibilityState).toMatchObject({ selected: true });
+    expect(getByTestId('b').props.accessibilityState).toMatchObject({ selected: false });
+    expect(
+      within(getByTestId('a')).getByTestId('row-selected', { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(
+      within(getByTestId('b')).queryByTestId('row-selected', { includeHiddenElements: true })
+    ).toBeNull();
+    expect(queryByTestId('row-chevron', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
+describe('row glyphs', () => {
+  function leadingGlyph(tree: Awaited<ReturnType<typeof render>>, testID: string) {
+    return tree.getByTestId(testID).findAll((node) => node.type === Icon)[0];
+  }
+
+  it('draws the leading glyph of a NavRow and an ExternalLinkRow at one size', async () => {
+    const tree = await render(
+      <>
+        <NavRow icon="cog" title="Settings" onPress={() => {}} testID="nav" />
+        <ExternalLinkRow url="https://example.org" label="Example" icon="web" testID="external" />
+      </>
+    );
+
+    expect(leadingGlyph(tree, 'nav').props.size).toBe(iconSize.md);
+    expect(leadingGlyph(tree, 'external').props.size).toBe(iconSize.md);
+  });
+
+  it('draws a navigate glyph in the secondary ink and an external glyph in the link ink', async () => {
+    const tree = await render(
+      <>
+        <NavRow icon="cog" title="Settings" onPress={() => {}} testID="nav" />
+        <NavRow icon="alert" title="Sync" onPress={() => {}} tone="warning" testID="warn" />
+        <ExternalLinkRow url="https://example.org" label="Example" icon="web" testID="external" />
+      </>
+    );
+
+    expect(leadingGlyph(tree, 'nav').props.color).toBe(colors.textSecondary);
+    expect(leadingGlyph(tree, 'warn').props.color).toBe(colors.warningText);
+    expect(leadingGlyph(tree, 'external').props.color).toBe(colors.actionLink);
   });
 });

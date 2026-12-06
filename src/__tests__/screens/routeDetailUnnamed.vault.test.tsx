@@ -103,7 +103,7 @@ jest.mock('@/features/routes/hooks/useRouteDetailData', () => ({
       },
       activityCount: 2,
       encodedRepresentative: new ArrayBuffer(8),
-      excludedActivityIds: [],
+      excludedAttempts: [],
       mapSignatures: [],
       missingTimeStreamIds: [],
     },

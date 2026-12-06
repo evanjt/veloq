@@ -21,15 +21,26 @@ import { useSectionLedger } from '../hooks/useSectionLedger';
 import { useSectionTrim } from '../hooks/useSectionTrim';
 import { useRouteSettings } from '../stores/RouteSettingsStore';
 import {
+  detailCardWriter,
   useCardAttempt,
   useCardDeltaLine,
   useCardScrub,
   useCardShownDirection,
   useCardSport,
 } from '../lib/detailCardState';
-import { mapSheetHostKey } from '@/shared/app/mapSheetHost';
+import { mapSheetHostKey, useHostCardCount } from '@/shared/app/mapSheetHost';
+import { focusedVersion } from '../lib/sectionFocusSubject';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
-import { useContextPress, useInMapSurfaceSlot, useMapSurfaceSlotLive } from '@/features/maps';
+import { selectOnMap, useHostFocusSeq, useHostSelection } from '@/shared/app/mapSelection';
+import {
+  focusFitInset,
+  selectionCameraSpec,
+  useContextPress,
+  useInMapSurfaceSlot,
+  useMapSurfaceSlotLive,
+  type LngLat,
+  type MapSideCover,
+} from '@/features/maps';
 import {
   mapSheetCoveredCorner,
   mapSheetCoveredHeight,
@@ -77,6 +88,22 @@ export function SectionDetailMap({
   const scrubDistanceM = useCardScrub(hostKey);
   const { stop, toolActive, leaveTool } = useMapSheetStop(hostKey);
 
+  // The map belongs to the card on top of its host: a tap on an effort lands there, and a row
+  // that shows an effort draws and frames it.
+  const sheetWindow = useSheetWindow();
+  const topIndex = Math.max(0, useHostCardCount(hostKey) - 1);
+  const selection = useHostSelection(hostKey, topIndex);
+  const focusSeq = useHostFocusSeq(hostKey, topIndex);
+  const pickEffort = useCallback(
+    (picked: string) => {
+      detailCardWriter(hostKey, topIndex).selectAttempt(picked);
+      selectOnMap(hostKey, topIndex, { kind: 'effort', id: picked });
+    },
+    [hostKey, topIndex]
+  );
+  const selectedEffortId = selection?.kind === 'effort' ? selection.id : null;
+  const drawnActivityId = attempt.activityId ?? selectedEffortId;
+
   // The map mounts once the host's push has finished, so the push is not held by it.
   const [mapReady, setMapReady] = useState(false);
   useAfterNavigationTransition(
@@ -97,12 +124,19 @@ export function SectionDetailMap({
     [detail]
   );
   const ledger = useSectionLedger(sectionId, bundledLedger);
-  const previewNumber = Number(previewVersion);
-  const shownVersion = previewVersion && Number.isInteger(previewNumber) ? previewNumber : null;
+  // A version the top card's selection holds is shown and framed as it is picked.
+  const shownVersion = focusedVersion(selection, previewVersion);
   const shadowTrack = useMemo<[number, number][] | undefined>(() => {
     if (shownVersion == null) return undefined;
     return ledger.versionPolyline(shownVersion).map((p) => [p.lat, p.lng]);
   }, [shownVersion, ledger]);
+  const focusFrame = useMemo(
+    () =>
+      selection?.kind === 'version' && shadowTrack
+        ? { seq: focusSeq, points: shadowTrack.map(([lat, lng]): [number, number] => [lng, lat]) }
+        : undefined,
+    [selection, shadowTrack, focusSeq]
+  );
 
   const trim = useSectionTrim(section, refresh, detail?.hasOriginalBounds ?? false);
   const { isTrimming, startTrim } = trim;
@@ -129,7 +163,6 @@ export function SectionDetailMap({
     startTrim();
   }, [toolActive, isTrimming, canEdit, startTrim, leaveTool]);
 
-  const sheetWindow = useSheetWindow();
   const { width, height } = sheetWindow;
   const sides = mapSheetCoveredSides({ width, height }, I18nManager.isRTL);
   const insets = useSafeAreaInsets();
@@ -142,6 +175,21 @@ export function SectionDetailMap({
   const coveredBottom = isTrimming
     ? toolBarHeight
     : mapSheetCoveredHeight(Platform.OS, Platform.Version, sheetWindow, stop);
+
+  // The selection's range indexes the activity's own track, which the map holds only the
+  // section's pass of, so the whole pass of the effort is framed.
+  const focusCameraFor = useMemo(() => {
+    if (selectedEffortId === null) return undefined;
+    const pass = allActivityTraces?.[selectedEffortId];
+    if (!pass) return undefined;
+    const points = pass.map((p): LngLat => [p.lng, p.lat]);
+    return (cover: MapSideCover) =>
+      selectionCameraSpec(
+        { kind: 'effort', id: selectedEffortId },
+        points,
+        focusFitInset(Platform.OS, Platform.Version, sheetWindow, cover)
+      );
+  }, [selectedEffortId, allActivityTraces, sheetWindow]);
 
   const trimPointCount = trim.effectivePointCount || section?.polyline?.length || 0;
   const trimRange = useMemo(
@@ -163,16 +211,20 @@ export function SectionDetailMap({
           height={height}
           interactive
           shadowTrack={shadowTrack}
-          highlightedActivityId={attempt.activityId}
+          focusFrame={focusFrame}
+          highlightedActivityId={drawnActivityId}
           highlightedLapPoints={attempt.lapPoints}
           highlightedActivityDate={attempt.date}
           pageActivityId={pageActivityId}
           deltaLine={deltaLine}
           shownDirection={shownDirection}
+          onEffortPress={pickEffort}
+          focusSeq={focusSeq}
+          focusCameraFor={focusCameraFor}
           scrubDistanceM={scrubDistanceM}
           allActivityTraces={allActivityTraces}
           trimRange={trimRange}
-          extensionTrack={isTrimming && trim.isExpanded ? trim.expandContextPoints : null}
+          extensionTrack={isTrimming ? trim.trackPoints : null}
           headerBottom={headerBottom}
           coveredBottom={coveredBottom}
           coveredLeft={sides.left}
@@ -189,9 +241,8 @@ export function SectionDetailMap({
           pointCount={trimPointCount}
           startIndex={trim.trimStart}
           endIndex={trim.trimEnd}
-          isExpandMode={trim.isExpanded}
-          sectionStartInWindow={trim.sectionStartInWindow}
-          sectionEndInWindow={trim.sectionEndInWindow}
+          storedStartIndex={trim.storedStartIndex}
+          storedEndIndex={trim.storedEndIndex}
           trimmedDistance={trim.trimmedDistance}
           isSaving={trim.isSaving}
           canReset={trim.canReset}
@@ -205,13 +256,10 @@ export function SectionDetailMap({
             pointCount={trimPointCount}
             startIndex={trim.trimStart}
             endIndex={trim.trimEnd}
-            isSaving={trim.isSaving}
-            isExpandMode={trim.isExpanded}
-            sectionStartInWindow={trim.sectionStartInWindow}
-            sectionEndInWindow={trim.sectionEndInWindow}
+            storedStartIndex={trim.storedStartIndex}
+            storedEndIndex={trim.storedEndIndex}
             onStartChange={trim.setTrimStart}
             onEndChange={trim.setTrimEnd}
-            onToggleExpand={trim.toggleExpand}
           />
         </SectionTrimToolBar>
       ) : null}

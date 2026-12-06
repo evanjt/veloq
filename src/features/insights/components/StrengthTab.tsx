@@ -1,6 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { View, ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
-import { Text } from 'react-native-paper';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { useTranslation } from 'react-i18next';
 
@@ -27,6 +26,7 @@ import {
   PeriodPicker,
   useScrollEndInset,
   Spinner,
+  Txt,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
@@ -225,9 +225,9 @@ export const StrengthTab = React.memo(function StrengthTab({
                 size={iconSize.sm}
                 color={isDark ? darkColors.textSecondary : colors.textSecondary}
               />
-              <Text style={[styles.owedText, isDark && styles.owedTextDark]}>
+              <Txt role="caption" tone="secondary">
                 {t('strength.periodOwed', { count: screen?.owedCount ?? 0 })}
-              </Text>
+              </Txt>
             </View>
           )}
           <StrengthBodyDiagram
@@ -312,12 +312,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     marginBottom: spacing.sm,
-  },
-  owedText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  owedTextDark: {
-    color: darkColors.textSecondary,
   },
 });

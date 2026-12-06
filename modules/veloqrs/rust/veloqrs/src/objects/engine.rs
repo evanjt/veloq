@@ -434,10 +434,14 @@ fn running<L>(slot: &std::sync::Mutex<StoppableRun<L>>) -> StoppableRun<L> {
     slot.lock_recover().clone()
 }
 
-/// The running record backup's id, for `cancel_run`, or nothing running. The
-/// backup screen's read carries it, since a backup is single-flight.
+/// The id the backup screen's Cancel stops, for `cancel_run`, or nothing
+/// running: the library export when one is going, else the record backup. Each
+/// is single-flight, and the phone's export waits for the backup slot, so the
+/// two do not run together from that screen.
 pub(crate) fn record_backup_run() -> Option<u64> {
-    running(&RECORD_BACKUP_RUN).map(|(run, _)| run)
+    running(&BULK_EXPORT_RUN)
+        .map(|(run, _)| run)
+        .or_else(|| running(&RECORD_BACKUP_RUN).map(|(run, _)| run))
 }
 
 /// Ask the export, record backup or detector cutover `run` to stop. Returns
@@ -2386,6 +2390,7 @@ mod tests {
     fn export_options() -> crate::persistence::library_export::LibraryExportOptions {
         crate::persistence::library_export::LibraryExportOptions {
             since: None,
+            until: None,
             form: crate::persistence::library_export::LibraryExportForm::Decrypted,
         }
     }
@@ -2404,6 +2409,24 @@ mod tests {
 
     fn resume_exports() {
         crate::persistence::suspension::resume_after_suspension();
+    }
+
+    /// Scenario: the backup screen reads the run its Cancel stops while a
+    /// library export is going.
+    /// Expected behaviour: it names the export's run, and nothing once the
+    /// export's slot is released.
+    #[test]
+    fn the_backup_screen_names_a_running_library_export() {
+        let _guard = serial_global_state();
+        assert_eq!(record_backup_run(), None, "nothing running yet");
+        let slot = RunSlot::open(
+            &BULK_EXPORT_RUN,
+            std::sync::Arc::new(crate::persistence::export::BulkExportProgress::default()),
+        );
+        assert_eq!(record_backup_run(), Some(slot.run));
+        assert!(cancel_stoppable_run(slot.run), "the export was not found");
+        drop(slot);
+        assert_eq!(record_backup_run(), None, "the run was kept");
     }
 
     /// The running export's id, or nothing running.

@@ -16,7 +16,6 @@ import { router } from 'expo-router';
 import { ScreenErrorBoundary } from '@/shared/ui/ScreenErrorBoundary';
 import { GlobalErrorBoundary } from '@/shared/ui/GlobalErrorBoundary';
 import { ComponentErrorBoundary } from '@/shared/ui/ComponentErrorBoundary';
-import { ChartErrorBoundary } from '@/shared/ui/ChartErrorBoundary';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { BodyNotDownloaded } from '@/shared/ui/BodyNotDownloaded';
@@ -111,9 +110,9 @@ describe('the component and chart fallbacks', () => {
 
   it('announces a chart that could not render', async () => {
     const tree = await render(
-      <ChartErrorBoundary>
+      <ComponentErrorBoundary part="chart">
         <Broken />
-      </ChartErrorBoundary>
+      </ComponentErrorBoundary>
     );
 
     expect(liveRegionOf(tree.getByText('errorState.unableToDisplayChart'))).toBe('assertive');

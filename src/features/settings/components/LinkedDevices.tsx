@@ -13,9 +13,10 @@ import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useDevicePairing } from '../hooks/useDevicePairing';
 import { linkedDeviceState } from '../lib/linkedDeviceState';
+import { scopeSummary } from '../lib/linkedDeviceScope';
 import { remoteLink } from '../lib/remoteLinkSession';
 import { QrScanner } from './QrScanner';
-import { settingsStyles } from './settingsStyles';
+import { SettingsCard } from './SettingsCard';
 
 /** The connections the detail lists, newest first. */
 const CONNECTIONS_LISTED = 20;
@@ -27,6 +28,7 @@ const CHANGES_LISTED = 5;
 const HOW_KEYS = [
   'remoteLink.howLinked',
   'remoteLink.howPrivate',
+  'remoteLink.howPlace',
   'remoteLink.howRelay',
   'remoteLink.howAccess',
 ] as const;
@@ -87,7 +89,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
       </View>
 
       {browsers.length > 0 ? (
-        <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+        <SettingsCard>
           <RowGroup>
             {browsers.map(({ device }) => (
               <View key={device.id}>
@@ -95,7 +97,11 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                   testID={`linked-device-${device.id}`}
                   behaviour="navigate"
                   onPress={() => navigateTo(`/linked-devices/${device.id}`)}
-                  accessibilityLabel={composeAccessibilityLabel(device.name, state(device))}
+                  accessibilityLabel={composeAccessibilityLabel(
+                    device.name,
+                    state(device),
+                    scopeSummary(device.scope, t)
+                  )}
                 >
                   <Icon name="laptop" size={iconSize.lg} color={palette.textSecondary} />
                   <View style={styles.fill}>
@@ -103,12 +109,15 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                     <Text style={[styles.detail, { color: palette.textSecondary }]}>
                       {state(device)}
                     </Text>
+                    <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                      {scopeSummary(device.scope, t)}
+                    </Text>
                   </View>
                 </Row>
               </View>
             ))}
           </RowGroup>
-        </View>
+        </SettingsCard>
       ) : (
         <EmptyState variant="inline" testID="linked-devices-empty" title={t('remoteLink.empty')} />
       )}

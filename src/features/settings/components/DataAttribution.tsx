@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { Icon } from '@/shared/ui/Icon';
+import { Stack } from '@/shared/ui/Stack';
 
 const PLATFORMS = [
   { name: 'Garmin', icon: 'watch' },
@@ -25,10 +26,10 @@ export function DataAttribution() {
       <Text style={[styles.description, secondary]}>{t('settings.dataSourcesDescription')}</Text>
       <View style={styles.platforms}>
         {PLATFORMS.map(({ name, icon }) => (
-          <View key={name} style={styles.platform}>
+          <Stack key={name} row gap="xs">
             <Icon name={icon} size={iconSize.md} color={palette.textSecondary} />
             <Text style={[styles.platformName, { color: palette.textPrimary }]}>{name}</Text>
-          </View>
+          </Stack>
         ))}
       </View>
       <Text style={[styles.trademark, secondary]}>{t('attribution.garminTrademark')}</Text>
@@ -50,15 +51,10 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginBottom: spacing.md,
   },
-  platform: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   platformName: {
     ...typography.bodyCompactBold,
   },
   trademark: {
-    ...typography.micro,
+    ...typography.caption,
   },
 });

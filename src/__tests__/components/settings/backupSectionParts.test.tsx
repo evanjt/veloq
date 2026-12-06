@@ -1,10 +1,12 @@
 /**
  * Scenario: the athlete opens the backup screen.
  *
- * Expected behaviour: it has four parts in order, Status, Destinations,
- * Recovery key and More. The recovery key row states whether the key is saved
- * and, while unsaved, what that costs. A tap opens the key screen, and Change
- * goes through the key owner. More holds Export, Import and History, and no whole-library GPX or GeoJSON row remains.
+ * Expected behaviour: the summary holds Status with Back up now, the automatic
+ * backup switch and the recovery key, then Restore, Destinations and Export as
+ * rows. The recovery key row states whether the key is saved and, while unsaved,
+ * what that costs. A tap opens the key screen, and Change goes through the key
+ * owner. Export holds the export row, Restore holds import and history, and no
+ * whole-library GPX or GeoJSON row remains.
  */
 
 import React from 'react';
@@ -31,8 +33,9 @@ jest.mock('@/shared/native/useEngineSubscription', () => ({
       read({ getUnplacedBackupRecords: () => [], getBackupScreenData: () => undefined }),
   useEngineSubscription: () => 0,
 }));
+const mockExportRecordBackup = jest.fn();
 jest.mock('@/features/settings/hooks/exportIndex', () => ({
-  useExportRecordBackup: () => ({ exportRecordBackup: jest.fn(), exporting: false }),
+  useExportRecordBackup: () => ({ exportRecordBackup: mockExportRecordBackup, exporting: false }),
   useImportDatabaseBackup: () => ({ importDatabaseBackup: jest.fn(), importing: false }),
 }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
@@ -68,6 +71,8 @@ jest.mock('@/features/settings/components/ExportPrivacyRow', () => ({
 jest.mock('@/features/settings/components/NextcloudQrScanner', () => ({
   NextcloudQrScanner: () => null,
 }));
+const mockOpenSheet = jest.fn();
+jest.mock('@/shared/app/sheetRequest', () => ({ useSheetOpener: () => mockOpenSheet }));
 jest.mock('@/shared/ui/dialog', () => ({
   inform: jest.fn(),
   confirmAction: jest.fn(),
@@ -94,25 +99,39 @@ beforeEach(() => {
 });
 
 async function renderScreen() {
-  await render(<BackupSection />);
+  await render(<BackupSection part="all" />);
   await act(async () => {});
 }
 
-it('has four parts in order and no whole-library ride export', async () => {
+it('has no whole-library ride export', async () => {
   await renderScreen();
 
-  const headers = screen.getAllByRole('header').map((h) => h.props.children);
-  expect(headers).toEqual([
-    'backup.sectionStatus',
-    'backup.sectionDestinations',
-    'backup.sectionRecoveryKey',
-    'backup.sectionMore',
-  ]);
   expect(screen.queryByTestId('backup-export-gpx')).toBeNull();
   expect(screen.queryByTestId('backup-export-geojson')).toBeNull();
 });
 
-it('keeps Back up now under Status and Export, Import and History under More', async () => {
+it('opens the export form sheet on the Export tap, and exports the form it hands back', async () => {
+  mockExportRecordBackup.mockClear();
+  mockOpenSheet.mockReset().mockResolvedValue({ kind: 'selected', value: 'decrypted' });
+  await renderScreen();
+
+  await act(async () => fireEvent.press(screen.getByTestId('backup-export-button')));
+  expect(mockOpenSheet).toHaveBeenCalledWith('sheets/export-form', null);
+  expect(mockExportRecordBackup).toHaveBeenCalledTimes(1);
+  expect(mockExportRecordBackup).toHaveBeenCalledWith('decrypted');
+});
+
+it('writes nothing when the export sheet is dismissed', async () => {
+  mockExportRecordBackup.mockClear();
+  mockOpenSheet.mockReset().mockResolvedValue({ kind: 'cancelled' });
+  await renderScreen();
+
+  await act(async () => fireEvent.press(screen.getByTestId('backup-export-button')));
+  expect(mockOpenSheet).toHaveBeenCalledTimes(1);
+  expect(mockExportRecordBackup).not.toHaveBeenCalled();
+});
+
+it('renders Back up now, the switch, and the export, import and history controls', async () => {
   await renderScreen();
 
   expect(screen.getByTestId('backup-now-button')).toBeTruthy();

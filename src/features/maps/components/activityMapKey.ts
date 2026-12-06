@@ -30,6 +30,8 @@ export type ActivityKeyRow =
       kind: 'line';
       id: 'matched-route' | 'interval' | 'activity' | 'selected-section' | 'record';
       colour: string;
+      /** The casing the map draws under the line, which the swatch repeats beneath its colour. */
+      edge?: string | undefined;
       labelKey:
         | 'activityDetail.lineKeyRoute'
         | 'activityDetail.tabs.intervals'
@@ -75,11 +77,14 @@ export function activityKeyRows(input: ActivityKeyInput): ActivityKeyRow[] {
   }
   if (highlighted) {
     // The highlighted portion stands out in ink and the rest of the track,
-    // matched route included, drops to the muted colour.
+    // matched route included, drops to the muted colour. The key sits on the
+    // app's card rather than the base, so the swatch carries the casing the map
+    // draws under the highlighted portion.
     rows.push({
       kind: 'line',
       id: 'selected-section',
       colour: palette.ink,
+      edge: palette.edge,
       labelKey: 'maps.keySelectedSection',
     });
     rows.push({

@@ -5,6 +5,7 @@ import { engineLineText } from '@/features/recording/lib/planFollow';
 import { useLiveStrengthSession } from '@/features/recording/hooks/useLiveStrengthSession';
 import type { ActivityType } from '@/types';
 
+import { ManualEntry } from './ManualEntry';
 import { StrengthLiveSession } from './StrengthLiveSession';
 import { StrengthReview } from './StrengthReview';
 import { StrengthStart } from './StrengthStart';
@@ -28,6 +29,7 @@ export function StrengthRecorder({
     return read ? { name: read.name, lines: read.lines.map(engineLineText) } : null;
   });
   const [finishedAt, setFinishedAt] = useState<number | null>(null);
+  const [loggingPast, setLoggingPast] = useState(false);
 
   if (live.session && finishedAt != null) {
     return (
@@ -39,9 +41,13 @@ export function StrengthRecorder({
       />
     );
   }
+  if (!live.session && loggingPast) {
+    return <ManualEntry activityType={activityType} pairedEventId={pairedEventId} />;
+  }
   if (!live.session) {
     return (
       <StrengthStart
+        onLogPast={() => setLoggingPast(true)}
         start={live.start}
         refused={live.refused}
         plan={plan ? { ...plan, start: live.startFromPlan } : null}

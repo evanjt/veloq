@@ -39,6 +39,9 @@ mod migration_exercise_usage;
 #[path = "../migration_linked_devices.rs"]
 mod migration_linked_devices;
 
+#[path = "../migration_linked_device_scope.rs"]
+mod migration_linked_device_scope;
+
 #[path = "../migration_file_track_checks.rs"]
 mod migration_file_track_checks;
 #[path = "../migration_pack_state.rs"]

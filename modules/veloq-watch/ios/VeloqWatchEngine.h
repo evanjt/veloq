@@ -11,12 +11,20 @@
 /// with `veloq_watch_free`; null for a null request.
 char *veloq_watch_answer(const char *request);
 
+/// Answer one link request, opening the engine over the database at `db_path`
+/// when it is closed, so a request that woke the app is answered with no
+/// JavaScript. The reply is the link's, carrying the request's own id. Null
+/// when there is no database file, the engine will not open or an argument is
+/// null, and then the watch keeps the last answer it holds. Blocks, so call it
+/// off the main thread. Freed with `veloq_watch_free`.
+char *veloq_watch_answer_at(const char *db_path, const char *request);
+
 /// The reply to a watch that speaks versions `min` through `max`: the highest
 /// version both hold, or a refusal naming both ranges. Freed with
 /// `veloq_watch_free`.
 char *veloq_watch_hello(uint32_t min, uint32_t max);
 
-/// Free a string the two entries above returned.
+/// Free a string the three entries above returned.
 void veloq_watch_free(char *reply);
 
 #endif

@@ -194,9 +194,29 @@ describe('lanes without a controlled crosshair', () => {
   });
 });
 
+/** The page with every stream's chip pressed on, since a first view opens four lanes. */
+async function mountWithEveryLane() {
+  const root = await mount(page());
+  const off = hosts(root, 'button').filter(
+    (b) => b.props['data-kit'] === 'chip' && b.props['aria-pressed'] === false
+  );
+  for (const chip of off) {
+    await act(async () => {
+      chip.props.onClick();
+    });
+  }
+  return root;
+}
+
 describe('the activity page lanes', () => {
-  it('draws a lane for each stream with samples, W balance and grade included, each titled with its unit', async () => {
+  it('opens on the first four lanes and leaves the rest to their chips', async () => {
     const root = await mount(page());
+    const lanes = hosts(root, 'g').filter((g) => g.props['data-lane']);
+    expect(lanes.map((g) => g.props['data-lane'])).toEqual(LANE_KEYS.slice(0, 4));
+  });
+
+  it('draws a lane for each stream with samples, W balance and grade included, each titled with its unit', async () => {
+    const root = await mountWithEveryLane();
     const lanes = hosts(root, 'g').filter((g) => g.props['data-lane']);
     expect(lanes.map((g) => g.props['data-lane'])).toEqual(LANE_KEYS);
     const titles = hosts(root, 'text')
@@ -213,7 +233,7 @@ describe('the activity page lanes', () => {
   });
 
   it('runs one crosshair through every lane and reads every lane out', async () => {
-    const root = await mount(page());
+    const root = await mountWithEveryLane();
     const [svg] = hosts(root, 'svg').filter(
       (s) => s.props.role === 'group' && s.props['aria-label']
     );

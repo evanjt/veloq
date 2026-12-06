@@ -128,6 +128,15 @@ function pluginVersions(root, config) {
   });
 }
 
+/**
+ * The Firebase services file: per developer, and generation does nothing with
+ * its content but copy it to `android/app/`. Its presence decides whether
+ * generation wires the services plugin in, so presence is hashed and the
+ * content is copied before every build, and a build image warmed with a
+ * placeholder stays current for a job that brings its own.
+ */
+export const SERVICES = 'google-services.json';
+
 /** A hash of everything a generation for `platform` reads besides the identity. */
 export function configurationHash(root, platform) {
   let config = null;
@@ -144,12 +153,25 @@ export function configurationHash(root, platform) {
   const hash = createHash('sha256');
   for (const path of [...paths].sort()) {
     for (const [file, contents] of files(root, path)) {
+      if (file === SERVICES) {
+        hash.update(`${file}\0${contents === null ? 'absent' : 'present'}\0`);
+        continue;
+      }
       hash.update(`${file}\0${contents === null ? 'absent' : contents.length}\0`);
       if (contents !== null) hash.update(contents);
     }
   }
   for (const entry of pluginVersions(root, config)) hash.update(`${entry}\0`);
   return hash.digest('hex');
+}
+
+function copyServices(root, platform) {
+  const source = join(root, SERVICES);
+  const target = join(root, 'android', 'app', SERVICES);
+  if (platform !== 'android' || !existsSync(source) || !existsSync(dirname(target))) return;
+  const contents = readFileSync(source);
+  if (!existsSync(target) || !readFileSync(target).equals(contents))
+    writeFileSync(target, contents);
 }
 
 function readRecord(root, platform) {
@@ -192,7 +214,10 @@ export function prepare(root, platform, env = process.env) {
   const configuration = configurationHash(root, platform);
   const record = readRecord(root, platform);
   const current = record?.appId === identity.appId && record?.configuration === configuration;
-  if (carried === identity.appId && current) return { regenerated: false };
+  if (carried === identity.appId && current) {
+    copyServices(root, platform);
+    return { regenerated: false };
+  }
 
   const target = `${identity.name} (${identity.appId})`;
   if (!carried) {

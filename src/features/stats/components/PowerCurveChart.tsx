@@ -4,6 +4,7 @@ import { useMetricSystem, useTheme } from '@/shared/app';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { CurveChart, useChartColors, type PlacedLabel } from '@/shared/charts';
+import { ChartLabel } from '@/shared/charts/ChartLabel';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { typography, spacing, themedStyles, type Palette } from '@/theme';
 import { CURVE_PLOT_HEIGHT, powerChartSeries } from '../lib/curveChartSeries';
@@ -313,14 +314,9 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
       {models.length > 0 && (
         <View style={styles.models} testID="power-curve-models">
           {models.map((m) => (
-            <Text
-              maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-              key={m.type}
-              testID={`power-curve-model-${m.type}`}
-              style={styles.modelText}
-            >
+            <ChartLabel key={m.type} testID={`power-curve-model-${m.type}`}>
               {`${MODEL_LABELS[m.type] ?? m.type} ${formatPower(m.criticalPower)} ${formatEnergy(m.wPrime)}`}
-            </Text>
+            </ChartLabel>
           ))}
         </View>
       )}
@@ -342,10 +338,6 @@ const makeStyles = (palette: Palette) =>
       ...typography.label,
       color: palette.textSecondary,
       marginBottom: spacing.xs,
-    },
-    modelText: {
-      fontSize: typography.label.fontSize,
-      color: palette.textSecondary,
     },
     unitToggle: {
       flexDirection: 'row',

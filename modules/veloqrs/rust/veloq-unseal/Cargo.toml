@@ -1,0 +1,36 @@
+[package]
+name = "veloq-unseal"
+version = "0.5.0"
+edition = "2024"
+authors = ["Evan Thomas <evan@evanjt.com>"]
+license = "Apache-2.0"
+publish = false
+description = "Writes the rides of a sealed Veloq backup out as FIT files, given the recovery key"
+
+[lib]
+name = "veloq_unseal"
+
+[[bin]]
+name = "veloq-unseal"
+path = "src/main.rs"
+
+# The sealed container is compiled from the engine's own sources (`src/lib.rs`),
+# so this crate carries the same Argon2id, AES-256-GCM, pack and manifest
+# readers the app writes with, and no SQLite, codec or FFI.
+[dependencies]
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+zeroize = "1.9"
+unicode-normalization = { version = "0.1", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+base64 = "0.23"
+veloq-link = { path = "../veloq-link" }
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+aes-gcm = { version = "0.11", features = ["zeroize"] }
+
+[dev-dependencies]
+tempfile = "3.27"

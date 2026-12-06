@@ -6,7 +6,7 @@
  */
 
 import { colourTokens, mapPalette, type MapPalette } from '@/theme';
-import { offlineMapStyle } from '@/features/maps/lib/offlineStyleFallback';
+import { drawnMapStyle } from '@/features/maps/lib/drawnMapStyle';
 import {
   buildActivityLayers,
   buildFullscreenMatchedRouteLayers,
@@ -109,9 +109,14 @@ describe('mapPalette', () => {
   });
 
   it('follows the offline stand-in: satellite offline in a dark theme is the dark palette', () => {
-    expect(mapPalette(offlineMapStyle('satellite', false, 'dark'))).toBe(mapPalette('dark'));
-    expect(mapPalette(offlineMapStyle('satellite', false, 'light'))).toBe(mapPalette('light'));
-    expect(mapPalette(offlineMapStyle('satellite', true, 'dark'))).toBe(mapPalette('satellite'));
+    const state = { isOnline: false, isDark: true, fallback: 'theme' } as const;
+    expect(mapPalette(drawnMapStyle('satellite', state))).toBe(mapPalette('dark'));
+    expect(mapPalette(drawnMapStyle('satellite', { ...state, isDark: false }))).toBe(
+      mapPalette('light')
+    );
+    expect(mapPalette(drawnMapStyle('satellite', { ...state, isOnline: true }))).toBe(
+      mapPalette('satellite')
+    );
   });
 });
 

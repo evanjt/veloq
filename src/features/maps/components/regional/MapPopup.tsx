@@ -3,7 +3,6 @@ import {
   Animated,
   ScrollView,
   View,
-  Text,
   StyleSheet,
   type StyleProp,
   type ViewStyle,
@@ -12,17 +11,11 @@ import {
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  raised,
-  spacing,
-  typography,
-  themePalette,
-} from '@/theme';
+import { colors, darkColors, iconSize, spacing, themePalette } from '@/theme';
 import { Button, ICON_BUTTON_GAP, IconButton } from '@/shared/ui';
+import { Card } from '@/shared/ui/Card';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt, textStyle } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { FIT_GLYPH } from '@/features/maps/lib/mapGlyphs';
 
@@ -84,79 +77,72 @@ export const MapPopup = memo(function MapPopup({
   const ink = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <Animated.View
-      testID={testID}
-      style={[
-        styles.popup,
-        { backgroundColor: palette.surfaceRaised },
-        raised('modal', isDark),
-        style,
-      ]}
-      pointerEvents="auto"
-    >
-      <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-        <View testID="map-popup-header" style={styles.header}>
-          <View testID="map-popup-title-block" style={styles.info}>
-            {/* The shape of NameText, on react-native's Text so the focus ref reaches the native node. */}
-            <Text
-              ref={titleRef}
-              testID={titleTestID}
-              style={[styles.title, isDark && styles.titleDark]}
-              numberOfLines={2}
-              ellipsizeMode="tail"
-              accessibilityLabel={title}
-            >
-              {title}
-            </Text>
-            {subtitle ? (
-              <Text style={[styles.subtitle, isDark && styles.subtitleDark]}>{subtitle}</Text>
-            ) : null}
-          </View>
-          {viewDetails ? (
-            <Button
-              testID={viewDetails.testID}
-              onPress={viewDetails.onPress}
-              label={t('maps.viewDetails')}
-              variant="ghost"
-              size="sm"
-              icon="chevron-right"
-              style={styles.viewDetails}
-            />
-          ) : null}
-          {zoom ? (
-            <IconButton
-              testID={zoom.testID}
-              onPress={zoom.onPress}
-              variant="ghost"
-              accessibilityLabel={zoom.label}
-            >
-              <Icon name={FIT_GLYPH} size={iconSize.lg} color={palette.actionPrimary} />
-            </IconButton>
-          ) : null}
-          <IconButton
-            testID={closeTestID}
-            onPress={onClose}
-            variant="ghost"
-            accessibilityLabel={closeLabel}
-          >
-            <Icon name="close" size={iconSize.lg} color={ink} />
-          </IconButton>
-        </View>
-
-        {/* A glyph-fact row, not a stat block: the glyph names the fact and the value is a phrase that names itself, so there is no label-value pair for StatTile. */}
-        <View testID="map-popup-stats" style={styles.stats}>
-          {stats.map((stat) => (
-            <View key={stat.key} style={styles.stat}>
-              {stat.renderIcon
-                ? stat.renderIcon(ink)
-                : stat.icon && <Icon name={stat.icon} size={iconSize.md} color={ink} />}
-              {stat.value !== undefined && (
-                <Text style={[styles.statValue, isDark && styles.statValueDark]}>{stat.value}</Text>
-              )}
+    <Animated.View testID={testID} style={[styles.popup, style]} pointerEvents="auto">
+      <Card variant="floating" elevation="modal">
+        <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+          <View testID="map-popup-header" style={styles.header}>
+            <View testID="map-popup-title-block" style={styles.info}>
+              {/* The shape of NameText, on react-native's Text so the focus ref reaches the native node. */}
+              <Txt
+                ref={titleRef}
+                testID={titleTestID}
+                style={textStyle('bodyBold', 'primary', isDark)}
+                numberOfLines={2}
+                ellipsizeMode="tail"
+                accessibilityLabel={title}
+              >
+                {title}
+              </Txt>
+              {subtitle ? (
+                <Txt role="caption" tone="secondary" style={styles.subtitle}>
+                  {subtitle}
+                </Txt>
+              ) : null}
             </View>
-          ))}
-        </View>
-      </ScrollView>
+            {viewDetails ? (
+              <Button
+                testID={viewDetails.testID}
+                onPress={viewDetails.onPress}
+                label={t('maps.viewDetails')}
+                variant="ghost"
+                size="sm"
+                icon="chevron-right"
+                style={styles.viewDetails}
+              />
+            ) : null}
+            {zoom ? (
+              <IconButton
+                testID={zoom.testID}
+                onPress={zoom.onPress}
+                variant="ghost"
+                accessibilityLabel={zoom.label}
+              >
+                <Icon name={FIT_GLYPH} size={iconSize.lg} color={palette.actionPrimary} />
+              </IconButton>
+            ) : null}
+            <IconButton
+              testID={closeTestID}
+              onPress={onClose}
+              variant="ghost"
+              accessibilityLabel={closeLabel}
+            >
+              <Icon name="close" size={iconSize.lg} color={ink} />
+            </IconButton>
+          </View>
+
+          {/* A glyph-fact row, not a stat block: the glyph names the fact and the value is a phrase that names itself, so there is no label-value pair for StatTile. */}
+          <View testID="map-popup-stats" style={styles.stats}>
+            {stats.map((stat) => (
+              <Stack key={stat.key} row gap="xs">
+                {stat.renderIcon
+                  ? stat.renderIcon(ink)
+                  : stat.icon && <Icon name={stat.icon} size={iconSize.md} color={ink} />}
+                {stat.value !== undefined && <Txt role="badge">{stat.value}</Txt>}
+              </Stack>
+            ))}
+          </View>
+        </ScrollView>
+      </Card>
     </Animated.View>
   );
 });
@@ -166,9 +152,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: spacing.md,
     right: spacing.md,
-    borderRadius: layout.borderRadius,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
   },
   header: {
     flexDirection: 'row',
@@ -188,20 +171,8 @@ const styles = StyleSheet.create({
   viewDetails: {
     maxWidth: '100%',
   },
-  title: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
-  titleDark: {
-    color: darkColors.textPrimary,
-  },
   subtitle: {
-    fontSize: typography.label.fontSize,
-    color: colors.textSecondary,
     marginTop: spacing.xxs,
-  },
-  subtitleDark: {
-    color: darkColors.textSecondary,
   },
   stats: {
     flexDirection: 'row',
@@ -209,17 +180,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     paddingVertical: spacing.xsPlus,
-  },
-  stat: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  statValue: {
-    ...typography.badge,
-    color: colors.textPrimary,
-  },
-  statValueDark: {
-    color: darkColors.textPrimary,
   },
 });

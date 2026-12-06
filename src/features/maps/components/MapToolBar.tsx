@@ -14,9 +14,11 @@ import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { Button } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { FitText } from '@/shared/ui/FitText';
-import { layers, raised, spacing, themePalette, typography } from '@/theme';
+import { layers, spacing, themePalette, typography } from '@/theme';
 
 /** The hint's tone: a prompt, a caution about the selection, or why the tool cannot save. */
 export type MapToolHintTone = 'muted' | 'warning' | 'error';
@@ -86,12 +88,12 @@ export function MapToolBar({
       onLayout={onLayout}
       style={[
         styles.bar,
-        raised('elevated', isDark),
-        { backgroundColor: palette.surfaceRaised, paddingBottom: spacing.md + bottomInset },
+        elevatedGround('elevated', isDark),
+        { paddingBottom: spacing.md + bottomInset },
       ]}
     >
       {children}
-      <View style={styles.row}>
+      <Stack row gap="sm">
         <View style={styles.text}>
           <FitText
             accessibilityRole="header"
@@ -134,7 +136,7 @@ export function MapToolBar({
           disabled={doneDisabled}
           loading={busy}
         />
-      </View>
+      </Stack>
     </View>
   );
 }
@@ -150,11 +152,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
     zIndex: layers.overlay,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   text: {
     flex: 1,

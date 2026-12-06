@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { Card, StatTile } from '@/shared/ui';
+import { Card, Stack, StatTile } from '@/shared/ui';
 import { ZoneDistributionChart, FTPTrendChart, DecouplingChart } from '@/features/stats';
 import { type DecouplingSource } from '@/features/activity';
 import { useTheme } from '@/shared/app';
@@ -119,7 +119,7 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
                 {t('statsScreen.thresholdInputsMissing')}
               </Text>
             ) : (
-              <View style={styles.thresholdRow}>
+              <Stack row justify="center">
                 <View style={styles.thresholdItem}>
                   <StatTile
                     testID="fitness-threshold-pace"
@@ -152,7 +152,7 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
                     </View>
                   </>
                 ) : null}
-              </View>
+              </Stack>
             )}
           </Card>
         </View>
@@ -186,11 +186,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     borderTopWidth: stroke.hairline,
     borderTopColor: opacity.overlay.medium,
-  },
-  thresholdRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   thresholdItem: {
     flex: 1,

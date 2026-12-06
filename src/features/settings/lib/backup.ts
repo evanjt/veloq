@@ -3,7 +3,7 @@
 import { RestoreRefusedError, type RestoreRefusal } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import * as FileSystem from 'expo-file-system/legacy';
-import { RecordScope, sync, settings, type FfiArchiveImport } from 'veloqrs';
+import { sync, settings, type FfiArchiveImport } from 'veloqrs';
 import { getEngine, getNativeModule, isEngineReady } from '@/shared/native/engine';
 import { exportFileUri, restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { shareExistingFile, type ShareAnchor } from '@/features/settings/lib/shareFile';
@@ -17,7 +17,7 @@ import {
 } from '@/features/settings/lib/backupSeal';
 import { platformKey } from '@/features/settings/lib/platformKey';
 import { backupKey } from '@/features/settings/lib/backupKey';
-import { backupFileName } from '@/features/settings/lib/autobackup/backends/backupName';
+import { libraryExportFileName } from '@/features/settings/lib/autobackup/backends/backupName';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../stores/summaryCardPreferences';
 import { initialiseInsightsStore } from '@/features/insights';
@@ -56,6 +56,9 @@ const log = debug.create('Backup');
  */
 export const FOREGROUND_BACKUP_TIMEOUT_MS = 60_000;
 
+/** What the athlete chooses to export: sealed under their backup key, or open files. */
+export type ExportForm = 'encrypted' | 'decrypted';
+
 /** A record export whose wait lapsed, kept until its write ends and its file is offered. */
 interface PendingRecordExport {
   readonly uri: string;
@@ -69,32 +72,37 @@ let pendingExport: PendingRecordExport | null = null;
 export type RecordExportOutcome = 'complete' | 'still-running' | 'nothing-pending';
 
 /**
- * Write the record zip, once the slot is free, and return the file it wrote.
- * It is whole: the athlete hands it to a destination they choose in the share
- * sheet.
+ * Write the library archive in `form`, once the slot is free, and return the
+ * file it wrote. It is whole: the athlete hands it to a destination they
+ * choose in the share sheet. The encrypted form waits on the recovery key, as
+ * a backup does; the decrypted form needs none.
  */
-async function writeRecordArchive(
-  engine: NonNullable<ReturnType<typeof getEngine>>
+async function writeLibraryArchive(
+  engine: NonNullable<ReturnType<typeof getEngine>>,
+  form: ExportForm
 ): Promise<string> {
   await sweepBackupFiles();
-  const read = await readBackupSeal();
+  const encrypted = form === 'encrypted';
+  const read = encrypted ? await readBackupSeal() : undefined;
   if (read === SEAL_WITHHELD) throw new RecoveryKeyNotSavedError();
-  const seal = read;
-  const uri = await exportFileUri(backupFileName(new Date().toISOString(), seal !== undefined));
+  const uri = await exportFileUri(libraryExportFileName(new Date().toISOString(), encrypted));
   const path = uri.startsWith('file://') ? uri.slice(7) : uri;
-  // A sealed run was asked for a `.sealed` name, so the file is where it was named.
-  await engine.runRecordBackup(path, RecordScope.Whole, seal);
+  await engine.runLibraryExport(path, form, read);
   return uri;
 }
 
 /**
- * Write the record zip and offer that same file to the share sheet.
+ * Write the library archive in `form` and offer that same file to the share
+ * sheet.
  *
  * The wait, the queue behind another backup write included, has the
  * foreground ceiling. Past it this answers `still-running` and the file is
  * offered by `resumePendingRecordExport` once the write has ended.
  */
-export async function exportRecordBackup(anchor?: ShareAnchor): Promise<RecordExportOutcome> {
+export async function exportRecordBackup(
+  form: ExportForm,
+  anchor?: ShareAnchor
+): Promise<RecordExportOutcome> {
   if (pendingExport) return resumePendingRecordExport(anchor);
   const engine = getEngine();
   if (!engine) throw new Error('Engine not initialised');
@@ -105,7 +113,7 @@ export async function exportRecordBackup(anchor?: ShareAnchor): Promise<RecordEx
   let settled = false;
   let failure: Error | null = null;
   const work = inBackupSlot(async () => {
-    uri = await writeRecordArchive(engine);
+    uri = await writeLibraryArchive(engine, form);
     // The slot is held through the share so a sweep cannot delete the file
     // under the open sheet. A lapsed export is shared by its reader later.
     if (lapsed) return;

@@ -5,8 +5,11 @@
 //! adds the row, removing it unlinks the device, and the remote service asks
 //! `is_pinned` before it answers anything.
 
+use crate::remote::country::country_of;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use std::net::IpAddr;
+
+use crate::remote::scope::Scopes;
 
 /// A browser linked to this phone.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -26,11 +29,15 @@ pub struct LinkedDevice {
     /// connected.
     /// Unit: epoch_second.
     pub connected_since: Option<f64>,
+    /// What the client said it is when it was linked: `browser` or `computer`.
+    pub kind: String,
+    /// What the athlete let it do: `read`, and any of `edit`, `import` and
+    /// `delete`.
+    pub scope: Vec<String>,
 }
 
-/// Link a device by its certificate fingerprint, or rename it when that
-/// fingerprint is already linked. `room_secret` is the secret shared at
-/// pairing, which keys the room the two reconnect in. Returns its id.
+/// Link a browser holding every right a linked browser had before scopes, or
+/// rename it when its fingerprint is already linked. See [`add_with_scope`].
 pub fn add(
     conn: &Connection,
     name: &str,
@@ -38,13 +45,45 @@ pub fn add(
     room_secret: Option<&[u8]>,
     now: i64,
 ) -> SqlResult<String> {
+    add_with_scope(
+        conn,
+        name,
+        fingerprint,
+        room_secret,
+        now,
+        "browser",
+        Scopes::LEGACY,
+    )
+}
+
+/// Link a device by its certificate fingerprint with the scopes the athlete
+/// granted it, or rename it and replace its kind and scopes when that
+/// fingerprint is already linked. `room_secret` is the secret shared at
+/// pairing, which keys the room the two reconnect in. Returns its id.
+pub fn add_with_scope(
+    conn: &Connection,
+    name: &str,
+    fingerprint: &str,
+    room_secret: Option<&[u8]>,
+    now: i64,
+    kind: &str,
+    scope: Scopes,
+) -> SqlResult<String> {
     conn.prepare_cached(
-        "INSERT INTO linked_devices (fingerprint, name, created_at, room_secret)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO linked_devices (fingerprint, name, created_at, room_secret, kind, scope)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(fingerprint) DO UPDATE SET name = excluded.name,
-             room_secret = COALESCE(excluded.room_secret, room_secret)",
+             room_secret = COALESCE(excluded.room_secret, room_secret),
+             kind = excluded.kind, scope = excluded.scope",
     )?
-    .execute(params![fingerprint, name, now, room_secret])?;
+    .execute(params![
+        fingerprint,
+        name,
+        now,
+        room_secret,
+        kind,
+        scope.column()
+    ])?;
     conn.prepare_cached("SELECT id FROM linked_devices WHERE fingerprint = ?1")?
         .query_row(params![fingerprint], |row| row.get::<_, i64>(0))
         .map(|id| id.to_string())
@@ -67,24 +106,88 @@ pub fn connected_since(connections: &[(String, i64)], fingerprint: &str) -> Opti
         .map(|(_, since)| *since as f64)
 }
 
-/// Every linked device, most recently linked first, each with when its
-/// current connection came up according to `connections`.
+/// Every linked device and every watch that has read the library, most
+/// recently linked first, each with when its current connection came up
+/// according to `connections`.
 pub fn list(conn: &Connection, connections: &[(String, i64)]) -> SqlResult<Vec<LinkedDevice>> {
+    let mut devices = conn
+        .prepare_cached(
+            "SELECT id, fingerprint, name, created_at, last_seen_at, kind, scope FROM linked_devices
+             ORDER BY created_at DESC, id DESC",
+        )?
+        .query_map([], |row| {
+            let fingerprint: String = row.get(1)?;
+            Ok(LinkedDevice {
+                id: row.get::<_, i64>(0)?.to_string(),
+                connected_since: connected_since(connections, &fingerprint),
+                name: row.get(2)?,
+                created_at: row.get::<_, i64>(3)? as f64,
+                last_seen_at: row.get::<_, Option<i64>>(4)?.map(|at| at as f64),
+                kind: row.get(5)?,
+                scope: scopes_of_column(&row.get::<_, String>(6)?).words_owned(),
+            })
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let watches = conn
+        .prepare_cached("SELECT platform, first_seen_at, last_seen_at FROM linked_watches")?
+        .query_map([], |row| {
+            let platform: String = row.get(0)?;
+            Ok(LinkedDevice {
+                id: format!("watch-{platform}"),
+                name: watch_name(&platform).to_owned(),
+                created_at: row.get::<_, i64>(1)? as f64,
+                last_seen_at: Some(row.get::<_, i64>(2)? as f64),
+                connected_since: None,
+                kind: WATCH_KIND.to_owned(),
+                scope: Scopes::READ_ONLY.words_owned(),
+            })
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    devices.extend(watches);
+    devices.sort_by(|a, b| b.created_at.total_cmp(&a.created_at));
+    Ok(devices)
+}
+
+/// The kind a watch lists under.
+pub const WATCH_KIND: &str = "watch";
+
+/// What the platform calls a watch paired to a phone running it.
+fn watch_name(platform: &str) -> &'static str {
+    if platform == "ios" {
+        "Apple Watch"
+    } else {
+        "Wear OS watch"
+    }
+}
+
+/// Record that a watch on `platform` (`ios` or `android`) said hello at `now`.
+/// A watch is paired by its platform and presents no certificate, so it is
+/// listed and never admitted: it has no fingerprint, is not in
+/// [`room_keys`] and has nothing to remove. Any other platform is an error.
+pub fn record_watch(conn: &Connection, platform: &str, now: i64) -> SqlResult<()> {
     conn.prepare_cached(
-        "SELECT id, fingerprint, name, created_at, last_seen_at FROM linked_devices
-         ORDER BY created_at DESC, id DESC",
+        "INSERT INTO linked_watches (platform, first_seen_at, last_seen_at)
+         VALUES (?1, ?2, ?2)
+         ON CONFLICT(platform) DO UPDATE SET last_seen_at = excluded.last_seen_at",
     )?
-    .query_map([], |row| {
-        let fingerprint: String = row.get(1)?;
-        Ok(LinkedDevice {
-            id: row.get::<_, i64>(0)?.to_string(),
-            connected_since: connected_since(connections, &fingerprint),
-            name: row.get(2)?,
-            created_at: row.get::<_, i64>(3)? as f64,
-            last_seen_at: row.get::<_, Option<i64>>(4)?.map(|at| at as f64),
+    .execute(params![platform, now])?;
+    Ok(())
+}
+
+/// The scopes a column holds. An unreadable column holds read only, so a
+/// damaged row never grants more than it says.
+fn scopes_of_column(column: &str) -> Scopes {
+    Scopes::from_column(column).unwrap_or(Scopes::READ_ONLY)
+}
+
+/// The scopes of the device pinned by `fingerprint`, none when it is not
+/// linked.
+pub fn scope_of(conn: &Connection, fingerprint: &str) -> SqlResult<Option<Scopes>> {
+    conn.prepare_cached("SELECT scope FROM linked_devices WHERE fingerprint = ?1")?
+        .query_row(params![fingerprint], |row| {
+            Ok(scopes_of_column(&row.get::<_, String>(0)?))
         })
-    })?
-    .collect()
+        .optional()
 }
 
 /// The certificate fingerprint a linked device was pinned by.
@@ -265,6 +368,9 @@ pub struct LinkedConnection {
     /// Whether that address is on the phone's own network, as opposed to the
     /// internet.
     pub this_network: bool,
+    /// The two-letter country the address was allocated to, none for this
+    /// network, an address in no known range and a row from before the column.
+    pub country: Option<String>,
     pub client: Option<Client>,
 }
 
@@ -303,6 +409,19 @@ pub fn open_connection(
     local: Option<IpAddr>,
     now: i64,
 ) -> SqlResult<Option<i64>> {
+    open_connection_in(conn, fingerprint, remote, local, now, country_of)
+}
+
+/// [`open_connection`] with the country lookup given, so a test can use a
+/// fixed range instead of the bundled table.
+fn open_connection_in(
+    conn: &Connection,
+    fingerprint: &str,
+    remote: IpAddr,
+    local: Option<IpAddr>,
+    now: i64,
+    country: impl Fn(IpAddr) -> Option<[u8; 2]>,
+) -> SqlResult<Option<i64>> {
     let Some(device) = conn
         .prepare_cached("SELECT id FROM linked_devices WHERE fingerprint = ?1")?
         .query_row(params![fingerprint], |row| row.get::<_, i64>(0))
@@ -310,15 +429,23 @@ pub fn open_connection(
     else {
         return Ok(None);
     };
+    let this_network = on_this_network(remote, local);
+    let place = if this_network {
+        None
+    } else {
+        country(remote).and_then(|code| String::from_utf8(code.to_vec()).ok())
+    };
     conn.prepare_cached(
-        "INSERT INTO linked_connections (device_id, started_at, remote_address, this_network)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO linked_connections
+             (device_id, started_at, remote_address, this_network, country)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
     )?
     .execute(params![
         device,
         now,
         remote.to_string(),
-        on_this_network(remote, local)
+        this_network,
+        place
     ])?;
     let row = conn.last_insert_rowid();
     conn.prepare_cached(
@@ -381,7 +508,7 @@ pub fn recent_connections(
     };
     conn.prepare_cached(
         "SELECT device_id, started_at, ended_at, end_reason, remote_address, this_network,
-                client_kind, client_browser, client_os, client_tool, client_tool_version
+                client_kind, client_browser, client_os, client_tool, client_tool_version, country
          FROM linked_connections WHERE device_id = ?1 ORDER BY id DESC LIMIT ?2",
     )?
     .query_map(params![device, limit], |row| {
@@ -392,6 +519,7 @@ pub fn recent_connections(
             end_reason: row.get(3)?,
             remote_address: row.get(4)?,
             this_network: row.get(5)?,
+            country: row.get(11)?,
             client: row
                 .get::<_, Option<String>>(6)?
                 .map(|kind| -> SqlResult<Client> {
@@ -517,8 +645,9 @@ pub fn secret_spent(conn: &Connection, key: &[u8]) -> SqlResult<bool> {
 #[cfg(test)]
 mod tests {
     use super::{
-        add, connected_since, count_refusal, on_this_network, open_connection, recent_writes,
-        record_write, screen,
+        add, connected_since, count_refusal, fingerprint_of, list, on_this_network,
+        open_connection, open_connection_in, recent_connections, recent_writes, record_watch,
+        record_write, remove, rename, room_keys, screen,
     };
     use crate::persistence::PersistentEngine;
     use std::net::IpAddr;
@@ -530,6 +659,43 @@ mod tests {
     // Built from octets so a private-range literal never appears in the source.
     fn v4(octets: [u8; 4]) -> IpAddr {
         IpAddr::from(octets)
+    }
+
+    #[test]
+    fn a_watch_hello_recorded_twice_is_one_watch_row_with_the_later_last_seen() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        record_watch(&engine.db, "ios", 100).unwrap();
+        record_watch(&engine.db, "ios", 250).unwrap();
+        let listed = list(&engine.db, &[]).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].kind, "watch");
+        assert_eq!(listed[0].name, "Apple Watch");
+        assert_eq!(listed[0].created_at, 100.0);
+        assert_eq!(listed[0].last_seen_at, Some(250.0));
+        assert_eq!(listed[0].scope, vec!["read".to_owned()]);
+    }
+
+    #[test]
+    fn a_watch_is_never_pinned_nor_waited_for_and_cannot_be_removed() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "sha-256 AA:AA", None, 1).unwrap();
+        record_watch(&engine.db, "android", 5).unwrap();
+        record_watch(&engine.db, "ios", 6).unwrap();
+        assert_eq!(room_keys(&engine.db).unwrap().len(), 1);
+        let listed = list(&engine.db, &[]).unwrap();
+        assert_eq!(listed.len(), 3);
+        let watch = listed.iter().find(|d| d.name == "Wear OS watch").unwrap();
+        assert!(!remove(&engine.db, &watch.id).unwrap());
+        assert!(!rename(&engine.db, &watch.id, "Mine").unwrap());
+        assert_eq!(fingerprint_of(&engine.db, &watch.id).unwrap(), None);
+        assert_eq!(list(&engine.db, &[]).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn an_unknown_watch_platform_records_nothing() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        assert!(record_watch(&engine.db, "tizen", 1).is_err());
+        assert!(list(&engine.db, &[]).unwrap().is_empty());
     }
 
     #[test]
@@ -670,5 +836,67 @@ mod tests {
         let read = screen(&engine.db, &[], 100, 5, 3).expect("screen");
         assert_eq!(read.browsers[0].connections.len(), 3);
         assert_eq!(screen(&engine.db, &[], 100, 5, 3).unwrap().refused_today, 0);
+    }
+
+    fn fixture_country(remote: IpAddr) -> Option<[u8; 2]> {
+        match remote {
+            IpAddr::V4(ip) if ip.octets()[..3] == [198, 51, 100] => Some(*b"CH"),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_connection_records_the_country_of_an_internet_address_once() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "aa:aa", None, 1).expect("link");
+        let device = "1";
+        open_connection_in(
+            &engine.db,
+            "aa:aa",
+            ip("198.51.100.7"),
+            None,
+            10,
+            fixture_country,
+        )
+        .expect("open");
+        open_connection_in(
+            &engine.db,
+            "aa:aa",
+            ip("203.0.113.9"),
+            None,
+            20,
+            fixture_country,
+        )
+        .expect("open");
+        // On the phone's own subnet, though inside a range with a country.
+        open_connection_in(
+            &engine.db,
+            "aa:aa",
+            ip("198.51.100.8"),
+            Some(ip("198.51.100.2")),
+            30,
+            fixture_country,
+        )
+        .expect("open");
+        let rows = recent_connections(&engine.db, device, 10).expect("read");
+        let countries: Vec<Option<&str>> = rows.iter().map(|r| r.country.as_deref()).collect();
+        assert_eq!(countries, [None, None, Some("CH")]);
+        assert!(rows[0].this_network);
+    }
+
+    #[test]
+    fn a_row_written_before_the_column_reads_no_country() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "aa:aa", None, 1).expect("link");
+        engine
+            .db
+            .execute(
+                "INSERT INTO linked_connections (device_id, started_at, remote_address, this_network)
+                 VALUES (1, 5, '198.51.100.7', 0)",
+                [],
+            )
+            .expect("insert");
+        let rows = recent_connections(&engine.db, "1", 10).expect("read");
+        assert_eq!(rows[0].country, None);
     }
 }

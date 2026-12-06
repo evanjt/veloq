@@ -600,7 +600,9 @@ pub(crate) mod test_globals {
     /// leave every start in the next test refused.
     pub(crate) fn drain_backfill() {
         let deadline = Instant::now() + Duration::from_secs(120);
-        while crate::net::elevation_backfill::pass_running() {
+        while crate::net::elevation_backfill::pass_running()
+            || crate::net::stream_backfill::pass_running()
+        {
             std::thread::sleep(Duration::from_millis(25));
             assert!(
                 Instant::now() < deadline,

@@ -51,10 +51,14 @@ mod aead;
 mod backup_key;
 mod layout;
 pub mod pack;
+#[cfg(not(veloq_unseal))]
 pub mod pack_restore;
+#[cfg(not(veloq_unseal))]
 pub mod pack_run;
 mod platform;
+#[cfg(not(veloq_unseal))]
 pub mod ride_bytes;
+#[cfg(not(veloq_unseal))]
 pub mod ride_fit;
 
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -492,6 +496,6 @@ pub fn open_with_dek(bytes: &[u8], dek: Dek) -> Result<Opened, SealError> {
     open_payload(parse(bytes)?, dek)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(veloq_unseal)))]
 #[path = "tests.rs"]
 mod tests;

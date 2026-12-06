@@ -11,10 +11,9 @@
 import { settings } from 'veloqrs';
 import React, { useCallback, useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { useMetricSystem, useTheme } from '@/shared/app';
+import { useMetricSystem } from '@/shared/app';
 import { formatElevation } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
 import { HomeRadiusMap, type LngLat } from '@/features/maps';
@@ -22,10 +21,12 @@ import { engineErrorTag } from '@/shared/native/engineError';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import type { ExportPrivacyPreview } from 'veloqrs';
-import { spacing, typography, themedStyles, type Palette } from '@/theme';
+import { spacing } from '@/theme';
 import { Button, ToggleButtonRow } from '@/shared/ui/Button';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { InfoButton } from './InfoButton';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 
 const HOME_LAT_KEY = '__export_home_lat';
 const HOME_LNG_KEY = '__export_home_lng';
@@ -61,8 +62,6 @@ export function endpointSharePercent(share: number): number {
 }
 
 export function ExportPrivacyRow() {
-  const { isDark } = useTheme();
-  const styles = themedStyles(makeStyles, isDark);
   const isMetric = useMetricSystem();
   const { t } = useTranslation();
 
@@ -201,15 +200,15 @@ export function ExportPrivacyRow() {
       ) : null}
 
       {!confirmed && suggestion ? (
-        <View style={[styles.indented, styles.suggestion]} testID="export-privacy-home">
-          <Text style={[styles.hint, styles.suggestionText]}>
+        <Stack row gap="sm" style={styles.indented} testID="export-privacy-home">
+          <Txt role="caption" tone="secondary" style={styles.suggestionText}>
             {t('settings.exportPrivacySuggested', {
               defaultValue:
                 'Most of your rides start near one place, {{count}} of them. {{share}} of all ride ends.',
               count: suggestion.activityCount,
               share: formatPercent(endpointSharePercent(suggestion.endpointShare), 0),
             })}
-          </Text>
+          </Txt>
           <Button
             testID="export-privacy-confirm"
             label={t('settings.exportPrivacyConfirm', 'Use it as home')}
@@ -217,11 +216,11 @@ export function ExportPrivacyRow() {
             size="sm"
             onPress={handleConfirm}
           />
-        </View>
+        </Stack>
       ) : null}
 
       {confirmed && preview ? (
-        <Text style={[styles.hint, styles.indented]} testID="export-privacy-count">
+        <Txt role="caption" tone="secondary" style={styles.indented} testID="export-privacy-count">
           {enabled
             ? t('settings.exportPrivacyCount', {
                 defaultValue:
@@ -234,7 +233,7 @@ export function ExportPrivacyRow() {
                 'settings.exportPrivacyNothingTrimmed',
                 'Nothing is trimmed. Exports carry the full track.'
               )}
-        </Text>
+        </Txt>
       ) : null}
 
       {confirmed && enabled ? (
@@ -252,22 +251,24 @@ export function ExportPrivacyRow() {
       ) : null}
 
       {!confirmed && !suggestion && (
-        <Text style={[styles.hint, styles.indented]} testID="export-privacy-no-home">
+        <Txt
+          role="caption"
+          tone="secondary"
+          style={styles.indented}
+          testID="export-privacy-no-home"
+        >
           {t(
             'settings.exportPrivacyNoSuggestion',
             'Not enough rides yet to work out where home is.'
           )}
-        </Text>
+        </Txt>
       )}
     </View>
   );
 }
 
-const makeStyles = (palette: Palette) =>
-  StyleSheet.create({
-    block: { paddingBottom: spacing.sm, gap: spacing.sm },
-    hint: { ...typography.caption, color: palette.textSecondary },
-    indented: { paddingHorizontal: spacing.md },
-    suggestion: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    suggestionText: { flex: 1 },
-  });
+const styles = StyleSheet.create({
+  block: { paddingBottom: spacing.sm, gap: spacing.sm },
+  indented: { paddingHorizontal: spacing.md },
+  suggestionText: { flex: 1 },
+});

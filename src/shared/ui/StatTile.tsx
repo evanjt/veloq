@@ -16,6 +16,7 @@ import { absentLabel } from '@/shared/format/absent';
 import { layout, opacity, spacing, verdictColor, type VerdictRung } from '@/theme';
 import { composeAccessibilityLabel, type AccessibilityLabelPart } from './accessibilityLabel';
 import { PressTarget } from './PressTarget';
+import { Stack } from './Stack';
 import { Txt, type TextRole } from './Txt';
 
 /**
@@ -202,10 +203,10 @@ export function StatTile({
   const labelLine = hideLabel ? null : keyColor === undefined ? (
     labelText
   ) : (
-    <View style={[styles.keyedLabel, layout === 'stacked' && styles.stackedLabel]}>
+    <Stack row style={layout === 'stacked' && styles.stackedLabel}>
       <View testID={keyTestID} style={[styles.keyDot, { backgroundColor: keyColor }]} />
       {labelText}
-    </View>
+    </Stack>
   );
   const body = (
     <>
@@ -284,10 +285,6 @@ const styles = StyleSheet.create({
   },
   struck: {
     textDecorationLine: 'line-through',
-  },
-  keyedLabel: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   keyDot: {
     width: spacing.xsPlus,

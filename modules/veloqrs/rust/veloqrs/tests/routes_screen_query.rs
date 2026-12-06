@@ -151,6 +151,7 @@ fn query() -> FfiRoutesScreenQuery {
             hide_auto: false,
             hide_disabled: false,
             hide_unaccepted: false,
+            only_unaccepted: false,
             recent_record_days: 0,
             recent_record_min_outings: 0,
         },
@@ -600,6 +601,7 @@ fn a_hidden_filter_narrows_the_page_and_its_total() {
             hide_auto: true,
             hide_disabled: true,
             hide_unaccepted: true,
+            only_unaccepted: false,
             recent_record_days: 0,
             recent_record_min_outings: 0,
         },
@@ -1013,4 +1015,119 @@ fn a_sport_filter_keeps_the_groups_any_member_was_recorded_in() {
     });
     assert_eq!(narrowed.group_count, 2);
     assert_eq!(narrowed.filtered_group_count, 1);
+}
+
+// ============================================================================
+// The best time and last attempt the sections list draws
+// ============================================================================
+
+/// The page's row for a section, read under `sort`.
+fn timed_rows(
+    engine: &PersistentEngine,
+    sort: FfiSectionSort,
+    descending: Option<bool>,
+) -> Vec<veloqrs::FfiSectionWithPolyline> {
+    engine
+        .get_routes_screen_data(FfiRoutesScreenQuery {
+            section_limit: 1_000,
+            section_sort: sort,
+            section_descending: descending,
+            ..query()
+        })
+        .sections
+}
+
+#[test]
+fn a_row_carries_the_fastest_timed_pass_and_the_newest_pass_date() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = seeded(&dir);
+    let db = raw(&dir);
+
+    let shared = section_travelled_by(&db, "a0");
+    db.execute(
+        "INSERT INTO section_activities
+         (section_id, activity_id, direction, start_index, end_index,
+          distance_meters, lap_time, excluded, coverage)
+         SELECT section_id, 'a5', direction, start_index, end_index,
+                distance_meters, 200.0, 0, coverage
+         FROM section_activities WHERE section_id = ?1 AND activity_id = 'a0'",
+        rusqlite::params![shared],
+    )
+    .expect("add an older traversal");
+    time_outing(&db, &shared, "a0", 250.0);
+
+    let rows = timed_rows(&engine, FfiSectionSort::Visits, None);
+    let row = rows.iter().find(|s| s.id == shared).expect("row");
+    assert_eq!(row.best_time_secs, Some(200.0), "the older pass was faster");
+    assert_eq!(
+        row.last_attempt,
+        Some(NOW as f64),
+        "the newest pass is a0, dated at NOW"
+    );
+
+    let untimed = rows
+        .iter()
+        .find(|s| s.id != shared && s.best_time_secs.is_none())
+        .expect("a section with no timed pass");
+    assert_eq!(untimed.last_attempt, None, "no timed pass, no date");
+}
+
+#[test]
+fn best_and_last_orders_run_over_the_whole_library() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = seeded(&dir);
+    let db = raw(&dir);
+
+    let slow = section_travelled_by(&db, "a0");
+    let fast = section_travelled_by(&db, "a3");
+    time_outing(&db, &slow, "a0", 500.0);
+    time_outing(&db, &fast, "a3", 90.0);
+
+    let best = timed_rows(&engine, FfiSectionSort::Best, None);
+    assert_eq!(best[0].id, fast, "fastest first");
+    assert_eq!(best[1].id, slow);
+    assert!(
+        best[2..].iter().all(|s| s.best_time_secs.is_none()),
+        "untimed sections follow"
+    );
+
+    let slowest = timed_rows(&engine, FfiSectionSort::Best, Some(true));
+    assert_eq!(slowest[0].id, slow, "the other direction");
+    assert!(slowest[2..].iter().all(|s| s.best_time_secs.is_none()));
+
+    let last = timed_rows(&engine, FfiSectionSort::Last, None);
+    assert_eq!(last[0].id, slow, "a0 is the newest activity");
+    assert_eq!(last[1].id, fast);
+}
+
+#[test]
+fn only_unaccepted_lists_exactly_the_auto_sections_not_accepted() {
+    let dir = TempDir::new().expect("tempdir");
+    let engine = seeded(&dir);
+
+    let page = engine.get_routes_screen_data(FfiRoutesScreenQuery {
+        section_limit: 1_000,
+        section_filters: FfiSectionFilters {
+            only_unaccepted: true,
+            ..Default::default()
+        },
+        ..query()
+    });
+    let whole = engine.get_routes_screen_data(FfiRoutesScreenQuery {
+        section_limit: 1_000,
+        ..query()
+    });
+
+    assert!(page.unaccepted_auto_count > 0);
+    assert_eq!(page.sections.len() as u32, page.unaccepted_auto_count);
+    assert_eq!(page.filtered_section_count, page.unaccepted_auto_count);
+    assert!(
+        page.sections
+            .iter()
+            .all(|s| s.section_type == "auto" && !s.is_user_defined && !s.disabled)
+    );
+    assert_eq!(
+        page.unaccepted_auto_count, whole.unaccepted_auto_count,
+        "the counter is the catalogue's"
+    );
 }

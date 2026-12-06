@@ -21,16 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useOfflineIndicator } from '@/shared/app/NetworkContext';
-import {
-  colors,
-  darkColors,
-  faceWeight,
-  iconSize,
-  layers,
-  spacing,
-  stroke,
-  typography,
-} from '@/theme';
+import { colors, darkColors, iconSize, layers, spacing, stroke, typography } from '@/theme';
 import { PERF_DEBUG } from '@/shared/debug/renderTimer';
 import { navigateTab } from '@/shared/app/navigation';
 import { debug } from '@/shared/debug/debug';
@@ -267,17 +258,11 @@ const styles = StyleSheet.create({
     top: -spacing.xs,
     right: -spacing.sm,
   },
-  // The badge style at two weights, light at rest and heavy selected, so the weight carries the
-  // selection beside the glyph's fill and the colour. With bold text on each draws one face
-  // heavier and the two still differ.
+  // Light at rest and heavy selected. With bold text on each draws one face heavier and the two
+  // still differ.
   label: {
-    ...typography.badge,
     marginTop: spacing.xs,
   },
-  labelRest: {
-    fontWeight: faceWeight('400'),
-  },
-  labelSelected: {
-    fontWeight: faceWeight('700'),
-  },
+  labelRest: typography.tabLabel,
+  labelSelected: typography.tabLabelSelected,
 });

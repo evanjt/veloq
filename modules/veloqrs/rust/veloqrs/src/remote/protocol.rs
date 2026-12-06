@@ -43,16 +43,7 @@ const PREVIEW_TRACK_POINTS: usize = 100;
 /// The largest feed page one request may ask for.
 pub const MAX_PAGE: u32 = 100;
 
-/// The most asks one connection may have outstanding, queued or running. The
-/// next is answered with [`BUSY`] at once and is not run.
-pub const MAX_OUTSTANDING: usize = 16;
-
-/// The error a connection answers an ask with when [`MAX_OUTSTANDING`] are
-/// already outstanding.
-pub const BUSY: &str = "busy";
-
-/// The error an ask is refused with when its id is not one a frame can carry.
-pub const BAD_ID: &str = "bad id";
+pub use veloq_link::request::{BAD_ID, BUSY, MAX_OUTSTANDING};
 
 /// The settings a linked browser may read, by key: the preferences the
 /// settings screens show. The map, summary card and notification objects are
@@ -75,6 +66,10 @@ pub const SETTING_KEYS: &[&str] = &[
     "veloq-recording-preferences",
     "veloq-experimental",
     "veloq-layout-fitness",
+    "veloq-layout-activity",
+    "veloq-layout-route",
+    "veloq-layout-feed-card",
+    "veloq-layout-insights",
 ];
 
 /// A setting a linked browser may write: the one key, and every value the
@@ -111,41 +106,33 @@ pub struct Caller<'a> {
     /// The athlete the phone is signed in as, `None` when nobody is.
     pub athlete: Option<&'a str>,
     pub connections: &'a [(String, i64)],
+    /// How far this caller may reach into the method table.
+    pub reach: Reach,
 }
 
-/// The newest version of the request, answer and reply-frame shapes this build
-/// speaks. A method added within a version is additive; a method removed or
-/// reshaped bumps it, and so does any change to the frame layout or its
-/// encoding. The tests pin the wire format to this number, so a change to the
-/// wire format without a bump fails.
-pub const PROTOCOL_VERSION: u32 = 3;
-
-/// The oldest version this build still answers. The support window is this
-/// version through [`PROTOCOL_VERSION`]: a bump raises the newest and, once the
-/// version two behind has no page build kept online, the oldest. A page and a
-/// phone each name a range in `link.hello` and speak the highest version both
-/// hold, so an app one release behind the page keeps working.
-pub const MIN_PROTOCOL_VERSION: u32 = 2;
-
-/// The first version whose replies are binary frames. Before it a reply is one
-/// text message.
-pub const FRAMED_FROM: u32 = 3;
-
-/// The highest version in both `min..=max` and this build's own range, or None
-/// when the two do not meet or `min` is above `max`.
-pub fn negotiate(min: u32, max: u32) -> Option<u32> {
-    let highest = max.min(PROTOCOL_VERSION);
-    (min <= max && highest >= MIN_PROTOCOL_VERSION.max(min)).then_some(highest)
+/// The part of the method table a caller may read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// A linked browser or the phone itself: every read.
+    #[default]
+    Linked,
+    /// A watch, which holds no certificate: only [`WATCH_METHODS`].
+    Watch,
 }
 
-/// The error a request is answered with when it names a protocol version this
-/// build does not speak.
-pub const VERSION: &str = "version";
+/// The reads a watch may make. Every other method, read or write, is unknown
+/// to it.
+pub const WATCH_METHODS: &[&str] = &[
+    "link.hello",
+    "nearby.places",
+    "geo.section",
+    "section.performance",
+    "fitness.screen",
+];
 
-/// Whether `version` is one this build speaks.
-fn in_window(version: u64) -> bool {
-    (u64::from(MIN_PROTOCOL_VERSION)..=u64::from(PROTOCOL_VERSION)).contains(&version)
-}
+pub use veloq_link::request::{
+    FRAMED_FROM, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, VERSION, in_window, negotiate,
+};
 
 /// The reply to a request this build cannot speak, or `None` for one it can.
 /// A hello whose range does not meet this build's is refused, and so is an ask
@@ -748,14 +735,20 @@ pub struct FfiLinkRouteAttemptsAsk {
 }
 
 /// What `route.performance` and `section.performance` are asked: the route or
-/// section, how many days back the range reaches, the sport and the activity
-/// to mark.
+/// section, how many days back the range reaches and where it ends, the sport
+/// and the activity to mark.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkPerformanceAsk {
     pub id: String,
     /// Unit: day.
     pub time_range_days: u32,
+    /// Where the range ends, epoch seconds on the activity dates' wall clock,
+    /// inclusive. Absent, the range ends now. A float so TypeScript reads a
+    /// number, and whole seconds stay exact to 2^53.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub time_range_end: Option<f64>,
     #[serde(default)]
     pub sport_filter: Option<String>,
     #[serde(default)]
@@ -763,7 +756,7 @@ pub struct FfiLinkPerformanceAsk {
 }
 
 /// What `section.standing` is asked: the section, how many days back the
-/// trend and the attempts reach, the sport, and how many recent attempts to
+/// trend and the attempts reach and where they end, the sport, and how many recent attempts to
 /// return (at most one page).
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -771,6 +764,12 @@ pub struct FfiLinkSectionStandingAsk {
     pub id: String,
     /// Unit: day.
     pub time_range_days: u32,
+    /// Where the range ends, epoch seconds on the activity dates' wall clock,
+    /// inclusive. Absent, the range ends now. A float so TypeScript reads a
+    /// number, and whole seconds stay exact to 2^53.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub time_range_end: Option<f64>,
     #[serde(default)]
     pub sport_filter: Option<String>,
     /// Unit: count.
@@ -915,6 +914,8 @@ pub struct FfiLinkPreviewRoute {
     pub rank: u32,
     /// Unit: count.
     pub attempts: u32,
+    /// Whether the athlete has left this activity out of the route.
+    pub excluded: bool,
 }
 
 /// What `activity.preview` answers: enough of one activity to draw a hover
@@ -941,6 +942,10 @@ pub struct FfiLinkActivityPreview {
     pub training_load: Option<f64>,
     /// The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in
     /// the engine's track encoding. Empty without a track.
+    /// Whether the GPX export has a track to write.
+    pub has_gps_track: bool,
+    /// Whether the FIT export has timed samples to write.
+    pub has_samples: bool,
     #[serde(with = "crate::remote::bytes")]
     pub track: Vec<u8>,
     /// Elevation along the track, at most `PREVIEW_PROFILE_POINTS` values.
@@ -1759,6 +1764,10 @@ pub struct FfiLinkExportBeginAsk {
     /// library tables are written whole whatever this says.
     /// Unit: second.
     pub since: Option<f64>,
+    /// Keep the rides that start at this Unix time or earlier; the record and the
+    /// library tables are written whole whatever this says.
+    /// Unit: second.
+    pub until: Option<f64>,
     /// Which archive to write.
     pub form: FfiLinkExportForm,
 }
@@ -3131,121 +3140,10 @@ pub fn methods_json() -> String {
     text
 }
 
-/// The raw size limit of one message on the data channel, header included.
-/// Chrome refuses a message above 256 KiB whatever the peer advertises, and
-/// str0m assumes 64 KiB when an offer advertises none, so 16 KiB is under
-/// every limit and no peer's advertised size matters. `web/connect/link.ts`
-/// holds the same number as `FRAME_BYTES`.
-pub const FRAME_BYTES: usize = 16 * 1024;
-
-/// The header every reply frame starts with, all numbers big-endian: a `u8`
-/// version ([`FRAME_VERSION`]), a `u8` of flags ([`FRAME_GZIP`],
-/// [`FRAME_LAST`]), the `u32` id of the request answered and the `u32` of this
-/// frame's place in the reply, from 0. The id is what tells the page one
-/// reply's frames from another's when several are in flight.
-pub const FRAME_HEADER_BYTES: usize = 10;
-
-/// The frame layout this build writes.
-pub const FRAME_VERSION: u8 = 1;
-
-/// Flag: the reply bytes, joined, are a gzip stream of the reply text.
-pub const FRAME_GZIP: u8 = 1;
-
-/// Flag: this is the last frame of its reply.
-pub const FRAME_LAST: u8 = 2;
-
-/// Flag: the reply bytes, joined, are the bytes of a file range and neither
-/// text nor gzip. The archive they come from is deflated already.
-pub const FRAME_RAW: u8 = 4;
-
-/// A reply text longer than this is gzipped before it is cut.
-pub const GZIP_OVER: usize = 4 * 1024;
-
-/// The gzip level a reply is compressed at.
-const GZIP_LEVEL: u32 = 6;
-
-/// The id a frame carries for an ask, or none when a frame cannot hold it. Id 0
-/// is the id of events and of replies to requests that did not parse, and past
-/// 32 bits there is no room in the header. This is the only rule for an id.
-pub fn frame_id(id: u64) -> Option<u32> {
-    u32::try_from(id).ok().filter(|id| *id != 0)
-}
-
-/// A reply as the binary frames that carry it. Requests stay JSON text; every
-/// reply is one or more frames of at most [`FRAME_BYTES`], a [`FRAME_HEADER_BYTES`]
-/// header and then a slice of the reply, which is gzipped first when its text
-/// is over [`GZIP_OVER`]. The request id comes from the reply's own `id`; a
-/// reply with none, or with an id [`frame_id`] cannot hold, goes under id 0,
-/// which the page never asks with.
-pub fn frames(reply: &str) -> Vec<Vec<u8>> {
-    #[derive(Deserialize)]
-    struct Id {
-        id: Option<u64>,
-    }
-    let id = serde_json::from_str::<Id>(reply)
-        .ok()
-        .and_then(|reply| reply.id)
-        .and_then(frame_id)
-        .unwrap_or(0);
-
-    let (flags, body) = if reply.len() > GZIP_OVER {
-        let mut gzip = flate2::write::GzEncoder::new(
-            Vec::with_capacity(reply.len() / 4),
-            flate2::Compression::new(GZIP_LEVEL),
-        );
-        let packed =
-            std::io::Write::write_all(&mut gzip, reply.as_bytes()).and_then(|()| gzip.finish());
-        match packed {
-            Ok(packed) => (FRAME_GZIP, packed),
-            Err(_) => (0, reply.as_bytes().to_vec()),
-        }
-    } else {
-        (0, reply.as_bytes().to_vec())
-    };
-
-    let mut chunks: Vec<&[u8]> = body.chunks(FRAME_BYTES - FRAME_HEADER_BYTES).collect();
-    if chunks.is_empty() {
-        chunks.push(&[]);
-    }
-    let last = chunks.len() - 1;
-    chunks
-        .into_iter()
-        .enumerate()
-        .map(|(seq, chunk)| {
-            let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES + chunk.len());
-            frame.push(FRAME_VERSION);
-            frame.push(flags | if seq == last { FRAME_LAST } else { 0 });
-            frame.extend_from_slice(&id.to_be_bytes());
-            frame.extend_from_slice(&(seq as u32).to_be_bytes());
-            frame.extend_from_slice(chunk);
-            frame
-        })
-        .collect()
-}
-
-/// A reply of raw bytes as the binary frames that carry it, under id `id`,
-/// each flagged [`FRAME_RAW`] and the last also [`FRAME_LAST`]. The bytes are
-/// never compressed.
-pub fn raw_frames(id: u32, bytes: &[u8]) -> Vec<Vec<u8>> {
-    let mut chunks: Vec<&[u8]> = bytes.chunks(FRAME_BYTES - FRAME_HEADER_BYTES).collect();
-    if chunks.is_empty() {
-        chunks.push(&[]);
-    }
-    let last = chunks.len() - 1;
-    chunks
-        .into_iter()
-        .enumerate()
-        .map(|(seq, chunk)| {
-            let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES + chunk.len());
-            frame.push(FRAME_VERSION);
-            frame.push(FRAME_RAW | if seq == last { FRAME_LAST } else { 0 });
-            frame.extend_from_slice(&id.to_be_bytes());
-            frame.extend_from_slice(&(seq as u32).to_be_bytes());
-            frame.extend_from_slice(chunk);
-            frame
-        })
-        .collect()
-}
+pub use veloq_link::frames::{
+    FRAME_BYTES, FRAME_GZIP, FRAME_HEADER_BYTES, FRAME_LAST, FRAME_RAW, FRAME_VERSION, GZIP_OVER,
+    frame_id, frames, raw_frames,
+};
 
 /// One message to write to the data channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3832,10 +3730,11 @@ fn route_performance(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkPerformanceAsk = params(ask)?;
     known_route(conn, &ask.id)?;
     to_result(
-        &crate::persistence::screens::pooled::route_detail_performance(
+        &crate::persistence::screens::pooled::route_detail_performance_to(
             conn,
             &ask.id,
             ask.time_range_days,
+            ask.time_range_end.map(|end| end as i64),
             ask.sport_filter.as_deref(),
             ask.highlight_activity_id.as_deref(),
             crate::persistence::sections::lap_curves::pooled::CurveRead::Computed,
@@ -3873,10 +3772,11 @@ fn section_performance(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkPerformanceAsk = params(ask)?;
     known_section(conn, &ask.id)?;
     to_result(
-        &crate::persistence::screens::pooled::section_detail_performance(
+        &crate::persistence::screens::pooled::section_detail_performance_to(
             conn,
             &ask.id,
             ask.time_range_days,
+            ask.time_range_end.map(|end| end as i64),
             ask.sport_filter.as_deref(),
             ask.highlight_activity_id.as_deref(),
             crate::persistence::sections::lap_curves::pooled::CurveRead::Computed,
@@ -3895,10 +3795,11 @@ fn section_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
         crate::persistence::sections::named::pooled::overlay_names_for(conn, &[ask.id.as_str()])
             .remove(&ask.id)
     });
-    let data = crate::persistence::screens::pooled::section_detail_performance(
+    let data = crate::persistence::screens::pooled::section_detail_performance_to(
         conn,
         &ask.id,
         ask.time_range_days,
+        ask.time_range_end.map(|end| end as i64),
         ask.sport_filter.as_deref(),
         None,
         crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
@@ -4006,10 +3907,11 @@ fn route_standing(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkSectionStandingAsk = params(ask)?;
     let group = crate::persistence::routes::pooled::group_by_id(conn, &ask.id)
         .ok_or_else(|| format!("unknown route: {}", ask.id))?;
-    let data = crate::persistence::screens::pooled::route_detail_performance(
+    let data = crate::persistence::screens::pooled::route_detail_performance_to(
         conn,
         &ask.id,
         ask.time_range_days,
+        ask.time_range_end.map(|end| end as i64),
         ask.sport_filter.as_deref(),
         None,
         crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
@@ -4097,10 +3999,19 @@ fn activity_preview(conn: &Connection, ask: Value) -> Result<Value, String> {
             name: group.custom_name.clone(),
             rank: u32::try_from(faster + 1).unwrap_or(u32::MAX),
             attempts: u32::try_from(group.activity_ids.len()).unwrap_or(u32::MAX),
+            excluded: crate::persistence::routes::pooled::excluded_route_activity_ids(
+                conn,
+                &group.group_id,
+            )
+            .iter()
+            .any(|id| id == &ask.id),
         }
     });
+    let sources = crate::persistence::export::activity_export_sources(conn, &ask.id);
     to_result(&FfiLinkActivityPreview {
         id: metrics.activity_id.clone(),
+        has_gps_track: sources.has_gps_track,
+        has_samples: sources.has_samples,
         name: metrics.name.clone(),
         sport_type: metrics.sport_type.clone(),
         date: crate::WholeNumber(metrics.date),
@@ -4926,15 +4837,15 @@ fn settings_get(conn: &Connection, ask: Value) -> Result<Value, String> {
 
 fn settings_preferences(conn: &Connection, _ask: Value) -> Result<Value, String> {
     use super::preferences::{
-        FfiLinkPreferences, MAP_PREFERENCES_KEY, NOTIFICATION_PREFERENCES_KEY, SUMMARY_CARD_KEY,
-        decode_maps, decode_notifications, decode_summary_card,
+        FfiLinkPreferences, MAP_PREFERENCES_KEY, NOTIFICATION_PREFERENCES_KEY, decode_maps,
+        decode_notifications,
     };
     let stored = |key: &str| {
         crate::persistence::settings::setting_from(conn, key).map_err(|error| error.to_string())
     };
     to_result(&FfiLinkPreferences {
         maps: decode_maps(stored(MAP_PREFERENCES_KEY)?.as_deref()),
-        summary_card: decode_summary_card(stored(SUMMARY_CARD_KEY)?.as_deref()),
+        summary_card: crate::persistence::summary_card_choice::read(conn).into(),
         notifications: decode_notifications(stored(NOTIFICATION_PREFERENCES_KEY)?.as_deref()),
     })
 }
@@ -5190,8 +5101,12 @@ fn export_options(
     if ask.since.is_some_and(|since| !since.is_finite()) {
         return Err("since is not a time".into());
     }
+    if ask.until.is_some_and(|until| !until.is_finite()) {
+        return Err("until is not a time".into());
+    }
     Ok(LibraryExportOptions {
         since: ask.since,
+        until: ask.until,
         form: match ask.form {
             FfiLinkExportForm::Encrypted => LibraryExportForm::Encrypted,
             FfiLinkExportForm::Decrypted => LibraryExportForm::Decrypted,
@@ -6062,7 +5977,11 @@ pub fn answer_from(conn: &Connection, caller: &Caller, request: &str) -> String 
     let Ok(request) = serde_json::from_str::<Request>(request) else {
         return malformed();
     };
-    let result = match method(&request.method).map(|method| &method.run) {
+    let allowed = caller.reach == Reach::Linked || WATCH_METHODS.contains(&request.method.as_str());
+    let result = match method(&request.method)
+        .filter(|_| allowed)
+        .map(|method| &method.run)
+    {
         Some(Run::Read(run)) => run(conn, request.params),
         Some(Run::ReadAs(run)) => run(conn, caller, request.params),
         _ => Err(format!("unknown method: {}", request.method)),
@@ -6085,6 +6004,19 @@ pub fn answer_write(
             starts_backfill: false,
         };
     };
+    // The gate has already refused a peer that is not linked; a linked one is
+    // held to the scopes the athlete granted it.
+    let held = crate::persistence::linked_devices::scope_of(&engine.db, browser)
+        .ok()
+        .flatten();
+    if let Some(refusal) = held.and_then(|held| super::scope::refusal(Some(held), &request.method))
+    {
+        return Answered {
+            reply: reply(request.id, Err(refusal)),
+            moved: None,
+            starts_backfill: false,
+        };
+    }
     let done = match method(&request.method).map(|method| &method.run) {
         Some(Run::Write(run)) => run(engine, request.params),
         _ => Err(format!("unknown method: {}", request.method)),

@@ -1,5 +1,5 @@
 export {
-  FILTER_CHIP,
+  filterChip,
   getActivityCategory,
   groupTypesByCategory,
   sportMarkColour,

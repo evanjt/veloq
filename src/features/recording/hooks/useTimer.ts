@@ -1,22 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
-
-function formatTime(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(s / 3600);
-  const minutes = Math.floor((s % 3600) / 60);
-  const seconds = s % 60;
-
-  const mm = String(minutes).padStart(2, '0');
-  const ss = String(seconds).padStart(2, '0');
-
-  if (hours > 0) {
-    const hh = String(hours).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
-  }
-  return `${mm}:${ss}`;
-}
+import { formatDuration } from '@/shared/format/format';
 
 const TICK_MS = 1000;
 
@@ -92,8 +77,8 @@ export function useTimer(): {
     return {
       elapsedTime: 0,
       movingTime: 0,
-      formattedElapsed: '00:00',
-      formattedMoving: '00:00',
+      formattedElapsed: formatDuration(0),
+      formattedMoving: formatDuration(0),
     };
   }
 
@@ -109,7 +94,7 @@ export function useTimer(): {
   return {
     elapsedTime,
     movingTime,
-    formattedElapsed: formatTime(elapsedTime),
-    formattedMoving: formatTime(movingTime),
+    formattedElapsed: formatDuration(elapsedTime),
+    formattedMoving: formatDuration(movingTime),
   };
 }

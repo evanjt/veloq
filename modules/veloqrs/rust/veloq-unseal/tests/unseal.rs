@@ -1,0 +1,367 @@
+//! Scenario: an athlete holds a carrier folder, or the encrypted export zip, and
+//! a recovery key, and no copy of the app.
+//!
+//! Expected behaviour: every ride comes out as the FIT file the pack holds, byte
+//! for byte, the record comes out as readable JSON, and a wrong key, a damaged
+//! pack or a pack the manifest does not describe writes nothing it cannot vouch
+//! for and says so.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use veloq_unseal::seal::pack::{
+    EntryKind, ManifestPack, Month, PackRide, RideEntry, manifest_name, pack_name, write_manifest,
+    write_pack,
+};
+use veloq_unseal::seal::{
+    KDF_M_KIB, KDF_P, KDF_T, KdfAlg, KdfParams, Kind, Randomness, SealError, Sealing,
+    make_backup_key_with, seal,
+};
+use veloq_unseal::unseal;
+
+const RECOVERY: &str = "ABCD-EFGH-JKLM-NPQR-STUV-WX";
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../veloqrs/tests/fixtures/sealed/pack-v1")
+}
+
+fn hex(name: &str) -> Vec<u8> {
+    let text = std::fs::read_to_string(fixtures().join(name)).unwrap();
+    let text = text.trim();
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+/// The data key bytes first, then the key id, then a counter for whatever else
+/// a writer draws.
+struct Drawn {
+    queued: Vec<u8>,
+    counter: u8,
+}
+
+impl Randomness for Drawn {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), SealError> {
+        for byte in out {
+            *byte = if self.queued.is_empty() {
+                self.counter = self.counter.wrapping_add(1);
+                self.counter
+            } else {
+                self.queued.remove(0)
+            };
+        }
+        Ok(())
+    }
+}
+
+/// The key the fixture pack was sealed under, with a recovery wrap on it.
+fn fixture_sealing() -> Sealing {
+    let mut queued = hex("dek.hex");
+    queued.extend(hex("key_id.hex"));
+    let kdf = KdfParams {
+        alg: KdfAlg::Argon2id,
+        version: 19,
+        m_kib: KDF_M_KIB,
+        t: KDF_T,
+        p: KDF_P,
+        salt: hex("salt.hex").try_into().unwrap(),
+    };
+    let mut rng = Drawn { queued, counter: 0 };
+    make_backup_key_with(kdf, RECOVERY, None, &mut rng).unwrap()
+}
+
+fn record(sealing: &Sealing) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("record.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(br#"{"settings":{"units":"metric"}}"#)
+        .unwrap();
+    let plain = zip.finish().unwrap().into_inner();
+    seal(
+        &plain,
+        Kind::Record,
+        sealing,
+        &mut Drawn {
+            queued: vec![],
+            counter: 100,
+        },
+    )
+    .unwrap()
+}
+
+fn entry(name: &str) -> Vec<u8> {
+    hex(&format!("entries/{name}.hex"))
+}
+
+/// A carrier folder: the fixture's pack and manifest and a record sealed under
+/// the same key.
+fn carrier(dir: &Path) {
+    let sealing = fixture_sealing();
+    let key_id = sealing.key_id;
+    let month: Month = "2026-03".parse().unwrap();
+    std::fs::write(dir.join("veloq-record.sealed"), record(&sealing)).unwrap();
+    std::fs::write(
+        dir.join(pack_name(&key_id, month)),
+        std::fs::read(fixtures().join("pack.sealed")).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(manifest_name(&key_id)),
+        std::fs::read(fixtures().join("manifest.sealed")).unwrap(),
+    )
+    .unwrap();
+}
+
+fn written(out: &Path) -> BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(out)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                std::fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_carrier_folder_gives_every_ride_back_byte_for_byte() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    let files = written(out.path());
+    assert_eq!(
+        files.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["record.json", "ride-alpha.fit", "ride-beta.fit"]
+    );
+    assert_eq!(files["ride-alpha.fit"], entry("ride-alpha/original.fit"));
+    assert_eq!(files["ride-beta.fit"], entry("ride-beta/original.fit"));
+    assert_eq!(files["record.json"], br#"{"settings":{"units":"metric"}}"#);
+    assert_eq!(report.rides_written, 2);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+}
+
+#[test]
+fn the_typed_key_is_read_as_the_app_reads_it() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+
+    unseal(carrier_dir.path(), "abcdefghjklmnpqrstuvwx", out.path()).unwrap();
+    std::fs::remove_dir_all(out.path()).unwrap();
+    unseal(
+        carrier_dir.path(),
+        "abcd efgh jklm npqr stuv wx",
+        out.path(),
+    )
+    .unwrap();
+    assert_eq!(written(out.path()).len(), 3);
+}
+
+#[test]
+fn a_wrong_key_writes_nothing() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+
+    unseal(
+        carrier_dir.path(),
+        "AAAA-AAAA-AAAA-AAAA-AAAA-AA",
+        out.path(),
+    )
+    .unwrap_err();
+    assert!(written(out.path()).is_empty());
+}
+
+#[test]
+fn a_folder_with_no_record_is_refused_because_the_key_wrap_lives_there() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+    std::fs::remove_file(carrier_dir.path().join("veloq-record.sealed")).unwrap();
+
+    let error = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap_err();
+    assert!(error.to_string().contains("record"), "{error}");
+    assert!(written(out.path()).is_empty());
+}
+
+#[test]
+fn a_ride_with_no_original_comes_out_as_the_fit_file_built_from_its_rows() {
+    let sealing = fixture_sealing();
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let month: Month = "2026-04".parse().unwrap();
+    let rides = vec![
+        PackRide {
+            key: "ride-gamma".into(),
+            source: "device".into(),
+            start: "2026-04-02T06:00:00Z".into(),
+            entries: vec![
+                RideEntry {
+                    kind: EntryKind::StreamsBin,
+                    bytes: b"rows".to_vec(),
+                },
+                RideEntry {
+                    kind: EntryKind::ActivityFit,
+                    bytes: b"built fit".to_vec(),
+                },
+            ],
+        },
+        PackRide {
+            key: "ride-delta".into(),
+            source: "device".into(),
+            start: "2026-04-03T06:00:00Z".into(),
+            entries: vec![RideEntry {
+                kind: EntryKind::StreamsBin,
+                bytes: b"rows only".to_vec(),
+            }],
+        },
+    ];
+    let mut rng = Drawn {
+        queued: vec![],
+        counter: 40,
+    };
+    let pack = write_pack(month, &rides, &sealing, &mut rng).unwrap();
+    let listing = vec![ManifestPack::new(
+        &sealing.key_id,
+        month,
+        vec!["ride-gamma".into(), "ride-delta".into()],
+        pack.len() as u64,
+    )];
+    std::fs::write(
+        carrier_dir.path().join("veloq-record.sealed"),
+        record(&sealing),
+    )
+    .unwrap();
+    std::fs::write(
+        carrier_dir.path().join(pack_name(&sealing.key_id, month)),
+        &pack,
+    )
+    .unwrap();
+    std::fs::write(
+        carrier_dir.path().join(manifest_name(&sealing.key_id)),
+        write_manifest(&listing, &sealing, &mut rng).unwrap(),
+    )
+    .unwrap();
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    let files = written(out.path());
+    assert_eq!(files["ride-gamma.fit"], b"built fit");
+    assert!(!files.contains_key("ride-delta.fit"));
+    assert_eq!(report.rides_written, 1);
+    assert_eq!(report.rides_without_fit, ["ride-delta"]);
+}
+
+#[test]
+fn a_changed_byte_in_a_pack_is_reported_and_the_other_packs_still_come_out() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+    let sealing = fixture_sealing();
+    let month: Month = "2026-03".parse().unwrap();
+    let path = carrier_dir.path().join(pack_name(&sealing.key_id, month));
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    assert_eq!(report.rides_written, 0);
+    assert!(
+        report.problems.iter().any(|p| p.contains("damaged")),
+        "{:?}",
+        report.problems
+    );
+    assert!(!written(out.path()).contains_key("ride-alpha.fit"));
+    assert!(written(out.path()).contains_key("record.json"));
+}
+
+#[test]
+fn a_pack_the_manifest_lists_but_the_folder_lacks_is_named() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+    let sealing = fixture_sealing();
+    let month: Month = "2026-03".parse().unwrap();
+    std::fs::remove_file(carrier_dir.path().join(pack_name(&sealing.key_id, month))).unwrap();
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    assert_eq!(report.rides_written, 0);
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains(&pack_name(&sealing.key_id, month))),
+        "{:?}",
+        report.problems
+    );
+}
+
+#[test]
+fn the_encrypted_export_zip_opens_the_same_as_the_folder() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+    let archive = scratch.path().join("veloq-export.sealed.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for item in std::fs::read_dir(carrier_dir.path()).unwrap() {
+        let item = item.unwrap();
+        zip.start_file(item.file_name().to_string_lossy(), stored)
+            .unwrap();
+        zip.write_all(&std::fs::read(item.path()).unwrap()).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let report = unseal(&archive, RECOVERY, out.path()).unwrap();
+
+    assert_eq!(report.rides_written, 2);
+    assert_eq!(
+        written(out.path())["ride-beta.fit"],
+        entry("ride-beta/original.fit")
+    );
+}
+
+#[test]
+fn the_binary_reads_the_key_from_the_environment_and_exits_zero() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_veloq-unseal"))
+        .arg(carrier_dir.path())
+        .arg(out.path())
+        .env("VELOQ_RECOVERY_KEY", RECOVERY)
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    assert_eq!(written(out.path()).len(), 3);
+}
+
+#[test]
+fn the_binary_exits_nonzero_on_a_wrong_key() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_veloq-unseal"))
+        .arg(carrier_dir.path())
+        .arg(out.path())
+        .env("VELOQ_RECOVERY_KEY", "AAAA-AAAA-AAAA-AAAA-AAAA-AA")
+        .status()
+        .unwrap();
+
+    assert!(!status.success());
+}

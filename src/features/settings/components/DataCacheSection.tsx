@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -26,11 +25,11 @@ import { engineErrorKey } from '@/shared/native/engineError';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { offlineConfirmMessage } from '../lib/offlineConfirmCopy';
-import { settingsStyles } from './settingsStyles';
 import { CacheManagementPanel } from './CacheManagementPanel';
 import { StorageStatsPanel } from './StorageStatsPanel';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { showNotice } from '@/shared/ui/Notice';
+import { SettingsCard } from './SettingsCard';
 
 export function DataCacheSection() {
   const { isDark } = useTheme();
@@ -224,7 +223,7 @@ export function DataCacheSection() {
 
   // The facts come first and the wipe sits at their foot, under what it destroys.
   return (
-    <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+    <SettingsCard>
       {routeGroupsError !== undefined || sectionsError !== undefined ? (
         <ErrorState
           variant="inline"
@@ -261,6 +260,6 @@ export function DataCacheSection() {
         isDemoMode={isDemoMode}
         onClearCache={handleClearCache}
       />
-    </View>
+    </SettingsCard>
   );
 }

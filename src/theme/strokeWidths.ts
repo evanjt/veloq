@@ -1,3 +1,5 @@
+import { strokeTokens } from './tokens.generated';
+
 // The widths a border, rule or ring is drawn at, without the platform's hairline, so the connect
 // page's theme subset reads them without react-native.
 
@@ -13,7 +15,7 @@
  * thinness, never by a paler colour.
  */
 export const strokeWidths = {
-  one: 1,
-  two: 2,
-  three: 3,
+  one: strokeTokens['stroke-1'],
+  two: strokeTokens['stroke-2'],
+  three: strokeTokens['stroke-3'],
 } as const;

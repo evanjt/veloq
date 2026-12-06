@@ -206,7 +206,7 @@ describe('the insights the widget lists', () => {
       id: 'a',
       category: 'section_pr',
       title: 'title a',
-      subtitle: 'subtitle a',
+      subtitle: 'line a',
       icon: 'trending-up',
       tone: 'positive',
       url: 'veloq://section/s1',

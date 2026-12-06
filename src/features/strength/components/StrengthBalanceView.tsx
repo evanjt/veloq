@@ -14,7 +14,7 @@ import {
   formatBalanceRatio,
   type BalanceCopyKey,
 } from '../lib/formatting';
-import { Card, IconButton } from '@/shared/ui';
+import { Card, IconButton, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { StrengthBalanceScale } from './StrengthBalanceScale';
 
@@ -61,14 +61,14 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
               index > 0 && isDark && styles.balanceRowBorderDark,
             ]}
           >
-            <View style={styles.balanceRowHeader}>
+            <Stack row justify="between" gap="sm">
               <Text style={[styles.balanceRowTitle, isDark && styles.balanceRowTitleDark]}>
                 {pair.label}
               </Text>
-              <Text style={[styles.balanceBandText, isDark && styles.balanceBandTextDark]}>
+              <Txt role="caption" tone="secondary">
                 {t(balanceStatusLabelKey(pair.status))}
-              </Text>
-            </View>
+              </Txt>
+            </Stack>
 
             <View style={styles.balanceValueRow}>
               <Text style={[styles.balanceValueText, isDark && styles.balanceValueTextDark]}>
@@ -110,12 +110,6 @@ const styles = StyleSheet.create({
   balanceRowBorderDark: {
     borderTopColor: darkColors.border,
   },
-  balanceRowHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
   balanceRowTitle: {
     ...typography.bodySmallBold,
     flex: 1,
@@ -123,13 +117,6 @@ const styles = StyleSheet.create({
   },
   balanceRowTitleDark: {
     color: darkColors.textPrimary,
-  },
-  balanceBandText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  balanceBandTextDark: {
-    color: darkColors.textSecondary,
   },
   balanceValueRow: {
     flexDirection: 'row',

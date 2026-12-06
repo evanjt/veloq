@@ -179,7 +179,6 @@
     "noData": "No fitness data yet",
     "restDay": "Rest day, legend"
   },
-  "fitnessScreen": {},
   "login": {
     "connectionFailed": "Couldn't connect. Check your API key and have another go.",
     "invalidApiKey": "That API key didn't work. Check it and have another go.",

@@ -7,7 +7,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Button } from '@/shared/ui/Button';
-import { ChartErrorBoundary } from '@/shared/ui/ChartErrorBoundary';
+import { ComponentErrorBoundary } from '@/shared/ui/ComponentErrorBoundary';
 import { ErrorState } from '@/shared/ui/ErrorState';
 
 jest.mock('@/shared/ui/Button', () => {
@@ -93,8 +93,8 @@ describe('ErrorState', () => {
   });
 });
 
-describe('ChartErrorBoundary', () => {
-  it('offers the shared Retry button, and the retry draws the chart again', async () => {
+describe('ComponentErrorBoundary as a chart boundary', () => {
+  it('holds the fallback at its fixed height, names the chart, and the retry draws it again', async () => {
     let fail = true;
     function Chart(): React.ReactElement {
       if (fail) return <Boom />;
@@ -102,13 +102,13 @@ describe('ChartErrorBoundary', () => {
       return <Text>drawn</Text>;
     }
     await render(
-      <ChartErrorBoundary chartName="Power curve">
+      <ComponentErrorBoundary part="chart" height={180} debugName="Power curve">
         <Chart />
-      </ChartErrorBoundary>
+      </ComponentErrorBoundary>
     );
 
     expect(screen.getByText('errorState.unableToDisplayChart')).toBeTruthy();
-    expect(screen.queryByText('errorState.tapToRetry')).toBeNull();
+    expect(screen.getByTestId('component-error-fallback')).toHaveStyle({ height: 180 });
     expect(lastButtonProps()).toEqual(
       expect.objectContaining({ label: 'common.retry', variant: 'secondary', size: 'sm' })
     );

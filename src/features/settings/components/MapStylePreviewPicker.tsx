@@ -3,14 +3,14 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { mapStylePreview, spacing } from '@/theme';
-import { type MapStyleType } from '@/features/maps';
+import { type MapStyleChoice, type MapStyleType } from '@/features/maps';
 import { CircleOptionRow, type CircleOption } from '@/shared/ui';
 
 const CIRCLE_SIZE = 70;
 
 interface MapStylePreviewPickerProps {
-  value: MapStyleType;
-  onValueChange: (style: MapStyleType) => void;
+  value: MapStyleChoice;
+  onValueChange: (style: MapStyleChoice) => void;
 }
 
 const MAP_STYLES: { style: MapStyleType; labelKey: string }[] = [
@@ -44,7 +44,7 @@ function BernPreview({ style, size }: { style: MapStyleType; size: number }) {
 function MapStylePreviewPickerComponent({ value, onValueChange }: MapStylePreviewPickerProps) {
   const { t } = useTranslation();
 
-  const options: CircleOption<MapStyleType>[] = MAP_STYLES.map(({ style, labelKey }) => ({
+  const options: CircleOption<MapStyleChoice>[] = MAP_STYLES.map(({ style, labelKey }) => ({
     value: style,
     testID: `map-style-${style}`,
     label: t(labelKey as never),

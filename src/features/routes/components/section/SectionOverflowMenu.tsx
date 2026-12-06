@@ -15,8 +15,10 @@ interface SectionOverflowMenuProps {
   onDelete: () => void;
   onToggleDisable: () => void;
   onRematch?: (() => void) | undefined;
-  /** Opens the regional map on the section's popup. Absent when there is no map to open. */
+  /** Shows the section on the map behind the page. Absent when there is no map to show it on. */
   onShowOnMap?: (() => void) | undefined;
+  /** Leaves the page for the Map tab, on the section's popup. */
+  onOpenInMap?: (() => void) | undefined;
   /** Enters the bounds tool on the map. Absent for a section with no line to edit. */
   onEditBounds?: (() => void) | undefined;
   /** Sends the section to the watch guide. Absent when the watch link is not on. */
@@ -29,7 +31,7 @@ interface SectionOverflowMenuProps {
 
 /**
  * The section page's actions, in the native header's overflow menu: Show on map
- * first, then Edit bounds, then send to watch, then Edit this screen, then rematch, then delete (custom) or remove and restore
+ * first, then Open in map, then Edit bounds, then send to watch, then Edit this screen, then rematch, then delete (custom) or remove and restore
  * (detected). The destructive row sits last, and delete asks for confirmation in its
  * handler.
  */
@@ -42,6 +44,7 @@ export function SectionOverflowMenu({
   onToggleDisable,
   onRematch,
   onShowOnMap,
+  onOpenInMap,
   onEditBounds,
   onSendToWatch,
   onEditLayout,
@@ -58,6 +61,14 @@ export function SectionOverflowMenu({
       label: t('sections.showOnMap'),
       icon: 'map-outline',
       onPress: onShowOnMap,
+    });
+  }
+  if (onOpenInMap) {
+    entries.push({
+      key: 'open-in-map',
+      label: t('sections.openInMap'),
+      icon: 'map-search-outline',
+      onPress: onOpenInMap,
     });
   }
   if (onEditBounds) {

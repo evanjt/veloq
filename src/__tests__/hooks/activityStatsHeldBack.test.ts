@@ -61,7 +61,13 @@ describe('the stats of a ride intervals.icu holds', () => {
         activity: stub,
         isMetric: true,
         heldBack: hold,
-        wellness: { ctl: 50, atl: 60, tsbText: '-10', formText: 'Tired' } as WellnessData,
+        wellness: {
+          ctl: 50,
+          atl: 60,
+          fitnessText: '50',
+          tsbText: '-10',
+          formText: 'Tired',
+        } as WellnessData,
       })
     );
     const form = result.current.stats.find((s) => s.title === i18n.t('metrics.trainingLoad'));

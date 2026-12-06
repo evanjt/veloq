@@ -212,10 +212,12 @@ macro_rules! lower {
 
 fn activity_detail(v: FfiActivityDetailData) -> Lowered {
     lower!(FfiActivityDetailData, v;
+        blocks => |v: &FfiActivityDetailData| v.blocks.len(),
         exercise_groups => |v: &FfiActivityDetailData| v.exercise_groups.len(),
         fitness_impact,
         activity_count,
         has_gps_track,
+        has_samples,
         section_count,
         route_groups => |v: &FfiActivityDetailData| v.route_groups.len(),
         representative_signature,
@@ -293,7 +295,8 @@ fn route_detail(v: FfiRouteDetailData) -> Lowered {
         distance_meters,
         elevation_gain_meters,
         encoded_representative,
-        excluded_activity_ids => |v: &FfiRouteDetailData| v.excluded_activity_ids.len(),
+        blocks => |v: &FfiRouteDetailData| v.blocks.len(),
+        excluded_attempts => |v: &FfiRouteDetailData| v.excluded_attempts.len(),
         map_signatures => |v: &FfiRouteDetailData| v.map_signatures.len(),
         missing_time_stream_ids => |v: &FfiRouteDetailData| v.missing_time_stream_ids.len(),
     )
@@ -351,6 +354,7 @@ fn startup(v: FfiStartupData) -> Lowered {
         preview_tracks => |v: &FfiStartupData| v.preview_tracks.len(),
         sparklines,
         remote_search,
+        feed_card_blocks => |v: &FfiStartupData| v.feed_card_blocks.len(),
     )
 }
 

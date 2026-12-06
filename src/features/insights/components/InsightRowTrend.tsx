@@ -25,7 +25,7 @@ import {
   LINE_JOIN,
   polylineSvgPath,
 } from '@/shared/charts';
-import { ChartErrorBoundary } from '@/shared/ui';
+import { ComponentErrorBoundary } from '@/shared/ui';
 import {
   chartStyles,
   colors,
@@ -222,7 +222,7 @@ export const InsightRowTrend = React.memo(function InsightRowTrend({
 
   return (
     <View testID="insight-row-trend" style={[styles.strip, chartStyles.plotDirection]}>
-      <ChartErrorBoundary height={TREND_HEIGHT}>
+      <ComponentErrorBoundary part="chart" height={TREND_HEIGHT}>
         <Canvas style={BOX}>
           {history.kind === 'bars' ? (
             <BarsDrawing series={history.series} mark={history.mark} palette={palette} />
@@ -235,7 +235,7 @@ export const InsightRowTrend = React.memo(function InsightRowTrend({
             />
           ) : null}
         </Canvas>
-      </ChartErrorBoundary>
+      </ComponentErrorBoundary>
     </View>
   );
 });

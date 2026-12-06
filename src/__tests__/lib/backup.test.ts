@@ -67,6 +67,7 @@ const mockEngine = {
   setSetting: jest.fn(),
   getBackupMetadata: jest.fn().mockReturnValue({ newest_date: 1_760_000_000 }),
   runRecordBackup: jest.fn().mockResolvedValue(undefined),
+  runLibraryExport: jest.fn().mockResolvedValue({}),
   checkRecordZip: jest.fn().mockResolvedValue({}),
   checkRecordZipWithPlatformKey: jest.fn().mockResolvedValue({}),
   sealedKeyId: jest.fn().mockResolvedValue(undefined),
@@ -294,33 +295,48 @@ beforeEach(() => {
 });
 
 describe('record backup export', () => {
-  it('shares the deflated record zip written by the engine', async () => {
-    await exportRecordBackup();
+  const seal = { kind: 'platform' } as never;
 
-    const path = mockEngine.runRecordBackup.mock.calls[0][0] as string;
-    expect(path).toMatch(/^\/cache\/.*\.zip$/);
+  afterEach(() => setBackupSealSource(null));
+
+  it('writes the encrypted form under the saved key and shares that file', async () => {
+    setBackupSealSource(async () => seal);
+    await exportRecordBackup('encrypted');
+
+    const [path, options, sealed] = mockEngine.runLibraryExport.mock.calls[0];
+    expect(path).toMatch(/^\/cache\/.*veloq-export-.*\.sealed\.zip$/);
+    expect(options).toBe('encrypted');
+    expect(sealed).toBe(seal);
+    expect(shareExistingFile).toHaveBeenCalledWith(`file://${path}`, 'zip', { anchor: undefined });
+  });
+
+  it('writes the decrypted form with no seal, and needs no recovery key', async () => {
+    setBackupSealSource(async () => SEAL_WITHHELD);
+    await exportRecordBackup('decrypted');
+
+    const [path, options, sealed] = mockEngine.runLibraryExport.mock.calls[0];
+    expect(path).toMatch(/^\/cache\/.*veloq-export-[^/]*(?<!\.sealed)\.zip$/);
+    expect(options).toBe('decrypted');
+    expect(sealed).toBeUndefined();
     expect(shareExistingFile).toHaveBeenCalledWith(`file://${path}`, 'zip', { anchor: undefined });
   });
 
   it('does not share a failed write, and a second tap can retry', async () => {
-    mockEngine.runRecordBackup.mockRejectedValueOnce(new Error('disk full'));
-    await expect(exportRecordBackup()).rejects.toThrow('disk full');
+    setBackupSealSource(async () => seal);
+    mockEngine.runLibraryExport.mockRejectedValueOnce(new Error('disk full'));
+    await expect(exportRecordBackup('encrypted')).rejects.toThrow('disk full');
     expect(shareExistingFile).not.toHaveBeenCalled();
 
-    await exportRecordBackup();
-    expect(mockEngine.runRecordBackup).toHaveBeenCalledTimes(2);
+    await exportRecordBackup('encrypted');
+    expect(mockEngine.runLibraryExport).toHaveBeenCalledTimes(2);
     expect(shareExistingFile).toHaveBeenCalledTimes(1);
   });
 
-  it('writes and shares nothing while the recovery key is not saved', async () => {
+  it('writes and shares nothing encrypted while the recovery key is not saved', async () => {
     setBackupSealSource(async () => SEAL_WITHHELD);
-    try {
-      await expect(exportRecordBackup()).rejects.toBeInstanceOf(RecoveryKeyNotSavedError);
-      expect(mockEngine.runRecordBackup).not.toHaveBeenCalled();
-      expect(shareExistingFile).not.toHaveBeenCalled();
-    } finally {
-      setBackupSealSource(null);
-    }
+    await expect(exportRecordBackup('encrypted')).rejects.toBeInstanceOf(RecoveryKeyNotSavedError);
+    expect(mockEngine.runLibraryExport).not.toHaveBeenCalled();
+    expect(shareExistingFile).not.toHaveBeenCalled();
   });
 });
 
@@ -888,8 +904,8 @@ describe('a backup before the key reader is installed', () => {
   it('writes and shares nothing, and reports the recovery key as not saved', async () => {
     setBackupSealSource(null);
 
-    await expect(exportRecordBackup()).rejects.toBeInstanceOf(RecoveryKeyNotSavedError);
-    expect(mockEngine.runRecordBackup).not.toHaveBeenCalled();
+    await expect(exportRecordBackup('encrypted')).rejects.toBeInstanceOf(RecoveryKeyNotSavedError);
+    expect(mockEngine.runLibraryExport).not.toHaveBeenCalled();
     expect(shareExistingFile).not.toHaveBeenCalled();
   });
 });

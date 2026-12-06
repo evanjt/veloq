@@ -6,7 +6,7 @@
  * it among the others.
  */
 
-export type LoginEntrySection = 'garmin';
+type LoginEntrySection = 'garmin';
 
 let pending: LoginEntrySection | null = null;
 

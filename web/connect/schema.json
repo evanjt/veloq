@@ -1743,6 +1743,10 @@
           "type": "boolean",
           "description": "Whether the engine holds this activity's track. The map then draws the\nline from the engine's `veloq-geo` URL rather than receiving it as text;\nwithout one it is sent inline from the streams."
         },
+        "hasSamples": {
+          "type": "boolean",
+          "description": "Whether the FIT export has timed samples to write for this activity, with or\nwithout a track. An indoor session holds them and no track."
+        },
         "sectionCount": {
           "type": "number",
           "description": "Total sections held by the engine",
@@ -1890,6 +1894,13 @@
         "heatmapHidden": {
           "type": "boolean",
           "description": "Whether the athlete hid this activity from the heatmap. It stays in\nevery list, statistic and section and on its own map."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLayoutBlock"
+          },
+          "description": "The screen's cards and chart lanes in the order the athlete's layout\ndraws them, hidden ones included. A `lane_` block is shown when the\nathlete chose that lane; with none shown the screen draws the sport's\nown default lane."
         }
       },
       "required": [
@@ -1897,6 +1908,7 @@
         "fitnessImpact",
         "activityCount",
         "hasGpsTrack",
+        "hasSamples",
         "sectionCount",
         "routeGroups",
         "representativeSignature",
@@ -1918,7 +1930,8 @@
         "syncFailure",
         "heldBack",
         "provenance",
-        "heatmapHidden"
+        "heatmapHidden",
+        "blocks"
       ],
       "additionalProperties": false,
       "description": "All data needed to paint the activity detail screen in one call.\nReplaces a fan-out that grew one trace extraction per matched section."
@@ -5064,6 +5077,34 @@
       "additionalProperties": false,
       "description": "One activity that moved the athlete's accepted eFTP.\n\nThe estimate an activity produced is not a change: only a non-zero delta on\nthe rolling value is, which is what intervals.icu marks on its own plot."
     },
+    "FfiExcludedAttempt": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "date": {
+          "type": "number",
+          "description": "Unix seconds, as stored by the engine.",
+          "unit": "epoch_second"
+        },
+        "movingTime": {
+          "type": "number",
+          "unit": "second"
+        }
+      },
+      "required": [
+        "activityId",
+        "name",
+        "date",
+        "movingTime"
+      ],
+      "additionalProperties": false,
+      "description": "An attempt the athlete left out of a route, with what names it in a list."
+    },
     "FfiExerciseContribution": {
       "type": "object",
       "properties": {
@@ -5226,6 +5267,10 @@
         "totalDurationSecs": {
           "type": "number",
           "unit": "second"
+        },
+        "phoneRecorded": {
+          "type": "boolean",
+          "description": "Whether a finished session recorded on the phone holds this activity.\nIts sets are edited through that session, and an exercise correction\non the watch file is refused."
         }
       },
       "required": [
@@ -5234,7 +5279,8 @@
         "activeSetCount",
         "exerciseCount",
         "totalVolumeKg",
-        "totalDurationSecs"
+        "totalDurationSecs",
+        "phoneRecorded"
       ],
       "additionalProperties": false,
       "description": "One session's stored sets with the totals every surface shows for it."
@@ -6734,6 +6780,13 @@
     "FfiInsightsData": {
       "type": "object",
       "properties": {
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLayoutBlock"
+          },
+          "description": "The Insights categories in the athlete's layout, hidden ones included.\nA hidden category draws no card; the order is not used, the engine's\nranking decides it."
+        },
         "currentWeek": {
           "$ref": "#/$defs/FfiPeriodStats",
           "description": "Current week stats"
@@ -6922,6 +6975,7 @@
         }
       },
       "required": [
+        "blocks",
         "currentWeek",
         "previousWeek",
         "chronicPeriod",
@@ -7480,9 +7534,16 @@
           ],
           "unit": "tss"
         },
+        "hasGpsTrack": {
+          "type": "boolean",
+          "description": "The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in\nthe engine's track encoding. Empty without a track.\nWhether the GPX export has a track to write."
+        },
+        "hasSamples": {
+          "type": "boolean",
+          "description": "Whether the FIT export has timed samples to write."
+        },
         "track": {
-          "$ref": "#/$defs/Base64",
-          "description": "The stored track thinned to at most `PREVIEW_TRACK_POINTS` points, in\nthe engine's track encoding. Empty without a track."
+          "$ref": "#/$defs/Base64"
         },
         "profile": {
           "type": "array",
@@ -7520,6 +7581,8 @@
         "avgHr",
         "avgPower",
         "trainingLoad",
+        "hasGpsTrack",
+        "hasSamples",
         "track",
         "profile",
         "sections",
@@ -8265,6 +8328,18 @@
           "description": "Keep the rides that start at this Unix time or later; the record and the\nlibrary tables are written whole whatever this says.",
           "unit": "second"
         },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Keep the rides that start at this Unix time or earlier; the record and the\nlibrary tables are written whole whatever this says.",
+          "unit": "second"
+        },
         "form": {
           "$ref": "#/$defs/FfiLinkExportForm",
           "description": "Which archive to write."
@@ -8272,6 +8347,7 @@
       },
       "required": [
         "since",
+        "until",
         "form"
       ],
       "additionalProperties": false,
@@ -9913,6 +9989,18 @@
           "type": "number",
           "unit": "day"
         },
+        "timeRangeEnd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the range ends, epoch seconds on the activity dates' wall clock,\ninclusive. Absent, the range ends now. A float so TypeScript reads a\nnumber, and whole seconds stay exact to 2^53.",
+          "unit": "epoch_second"
+        },
         "sportFilter": {
           "anyOf": [
             {
@@ -9937,11 +10025,12 @@
       "required": [
         "id",
         "timeRangeDays",
+        "timeRangeEnd",
         "sportFilter",
         "highlightActivityId"
       ],
       "additionalProperties": false,
-      "description": "What `route.performance` and `section.performance` are asked: the route or\nsection, how many days back the range reaches, the sport and the activity\nto mark."
+      "description": "What `route.performance` and `section.performance` are asked: the route or\nsection, how many days back the range reaches and where it ends, the sport\nand the activity to mark."
     },
     "FfiLinkPickerAsk": {
       "type": "object",
@@ -10144,13 +10233,18 @@
         "attempts": {
           "type": "number",
           "unit": "count"
+        },
+        "excluded": {
+          "type": "boolean",
+          "description": "Whether the athlete has left this activity out of the route."
         }
       },
       "required": [
         "id",
         "name",
         "rank",
-        "attempts"
+        "attempts",
+        "excluded"
       ],
       "additionalProperties": false,
       "description": "The route an activity belongs to and where it ranks by moving time among\nthe route's outings, 1 the quickest."
@@ -11029,6 +11123,18 @@
           "type": "number",
           "unit": "day"
         },
+        "timeRangeEnd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the range ends, epoch seconds on the activity dates' wall clock,\ninclusive. Absent, the range ends now. A float so TypeScript reads a\nnumber, and whole seconds stay exact to 2^53.",
+          "unit": "epoch_second"
+        },
         "sportFilter": {
           "anyOf": [
             {
@@ -11054,11 +11160,12 @@
       "required": [
         "id",
         "timeRangeDays",
+        "timeRangeEnd",
         "sportFilter",
         "recentLimit"
       ],
       "additionalProperties": false,
-      "description": "What `section.standing` is asked: the section, how many days back the\ntrend and the attempts reach, the sport, and how many recent attempts to\nreturn (at most one page)."
+      "description": "What `section.standing` is asked: the section, how many days back the\ntrend and the attempts reach and where they end, the sport, and how many recent attempts to\nreturn (at most one page)."
     },
     "FfiLinkSectionTrend": {
       "type": "object",
@@ -11828,6 +11935,17 @@
           ],
           "description": "Unix seconds when its current connection came up, none while it is not\nconnected.",
           "unit": "epoch_second"
+        },
+        "kind": {
+          "type": "string",
+          "description": "What the client said it is when it was linked: `browser` or `computer`."
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the athlete let it do: `read`, and any of `edit`, `import` and\n`delete`."
         }
       },
       "required": [
@@ -11835,7 +11953,9 @@
         "name",
         "createdAt",
         "lastSeenAt",
-        "connectedSince"
+        "connectedSince",
+        "kind",
+        "scope"
       ],
       "additionalProperties": false,
       "description": "A browser linked to this phone."
@@ -14537,7 +14657,7 @@
               "type": "null"
             }
           ],
-          "description": "Percent of other counted laps slower than the record, when at least three count.",
+          "description": "Percent of other counted laps slower than the record, when at least five count.",
           "unit": "percent"
         },
         "previousBestTime": {
@@ -15207,12 +15327,12 @@
           "$ref": "#/$defs/Base64",
           "description": "Representative activity's polyline, delta+varint encoded"
         },
-        "excludedActivityIds": {
+        "excludedAttempts": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/FfiExcludedAttempt"
           },
-          "description": "Activities the user excluded from this route"
+          "description": "Attempts the user excluded from this route, each named and dated the\nway an included attempt is"
         },
         "mapSignatures": {
           "type": "array",
@@ -15227,6 +15347,13 @@
             "type": "string"
           },
           "description": "The route's activities whose time streams still have to be fetched\nbefore the delta curves can draw them"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLayoutBlock"
+          },
+          "description": "The screen's blocks in the order the athlete's layout draws them,\nhidden ones included."
         }
       },
       "required": [
@@ -15235,9 +15362,10 @@
         "distanceMeters",
         "elevationGainMeters",
         "encodedRepresentative",
-        "excludedActivityIds",
+        "excludedAttempts",
         "mapSignatures",
-        "missingTimeStreamIds"
+        "missingTimeStreamIds",
+        "blocks"
       ],
       "additionalProperties": false,
       "description": "Everything the route detail screen paints with that one sport and one\nrange do not change. It carries this route and nothing of any other, so it\nstays the same size as the library grows; the attempt times come from the\nroute detail performance read."
@@ -17362,6 +17490,10 @@
         "hideUnaccepted": {
           "type": "boolean"
         },
+        "onlyUnaccepted": {
+          "type": "boolean",
+          "description": "Keeps only the shown auto sections the athlete has not accepted, the\nsubset the review counter counts."
+        },
         "recentRecordDays": {
           "type": "number",
           "unit": "day"
@@ -17376,6 +17508,7 @@
         "hideAuto",
         "hideDisabled",
         "hideUnaccepted",
+        "onlyUnaccepted",
         "recentRecordDays",
         "recentRecordMinOutings"
       ],
@@ -18102,7 +18235,9 @@
         "signature",
         "visits",
         "distance",
-        "name"
+        "name",
+        "best",
+        "last"
       ],
       "description": "The order the sections list is in. `Signature` is the engine's\ninterestingness percentile, pooled or within one sport."
     },
@@ -18401,6 +18536,30 @@
           ],
           "description": "Great-circle distance from the athlete's position to the centre of the\nsection's bounds, the figure the Nearby order sorts by. `None` without\na position or without bounds.",
           "unit": "metre"
+        },
+        "bestTimeSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The fastest timed, complete pass in the selected sport, or in every\nsport when none is selected. `None` when no pass is timed.",
+          "unit": "second"
+        },
+        "lastAttempt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Start of the newest timed, complete pass, in the same sport scope.",
+          "unit": "epoch_second"
         }
       },
       "required": [
@@ -18428,7 +18587,9 @@
         "sportRankScore",
         "latestIsRecord",
         "trend",
-        "nearbyDistanceMeters"
+        "nearbyDistanceMeters",
+        "bestTimeSecs",
+        "lastAttempt"
       ],
       "additionalProperties": false,
       "description": "Section summary with embedded polyline for the Routes screen.\nCarries each section's line so the screen needs no per-section read."

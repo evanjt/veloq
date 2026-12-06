@@ -16,6 +16,7 @@ import {
 } from '@mantine/core';
 
 import tokens from '../../../src/theme/tokens.json';
+import { legacyTokenFile, type DesignTokens } from '../../../src/theme/tokenFile';
 
 /** The px of a token length, as a rem count at the browser's default of 16 px. */
 function rem(value: string): string {
@@ -23,14 +24,7 @@ function rem(value: string): string {
   return `${px / 16}rem`;
 }
 
-type WebType = { name: string; fontSize: string; lineHeight: string; fontWeight: number };
-type WebLength = { name: string; value: string };
-
-const web = tokens.web as unknown as {
-  type: WebType[];
-  size: WebLength[];
-  radius: WebLength[];
-};
+const web = legacyTokenFile(tokens as unknown as DesignTokens).web;
 const type = (name: string) => {
   const style = web.type.find((entry) => entry.name === name);
   if (!style) throw new Error(`web type ${name} is not in the token file`);

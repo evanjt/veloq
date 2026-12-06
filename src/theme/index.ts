@@ -80,7 +80,12 @@ export {
   mapTextShadow,
   chartLabelHalo,
 } from './shadows';
-export { chartStyles, PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLOT_HEIGHT } from './chartStyles';
+export {
+  chartStyles,
+  PERFORMANCE_BELOW_PLOT_HEIGHT,
+  PERFORMANCE_PLACEHOLDER_HEIGHT,
+  PERFORMANCE_PLOT_HEIGHT,
+} from './chartStyles';
 export {
   duration,
   easing,
@@ -99,7 +104,9 @@ const paperFonts = configureFonts({
       variant,
       {
         fontFamily: typeface.family,
-        ...('fontWeight' in style && { fontWeight: faceWeight(style.fontWeight) }),
+        ...('fontWeight' in style && {
+          fontWeight: faceWeight(style.fontWeight),
+        }),
       },
     ])
   ),

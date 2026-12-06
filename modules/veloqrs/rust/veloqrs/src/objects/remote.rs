@@ -123,16 +123,23 @@ impl RemoteManager {
         })
     }
 
-    /// The name a proved browser gave itself, while it waits for the athlete
-    /// to accept or decline it. None when nothing is waiting.
-    fn pairing_request(&self) -> Option<String> {
-        crate::remote::service::pairing_request()
+    /// The name, kind and asked rights of a proved client waiting for the
+    /// athlete to accept or decline it. None when nothing is waiting.
+    fn pairing_ask(&self) -> Option<crate::remote::service::PairingAsk> {
+        crate::remote::service::pairing_ask()
     }
 
-    /// The athlete's answer to the pairing prompt. Accepting links the
-    /// browser; declining ends its connection. Returns whether one was linked.
-    fn confirm_pairing(&self, accept: bool) -> Result<bool, VeloqError> {
-        crate::remote::service::confirm_pairing(accept).map_err(VeloqError::database)
+    /// The athlete's answer to the pairing prompt, granting only the rights in
+    /// `granted` that the client asked: `edit`, `import`. Read is always
+    /// granted. A word that is not a scope is refused and the prompt stays
+    /// open. Returns whether a client was linked.
+    fn confirm_pairing_granting(
+        &self,
+        accept: bool,
+        granted: Vec<String>,
+    ) -> Result<bool, VeloqError> {
+        crate::remote::service::confirm_pairing_granting(accept, &granted)
+            .map_err(VeloqError::database)
     }
 
     /// The next request from a linked browser that waits for this app, or none.

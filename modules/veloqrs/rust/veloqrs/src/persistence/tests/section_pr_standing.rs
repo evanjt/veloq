@@ -2,23 +2,23 @@ use super::{section_pr_standing, tests::lap_record};
 
 #[test]
 fn test_section_pr_standing_counts_only_timed_forward_laps() {
-    let mut records: Vec<_> = [330.0, 320.0, 310.0, 300.0]
+    let mut records: Vec<_> = [340.0, 330.0, 320.0, 310.0, 300.0]
         .into_iter()
         .enumerate()
         .map(|(index, time)| lap_record(index as i64, time))
         .collect();
-    let mut reverse = lap_record(5, 280.0);
+    let mut reverse = lap_record(6, 280.0);
     reverse.laps[0].direction = "reverse".into();
     records.push(reverse);
-    records.push(lap_record(6, 0.0));
+    records.push(lap_record(7, 0.0));
 
-    let standing = section_pr_standing(&records, &records[3], false);
-    assert_eq!(standing.standing_count, 4);
+    let standing = section_pr_standing(&records, &records[4], false);
+    assert_eq!(standing.standing_count, 5);
     assert_eq!(standing.percentile_faster, Some(100));
     assert_eq!(standing.previous_best_time, Some(310.0));
     assert_eq!(
         standing.previous_best_date,
-        Some(records[2].activity_date.0 as f64)
+        Some(records[3].activity_date.0 as f64)
     );
     assert_eq!(standing.delta_seconds, Some(10.0));
 }
@@ -52,7 +52,7 @@ fn test_section_pr_standing_counts_forward_lap_inside_a_reverse_outing() {
 
     let standing = section_pr_standing(&records, &records[0], false);
     assert_eq!(standing.standing_count, 3);
-    assert_eq!(standing.percentile_faster, Some(100));
+    assert_eq!(standing.percentile_faster, None);
     assert_eq!(standing.previous_best_time, Some(310.0));
 }
 
@@ -73,4 +73,18 @@ fn test_section_pr_standing_ignores_estimated_and_short_laps() {
     assert_eq!(standing.standing_count, 2);
     assert_eq!(standing.previous_best_time, Some(110.0));
     assert_eq!(standing.delta_seconds, Some(10.0));
+}
+
+#[test]
+fn test_section_pr_standing_four_laps_carry_no_percentile() {
+    let records: Vec<_> = [330.0, 320.0, 310.0, 300.0]
+        .into_iter()
+        .enumerate()
+        .map(|(index, time)| lap_record(index as i64, time))
+        .collect();
+
+    let standing = section_pr_standing(&records, &records[3], false);
+    assert_eq!(standing.standing_count, 4);
+    assert_eq!(standing.percentile_faster, None);
+    assert_eq!(standing.previous_best_time, Some(310.0));
 }

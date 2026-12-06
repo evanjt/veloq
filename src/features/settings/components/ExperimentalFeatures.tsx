@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -11,7 +11,7 @@ import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { EXPERIMENTAL_FEATURES, featureRoute } from '../lib/experimentalFeatures';
 import { useExperimentalExamples } from '../hooks/useExperimentalExamples';
 import { useDebugStore } from '../stores/DebugStore';
-import { settingsStyles } from './settingsStyles';
+import { SettingsCard } from './SettingsCard';
 
 /**
  * A note above the feature card that the features are unfinished previews, then one switch and
@@ -35,7 +35,7 @@ export function ExperimentalFeatures() {
       >
         {t('experimental.previewNote')}
       </Text>
-      <View style={[settingsStyles.sectionCard, isDark && settingsStyles.sectionCardDark]}>
+      <SettingsCard>
         {EXPERIMENTAL_FEATURES.map((feature, index) => {
           const route = featureRoute(feature, examples ?? undefined);
           return (
@@ -67,7 +67,7 @@ export function ExperimentalFeatures() {
             </React.Fragment>
           );
         })}
-      </View>
+      </SettingsCard>
     </>
   );
 }

@@ -16,7 +16,7 @@ import {
   MAX_COMPARED,
 } from "../compare";
 import { compareAction } from "../compareAction";
-import { clock, distanceUnit, km, metresOfDistance } from "../format";
+import { clock, dayTextOf, distanceUnit, km, metresOfDistance } from "../format";
 import type { FeedFilter, SportFamily } from "../link";
 import { sportMark, THUMB, trackShape } from "../preview";
 import { go, queryValue, replaceRoute, type Route } from "../router";
@@ -41,10 +41,12 @@ import {
   columnsForWidth,
   feedQuery,
   readFeedQuery,
-  sortRows,
+  FEED_SORTABLE,
+  feedOrder,
+  feedSortChoice,
+  nextFeedSort,
   type ColumnKey,
   type FeedQuery,
-  type Sort,
 } from "../table";
 import {
   Badge,
@@ -102,8 +104,10 @@ export function FeedPage({ route }: PageProps) {
       maxDistance,
       minMovingTime,
       maxMovingTime,
+      sort: feedSortChoice(feedState.sort),
     };
   }, [
+    feedState.sort,
     familiesKey,
     feedState.range,
     needle,
@@ -192,7 +196,7 @@ function Library(props: {
   const held = useLastAnswered(answered ? props.cards : undefined);
   const matched = useLastAnswered(props.matched);
   const total = useLastAnswered(props.total);
-  const rows = sortRows(held ?? [], props.query.sort);
+  const rows = held ?? [];
   return (
     <section id="library">
       {props.summary.data ? (
@@ -205,11 +209,6 @@ function Library(props: {
         />
       ) : null}
       <div id="list-pane">
-        {props.query.sort && props.more ? (
-          <p id="sort-note" role="note">
-            {t("connectPage.library.sortNote", { count: props.cards.length })}
-          </p>
-        ) : null}
         {held !== undefined ? (
           <>
             <FeedTable
@@ -529,16 +528,10 @@ function MoreButton({ onMore }: { onMore: () => void }) {
   );
 }
 
-/** The next sort when a header is pressed: ascending, descending, then none. */
-function nextSort(sort: Sort | null, column: ColumnKey): Sort | null {
-  if (sort?.column !== column) return { column, dir: "asc" };
-  return sort.dir === "asc" ? { column, dir: "desc" } : null;
-}
-
 const cell = (card: Card, key: ColumnKey): string | null => {
   switch (key) {
     case "date":
-      return String(card.startDateLocal ?? "").slice(0, 10) || null;
+      return card.startDateLocal ? dayTextOf(card.startDateLocal) || null : null;
     case "sport":
       return card.sportType ?? null;
     case "distance":
@@ -638,7 +631,7 @@ function FeedTable({
     key: column.key,
     header: t(column.label),
     numeric: column.numeric,
-    sortable: true,
+    sortable: FEED_SORTABLE.includes(column.key),
     clip: column.key === "name",
     primary: column.key === "name",
     ...(column.key === "name"
@@ -753,11 +746,12 @@ function FeedTable({
         columns={columns}
         rows={rows}
         rowKey={(card) => card.id}
-        {...(query.sort
-          ? { sort: { key: query.sort.column, direction: query.sort.dir } }
-          : {})}
+        sort={{
+          key: feedOrder(query.sort).column,
+          direction: feedOrder(query.sort).dir,
+        }}
         onSort={(key) =>
-          goFeed({ ...query, sort: nextSort(query.sort, key as ColumnKey) })
+          goFeed({ ...query, sort: nextFeedSort(query.sort, key as ColumnKey) })
         }
         onRowHover={(card) => {
           clearTimeout(hover.current);

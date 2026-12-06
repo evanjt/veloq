@@ -21,12 +21,12 @@ import {
   sectionFactsOf,
   sectionFigureRows,
 } from '../sectionCompare';
-import { Card, CardHeader, EmptyState } from '../ui';
+import { Card, CardHeader, EmptyState, LinkButton } from '../ui';
 import { useQueries, useRead, useReads, useRetryFailed } from '../useRead';
 import type { Methods } from '../schema';
 import { listRows, OPENING, queryOf } from '../sectionsList';
 import { useState } from 'react';
-import { dayOf } from './Strength';
+import { dayText } from '../format';
 import type { PageProps } from './types';
 
 const NO_NAME = 'connectPage.routes.unnamedSection' as const;
@@ -68,7 +68,14 @@ export function SectionComparePage({ route }: PageProps) {
   if (ids.length < 2) {
     return (
       <section id="compare-page">
-        <EmptyState title={t('connectPage.compare.needTwoSections')} />
+        <EmptyState
+          title={t('connectPage.compare.needTwoSections')}
+          action={
+            <LinkButton href={write({ screen: 'sections', id: null, query: [] })}>
+              {t('connectPage.compare.chooseSections')}
+            </LinkButton>
+          }
+        />
         {adder}
       </section>
     );
@@ -143,7 +150,7 @@ export function SectionComparePage({ route }: PageProps) {
               <div className="section-compare-chart" data-section={section.id}>
                 <Chart
                   kind="line"
-                  categories={points.map((p) => dayOf(p.date))}
+                  categories={points.map((p) => dayText(p.date))}
                   x={{ values: points.map((p) => p.date * 1000), kind: 'time' }}
                   series={[
                     {

@@ -14,3 +14,7 @@ export const PERFORMANCE_PLOT_HEIGHT = 220;
  * to the tallest view.
  */
 export const PERFORMANCE_BELOW_PLOT_HEIGHT = 0;
+
+/** The loading placeholder holds the panel's plot and its reserve, so the panel does not jump when it loads. */
+export const PERFORMANCE_PLACEHOLDER_HEIGHT =
+  PERFORMANCE_PLOT_HEIGHT + PERFORMANCE_BELOW_PLOT_HEIGHT;

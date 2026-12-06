@@ -2,14 +2,16 @@
 // has two forms. `facts` is a dotted line of facts with a provenance note, for
 // pages without a sport. `meta` adds the sport's glyph, a note on where the
 // data came from and an id for the line, for the activity page; its actions are
-// at most two primary ones kept in view and one menu for the rest. A setting of
+// at most two primary ones kept in view and one menu for the rest, whose items come in groups the header puts in one order. A setting of
 // the item is not an action: it sits in the item's Manage panel.
 
 import { Group } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { usePageActionsRegistered } from '../paletteActions';
 import { ActionLink } from './Button';
 import { Menu, type MenuItem } from './Menu';
+import { orderedMenu, type MenuGroups } from './menuGroups';
 
 type Facts = {
   /** The facts in reading order, each shown when present, joined by a dot. */
@@ -34,26 +36,45 @@ type Meta = {
   steps?: { label: string; older: Step; newer: Step };
   /** The actions kept in view; a missing one is left out. */
   primary?: readonly [ReactNode?, ReactNode?];
+  /** The export menu, drawn before the rest; it does not count against the two kept in view. */
+  exports?: ReactNode;
+  /** The items behind `exports`, offered to the command palette beside the menu's own. */
+  exportItems?: readonly MenuItem[];
   /** The rest of the actions, behind one button; no items draws no button. */
-  menu?: { label: string; trigger: string; items: readonly MenuItem[] };
+  menu?: { label: string; trigger: string; groups: MenuGroups };
   actionsLabel?: string;
 };
 
 export function DetailHeader(props: Facts | Meta) {
-  if ('facts' in props) {
-    const facts = props.facts.filter((fact): fact is string => Boolean(fact));
-    return (
-      <header className="detail-head">
-        <p className="detail-facts">
-          {facts.join(' · ')}
-          {props.provenance ? <span className="detail-provenance">{props.provenance}</span> : null}
-        </p>
-        {props.actions ? <div className="detail-actions">{props.actions}</div> : null}
-      </header>
-    );
-  }
+  return 'facts' in props ? <FactsHeader {...props} /> : <MetaHeader {...props} />;
+}
+
+function FactsHeader(props: Facts) {
+  const facts = props.facts.filter((fact): fact is string => Boolean(fact));
+  return (
+    <header className="detail-head">
+      <p className="detail-facts">
+        {facts.join(' · ')}
+        {props.provenance ? <span className="detail-provenance">{props.provenance}</span> : null}
+      </p>
+      {props.actions ? <div className="detail-actions">{props.actions}</div> : null}
+    </header>
+  );
+}
+
+function MetaHeader(props: Meta) {
   const primary = (props.primary ?? []).filter(Boolean);
-  const menu = props.menu && props.menu.items.length > 0 ? props.menu : null;
+  const menuItems = props.menu ? orderedMenu(props.menu.groups) : [];
+  const menu = props.menu && menuItems.length > 0 ? { ...props.menu, items: menuItems } : null;
+  usePageActionsRegistered(
+    [...(props.exportItems ?? []), ...menuItems]
+      .filter((item) => !item.disabled)
+      .map((item) => ({
+        id: item.id,
+        label: item.label,
+        run: item.onSelect,
+      }))
+  );
   return (
     <header id={props.id} data-kit="detail-header">
       <span data-kit="detail-glyph">{props.glyph}</span>
@@ -81,7 +102,7 @@ export function DetailHeader(props: Facts | Meta) {
           ))}
         </nav>
       ) : null}
-      {primary.length > 0 || menu ? (
+      {primary.length > 0 || menu || props.exports ? (
         <Group
           role="group"
           aria-label={props.actionsLabel}
@@ -90,6 +111,7 @@ export function DetailHeader(props: Facts | Meta) {
           wrap="nowrap"
         >
           {primary}
+          {props.exports}
           {menu ? (
             <Menu label={menu.label} trigger={menu.trigger} items={menu.items} size="sm" />
           ) : null}

@@ -38,8 +38,17 @@ app_id=$(node scripts/lib/app-identity.js appId)
 cat > google-services.json <<JSON
 {"project_info":{"project_number":"000000000000","project_id":"placeholder"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000","android_client_info":{"package_name":"$app_id"}},"api_key":[{"current_key":"placeholder"}]}],"configuration_version":"1"}
 JSON
-npx expo prebuild --platform android --no-install
-(cd android && ./gradlew --no-daemon assembleDebug -PreactNativeArchitectures=arm64-v8a,x86_64 --build-cache)
+# Generated as a device build generates it, with the record of the
+# configuration it came from, or every build from the layer regenerates the
+# project and starts Gradle over.
+node scripts/prepare-native.mjs --platform android
+node scripts/sync-android-widgets.mjs
+# One ABI a build, as a device build compiles: the Rust builder gives each ABI
+# of a several-ABI build a target directory of its own, which a one-ABI build
+# never reads.
+for abi in arm64-v8a x86_64; do
+  (cd android && ./gradlew --no-daemon assembleDebug -PreactNativeArchitectures=$abi --build-cache)
+done
 # The daemon is not left behind in the layer.
 (cd android && ./gradlew --stop) || true
 rm -f google-services.json android/app/google-services.json

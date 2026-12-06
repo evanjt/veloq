@@ -13,8 +13,11 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { MapScreen } from '../../../web/connect/map/MapScreen';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
+import { installHashWindow } from '../__shared__/connectHashWindow';
 
 const mockPane = jest.fn();
+installHashWindow('#/map');
+
 jest.mock('../../../web/connect/map/MapPane', () => ({
   MapPane: (props: unknown) => {
     mockPane(props);
@@ -33,6 +36,16 @@ async function mount(hash: string) {
     root = create(
       phone.wrap(<MapScreen queries={phone.queries} methods={[]} route={parse(hash)} />)
     );
+  });
+  await act(async () => {
+    root.root
+      .findAll(
+        (node) =>
+          node.type === 'button' &&
+          node.props['aria-expanded'] === false &&
+          node.findAll((n) => n.children.includes('maps.layersPanel')).length > 0
+      )[0]
+      ?.props.onClick();
   });
   return root;
 }

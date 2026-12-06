@@ -13,6 +13,8 @@ const PATHS = {
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20',
   'zoom-in': 'M12 5v14M5 12h14',
   'zoom-out': 'M5 12h14',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  north: 'M12 3l5 14-5-3-5 3zM12 21v-2',
   caret: 'M6 9l6 6 6-6',
   ellipsis: 'M12 5v.01M12 12v.01M12 19v.01',
   'chevron-left': 'M15 6l-6 6 6 6',
@@ -28,6 +30,8 @@ type UniversalIcon =
   | 'search'
   | 'zoom-in'
   | 'zoom-out'
+  | 'fit'
+  | 'north'
   | 'caret'
   | 'ellipsis'
   | 'chevron-left'

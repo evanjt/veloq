@@ -18,14 +18,14 @@
  */
 
 import React from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { colors, darkColors, spacing, typography } from '@/theme';
 
 import { streamBackfillRefusalKey } from '../lib/streamBackfillRefusal';
 import { useStreamBackfill } from '../hooks/useStreamBackfill';
-import { Button, ProgressRow, Row } from '@/shared/ui';
+import { Button, ProgressRow, Row, Txt, textStyle } from '@/shared/ui';
 import { formatFileSize } from '@/shared/format/format';
 
 interface StreamBackfillRowProps {
@@ -96,20 +96,20 @@ export function StreamBackfillRow({ isDark }: StreamBackfillRowProps) {
             total={total}
             counts={value}
             countsTestID="settings-stream-backfill-count"
-            labelStyle={[styles.name, isDark && styles.textSecondary]}
+            labelStyle={textStyle('bodySmall', 'secondary', isDark)}
           />
         ) : (
-          <Text style={[styles.name, isDark && styles.textSecondary]}>
+          <Txt role="bodySmall" tone="secondary">
             {t('settings.streamBackfill')}
-          </Text>
+          </Txt>
         )}
         {refusalKey !== null && (
-          <Text
+          <Txt
             testID="settings-stream-backfill-refusal"
             style={[styles.refusal, isDark && styles.textSecondary]}
           >
             {t(refusalKey)}
-          </Text>
+          </Txt>
         )}
       </View>
     </Row>
@@ -124,10 +124,6 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: colors.textSecondary,
     marginTop: spacing.xs,
-  },
-  name: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
   },
   textSecondary: {
     color: darkColors.textSecondary,

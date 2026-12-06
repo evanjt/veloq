@@ -15,6 +15,8 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/param-editor': [0.6, 1],
   'sheets/rename': [0.6, 1],
   'sheets/recovery-key': [0.6, 1],
+  'sheets/export-form': [0.6, 1],
+  'sheets/pairing-ask': [0.6, 1],
   'sheets/day-activities': 'fitToContents',
   'sheets/smoothing': 'fitToContents',
   'sheets/stat-detail': 'fitToContents',
@@ -22,7 +24,6 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/strength-pairs-info': 'fitToContents',
   'sheets/field-picker': [0.6, 1],
   'sheets/route-overlay': [0.6, 1],
-  'sheets/merge-candidates': [0.6, 1],
   'sheets/merge-confirm': [0.6, 1],
   'sheets/section-chooser': 'fitToContents',
   'sheets/under-point': [0.4, 1],
@@ -30,7 +31,10 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/history-range': 'fitToContents',
   'sheets/remote-link': 'fitToContents',
   'sheets/export': 'fitToContents',
+  'sheets/language': [0.6, 1],
   'sheets/insight-debug': [1],
+  'sheets/edit-layout': [0.6, 1],
+  'sheets/exercise-picker': [0.6, 1],
 };
 
 describe('sheet purposes', () => {

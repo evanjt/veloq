@@ -1,3 +1,5 @@
+import { layerTokens } from './tokens.generated';
+
 /**
  * The layers a view is stacked at, and no others.
  *
@@ -18,15 +20,15 @@
  *   `overlay`, above the Stack and every screen in it.
  */
 export const layers = {
-  base: 0,
-  raised: 1,
-  sticky: 10,
-  mapOverlay: 100,
-  floating: 200,
-  tabBar: 300,
-  banner: 400,
-  toast: 500,
-  overlay: 600,
+  base: layerTokens['layer-base'],
+  raised: layerTokens['layer-raised'],
+  sticky: layerTokens['layer-sticky'],
+  mapOverlay: layerTokens['layer-map-overlay'],
+  floating: layerTokens['layer-floating'],
+  tabBar: layerTokens['layer-tab-bar'],
+  banner: layerTokens['layer-banner'],
+  toast: layerTokens['layer-toast'],
+  overlay: layerTokens['layer-overlay'],
 } as const;
 
 /**

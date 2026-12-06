@@ -103,7 +103,7 @@ function phone(data: Uint8Array, options: { building?: number; failure?: string 
 }
 
 const state = (): PullState => ({ exportId: null, sha256: null, bytes: 0, written: 0 });
-const options = { since: null, form: 'encrypted' as const };
+const options = { since: null, until: null, form: 'encrypted' as const };
 
 describe('pulling the library archive', () => {
   it('reads a 3 MiB archive in three asks and saves the same bytes', async () => {
@@ -134,10 +134,13 @@ describe('pulling the library archive', () => {
       ask: fake.ask,
       sink: new MemorySink(),
       state: state(),
-      options: { since: 1_700_000_000, form: 'decrypted' as const },
+      options: { since: 1_700_000_000, until: 1_700_900_000, form: 'decrypted' as const },
       onProgress: () => undefined,
     });
-    expect(fake.asked[0]).toEqual(['export.begin', { since: 1_700_000_000, form: 'decrypted' }]);
+    expect(fake.asked[0]).toEqual([
+      'export.begin',
+      { since: 1_700_000_000, until: 1_700_900_000, form: 'decrypted' },
+    ]);
   });
 
   it('asks the last read for only the bytes left', async () => {

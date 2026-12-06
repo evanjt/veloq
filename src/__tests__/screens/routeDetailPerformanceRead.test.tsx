@@ -190,6 +190,7 @@ let mockParams: { id: string; activityId?: string } = { id: 'grp-heath' };
 let mockSportCounts: SportCount[] = [];
 let mockCounted = true;
 let mockBelowChart: Record<string, unknown> = {};
+let mockBlocks: { id: string; shown: boolean; anchor: boolean }[] = [];
 
 const mockEngine = {
   subscribe: () => () => {},
@@ -206,9 +207,10 @@ const mockEngine = {
     activityCount: 3,
     distanceMeters: 3000,
     elevationGainMeters: 236,
-    excludedActivityIds: ['h3'],
+    excludedAttempts: [{ activityId: 'h3', name: 'Hill', date: 1_700_000_000, movingTime: 900 }],
     mapSignatures: [],
     missingTimeStreamIds: [],
+    blocks: mockBlocks,
   })),
   getRouteDetailPerformance: jest.fn((_group: string, _days: number, sport?: string) =>
     performanceRead(mockSportCounts, sport)
@@ -232,6 +234,7 @@ beforeEach(() => {
   mockParams = { id: 'grp-heath' };
   mockCounted = true;
   mockBelowChart = {};
+  mockBlocks = [];
   useDebugStore.setState({ experimentalFeatures: {} });
 });
 
@@ -543,5 +546,37 @@ describe('route page below the chart', () => {
     const screen = await render(<RouteDetailScreen />);
 
     expect(screen.queryByRole('button', { name: 'sections.restoreSection' })).toBeNull();
+  });
+});
+
+describe('route page layout', () => {
+  beforeEach(() => {
+    mockSportCounts = [{ sportType: 'Ride', count: 2 }];
+  });
+
+  const layout = (...entries: [string, boolean][]) =>
+    entries.map(([id, shown]) => ({ id, shown, anchor: id === 'performance' }));
+
+  it('draws the hero parts and link rows the read returns, and none it hides', async () => {
+    mockBlocks = layout(
+      ['stats', false],
+      ['directions', true],
+      ['performance', true],
+      ['calendar', true],
+      ['export', false]
+    );
+
+    const screen = await render(<RouteDetailScreen />);
+
+    expect(screen.queryByTestId('route-detail-stats')).toBeNull();
+    expect(screen.getByTestId('route-open-calendar')).toBeTruthy();
+    expect(screen.queryByTestId('route-open-export')).toBeNull();
+  });
+
+  it('draws every block when the read carries no layout', async () => {
+    const screen = await render(<RouteDetailScreen />);
+
+    expect(screen.getByTestId('route-detail-stats')).toBeTruthy();
+    expect(screen.getByTestId('route-open-calendar')).toBeTruthy();
   });
 });

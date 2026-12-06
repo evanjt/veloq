@@ -4,12 +4,11 @@
  */
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { Button } from '@/shared/ui';
+import { Button, Txt } from '@/shared/ui';
 import { formatFileSize } from '@/shared/format/format';
-import { colors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 
 import type { PackRestoreProgress, PackRestoreSummary } from '../lib/packRestore';
 import type { PendingPackOffer } from '../lib/restorePackOffer';
@@ -38,40 +37,40 @@ export function PackRestoreCard({ pending, onAccept, onDismiss }: PackRestoreCar
 
   return (
     <View testID="pack-restore-card" style={styles.card}>
-      <Text style={styles.title}>{t('backup.packOfferTitle')}</Text>
-      <Text testID="pack-restore-offer" style={styles.detail}>
+      <Txt role="bodyBold">{t('backup.packOfferTitle')}</Txt>
+      <Txt testID="pack-restore-offer" role="caption" tone="secondary">
         {t('backup.packOfferBody', {
           rides: pending.offer.rides,
           size: formatFileSize(pending.offer.bytes),
         })}
-      </Text>
+      </Txt>
       {running && progress ? (
-        <Text testID="pack-restore-progress" style={styles.detail}>
+        <Txt testID="pack-restore-progress" role="caption" tone="secondary">
           {t('backup.packProgress', {
             done: progress.packsDone,
             total: progress.packsTotal,
             stored: progress.stored,
           })}
-        </Text>
+        </Txt>
       ) : null}
       {summary ? (
         <View testID="pack-restore-summary">
-          <Text style={styles.detail}>
+          <Txt role="caption" tone="secondary">
             {t('backup.packSummary', {
               stored: summary.stored,
               skipped: summary.skipped,
               refused: summary.refused,
             })}
-          </Text>
+          </Txt>
           {summary.refusedMonths.length > 0 ? (
-            <Text style={styles.detail}>
+            <Txt role="caption" tone="secondary">
               {t('backup.packRefusedMonths', { months: summary.refusedMonths.join(', ') })}
-            </Text>
+            </Txt>
           ) : null}
           {summary.owedMonths.length > 0 ? (
-            <Text style={styles.detail}>
+            <Txt role="caption" tone="secondary">
               {t('backup.packOwed', { months: summary.owedMonths.join(', ') })}
-            </Text>
+            </Txt>
           ) : null}
         </View>
       ) : null}
@@ -100,6 +99,4 @@ export function PackRestoreCard({ pending, onAccept, onDismiss }: PackRestoreCar
 
 const styles = StyleSheet.create({
   card: { gap: spacing.sm },
-  title: { ...typography.bodyBold, color: colors.textPrimary },
-  detail: { ...typography.caption, color: colors.textSecondary },
 });

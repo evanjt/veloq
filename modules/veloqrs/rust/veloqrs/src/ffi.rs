@@ -38,7 +38,7 @@ async fn park_track_auth_failure(
     result: &crate::http::ActivityMapResult,
     session: &impl crate::net::Source,
 ) {
-    if result.error.as_deref() == Some("unauthorized") {
+    if result.error.as_deref() == Some(crate::objects::tracks::UNAUTHORIZED_ERROR) {
         crate::objects::park_auth_expired(session).await;
     }
 }
@@ -839,6 +839,7 @@ fn start_fetch_and_store_run_ending(
         let uses_store = priority == crate::http::DownloadPriority::Bulk;
         let mut offered = activity_ids_clone.clone();
         let mut pass = 0u32;
+        let mut run_settled = crate::objects::tracks::SettledFailures::default();
 
         'passes: loop {
             pass += 1;
@@ -959,7 +960,9 @@ fn start_fetch_and_store_run_ending(
                     install_closed = true;
                     break;
                 }
-                if !auth_checked && result.error.as_deref() == Some("unauthorized") {
+                if !auth_checked
+                    && result.error.as_deref() == Some(crate::objects::tracks::UNAUTHORIZED_ERROR)
+                {
                     auth_checked = true;
                     if let Some(Ok(session)) = crate::objects::current_session() {
                         crate::runtime::block_on(park_track_auth_failure(&result, &session));
@@ -1028,7 +1031,7 @@ fn start_fetch_and_store_run_ending(
                                 } else {
                                     pass_failed.push((
                                         result.activity_id,
-                                        "the track did not store".to_string(),
+                                        crate::objects::tracks::NOT_STORED_ERROR.to_string(),
                                     ));
                                 }
                             }
@@ -1063,9 +1066,9 @@ fn start_fetch_and_store_run_ending(
                 || !signed_in();
             let retry = !stopped
                 && pass < crate::objects::tracks::MAX_TRACK_PASSES
-                && pass_failed
-                    .iter()
-                    .any(|(_, error)| !crate::objects::tracks::network_absent(error));
+                && pass_failed.iter().any(|(_, error)| {
+                    !crate::objects::tracks::says_nothing_about_the_activity(error)
+                });
             if uses_store {
                 let unattempted: Vec<String> = to_fetch
                     .iter()
@@ -1074,19 +1077,12 @@ fn start_fetch_and_store_run_ending(
                     })
                     .cloned()
                     .collect();
-                // Only the pass that ends the run counts a failure, so a run
-                // that retries is one settled run.
-                let settled = if retry || stopped {
-                    Vec::new()
-                } else {
-                    crate::objects::tracks::settled_failures(&pass_failed)
-                };
+                run_settled.note_pass(&pass_failed, &pass_landed);
                 crate::objects::tracks::release_tracks(
                     install,
                     &pass_landed,
                     &pass_refused,
                     &pass_failed,
-                    &settled,
                     &unattempted,
                     crate::persistence::attempts::now_ms(),
                 );
@@ -1120,6 +1116,13 @@ fn start_fetch_and_store_run_ending(
                 }
                 break 'passes;
             }
+        }
+
+        // One settled run, however many passes it took and wherever it left:
+        // a run that was cancelled, signed out or lost its install settled
+        // nothing.
+        if uses_store && !install_closed && !crate::http::download_cancelled(run) && signed_in() {
+            crate::objects::tracks::record_settled_failures(install, &run_settled.into_ids());
         }
 
         // Time streams for the activities that landed. TypeScript used to
@@ -1903,7 +1906,7 @@ pub(crate) fn fetch_and_index_activity_for(
     let result = results.pop().ok_or_else(|| crate::VeloqError::NotFound {
         msg: format!("no result for {}", activity_id),
     })?;
-    if result.error.as_deref() == Some("unauthorized")
+    if result.error.as_deref() == Some(crate::objects::tracks::UNAUTHORIZED_ERROR)
         && let Some(Ok(session)) = crate::objects::current_session()
     {
         crate::runtime::block_on(park_track_auth_failure(&result, &session));

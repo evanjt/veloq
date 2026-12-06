@@ -8,12 +8,10 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { Button } from '@/shared/ui';
-import { useTheme } from '@/shared/app';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { Button, Txt } from '@/shared/ui';
+import { spacing } from '@/theme';
 
 import { useImportDatabaseBackup } from '../hooks/useBackup';
 import { webdavBackend, type BackupBackend, type BackupEntry } from '../lib/autobackup/backends';
@@ -44,7 +42,6 @@ interface RestoreChooserProps {
 
 export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const { importDatabaseBackup, importing } = useImportDatabaseBackup();
   const [showWebdav, setShowWebdav] = useState(false);
   const [entries, setEntries] = useState<BackupEntry[] | null>(null);
@@ -192,8 +189,6 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
     [t, onRestored]
   );
 
-  const secondary = isDark ? styles.textSecondaryDark : null;
-
   return (
     <View testID="restore-chooser" style={styles.chooser}>
       {packOffer ? (
@@ -233,9 +228,9 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
             disabled={busy}
           />
           {entries?.length === 0 && (
-            <Text testID="restore-chooser-none" style={[styles.detail, secondary]}>
+            <Txt testID="restore-chooser-none" role="caption" tone="secondary">
               {t('backup.noBackupsAtDestination')}
-            </Text>
+            </Txt>
           )}
           {entries?.map((entry) => (
             <BackupEntryRow
@@ -261,14 +256,14 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
             disabled={busy}
           />
           {driveAccount !== null && (
-            <Text testID="restore-chooser-google-drive-account" style={[styles.detail, secondary]}>
+            <Txt testID="restore-chooser-google-drive-account" role="caption" tone="secondary">
               {driveAccount}
-            </Text>
+            </Txt>
           )}
           {driveEntries?.length === 0 && (
-            <Text testID="restore-chooser-google-drive-none" style={[styles.detail, secondary]}>
+            <Txt testID="restore-chooser-google-drive-none" role="caption" tone="secondary">
               {t('backup.noBackupsAtDestination')}
-            </Text>
+            </Txt>
           )}
           {driveEntries?.map((entry) => (
             <BackupEntryRow
@@ -294,9 +289,9 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
             disabled={busy}
           />
           {icloudEntries?.length === 0 && (
-            <Text testID="restore-chooser-icloud-none" style={[styles.detail, secondary]}>
+            <Txt testID="restore-chooser-icloud-none" role="caption" tone="secondary">
               {t('backup.noBackupsAtDestination')}
-            </Text>
+            </Txt>
           )}
           {icloudEntries?.map((entry) => (
             <BackupEntryRow
@@ -318,12 +313,5 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
 const styles = StyleSheet.create({
   chooser: {
     gap: spacing.md,
-  },
-  detail: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  textSecondaryDark: {
-    color: darkColors.textSecondary,
   },
 });

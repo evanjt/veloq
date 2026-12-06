@@ -44,13 +44,6 @@
   border-radius: var(--web-radius-lg);
 }
 
-#activity-colour {
-  position: absolute;
-  top: var(--space-sm);
-  left: var(--space-sm);
-  z-index: var(--layer-raised);
-}
-
 #map-empty {
   display: flex;
   align-items: center;

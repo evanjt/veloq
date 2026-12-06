@@ -15,7 +15,7 @@ import {
   gradientStepExpression,
 } from '@/features/maps/lib/gradientLineColor';
 import { BUNDLED_TEXT_FONT } from '@/features/maps/lib/bundledGlyphs';
-import { divergingStep } from '@/features/maps/lib/divergingStep';
+import { DIVERGING_BANDS, divergingStep } from '@/features/maps/lib/divergingStep';
 
 import type { QueryClient } from '../query';
 import { colourTokens } from '@/theme/colourTokens.generated';
@@ -254,6 +254,45 @@ export function speedLine(
   const colourOf = (value: number) =>
     ramp[divergingStep(((mean - value) / mean) * 100, 'pace') ?? 'mid'];
   return stepsOf(buildBandedLineStops(values, distance, colourOf));
+}
+
+/** One colour of a track's key and the values it stands for. */
+export type TrackKeyItem = { colour: string; label: string };
+
+/** What a coloured track's key draws: its bands from the first to the last, and the unit of their values. */
+export type TrackKey = { items: TrackKeyItem[]; unit: string };
+
+const signed = (value: number) => (value < 0 ? `−${Math.abs(value)}` : String(value));
+
+/**
+ * The key of a coloured track: the bands the line can take in the colours it takes them, each with
+ * the values that bound it, so a colour on the map reads as a number. Grade and speed list the
+ * seven diverging bands; power and heart rate list their zones with the upper edge of each.
+ */
+export function trackKey(colour: TrackColour, base: PageBase): TrackKey {
+  if (colour.stream === 'grade' || colour.stream === 'speed') {
+    const kind = colour.stream === 'grade' ? 'grade' : 'pace';
+    const div = mapPalette(base).div as Record<string, string>;
+    return {
+      unit: '%',
+      items: DIVERGING_BANDS[kind].map((band) => ({
+        colour: div[band.step] as string,
+        label: !Number.isFinite(band.from)
+          ? `< ${signed(band.to)}`
+          : !Number.isFinite(band.to)
+            ? `> ${signed(band.from)}`
+            : `${signed(band.from)}…${signed(band.to)}`,
+      })),
+    };
+  }
+  const dark = toneOf(base) === 'dark';
+  return {
+    unit: colour.stream === 'power' ? 'W' : 'bpm',
+    items: ('zones' in colour ? (colour.zones ?? []) : []).map((band) => ({
+      colour: zoneColour(band.zone, dark),
+      label: band.upper === null ? `Z${band.zone}` : `Z${band.zone} ≤ ${band.upper}`,
+    })),
+  };
 }
 
 /** The expression for the chosen colouring; null when the stream cannot band the line. */

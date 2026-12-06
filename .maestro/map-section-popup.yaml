@@ -39,7 +39,7 @@ tags:
 - tapOn:
     id: "section-overflow-menu"
 - tapOn:
-    text: "Show on map"
+    text: "Open in map"
 
 - extendedWaitUntil:
     visible:
@@ -91,7 +91,7 @@ tags:
       - tapOn:
           id: "section-overflow-menu"
       - tapOn:
-          text: "Show on map"
+          text: "Open in map"
       - extendedWaitUntil:
           visible:
             id: "section-popup"

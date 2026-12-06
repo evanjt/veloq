@@ -132,6 +132,11 @@ function checkoutWithBranch(): Fixture {
   write(root, '.gitignore', 'target/\n');
   write(root, 'scripts/merge-gates.sh', GATES, 0o755);
   write(root, 'scripts/lower-style-baselines.mjs', LOWER);
+  write(
+    root,
+    'scripts/merge-ratchet-baseline.mjs',
+    readFileSync(join(REPO, 'scripts/merge-ratchet-baseline.mjs'), 'utf8')
+  );
   write(root, 'baseline.json', '{}\n');
   write(root, '.gitattributes', readFileSync(join(REPO, '.gitattributes'), 'utf8'));
   write(box, 'hooks/post-merge', POST_MERGE, 0o755);

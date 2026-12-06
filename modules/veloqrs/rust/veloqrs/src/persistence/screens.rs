@@ -1491,6 +1491,8 @@ impl super::PersistentEngine {
             latest_is_record: false,
             trend: None,
             nearby_distance_meters: None,
+            best_time_secs: None,
+            last_attempt: None,
         }
     }
 
@@ -2001,13 +2003,14 @@ pub(crate) fn section_detail_from<R>(
     section_distance: Option<f64>,
     requested: Option<&str>,
     time_range_days: u32,
+    range_end: Option<i64>,
     subject: crate::FfiPerformanceSubject,
     highlight: Option<&str>,
     wellness_between: impl FnOnce(&str, &str) -> Vec<crate::FfiWellnessDay>,
     curves_of: impl FnOnce(Option<&str>) -> Option<std::sync::Arc<Option<crate::FfiSectionLapCurves>>>,
-    efficiency_of: impl FnOnce(&str, i64) -> Option<crate::FfiEfficiencyTrend>,
+    efficiency_of: impl FnOnce(&str, i64, i64) -> Option<crate::FfiEfficiencyTrend>,
     mut untimed_of: impl FnMut(Option<&str>) -> Vec<crate::SectionPerformanceRecord>,
-    mut untimed_traversals_of: impl FnMut(Option<&str>, i64) -> u32,
+    mut untimed_traversals_of: impl FnMut(Option<&str>, i64, i64) -> u32,
     mut read: R,
 ) -> crate::FfiSectionPerformanceData
 where
@@ -2017,12 +2020,15 @@ where
     ) -> std::sync::Arc<crate::SectionPerformanceResult>,
 {
     use crate::persistence::fitness::performances::laps;
-    use crate::persistence::sections::{chart_from_cutoff, range_cutoff};
+    use crate::persistence::sections::{chart_from_window, range_cutoff};
 
     let cutoff = range_cutoff(
         time_range_days,
         crate::persistence::sections::ranking::wall_now(),
     );
+    let until = range_end.unwrap_or(i64::MAX);
+    let in_window =
+        |r: &crate::SectionPerformanceRecord| (cutoff..=until).contains(&r.activity_date.0);
 
     // A sport is offered when it has a lap on the chart over the range, an
     // excluded lap to restore, or a pass that crosses no gate and is listed as
@@ -2032,17 +2038,15 @@ where
     let offered: Vec<(String, u32)> = sports
         .iter()
         .filter_map(|(sport, _)| {
-            let timed = chart_from_cutoff(&read(Some(sport), laps::Rows::Included), cutoff)
+            let timed = chart_from_window(&read(Some(sport), laps::Rows::Included), cutoff, until)
                 .points
                 .len() as u32;
             let restorable = read(Some(sport), laps::Rows::Excluded)
                 .records
                 .iter()
-                .any(|r| r.activity_date >= crate::WholeNumber(cutoff));
-            let untimed = untimed_traversals_of(Some(sport), cutoff);
-            let listed_only = untimed_of(Some(sport))
-                .iter()
-                .any(|r| r.activity_date >= crate::WholeNumber(cutoff));
+                .any(&in_window);
+            let untimed = untimed_traversals_of(Some(sport), cutoff, until);
+            let listed_only = untimed_of(Some(sport)).iter().any(&in_window);
             (timed + untimed > 0 || restorable || listed_only)
                 .then(|| (sport.clone(), timed + untimed))
         })
@@ -2071,7 +2075,7 @@ where
         .or_else(|| sports.first().map(|(sport, _)| sport.clone()));
 
     let all = read(filter.as_deref(), laps::Rows::Included);
-    let mut chart_data = chart_from_cutoff(&all, cutoff);
+    let mut chart_data = chart_from_window(&all, cutoff, until);
     crate::persistence::sections::pace_gap::stamp_point_gaps(
         &mut chart_data.points,
         sport_type.as_deref(),
@@ -2091,7 +2095,7 @@ where
                 first.section_distance,
                 all.records
                     .iter()
-                    .filter(|r| r.activity_date >= crate::WholeNumber(cutoff))
+                    .filter(|r| in_window(r))
                     .cloned()
                     .collect(),
             ),
@@ -2100,7 +2104,7 @@ where
     };
 
     let excluded = read(filter.as_deref(), laps::Rows::Excluded);
-    let mut excluded_points = chart_from_cutoff(&excluded, cutoff).points;
+    let mut excluded_points = chart_from_window(&excluded, cutoff, until).points;
     for point in &mut excluded_points {
         // An excluded attempt is never a record, nor measured against one.
         point.is_best = false;
@@ -2134,22 +2138,23 @@ where
         (Some(oldest), Some(newest)) => wellness_between(&oldest, &newest),
         _ => Vec::new(),
     };
-    let correlations =
-        crate::persistence::sections::correlations::section_correlations(&all, cutoff, &wellness);
+    let correlations = crate::persistence::sections::correlations::section_correlations(
+        &all, cutoff, until, &wellness,
+    );
     // Computed over the whole history against its reference, so a range only
     // filters which laps are drawn. `None` from the source leaves them owed.
     let whole_curves = curves_of(filter.as_deref());
     let curves_pending = whole_curves.is_none();
     let curves = whole_curves.as_deref().and_then(|curves| {
         curves.as_ref().and_then(|curves| {
-            crate::persistence::sections::lap_curves::in_range(curves, cutoff, highlight)
+            crate::persistence::sections::lap_curves::in_range(curves, cutoff, until, highlight)
         })
     });
     // Over the efforts the chart plots for the range, so the card never counts
     // efforts the header and the chart leave out.
     let efficiency_trend = sport_type
         .as_deref()
-        .and_then(|sport| efficiency_of(sport, cutoff));
+        .and_then(|sport| efficiency_of(sport, cutoff, until));
     // Over the whole record, like the ring: a range only filters what is drawn.
     let mut record_progression = crate::FfiRecordProgressions {
         forward: crate::persistence::records::section_record_progression(&all, false),
@@ -2173,6 +2178,7 @@ where
             &excluded.records,
             &untimed_of(filter.as_deref()),
             cutoff,
+            until,
         ),
         performances: crate::FfiSectionPerformanceResult::from(performances),
         chart_data,
@@ -2240,11 +2246,12 @@ fn lap_records(
     excluded: &[crate::SectionPerformanceRecord],
     untimed: &[crate::SectionPerformanceRecord],
     cutoff: i64,
+    until: i64,
 ) -> Vec<crate::SectionPerformanceRecord> {
     let in_range = |records: &[crate::SectionPerformanceRecord]| -> Vec<_> {
         records
             .iter()
-            .filter(|r| r.activity_date >= crate::WholeNumber(cutoff))
+            .filter(|r| (cutoff..=until).contains(&r.activity_date.0))
             .cloned()
             .collect()
     };
@@ -2688,13 +2695,12 @@ fn section_pr_standing(
         };
     };
     laps.remove(pr_index);
-    let percentile_faster = (standing_count >= 3).then(|| {
-        let slower = laps
-            .iter()
-            .filter(|(_, lap)| lap.time > record.best_time)
-            .count();
-        (slower as f64 * 100.0 / f64::from(standing_count - 1)).round() as u32
-    });
+    let slower = laps
+        .iter()
+        .filter(|(_, lap)| lap.time > record.best_time)
+        .count();
+    let percentile_faster = crate::persistence::records::share_slower(slower, standing_count)
+        .map(|share| share.round() as u32);
     let previous = laps
         .into_iter()
         .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time));
@@ -3351,6 +3357,29 @@ pub mod pooled {
         highlight_activity_id: Option<&str>,
         curves: crate::persistence::sections::lap_curves::pooled::CurveRead,
     ) -> crate::FfiSectionPerformanceData {
+        section_detail_performance_to(
+            conn,
+            section_id,
+            time_range_days,
+            None,
+            sport_filter,
+            highlight_activity_id,
+            curves,
+        )
+    }
+
+    /// [`section_detail_performance`] over a range that ends at `range_end`
+    /// (epoch seconds on the activity dates' wall clock, inclusive) rather
+    /// than at now. `None` ends it now.
+    pub fn section_detail_performance_to(
+        conn: &Connection,
+        section_id: &str,
+        time_range_days: u32,
+        range_end: Option<i64>,
+        sport_filter: Option<&str>,
+        highlight_activity_id: Option<&str>,
+        curves: crate::persistence::sections::lap_curves::pooled::CurveRead,
+    ) -> crate::FfiSectionPerformanceData {
         use crate::persistence::fitness::performances::{laps, pooled};
         let sports = laps::sports(conn, section_id);
         let section_distance = laps::section_distance(conn, section_id);
@@ -3359,6 +3388,7 @@ pub mod pooled {
             section_distance,
             sport_filter,
             time_range_days,
+            range_end,
             crate::FfiPerformanceSubject::Section,
             highlight_activity_id,
             |oldest, newest| {
@@ -3370,16 +3400,16 @@ pub mod pooled {
                     conn, section_id, sport, curves,
                 )
             },
-            |sport, since| {
+            |sport, since, until| {
                 // This section's name alone: the whole overlay grows with the catalogue.
                 let names = crate::persistence::sections::named::pooled::overlay_names_for(
                     conn,
                     &[section_id],
                 );
-                section_efficiency_trend_of(conn, section_id, sport, &names, since)
+                section_efficiency_trend_of(conn, section_id, sport, &names, since, until)
             },
             |sport| pooled::untimed_section_passes(conn, section_id, sport),
-            |sport, since| laps::untimed_traversals(conn, section_id, sport, since),
+            |sport, since, until| laps::untimed_traversals(conn, section_id, sport, since, until),
             |sport, rows| match rows {
                 laps::Rows::Included => {
                     pooled::cached_section_performances(conn, section_id, sport)
@@ -3564,6 +3594,19 @@ pub mod pooled {
             .map(|g| g.activity_ids.clone())
             .unwrap_or_default();
         let excluded = routes::excluded_route_activity_ids(conn, group_id);
+        let excluded_metrics = activities::metrics_for_ids(conn, &excluded);
+        let excluded_attempts = excluded
+            .iter()
+            .map(|id| {
+                let metrics = excluded_metrics.get(id);
+                crate::FfiExcludedAttempt {
+                    activity_id: id.clone(),
+                    name: metrics.map(|m| m.name.clone()).unwrap_or_default(),
+                    date: metrics.map_or(0.0, |m| m.date as f64),
+                    moving_time: metrics.map_or(0, |m| m.moving_time),
+                }
+            })
+            .collect();
 
         let representative = group
             .as_ref()
@@ -3578,13 +3621,17 @@ pub mod pooled {
             encoded_representative: routes::representative_route(conn, group_id)
                 .map(|points| crate::persistence::codec::encode_polyline(points.as_slice()))
                 .unwrap_or_default(),
-            excluded_activity_ids: excluded,
+            excluded_attempts,
             map_signatures: activities::map_signatures_for_ids(conn, &activity_ids),
             missing_time_stream_ids: activities::activities_missing_time_streams(
                 conn,
                 &activity_ids,
             ),
             group: group.map(crate::FfiRouteGroup::from),
+            blocks: crate::persistence::screen_layout::read(
+                conn,
+                crate::persistence::screen_layout::Screen::Route,
+            ),
         }
     }
 
@@ -3604,6 +3651,29 @@ pub mod pooled {
         conn: &Connection,
         group_id: &str,
         time_range_days: u32,
+        sport_filter: Option<&str>,
+        highlight_activity_id: Option<&str>,
+        curves: crate::persistence::sections::lap_curves::pooled::CurveRead,
+    ) -> crate::FfiSectionPerformanceData {
+        route_detail_performance_to(
+            conn,
+            group_id,
+            time_range_days,
+            None,
+            sport_filter,
+            highlight_activity_id,
+            curves,
+        )
+    }
+
+    /// [`route_detail_performance`] over a range that ends at `range_end`
+    /// (epoch seconds on the activity dates' wall clock, inclusive) rather
+    /// than at now. `None` ends it now.
+    pub fn route_detail_performance_to(
+        conn: &Connection,
+        group_id: &str,
+        time_range_days: u32,
+        range_end: Option<i64>,
         sport_filter: Option<&str>,
         highlight_activity_id: Option<&str>,
         curves: crate::persistence::sections::lap_curves::pooled::CurveRead,
@@ -3676,6 +3746,7 @@ pub mod pooled {
             None,
             sport_filter,
             time_range_days,
+            range_end,
             crate::FfiPerformanceSubject::Route,
             highlight_activity_id,
             |oldest, newest| {
@@ -3691,7 +3762,7 @@ pub mod pooled {
                     || attempts_of(sport, laps::Rows::Included),
                 )
             },
-            |sport, since| {
+            |sport, since, until| {
                 let attempts = route_performances(
                     &activity_ids,
                     Some(&match_info),
@@ -3716,7 +3787,7 @@ pub mod pooled {
                 let efforts: Vec<Effort> = weighed
                     .iter()
                     .filter(|(p, _)| is_comparable_attempt(p, latest_direction))
-                    .filter(|(p, _)| p.date >= crate::WholeNumber(since))
+                    .filter(|(p, _)| (since..=until).contains(&p.date.0))
                     .map(|(p, hr)| Effort {
                         time_secs: f64::from(p.moving_time),
                         avg_hr: f64::from(*hr),
@@ -3731,7 +3802,7 @@ pub mod pooled {
                 efficiency_trend(group_id, sport, name, &efforts)
             },
             |_| Vec::new(),
-            |_, _| 0,
+            |_, _, _| 0,
             |sport, rows| std::sync::Arc::new(attempts_of(sport, rows)),
         )
     }
@@ -3835,6 +3906,8 @@ pub mod pooled {
             // The catalogue row and the track are written in one batch and the
             // track cascades from the row, so holding one is holding the other.
             has_gps_track: activities::has_activity(conn, activity_id).unwrap_or(false),
+            has_samples: crate::persistence::export::activity_export_sources(conn, activity_id)
+                .has_samples,
             section_count: sections::section_count(conn),
             route_groups,
             representative_signature,
@@ -3884,6 +3957,10 @@ pub mod pooled {
                 .unwrap_or_default(),
             provenance: crate::persistence::origin::provenance_of(activity_id),
             heatmap_hidden: crate::persistence::tiles::is_heatmap_hidden(conn, activity_id),
+            blocks: crate::persistence::screen_layout::read(
+                conn,
+                crate::persistence::screen_layout::Screen::Activity,
+            ),
         }
     }
 
@@ -4079,9 +4156,14 @@ pub mod pooled {
 
         let mut efficiency_trends: Vec<crate::FfiEfficiencyTrend> = Vec::new();
         for (section_id, sport_type) in &candidates {
-            let Some(trend) =
-                section_efficiency_trend_of(conn, section_id, sport_type, &names, i64::MIN)
-            else {
+            let Some(trend) = section_efficiency_trend_of(
+                conn,
+                section_id,
+                sport_type,
+                &names,
+                i64::MIN,
+                i64::MAX,
+            ) else {
                 continue;
             };
             let min_efforts = match trend.direction {
@@ -4262,6 +4344,10 @@ pub mod pooled {
         let route_slower_count = route_insights.iter().filter(|r| r.trend < 0).count() as u32;
 
         crate::FfiInsightsData {
+            blocks: crate::persistence::screen_layout::read(
+                conn,
+                crate::persistence::screen_layout::Screen::Insights,
+            ),
             current_week,
             previous_week,
             chronic_period,
@@ -4453,18 +4539,20 @@ pub mod pooled {
         sport_type: &str,
         names: &std::collections::BTreeMap<String, String>,
         since: i64,
+        until: i64,
     ) -> Option<crate::FfiEfficiencyTrend> {
         let (name, length) =
             crate::persistence::sections::queries::pooled::section_name_and_length(
                 conn, section_id, names,
             )?;
-        crate::persistence::fitness::derivations::pooled::section_efficiency_trend(
+        crate::persistence::fitness::derivations::pooled::section_efficiency_trend_between(
             conn,
             section_id,
             sport_type,
             name.as_deref().unwrap_or("Section"),
             length,
             since,
+            until,
         )
     }
 
@@ -4651,6 +4739,10 @@ pub mod pooled {
             .ok()
             .flatten(),
             remote_search,
+            feed_card_blocks: crate::persistence::screen_layout::read(
+                conn,
+                crate::persistence::screen_layout::Screen::FeedCard,
+            ),
         };
         (data, refilled)
     }
@@ -5282,13 +5374,14 @@ mod tests {
             Some(1000.0),
             None,
             30,
+            None,
             crate::FfiPerformanceSubject::Section,
             None,
             |_, _| Vec::new(),
             |_| Some(std::sync::Arc::new(None)),
-            |_, _| None,
+            |_, _, _| None,
             |_| Vec::new(),
-            |_, _| 0,
+            |_, _, _| 0,
             |_, rows| match rows {
                 laps::Rows::Included => all.clone(),
                 laps::Rows::Excluded => std::sync::Arc::new(laps::empty()),
@@ -5298,6 +5391,61 @@ mod tests {
         assert_eq!(forward.binned, 3);
         assert_eq!(forward.counts.iter().sum::<u32>(), 3);
         assert_eq!(forward.start_secs, 300.0);
+    }
+
+    /// Scenario: a range that ended fifteen days ago, over a section with laps
+    /// before and after its end.
+    ///
+    /// Expected behaviour: the chart, the lap list, the stats and the histogram
+    /// hold only the laps dated inside the range, so a lap after its end draws
+    /// nowhere.
+    #[test]
+    fn a_range_that_ended_earlier_holds_no_lap_after_its_end() {
+        use crate::persistence::fitness::performances::laps;
+        let records = vec![
+            lap_record(200, 500.0),
+            lap_record(28, 300.0),
+            lap_record(25, 302.0),
+            lap_record(20, 310.0),
+            lap_record(10, 305.0),
+            lap_record(5, 295.0),
+        ];
+        let all = std::sync::Arc::new(laps::summarise(1000.0, records));
+        let end = crate::persistence::sections::ranking::wall_now() - 15 * 86_400;
+        let data = super::section_detail_from(
+            &[],
+            Some(1000.0),
+            None,
+            30,
+            Some(end),
+            crate::FfiPerformanceSubject::Section,
+            None,
+            |_, _| Vec::new(),
+            |_| Some(std::sync::Arc::new(None)),
+            |_, _, _| None,
+            |_| Vec::new(),
+            |_, _, _| 0,
+            |_, rows| match rows {
+                laps::Rows::Included => all.clone(),
+                laps::Rows::Excluded => std::sync::Arc::new(laps::empty()),
+            },
+        );
+        let dates: Vec<f64> = data
+            .chart_data
+            .points
+            .iter()
+            .map(|p| p.activity_date)
+            .collect();
+        assert_eq!(dates.len(), 3, "{dates:?}");
+        assert!(dates.iter().all(|d| *d as i64 <= end));
+        assert_eq!(data.lap_records.len(), 3);
+        assert!(data.lap_records.iter().all(|r| r.activity_date.0 <= end));
+        let forward = data
+            .performances
+            .forward_stats
+            .expect("three laps in range");
+        assert_eq!(forward.count, 3);
+        assert_eq!(data.histograms.forward.expect("histogram").binned, 3);
     }
 
     #[test]
@@ -5648,6 +5796,100 @@ mod tests {
             let bands = pooled::activity_detail_data(&engine.db, "a1", 1).hr_zones;
             assert_eq!(bands[0].seconds, 1.0);
             assert_eq!(bands[1].seconds, 2.0);
+        }
+
+        /// Scenario: the athlete hid a route's direction averages and moved the
+        /// calendar row above the chart.
+        ///
+        /// Expected behaviour: the route read returns the stored layout, the
+        /// chart stays shown, and an unstored library returns every block.
+        #[test]
+        fn the_route_read_carries_the_stored_block_layout() {
+            use crate::persistence::screen_layout::{Screen, encode};
+            let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+            let choose = |id: &str, shown: bool| crate::FfiLayoutChoice {
+                id: id.to_string(),
+                shown,
+            };
+
+            let default = pooled::route_detail_data(&engine.db, "none").blocks;
+            assert_eq!(default.len(), Screen::Route.registry().len());
+            assert!(default.iter().all(|b| b.shown));
+
+            let stored = encode(
+                Screen::Route,
+                &[
+                    choose("calendar", true),
+                    choose("directions", false),
+                    choose("performance", false),
+                    choose("gone", true),
+                ],
+            );
+            crate::persistence::settings::set_settings_on(
+                &engine.db,
+                &[(Screen::Route.settings_key().to_string(), stored)],
+            )
+            .unwrap();
+
+            let read = pooled::route_detail_data(&engine.db, "none").blocks;
+            let at = |id: &str| read.iter().position(|b| b.id == id).unwrap();
+            assert!(at("calendar") < at("performance"));
+            assert!(!read[at("directions")].shown);
+            assert!(read[at("performance")].shown && read[at("performance")].anchor);
+            assert!(read.iter().all(|b| b.id != "gone"));
+            assert_eq!(read.len(), default.len());
+        }
+
+        /// Scenario: the athlete chose two chart lanes and hid the stat cards.
+        ///
+        /// Expected behaviour: the detail read returns the stored layout, lanes
+        /// shown in the stored order and every other lane hidden, and an
+        /// unstored library returns the default with no lane shown.
+        #[test]
+        fn the_detail_read_carries_the_stored_block_layout() {
+            use crate::persistence::screen_layout::{Screen, encode};
+            let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+            let choose = |id: &str, shown: bool| crate::FfiLayoutChoice {
+                id: id.to_string(),
+                shown,
+            };
+
+            let default = pooled::activity_detail_data(&engine.db, "none", 1).blocks;
+            assert_eq!(default.len(), Screen::Activity.registry().len());
+            assert!(
+                default
+                    .iter()
+                    .filter(|b| b.shown)
+                    .all(|b| !b.id.starts_with("lane_"))
+            );
+            assert!(default.iter().find(|b| b.id == "stats").unwrap().shown);
+
+            let stored = encode(
+                Screen::Activity,
+                &[
+                    choose("lane_heartrate", true),
+                    choose("lane_power", true),
+                    choose("stats", false),
+                    choose("gone", true),
+                ],
+            );
+            crate::persistence::settings::set_settings_on(
+                &engine.db,
+                &[(Screen::Activity.settings_key().to_string(), stored)],
+            )
+            .unwrap();
+
+            let read = pooled::activity_detail_data(&engine.db, "none", 1).blocks;
+            let lanes: Vec<&str> = read
+                .iter()
+                .filter(|b| b.shown && b.id.starts_with("lane_"))
+                .map(|b| b.id.as_str())
+                .collect();
+            assert_eq!(lanes, ["lane_heartrate", "lane_power"]);
+            assert!(!read.iter().find(|b| b.id == "stats").unwrap().shown);
+            assert!(read.iter().all(|b| b.id != "gone"));
+            assert!(read.iter().find(|b| b.id == "chart").unwrap().anchor);
+            assert_eq!(read.len(), default.len());
         }
 
         /// Scenario: the athlete hid a ride from the heatmap and opens it, then
@@ -6308,7 +6550,7 @@ mod tests {
         assert_eq!(bundle.recent_prs.len(), 1);
         assert_eq!(bundle.recent_prs[0].best_time, 180.0);
         assert_eq!(bundle.recent_prs[0].standing_count, 3);
-        assert_eq!(bundle.recent_prs[0].percentile_faster, Some(100));
+        assert_eq!(bundle.recent_prs[0].percentile_faster, None);
         assert_eq!(bundle.recent_prs[0].previous_best_time, Some(200.0));
         assert_eq!(bundle.recent_prs[0].delta_seconds, Some(20.0));
     }
@@ -8673,6 +8915,75 @@ mod tests {
         crate::persistence::read_cache::close();
     }
 
+    /// Scenario: the athlete hid the climb from the feed cards and put the
+    /// time first.
+    ///
+    /// Expected behaviour: the feed's one read carries the card stats in the
+    /// order the cards draw them, hidden ones included for the editor.
+    #[test]
+    fn the_startup_bundle_carries_the_feed_card_stats_in_order() {
+        use crate::persistence::screen_layout::{Screen, encode};
+        use tempfile::TempDir;
+
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("feed_card_bundle.db");
+        let path = path.to_str().expect("utf-8");
+        let engine = crate::persistence::PersistentEngine::new(path).expect("engine");
+        let window = (1_699_000_000, 1_701_000_000, 1_698_000_000, 1_699_000_000);
+        let ids: Vec<String> = Vec::new();
+        let read = || {
+            pooled::startup_data(
+                &engine.db, window.0, window.1, window.2, window.3, &ids, false,
+            )
+            .feed_card_blocks
+            .into_iter()
+            .map(|b| (b.id, b.shown))
+            .collect::<Vec<_>>()
+        };
+        let pair = |id: &str, shown| (id.to_string(), shown);
+
+        assert_eq!(
+            read(),
+            [
+                pair("distance", true),
+                pair("duration", true),
+                pair("elevation", true)
+            ]
+        );
+
+        let choice = |id: &str, shown| crate::FfiLayoutChoice {
+            id: id.to_string(),
+            shown,
+        };
+        crate::persistence::settings::set_settings_on(
+            &engine.db,
+            &[(
+                Screen::FeedCard.settings_key().to_string(),
+                encode(
+                    Screen::FeedCard,
+                    &[
+                        choice("duration", true),
+                        choice("distance", true),
+                        choice("elevation", false),
+                    ],
+                ),
+            )],
+        )
+        .expect("store the layout");
+
+        assert_eq!(
+            read(),
+            [
+                pair("duration", true),
+                pair("distance", true),
+                pair("elevation", false)
+            ]
+        );
+
+        crate::persistence::read_cache::close();
+    }
+
     /// Scenario: the feed card drew its sparklines from a second engine call
     /// beside the bundle it had already read.
     ///
@@ -9957,6 +10268,55 @@ mod tests {
         let unknown = pooled::route_detail_data(&engine.db, "nope");
         assert_eq!(unknown.distance_meters, 0.0);
         assert_eq!(unknown.elevation_gain_meters, 0.0);
+
+        crate::persistence::read_cache::close();
+    }
+
+    /// Scenario: a route of three rides, one excluded.
+    ///
+    /// Expected behaviour: the detail read carries the excluded ride as a row
+    /// with its id, name, date and moving time, so the page can name it
+    /// without a second read.
+    #[test]
+    fn test_route_detail_excluded_attempts_carry_name_date_and_time() {
+        use tempfile::TempDir;
+
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("route_excluded_rows.db");
+        let mut engine =
+            crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        for id in ["a1", "a2", "a3"] {
+            engine
+                .add_activity(id.into(), track(60), "Ride".into())
+                .expect("add");
+        }
+        let mut dawn = widget_metric("a2", 1_700_086_400, 3_456);
+        dawn.name = "Dawn loop".into();
+        engine
+            .set_activity_metrics(vec![
+                widget_metric("a1", 1_700_000_000, 3_600),
+                dawn,
+                widget_metric("a3", 1_700_172_800, 3_500),
+            ])
+            .expect("metrics");
+        seed_route_group(&engine, "g1", &["a1", "a2", "a3"]);
+        engine.load_groups().expect("groups");
+        engine.load_activity_matches().expect("matches");
+        engine
+            .exclude_activity_from_route("g1", "a2")
+            .expect("exclude");
+
+        let detail = pooled::route_detail_data(&engine.db, "g1");
+        assert_eq!(detail.excluded_attempts.len(), 1);
+        let row = &detail.excluded_attempts[0];
+        assert_eq!(row.activity_id, "a2");
+        assert_eq!(row.name, "Dawn loop");
+        assert_eq!(row.date, 1_700_086_400.0);
+        assert_eq!(row.moving_time, 3_456);
+
+        let unknown = pooled::route_detail_data(&engine.db, "nope");
+        assert!(unknown.excluded_attempts.is_empty());
 
         crate::persistence::read_cache::close();
     }

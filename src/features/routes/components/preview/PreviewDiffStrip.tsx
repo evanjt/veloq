@@ -5,12 +5,13 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, spacing, layout, typography, stroke } from '@/theme';
 import type { PreviewResult } from 'veloqrs';
-import { Dot } from '@/shared/ui';
+import { Dot, Stack } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 
 interface PreviewDiffStripProps {
   counts: PreviewResult['counts'];
@@ -47,10 +48,10 @@ export function PreviewDiffStrip({ counts }: PreviewDiffStripProps) {
       testID="preview-diff-strip"
     >
       {cells.map((cell) => (
-        <View key={cell.key} style={styles.cell}>
+        <Stack row gap="xs" key={cell.key}>
           <Dot color={cell.color} />
-          <Text style={[styles.cellText, { color: cell.color }]}>{cell.text}</Text>
-        </View>
+          <Txt style={[styles.cellText, { color: cell.color }]}>{cell.text}</Txt>
+        </Stack>
       ))}
     </View>
   );
@@ -66,11 +67,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: layout.borderRadiusSm,
     borderWidth: stroke.hairline,
-  },
-  cell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   cellText: {
     ...typography.captionBold,

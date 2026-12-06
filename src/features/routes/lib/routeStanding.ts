@@ -1,6 +1,6 @@
 /**
  * The one-line standing for an activity on its route: where it ranks, how far
- * off the best it is, and at five or more attempts what share it beat. A
+ * off the best it is, and, when the engine states one, what share of the others it beat. A
  * record says how much it beat the previous best by.
  * Every number comes from the engine, nothing is re-derived here.
  */
@@ -9,15 +9,12 @@ import type { TFunction } from 'i18next';
 import { formatDurationDelta } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
 
-/** Attempts on the route with a percentile worth showing. */
-const PERCENTILE_MIN_ATTEMPTS = 5;
-
 interface RouteStanding {
   /** Rank of the current activity, 1 = fastest. `null` when it is not on the route. */
   currentRank: number | null;
   /** Attempts with a moving time. */
   attemptCount: number;
-  /** Share of those attempts slower than the current one, 0 to 100. */
+  /** Share of the other attempts slower than the current one, 0 to 100; `null` when the engine states none. */
   percentileRank: number | null;
   /** Seconds between the current activity and the route best. */
   gapToBestSeconds: number | null;
@@ -49,7 +46,7 @@ export function formatRouteStanding(standing: RouteStanding, t: TFunction): stri
     return null;
   }
   const gap = formatDurationDelta(gapToBestSeconds);
-  if (attemptCount >= PERCENTILE_MIN_ATTEMPTS && percentileRank !== null) {
+  if (percentileRank !== null) {
     return t('routes.standingRankPercentile', {
       rank: currentRank,
       total: attemptCount,

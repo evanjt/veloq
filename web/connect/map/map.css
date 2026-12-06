@@ -185,7 +185,78 @@
 #map-layers {
   top: var(--map-inset);
   right: var(--map-inset);
-  max-width: 18.75rem;
+  gap: var(--space-xs);
+  align-items: stretch;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--map-inset));
+  max-height: calc(
+    100% - var(--map-inset) - var(--map-credit-bottom, var(--map-inset)) - var(--map-button) - 4rem
+  );
+  overflow-y: auto;
+}
+
+.map-layers-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.map-layers-body[hidden] {
+  display: none;
+}
+
+.map-layers-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxs);
+}
+
+.map-layers-heading {
+  margin: 0;
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+  font-weight: inherit;
+  color: var(--colour-text-secondary);
+}
+
+.map-layers-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.map-layers-toggles .map-swatch {
+  margin-inline-end: var(--space-xs);
+}
+
+#map-colour-key {
+  left: var(--map-inset);
+  bottom: calc(var(--map-credit-bottom, var(--map-inset)) + 3rem);
+  max-width: calc(100% - 2 * var(--map-inset));
+  gap: var(--space-xxs);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+.map-key-caption {
+  margin: 0;
+  color: var(--colour-text-secondary);
+}
+
+.map-key-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xxs) var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-key-items li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  white-space: nowrap;
 }
 
 #map-layers {
@@ -222,6 +293,10 @@
   gap: var(--space-xxs);
   font-size: var(--web-type-small-size);
   line-height: var(--web-type-small-line);
+}
+
+.map-swatch {
+  margin-inline-end: var(--space-xs);
 }
 
 #map-legend button {
@@ -462,11 +537,53 @@
   inset: 0;
 }
 
-.map-attribution {
+/* The bottom-right corner: the scale and the control cluster stacked over the credit, so no
+   control can cover it. */
+.map-corner {
   position: absolute;
   right: 0;
   bottom: var(--map-credit-bottom, var(--map-inset));
+  z-index: var(--layer-raised);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-xs);
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.map-corner-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  margin-right: var(--map-inset);
+}
+
+.map-cluster {
+  --ui-button-min-height: var(--map-button);
+  display: flex;
+  gap: var(--space-xxs);
+  padding: var(--space-xxs);
+  background: var(--map-surface);
+  border: var(--stroke-1) solid var(--colour-border);
+  border-radius: var(--web-radius-lg);
+  pointer-events: auto;
+}
+
+.map-scale-host .map-scale {
   margin: 0;
+  padding: 0 var(--space-xxs);
+  font-size: var(--web-type-caption-size);
+  color: var(--text);
+  background: var(--map-surface);
+  border: var(--stroke-1) solid var(--text);
+  border-top: none;
+  white-space: nowrap;
+}
+
+.map-attribution {
+  margin: 0;
+  pointer-events: auto;
   padding: var(--space-xxs) var(--space-xs-plus);
   font-size: var(--web-type-caption-size);
   color: var(--text);

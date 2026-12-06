@@ -4,14 +4,14 @@
  * app holds. It reads the range and the sport the opening card was on, so it describes the
  * attempts that card showed.
  */
-import React, { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useCacheDays } from '@/shared/app/useCacheDays';
 import { useExperimental } from '@/features/settings/light';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
+import { Txt } from '@/shared/ui';
 import type { SectionPerformanceData } from 'veloqrs';
 import { DataRangeFooter, DetailFallback } from '../components';
 import {
@@ -76,6 +76,7 @@ export function CalendarBody({
 }: CalendarBodyProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const efficiencyOn = useExperimental('efficiencyTrends');
   const correlationsOn = useExperimental('sectionCorrelations');
   const sportOnShow = performance?.sportType ?? sport;
@@ -87,16 +88,17 @@ export function CalendarBody({
   const basis = attemptBasis(sportOnShow, subject === 'route');
 
   return (
-    <Scroll>
+    <Scroll scrollRef={scrollRef}>
       <View testID={`${subject}-calendar-card`} style={styles.body}>
         {scope.length > 0 ? (
-          <Text
+          <Txt
+            role="bodySmall"
+            tone="secondary"
             testID={`${subject}-calendar-scope`}
             accessibilityLabel={scope.join(', ')}
-            style={[styles.scope, isDark && styles.scopeDark]}
           >
             {scope.join(' · ')}
-          </Text>
+          </Txt>
         ) : null}
         {performance?.calendarSummary ? (
           <SectionStatsCards
@@ -110,6 +112,7 @@ export function CalendarBody({
               performance.chartData?.points.length
             }
             recordsSettled={recordsSettled}
+            scrollRef={scrollRef}
           />
         ) : null}
         {efficiencyOn ? (
@@ -242,6 +245,4 @@ export function RouteCalendarCard({
 
 const styles = StyleSheet.create({
   body: { gap: spacing.md },
-  scope: { ...typography.bodySmall, color: colors.textSecondary },
-  scopeDark: { color: darkColors.textSecondary },
 });

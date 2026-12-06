@@ -3,7 +3,7 @@
 // crosshair is, the line's own hover moving the crosshair back, and the tracks
 // of a compared set drawn over it.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { Position } from '../pages/ActivityPage';
 import { go } from '../router';
@@ -18,6 +18,7 @@ import {
   rangeLine,
   splitOverlay,
   trackLine,
+  trackKey,
   trackPositions,
   trackSamples,
   type Sample,
@@ -31,8 +32,7 @@ import { MapPane, type MapHandle } from './MapPane';
 import { moved, snapIndex, type Handle } from '../sectionBounds';
 import type { PickedFeature } from './hit';
 import type { QueryClient } from '../query';
-import { isDarkScheme } from '../appearance';
-import { baseForScheme, type PageBase } from './style';
+import { MapLayersPanel, TrackKeyCard, useMapStyle } from './MapControls';
 
 export function ActivityMap(props: {
   id: string;
@@ -50,6 +50,8 @@ export function ActivityMap(props: {
   range?: { from: number; to: number } | null;
   /** The streams the line is coloured by, or null for the solid line. */
   colour?: TrackColour | null;
+  /** The control that chooses what colours the line, shown under Colour by in the Layers panel. */
+  colourControl?: ReactNode;
   /** Two grips on the line that cut a range from it; the range is `range`, which they change. */
   create?: {
     labels: Record<Handle, string>;
@@ -58,7 +60,7 @@ export function ActivityMap(props: {
 }) {
   const { t } = useTranslation();
   const { id, queries, revision } = props;
-  const [base] = useState<PageBase>(() => baseForScheme(isDarkScheme()));
+  const { base, setBase, terrain, setTerrain } = useMapStyle();
   // What was read, with the ride and revision it was read for: another ride's
   // line is never drawn while this one's is on its way.
   const [loaded, setLoaded] = useState<{ key: string; samples?: Sample[]; overlay?: Overlay }>({
@@ -216,6 +218,7 @@ export function ActivityMap(props: {
     <MapPane
       label={t('connectPage.activity.map')}
       base={base}
+      terrain={terrain}
       spec={spec}
       camera={bounds}
       queries={queries}
@@ -229,6 +232,20 @@ export function ActivityMap(props: {
           if (section) go({ screen: 'section', id: section, query: [] });
         }
       }}
-    />
+    >
+      <MapLayersPanel
+        base={base}
+        onBase={setBase}
+        terrain={terrain}
+        onTerrain={setTerrain}
+        colour={props.colourControl}
+      />
+      {colour ? (
+        <TrackKeyCard
+          caption={t(`maps.keyBy.${colour.stream}`)}
+          trackKey={trackKey(colour, base)}
+        />
+      ) : null}
+    </MapPane>
   );
 }

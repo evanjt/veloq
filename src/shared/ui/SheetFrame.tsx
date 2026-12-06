@@ -5,7 +5,8 @@
  * It is the sheet's only fill, painting the surface except where the system
  * draws the sheet's own material (`sheetSurface`), draws Material's drag handle
  * where Android's stack sheet has none, and pads the content clear of the
- * bottom inset. `sheetFrame` decides those two per route and platform. The handle is decorative:
+ * bottom inset of the window: a form sheet reads no inset of its own, so its footer would end
+ * under the gesture bar. `sheetFrame` decides those two per route and platform. The handle is decorative:
  * the stack sheet takes no detent from JavaScript after it opens, so the
  * handle has no action to offer a screen reader, and scrolling the content
  * expands the sheet while back dismisses it. A map sheet moves between its stops
@@ -22,9 +23,9 @@
 
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/shared/app';
+import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import {
   SCREEN_SHEETS,
   sheetFrame,
@@ -39,7 +40,7 @@ import { SheetPortalHost } from './SheetPortalHost';
 
 export function SheetFrame({ name, children }: { name: string; children: React.ReactNode }) {
   const { isDark } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { handle, paddingBottom, wraps } = sheetFrame(name, Platform.OS, insets.bottom);
   const palette = isDark ? darkColors : colors;
   const backgroundColor = sheetSurface(Platform.OS, Platform.Version, isDark);

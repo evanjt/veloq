@@ -1,10 +1,7 @@
 {
-  "src/features/activity/components/ActivityChartsSection.tsx": "full-screen takeover: the chart holds a landscape lock",
   "src/app/recordings/[id].tsx": "full-screen takeover: the map fills the screen",
-  "src/features/maps/components/ActivityMapView.tsx": "full-screen takeover: the map fills the screen",
-  "src/features/routes/components/RouteMapView.tsx": "full-screen takeover: the map fills the screen",
-  "src/features/routes/components/SectionMapView.tsx": "full-screen takeover: the map fills the screen",
   "src/features/settings/components/LinkedDevices.tsx": "full-screen takeover: the QR camera",
   "src/features/settings/components/WebdavConfigForm.tsx": "full-screen takeover: the QR camera",
-  "src/features/settings/components/whatsNew/WhatsNewModal.tsx": "centred tour card over every screen, opened by the store on launch rather than by a route, not a sheet"
+  "src/features/settings/components/whatsNew/WhatsNewModal.tsx": "centred tour card over every screen, opened by the store on launch rather than by a route, not a sheet",
+  "src/shared/ui/FullscreenSurface.tsx": "full-screen takeover owner: the landscape chart and the full-screen maps open through it"
 }

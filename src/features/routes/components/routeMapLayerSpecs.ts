@@ -7,7 +7,9 @@ import {
   buildDeltaGapLayer,
   buildEndpointLayers,
   DELTA_GAPS_SOURCE_ID,
-  ENDPOINT_IMAGES,
+  ENDPOINT_AND_DIRECTION_IMAGES,
+  buildDirectionLayer,
+  type LineDirection,
   lineBandExpression,
   MAP_3D_SCALE,
   type LineBand,
@@ -16,6 +18,7 @@ import {
   type MapSourceSpec,
   type MapSubjectSpecs,
 } from '@/features/maps';
+import { EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 
 /** Room around the route's own line for traces that stray outside it, as a fraction of its span. */
@@ -42,6 +45,10 @@ interface RouteMapSpecInput {
   scrubGeoJSON?: GeoJSON.FeatureCollection;
   /** The map is tilted over terrain, where lines are drawn at `MAP_3D_SCALE`. */
   terrain?: boolean;
+  /** A tap on an effort's trace is read, so that layer is hit-tested. */
+  effortsTappable?: boolean;
+  /** The direction the chart is on, drawn as chevrons along the route line. */
+  shownDirection?: LineDirection | null;
 }
 
 /** Everything a route's map draws, and the extent it fits. */
@@ -67,9 +74,10 @@ export function routeMapSpecs(input: RouteMapSpecInput): MapSubjectSpecs {
       includeRoute: true,
       deltaBands: input.deltaBands,
       terrain: input.terrain ?? false,
+      shownDirection: input.shownDirection ?? null,
     }),
-    images: ENDPOINT_IMAGES,
-    interactiveLayers: undefined,
+    images: ENDPOINT_AND_DIRECTION_IMAGES,
+    interactiveLayers: input.effortsTappable ? [EFFORT_HIT_LAYER_ID] : undefined,
     bounds: boundsOfLngLat(input.routeCoords, ROUTE_MAP_BOUNDS_PADDING),
   };
 }
@@ -96,6 +104,7 @@ export function buildRouteLayers({
   includeRoute,
   deltaBands = null,
   terrain = false,
+  shownDirection = null,
 }: {
   /** The colours of the base map drawn under the layers. */
   palette: MapPalette;
@@ -113,6 +122,8 @@ export function buildRouteLayers({
   deltaBands?: readonly LineBand[] | null;
   /** The map is tilted over terrain, so every line is drawn at `MAP_3D_SCALE`. */
   terrain?: boolean;
+  /** The direction the chart is on, drawn over the route line. Null draws nothing. */
+  shownDirection?: LineDirection | null;
 }): MapLayerSpec[] {
   const scale = terrain ? MAP_3D_SCALE : 1;
   const routeLayers: MapLayerSpec[] = includeRoute
@@ -158,6 +169,16 @@ export function buildRouteLayers({
     },
     ...routeLayers,
     buildDeltaGapLayer(palette, 4 * scale),
+    ...(includeRoute
+      ? [
+          buildDirectionLayer({
+            id: 'route-direction',
+            source: 'route',
+            palette,
+            direction: shownDirection,
+          }),
+        ]
+      : []),
     {
       id: 'highlighted-casing',
       type: 'line',

@@ -9,7 +9,9 @@
 # the installer checks by the fingerprint, and the app's JavaScript must then
 # come from this tree's Metro: run `scripts/serve-tree-js.sh` before driving the
 # app, or the screen under test is the stored build's code. On a miss it runs
-# `npm run android:debug`, stores the result for the next job and installs it.
+# `npm run android:debug`, in a build container where the host has one set up
+# (`scripts/in-build-container.sh`), stores the result for the next job and
+# installs it.
 #
 #   scripts/android-debug-cached.sh
 #
@@ -31,6 +33,15 @@ if apk=$(node scripts/native-build-cache.js fetch); then
   exit 0
 fi
 
-npm run android:debug
+# On a host set up for build containers the build runs in one, capped, and
+# only the APK and its record come back; the install stays here, beside adb.
+if ./scripts/in-build-container.sh --check; then
+  ./scripts/in-build-container.sh --out android/app/build/outputs/apk/debug \
+    --pass APP_VARIANT --pass VELOQRS_RUST_PROFILE --pass VELOQRS_CARGO_FEATURES \
+    --pass VELOQ_BUILD_ABI -- npm run android:debug
+else
+  echo "android-debug-cached: no build container is set up on this host, building here" >&2
+  npm run android:debug
+fi
 node scripts/native-build-cache.js store
 exec ./scripts/install-apk.sh debug

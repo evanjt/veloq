@@ -12,9 +12,11 @@
 import { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { pageFor } from '../../../web/connect/pages';
+import * as router from '../../../web/connect/router';
 import { parse, write } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 import { Button, LinkButton, Menu, ToastProvider } from '../../../web/connect/ui';
+import { BodyFigure } from '../../../web/connect/BodyFigure';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import {
   blankDraft,
@@ -30,6 +32,7 @@ import {
   openingPicker,
   pickerAsk,
   restoreAsk,
+  restoredExercise,
   saveAsk,
   setsOfSame,
   toggledEquipment,
@@ -553,7 +556,10 @@ describe('deleting saved workouts', () => {
         node.type === 'button' &&
         node.findAll((inner) => inner.children.includes('connectPage.workouts.undo')).length > 0
     )[0];
-    const message = toasts[0]?.findAll((node) => node.type === 'span')[0]?.children.join('');
+    // The toast leads with a decorative mark, so the message is the first span the page reads.
+    const message = toasts[0]
+      ?.findAll((node) => node.type === 'span' && node.props['aria-hidden'] !== 'true')[0]
+      ?.children.join('');
     const undo = async () => {
       await act(async () => {
         undoButton?.props.onClick();
@@ -782,6 +788,218 @@ describe('replacing the draft on the page', () => {
     });
     await settle();
     expect(root.root.findAllByProps({ id: 'set-0-1-reps' }).length).toBeGreaterThan(0);
-    root.unmount();
+    await act(async () => root.unmount());
+  });
+});
+
+describe('putting a removed exercise back', () => {
+  it('inserts it at its place, with a group the removal emptied, and at the end when the list shrank', () => {
+    const keep = { category: 0, name: 1, groupNo: null, restSecs: null, sets: [SET(8, 60)] };
+    const grouped = { ...keep, name: 2, groupNo: 1 };
+    const group = { groupNo: 1, label: null, restSecs: null } as never;
+    const draft = { ...blankDraft(), exercises: [keep, grouped], groups: [group] };
+    const removed = withoutExercise(draft, 1);
+    expect(removed.groups).toEqual([]);
+    expect(restoredExercise(removed, 1, grouped, [group])).toEqual(draft);
+    expect(restoredExercise(withoutExercise(draft, 0), 0, keep, [])).toEqual({
+      ...draft,
+      exercises: [keep, grouped],
+    });
+    expect(restoredExercise(blankDraft(), 5, keep, []).exercises).toEqual([keep]);
+  });
+});
+
+describe('the editor of a saved workout', () => {
+  const globals = globalThis as { document?: unknown };
+  const originalDocument = globals.document;
+  let went: jest.SpyInstance;
+  beforeAll(() => {
+    globals.document = { activeElement: null };
+    went = jest.spyOn(router, 'go').mockImplementation(() => undefined);
+  });
+  afterAll(() => {
+    globals.document = originalDocument;
+    went.mockRestore();
+  });
+
+  const exercise = (name: number, reps: number) => ({
+    category: 0,
+    name,
+    groupNo: null,
+    restSecs: null,
+    sets: [SET(reps, 60)],
+  });
+  const held = {
+    id: 'saved-3',
+    name: 'Pull',
+    exercises: [exercise(1, 8), exercise(2, 10), exercise(3, 12)],
+    groups: [],
+  };
+  const row = {
+    id: 'saved-3',
+    name: 'Pull',
+    exerciseCount: 3,
+    setCount: 3,
+    lastUsedAt: null,
+    createdAt: 1_800_000_000,
+  };
+  const MUSCLES = [
+    { slug: 'biceps', region: 'arms' },
+    { slug: 'pectoralis', region: 'chest' },
+  ];
+  const REGION_OF: Record<string, string> = { a: 'chest', b: 'arms' };
+
+  function phoneWithSaved() {
+    return fakePhone((method: string, params: object) => {
+      if (method === 'strength.workouts') return { workouts: [row] };
+      if (method === 'strength.workout') return { workout: held };
+      if (method === 'strength.groups') return { groups: [] };
+      if (method === 'strength.picker') {
+        const asked = params as { region?: string | null };
+        return {
+          rows: ROWS.filter(
+            (picked) => !asked.region || REGION_OF[picked.labelKey] === asked.region
+          ),
+          equipment: ['barbell', 'dumbbell'],
+          muscles: MUSCLES,
+        };
+      }
+      if (method === 'strength.saveWorkout') return { id: 'saved-3' };
+      if (method === 'strength.deleteWorkout') return { ok: true };
+      if (method === 'strength.restoreWorkout') return { ok: true };
+      throw new Error(`unexpected read ${method}`);
+    });
+  }
+
+  async function open(phone: ReturnType<typeof phoneWithSaved>) {
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        <ToastProvider dismissLabel="dismiss">
+          {phone.wrap(<WorkoutsPage route={{ screen: 'workout', id: 'saved-3', query: [] }} />)}
+        </ToastProvider>
+      );
+    });
+    await settle();
+    return root;
+  }
+
+  const labelled = (root: ReactTestRenderer, label: string) =>
+    buttonsOf(root).filter((button) => button.props.children === label);
+  const exerciseNames = (root: ReactTestRenderer) =>
+    root.root
+      .findByProps({ id: 'workout-exercises' })
+      .findAllByType('li')
+      .map((card) => card.findAllByType('h3')[0].children.join(''));
+  const undoButton = (root: ReactTestRenderer) =>
+    root.root.findAll(
+      (node) =>
+        node.type === 'button' &&
+        node.findAll((inner) => inner.children.includes('connectPage.workouts.undo')).length > 0
+    )[0];
+
+  it('saves a renamed workout through the one save write, and offers no separate Rename', async () => {
+    const phone = phoneWithSaved();
+    const root = await open(phone);
+    await act(async () => {
+      root.root
+        .findAll((node) => node.type === 'input' && node.props.id === 'workout-name')[0]
+        .props.onChange({ currentTarget: { value: 'Pull day' } });
+    });
+    expect(labelled(root, 'connectPage.routes.actionRename').length).toBe(0);
+    await act(async () => {
+      labelled(root, 'connectPage.workouts.save')[0].props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('strength.renameWorkout')).toEqual([]);
+    expect(phone.callsOf('strength.saveWorkout').map((call) => call.params)).toEqual([
+      { id: 'saved-3', name: 'Pull day', exercises: held.exercises, groups: [] },
+    ]);
+    await act(async () => root.unmount());
+  });
+
+  it('removes an exercise quietly and puts it back at its place on Undo', async () => {
+    const phone = phoneWithSaved();
+    const root = await open(phone);
+    const before = exerciseNames(root).length;
+    expect(before).toBe(3);
+    const remove = labelled(root, 'connectPage.workouts.removeExercise');
+    expect(remove.map((button) => button.props.variant)).toEqual(['ghost', 'ghost', 'ghost']);
+    await act(async () => {
+      remove[1].props.onClick();
+    });
+    await settle();
+    expect(exerciseNames(root)).toHaveLength(2);
+    await act(async () => {
+      undoButton(root).props.onClick();
+    });
+    await settle();
+    const sets = root.root
+      .findByProps({ id: 'workout-exercises' })
+      .findAllByType('li')
+      .map((card) => card.findAllByType('input')[0].props.value);
+    expect(sets).toEqual(['8', '10', '12']);
+    await act(async () => root.unmount());
+  });
+
+  it('deletes the open workout from the editor menu after a confirm, and Undo restores it', async () => {
+    const phone = phoneWithSaved();
+    const root = await open(phone);
+    const menu = root.root
+      .findAllByType(Menu)
+      .find((item) => item.props.label === 'connectPage.workouts.more');
+    const item = menu?.props.items.find((entry: { id: string }) => entry.id === 'delete');
+    expect(item).toBeDefined();
+    await act(async () => {
+      item.onSelect();
+    });
+    expect(phone.callsOf('strength.deleteWorkout')).toEqual([]);
+    await act(async () => {
+      root.root.findByProps({ confirmLabel: 'connectPage.workouts.delete' }).props.onConfirm();
+    });
+    await settle();
+    expect(phone.callsOf('strength.deleteWorkout').map((call) => call.params)).toEqual([
+      { id: 'saved-3' },
+    ]);
+    expect(went).toHaveBeenCalledWith({ screen: 'workouts', id: null, query: [] });
+    await act(async () => {
+      undoButton(root).props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('strength.restoreWorkout')).toHaveLength(1);
+    await act(async () => root.unmount());
+  });
+
+  it('labels each equipment chip with its translation, never its slug', async () => {
+    const phone = phoneWithSaved();
+    const root = await open(phone);
+    const chips = root.root
+      .findByProps({ label: 'connectPage.workouts.equipment' })
+      .findAllByType('button')
+      .map((chip) =>
+        chip
+          .findAll((n) => typeof n.children[0] === 'string')
+          .map((n) => n.children.join(''))
+          .join('')
+      );
+    expect(chips.length).toBe(2);
+    for (const text of chips) expect(['barbell', 'dumbbell']).not.toContain(text);
+    expect(chips.join(' ')).toContain('strength.picker.equipment.barbell');
+    await act(async () => root.unmount());
+  });
+
+  it('asks the picker for the region chosen on the figure and lists only its rows', async () => {
+    const phone = phoneWithSaved();
+    const root = await open(phone);
+    const figure = root.root.findByType(BodyFigure);
+    await act(async () => {
+      figure.props.onChoose('biceps');
+    });
+    await settle();
+    const asks = phone.callsOf('strength.picker').map((call) => call.params as { region?: string });
+    expect(asks[asks.length - 1].region).toBe('arms');
+    const names = pickerRows(root).map((r) => r.findAllByType('td')[0].props.children);
+    expect(names).toEqual(['Incline press']);
+    await act(async () => root.unmount());
   });
 });

@@ -47,7 +47,6 @@
     },
     "moreActions": "Meer opties",
     "terrainRow": "3D-terrein",
-    "allFigures": "Alle cijfers",
     "calories": "Calorieën",
     "distance": "Afstand",
     "xAxis": {
@@ -194,6 +193,7 @@
     }
   },
   "activityDetail": {
+    "statCards": "Statistiekkaarten",
     "zones": {
       "title": "Zones"
     },
@@ -344,6 +344,15 @@
     "exportBackup": "Back-up exporteren",
     "exportError": "Back-up exporteren mislukt.",
     "exporting": "Exporteren…",
+    "exportFormTitle": "Je gegevens exporteren",
+    "exportEncrypted": "Versleuteld",
+    "exportRecommended": "Aanbevolen",
+    "exportEncryptedDetail": "Opent in Veloq op een andere telefoon, of op een computer met je herstelsleutel.",
+    "exportDecrypted": "Niet versleuteld",
+    "exportDecryptedDetail": "De bestanden zijn open en onbeschermd.",
+    "exportDecryptedWarning": "Zelf zorgen dat onversleutelde bestanden veilig blijven. Wie ze heeft, kan je trainingen lezen.",
+    "exportOpenGuide": "Een export openen op een computer",
+    "exportConfirm": "Exporteren",
     "importBackup": "Back-up importeren",
     "legacyImportMessage": "Importeren vervangt je thema, eenheden, kaartinstellingen en de namen van je secties en routes. De vervangen waarden blijven niet bewaard.",
     "replaceSettings": "Instellingen vervangen",
@@ -498,7 +507,7 @@
     "aboutTopic": "Over {{title}}",
     "sectionStatus": "Status",
     "sectionRecoveryKey": "Herstelsleutel",
-    "sectionMore": "Meer",
+    "sectionRestore": "Herstellen",
     "recoveryKeyNotSaved": "Niet bewaard",
     "recoveryKeySavedOn": "Bewaard op {{date}}",
     "recoveryKeyChange": "Wijzigen",
@@ -506,6 +515,7 @@
     "recoveryKeyChangeTitle": "Herstelsleutel wijzigen?",
     "recoveryKeyChangeMessage": "Een nieuwe sleutel vervangt de oude voor latere back-ups en exports. Bestaande back-ups gaan nog open met de oude sleutel, dus bewaar die tot ze weg zijn.",
     "sectionDestinations": "Bestemmingen",
+    "sectionExport": "Exporteren",
     "restoreInfo": "Herstellen vervangt je instellingen en sectienamen door die uit de back-up. Stel op een nieuwe telefoon eerst dezelfde locatie in en tik dan op Back-ups zoeken.",
     "notSavedTitle": "Back-up niet opgeslagen",
     "notRestoredTitle": "Back-up niet hersteld",
@@ -666,7 +676,12 @@
     "tracksMissing": {
       "title_one": "{{count}} route is niet gedownload",
       "title_other": "{{count}} routes zijn niet gedownload",
-      "detail": "De download is meerdere keren geprobeerd en is niet gelukt. Opnieuw proberen vraagt hem nogmaals aan."
+      "detail": "De download is meerdere keren geprobeerd en is niet gelukt. Opnieuw proberen vraagt hem nogmaals aan.",
+      "asking": "Opnieuw aan het vragen…",
+      "namesOne": "{{first}}",
+      "namesTwo": "{{first}} en {{second}}",
+      "namesMore_one": "{{first}}, {{second}} en {{count}} meer",
+      "namesMore_other": "{{first}}, {{second}} en {{count}} meer"
     },
     "startupError": {
       "title": "Sommige onderdelen van de app zijn niet geladen",
@@ -997,7 +1012,7 @@
     "couldNotBuild": "Inzichten konden niet worden opgebouwd",
     "wellnessFromLastSync": "Welzijn van de laatste synchronisatie, {{date}}",
     "sectionPr": "PR op {{name}}",
-    "sectionPrSubtitle": "{{time}} · {{day}}",
+    "sectionPrSubtitle": "{{day}}",
     "sectionWithSport": "{{name}} ({{sport}})",
     "sectionTrendSummary": "{{faster}} en {{slower}}",
     "sectionTrendFaster_one": "{{count}} sneller",
@@ -1087,10 +1102,10 @@
       "trendingDown": "HRV: recentere helft lager",
       "stable": "HRV: geen duidelijke verandering",
       "lastTwoDays": "HRV: laatste twee metingen onder het gemiddelde",
-      "trendingUpBody": "De nieuwere helft van je laatste 7 HRV-dagen ligt gemiddeld hoger dan de oudere helft, meer dan je gewone schommeling van dag tot dag. Gemiddelde van het venster {{avg}} ms over {{days}} metingen, laatste {{latest}} ms.",
-      "trendingDownBody": "De nieuwere helft van je laatste 7 HRV-dagen ligt gemiddeld lager dan de oudere helft, meer dan je gewone schommeling van dag tot dag. Gemiddelde van het venster {{avg}} ms over {{days}} metingen, laatste {{latest}} ms.",
-      "stableBody": "De twee helften van je laatste 7 HRV-dagen verschillen niet meer dan je gewone schommeling van dag tot dag. Gemiddelde van het venster {{avg}} ms over {{days}} metingen, laatste {{latest}} ms.",
-      "lastTwoDaysBody": "De laatste 7 dagen bleven stabiel, maar je laatste twee metingen daalden op opeenvolgende dagen met meer dan je gewone schommeling van dag tot dag, en de laatste, {{latest}} ms, ligt onder het venstergemiddelde van {{avg}} ms over {{days}} metingen."
+      "trendingUpBody": "De nieuwere helft van je laatste 7 HRV-dagen ligt gemiddeld hoger dan de oudere helft, meer dan je gewone schommeling van dag tot dag.",
+      "trendingDownBody": "De nieuwere helft van je laatste 7 HRV-dagen ligt gemiddeld lager dan de oudere helft, meer dan je gewone schommeling van dag tot dag.",
+      "stableBody": "De twee helften van je laatste 7 HRV-dagen verschillen niet meer dan je gewone schommeling van dag tot dag.",
+      "lastTwoDaysBody": "De laatste 7 dagen bleven stabiel, maar je laatste twee metingen daalden op opeenvolgende dagen met meer dan je gewone schommeling van dag tot dag, en de laatste ligt onder het venstergemiddelde."
     },
     "weeklyLoad": {
       "title": "Trainingsbelasting {{percent}} ten opzichte van gemiddelde"
@@ -1098,7 +1113,6 @@
     "stalePr": {
       "title": "{{section}}: fitness is gestegen sinds het PR",
       "subtitle": "{{visited}}. PR {{prTime}} bij {{metric}} {{previous}}, nu {{current}}",
-      "body": "{{visited}}. {{metric}} was {{previous}} op de dag van het PR en is nu {{current}}.",
       "currentMetric": "Huidig {{metric}}",
       "prMetric": "{{metric}} bij PR",
       "metricGain": "{{metric}}-winst",
@@ -1123,7 +1137,7 @@
       "visitedSwim_other": "{{count}} keer gezwommen",
       "visitedOther_one": "Eén keer gedaan",
       "visitedOther_other": "{{count}} keer gedaan",
-      "sheetSummary": "Je zette dit PR op {{date}} bij {{metric}} {{previous}}. Nu zit je op {{current}} ({{gain}}).",
+      "sheetSummary": "Je zette dit PR op {{date}} bij {{metric}} {{previous}}, {{gain}}.",
       "sheetEffortPower": "PR-vermogen {{power}}, {{share}} van de eFTP die dag",
       "sheetEffortRun": "PR-tempo {{pace}}, {{share}} van de kritische snelheid die dag",
       "sheetEffortSwim": "PR-tempo {{pace}}, {{share}} van de CSS die dag",
@@ -1174,10 +1188,12 @@
       "quantity": "Hartslag × tempo",
       "title": "Efficiëntie verbetert op {{name}}",
       "changeTitle": "Efficiëntie op {{name}}: {{hrChange}} bpm",
-      "changeSubtitle": "Gemodelleerd {{hrChange}} bpm bij gemiddeld tempo over {{efforts}} ritten",
-      "changeBody": "Over {{efforts}} ritten op {{name}} steeg het product van hartslag en tempo. Bij het gemiddelde tempo komt dat neer op gemodelleerd {{hrChange}} bpm. De gemeten hartslag kan verschillen.",
-      "subtitle": "Gemodelleerd {{hrChange}} bpm bij gemiddeld tempo over {{efforts}} pogingen",
-      "body": "Over {{efforts}} pogingen op {{name}} is hartslag maal tempo verbeterd. Bij je gemiddelde tempo is dat een gemodelleerde {{hrChange}} bpm. Je hartslag alleen kan onveranderd zijn.",
+      "changeSubtitle_one": "Gemodelleerd bij gemiddeld tempo over {{count}} rit",
+      "changeSubtitle_other": "Gemodelleerd bij gemiddeld tempo over {{count}} ritten",
+      "changeBody": "Op {{name}} steeg het product van hartslag en tempo over meerdere ritten. Bij het gemiddelde tempo is dat gemodelleerd. De gemeten hartslag kan verschillen.",
+      "subtitle_one": "Gemodelleerd bij gemiddeld tempo over {{count}} poging",
+      "subtitle_other": "Gemodelleerd bij gemiddeld tempo over {{count}} pogingen",
+      "body": "Op {{name}} is hartslag maal tempo verbeterd over meerdere pogingen. Bij je gemiddelde tempo is dat gemodelleerd. Je hartslag alleen kan onveranderd zijn.",
       "sheetHeading": "Vergelijking van overeenkomende pogingen",
       "sheetBody": "Vergelijkt hartslag maal tempo over herhaalde pogingen op deze sectie, in de tijd. Alleen pogingen met zowel hartslag als tempo tellen mee.",
       "sheetMeta": "Open de sectie voor de onderliggende pogingen."
@@ -1260,7 +1276,7 @@
     "beta": "Bèta",
     "recentPersonalRecord": "Recent persoonlijk record",
     "caption": {
-      "latestAgainstMean": "Laatste {{latest}} ms, gemiddeld {{avg}} ms",
+      "mean": "Gemiddeld {{avg}}",
       "thisWeekAgainstLast": "Deze week {{current}}, zelfde moment vorige week {{previous}}",
       "lastWeekAgainstAverage": "Vorige week {{current}}, 4-weken-gemiddelde {{previous}}"
     },
@@ -1324,6 +1340,7 @@
     "intro": "Veloq is gebouwd met open-source software. Dit scherm toont de bibliotheken van derden en hun licenties.",
     "sectionCoreFramework": "Kernframework",
     "sectionMapData": "Kaartgegevens",
+    "sectionAddressData": "Adresgegevens",
     "sectionMapsGraphics": "Kaarten & grafiek",
     "sectionNativeEngine": "Native engine (tracematch)",
     "sectionNetworkingUtilities": "Netwerk & hulpprogramma's",
@@ -1414,7 +1431,11 @@
     "loadingHeatmap": "Warmtekaart laden…",
     "panelFold": "Paneel inklappen",
     "timelineFrom": "Van",
-    "timelineTo": "Tot"
+    "timelineTo": "Tot",
+    "listSwitch": "Kaartlijsten",
+    "keyLabel": "Kaartlegenda",
+    "underPoint": "Onder dit punt",
+    "underPointKind": "Soort onder dit punt"
   },
   "maps": {
     "threeDUnavailable": "Terrein vereist een verbinding. De platte kaart wordt getoond.",
@@ -1452,6 +1473,8 @@
     "tapSelectStart": "Tik om startpunt te selecteren",
     "toggleStyle": "Kaartstijl wisselen",
     "baseSatellite": "Satelliet",
+    "fitView": "Passend maken",
+    "mapControls": "Kaartbediening",
     "terrain3D": "3D Terrein",
     "viewDetails": "Details bekijken",
     "zoomToActivity": "Inzoomen op activiteit",
@@ -1490,7 +1513,18 @@
     "underPointOpenRoute": "Route {{name}} openen",
     "underPointOpenSection": "Sectie {{name}} openen",
     "whatIsHere": "Onder dit punt",
-    "closeCalendarCard": "Kalender sluiten"
+    "closeCalendarCard": "Kalender sluiten",
+    "layersPanel": "Lagen",
+    "groupShow": "Toon",
+    "groupColourBy": "Kleur op",
+    "groupBase": "Basiskaart",
+    "groupTerrain": "Terrein",
+    "keyBy": {
+      "power": "Vermogenszones",
+      "heartrate": "Hartslagzones",
+      "speed": "Snelheid ten opzichte van het gemiddelde van de rit",
+      "grade": "Helling"
+    }
   },
   "metrics": {
     "activityCount": "Activiteiten",
@@ -1822,7 +1856,9 @@
     "strengthSummaryDescription": "Voegt de oefeningen, sets, herhalingen en gewichten van een krachttraining toe aan de beschrijving op intervals.icu."
   },
   "routeDetail": {
-    "routeNotFound": "Route niet gevonden"
+    "routeNotFound": "Route niet gevonden",
+    "heroStats": "Kerncijfers",
+    "directionAverages": "Gemiddelden per richting"
   },
   "routeIntelligence": {
     "today": "Vandaag",
@@ -2041,16 +2077,15 @@
     "editBounds": "Grenzen bewerken",
     "sendToWatch": "Naar horloge sturen",
     "showOnMap": "Toon op kaart",
+    "openInMap": "Openen op kaart",
     "pointsCount_one": "{{count}} punt",
     "pointsCount_other": "{{count}} punten",
     "resetBounds": "Herstellen naar origineel",
     "trimPrecisionHint": "Sleep de hendel omhoog of omlaag voor fijnere controle",
-    "trimMode": "Bijsnijden",
     "trimStartEarlier": "Beginpunt eerder zetten",
     "trimStartLater": "Beginpunt later zetten",
     "trimEndEarlier": "Eindpunt eerder zetten",
     "trimEndLater": "Eindpunt later zetten",
-    "expandMode": "Uitbreiden",
     "resetBoundsConfirm": "Terugzetten naar het oorspronkelijke begin en einde? Overeenkomsten met je activiteiten worden opnieuw berekend.",
     "liftGround": "Lift",
     "notLift": "Geen lift",
@@ -2187,7 +2222,6 @@
     "overridesNone": "Geen ingesteld",
     "dark": "Donker",
     "dataSourcesDescription": "Activiteits- en welzijnsgegevens komen van intervals.icu, dat synchroniseert met de platforms hieronder.",
-    "database": "Database",
     "dateRange": "Datumbereik",
     "default": "Standaard",
     "mixed": "Gemengd",
@@ -2287,7 +2321,6 @@
     "tileCacheLimitHint": "Kaarttegels die bewaard blijven voor offline en lokaal bladeren. Een hogere limiet bewaart er meer.",
     "tileCacheUsedOfBudget": "{{used}} van {{budget}} gebruikt",
     "tileCacheUsedOfBudgetAtLeast": "Minstens {{used}} van {{budget}} gebruikt",
-    "tileCacheFree": "{{size}} vrij op apparaat",
     "title": "Instellingen",
     "units": "Eenheden",
     "unitsAuto": "Auto",
@@ -2302,7 +2335,6 @@
     "storagePreviews": "3D-voorbeelden",
     "storageBackups": "Back-ups en kopieën",
     "storageOther": "Overig",
-    "mapCache": "Kaartcache",
     "sizeAtLeast": "Minstens {{size}}",
     "watchLink": "Gids voor horloge",
     "watchLinkDescription": "Laat deze telefoon secties naar je horloge sturen. Het horloge toont de aanwijzingen als meldingen.",
@@ -2487,7 +2519,6 @@
     "estimatedFtp": "Geschatte FTP",
     "fromDaysAgo_one": "van {{count}} dag geleden",
     "fromDaysAgo_other": "van {{count}} dagen geleden",
-    "gap": "GAP",
     "gradeAdjustedPace": "Hellingsgecorrigeerd tempo",
     "heartRateZones": "Hartslagzones",
     "hours": "Uren",
@@ -2541,6 +2572,7 @@
     "ftpLabel": "FTP-instelling {{value}}",
     "threshold": "Drempel",
     "criticalSpeed": "Kritische snelheid",
+    "thresholdPace": "Drempeltempo",
     "lthr": "LTHR",
     "noEffortData": "Geen beste prestatie gegevens beschikbaar",
     "curveFetched": "Van de laatste synchronisatie, {{date}}",
@@ -2801,7 +2833,6 @@
     "cancelSelection": "Annuleren",
     "estimatedOneRepMax": "Geschatte maximale herhaling",
     "epleyMethod": "Epley: gewicht × (1 + herhalingen / 30). Geen schatting boven 10 herhalingen.",
-    "noEstimate": "Geen schatting",
     "female": "vrouw",
     "male": "man",
     "bodyTypeDefault": "Lichaamstype getoond als <type>{{bodyType}}</type>, de standaard, omdat je intervals.icu-profiel geen geslacht heeft.",
@@ -2919,6 +2950,7 @@
     },
     "recorder": {
       "startEmpty": "Lege sessie starten",
+      "logPast": "Een eerdere sessie loggen",
       "previousSessions": "Eerdere sessies",
       "savedWorkouts": "Opgeslagen trainingen",
       "removedWorkouts": "Verwijderde trainingen",
@@ -3497,10 +3529,6 @@
     "remoteLink": {
       "title": "Gekoppelde apparaten",
       "blurb": "Bekijk de activiteiten van deze telefoon in de browser van een computer, zolang Veloq open is. Het werkt op hetzelfde wifi-netwerk en op de meeste andere netwerken, en je gegevens gaan rechtstreeks van de telefoon naar de browser. Koppel de browser door een code te scannen en beheer hem in Instellingen."
-    },
-    "strengthRecorder": {
-      "title": "Krachttraining-opnemer",
-      "blurb": "Neem een krachttraining set voor set op op deze telefoon: begin vanuit een eerdere sessie, pas herhalingen en gewicht aan, voeg oefeningen toe, herorden en groepeer ze, en stel per oefening een rust in."
     }
   },
   "remoteLink": {
@@ -3537,21 +3565,34 @@
     "headerUnreachable": "Een gekoppelde browser is niet bereikbaar",
     "disconnectAll": "Alles loskoppelen",
     "sheetTitle": "Gekoppelde apparaten",
-    "connectedSince": "Verbonden sinds {{time}}",
-    "notConnected": "Niet verbonden",
     "noChanges": "Nog geen wijzigingen",
     "wrote": "{{browser}}: {{summary}}",
     "manage": "Gekoppelde apparaten beheren",
     "howTitle": "Hoe Connect werkt",
     "howLinked": "Het scannen van de code koppelt een browser eenmalig. Hij bewaart zijn eigen sleutel en maakt zelf opnieuw verbinding zolang Veloq open is.",
     "howPrivate": "Je gegevens gaan rechtstreeks van deze telefoon naar de browser, end-to-end. Geen server slaat ze op.",
+    "howPlace": "Het land dat bij een verbinding staat, wordt op deze telefoon opgezocht in een lijst in de app. Het adres wordt nergens naartoe gestuurd.",
     "howRelay": "Een relay geeft alleen het opzetten van de verbinding door. Je gegevens gaan er nooit overheen.",
     "refusedToday_one": "Vandaag is {{count}} verbindingsverzoek van een niet gekoppelde browser geweigerd.",
     "refusedToday_other": "Vandaag zijn {{count}} verbindingsverzoeken van niet gekoppelde browsers geweigerd.",
     "howAccess": "Een koppeling blijft bestaan tot je haar verwijdert. Een gekoppelde browser kan je bibliotheek lezen en de wijzigingen doen die op zijn pagina staan.",
     "linkedOn": "Gekoppeld op {{date}}",
     "connectedNow": "Nu verbonden",
-    "scope": "Kan je bibliotheek lezen en de hieronder vermelde wijzigingen doen.",
+    "watchScope": "Kan je bibliotheek lezen. Het kan niets wijzigen.",
+    "watchOwned": "De horlogekoppeling van je telefoon beheert deze koppeling. Ontkoppel het horloge via de horlogeapp of de systeeminstellingen van de telefoon.",
+    "scopeRead": "Kan je bibliotheek lezen.",
+    "scopeEdit": "Kan secties en instellingen hernoemen, uitsluiten en wijzigen.",
+    "scopeImport": "Kan activiteitenbestanden inladen.",
+    "scopeDelete": "Kan secties en krachttrainingen verwijderen.",
+    "scopeWordRead": "Lezen",
+    "scopeWordEdit": "Bewerken",
+    "scopeWordImport": "Importeren",
+    "scopeWordDelete": "Verwijderen",
+    "scopeReadOnly": "Alleen lezen",
+    "askKindBrowser": "Een browser vraagt om:",
+    "askKindComputer": "Een computer vraagt om:",
+    "allowEdit": "Wijzigingen toestaan",
+    "allowImport": "Imports toestaan",
     "connectionsTitle": "Verbindingen",
     "noConnections": "Nog geen verbindingen",
     "thisNetwork": "Dit netwerk",
@@ -3695,8 +3736,6 @@
       "moreFilters": "Meer filters",
       "summary": "Samenvatting",
       "fitnessTrend": "Fitness over de afgelopen 30 dagen",
-      "sortNote_one": "Gesorteerd over de {{count}} tot nu toe geladen activiteit; bij het scrollen worden er meer geladen.",
-      "sortNote_other": "Gesorteerd over de {{count}} tot nu toe geladen activiteiten; bij het scrollen worden er meer geladen.",
       "all": "Alle",
       "open": "Activiteit openen",
       "detailLabel": "Activiteitdetail",
@@ -3755,7 +3794,9 @@
       "lastAttempt": "Laatste activiteit",
       "openRoute": "Route openen",
       "openSection": "Sectie openen",
-      "exclude": "Uitsluiten",
+      "moreActions": "Meer acties",
+      "excludeFrom": "Uitsluiten van {{name}}",
+      "includeIn": "Opnemen in {{name}}",
       "rename": "Hernoemen",
       "renameLabel": "Naam",
       "save": "Opslaan",
@@ -3794,8 +3835,6 @@
       "intervals": "Intervallen",
       "showOnHeatmap": "Tonen op warmtekaart",
       "actions": "Activiteitacties",
-      "exportGpx": "GPX exporteren",
-      "exportFit": "FIT exporteren",
       "openOnIntervals": "Openen op intervals.icu",
       "more": "Meer",
       "manage": "Beheren",
@@ -3857,7 +3896,9 @@
       "newer": "Nieuwer",
       "noOlder": "Geen oudere activiteit.",
       "noNewer": "Geen nieuwere activiteit.",
-      "createNeedsTrack": "Vereist een gps-track van vijf punten of meer."
+      "createNeedsTrack": "Vereist een gps-track van vijf punten of meer.",
+      "exportNoTrack": "Geen gps-track",
+      "exportNoSamples": "Geen opgenomen metingen"
     },
     "chart": {
       "elevation": "Hoogte",
@@ -4297,7 +4338,10 @@
       "add": "Activiteit toevoegen",
       "addSection": "Sectie toevoegen",
       "addExercise": "Oefening toevoegen",
-      "openFull": "Volledige vergelijking openen"
+      "openFull": "Volledige vergelijking openen",
+      "chooseActivities": "Activiteiten kiezen",
+      "chooseSections": "Secties kiezen",
+      "chooseExercises": "Oefeningen kiezen"
     },
     "filter": {
       "activities": "Activiteiten filteren",
@@ -4306,7 +4350,8 @@
       "exercises": "Oefeningen filteren",
       "recordings": "Opnames filteren",
       "count": "{{shown}} van {{total}}",
-      "clear": "Filter wissen"
+      "clear": "Filter wissen",
+      "clearAll": "Filters wissen"
     },
     "table": {
       "count_one": "{{count}} rij",
@@ -4331,7 +4376,9 @@
       "allMatchingSelected": "Alle {{matched}} overeenkomsten geselecteerd",
       "actionOnMatching": "{{action}} ({{matched}})",
       "matchingFailed": "Niet alle overeenkomende activiteiten konden worden gelezen. Er is niets geëxporteerd.",
-      "more": "Meer"
+      "more": "Meer",
+      "noMatch": "Niets komt overeen",
+      "noMatchDetail": "De tekst of de opties van deze lijst laten geen rijen over."
     },
     "selectionExport": {
       "summary": "{{saved}} opgeslagen, {{noFile}} zonder track, {{failed}} konden niet worden gelezen.",
@@ -4344,8 +4391,6 @@
       "failedNames": "Kon niet worden gelezen: {{names}}."
     },
     "routes": {
-      "exportGpx": "GPX exporteren",
-      "exportFit": "FIT exporteren",
       "exportNeedsUpdate": "Werk Veloq op je telefoon bij om het bestand te exporteren.",
       "sortNearby": "Dichtbij",
       "sortActivities": "Activiteiten",
@@ -4375,8 +4420,6 @@
       "traversals": "Doorkomsten",
       "type": "Type",
       "bestTime": "Beste tijd",
-      "shown_one": "{{count}} getoond",
-      "shown_other": "{{count}} getoond",
       "attemptsExcluded_one": "{{count}} activiteit uitgesloten",
       "attemptsIncluded_one": "{{count}} activiteit weer opgenomen",
       "attemptsExcluded_other": "{{count}} activiteiten uitgesloten",
@@ -4389,7 +4432,6 @@
       "speed": "Snelheid",
       "version": "Versie {{n}}",
       "pinned": "Vastgezet",
-      "activity": "Activiteit",
       "attempts": "Activiteiten",
       "attemptsTable": "Activiteiten",
       "axisDate": "Datum",
@@ -4424,7 +4466,13 @@
       "axisBin": "Benodigde tijd, vanaf het begin van elk bereik",
       "compareLast": "Vergelijken met de laatste drie op deze route",
       "actions": "Routeacties",
-      "setReferenceNeedsAttempt": "Kies eerst een activiteit."
+      "setReferenceNeedsAttempt": "Kies eerst een activiteit.",
+      "noRoutes": "Nog geen routes",
+      "noRoutesDetail": "Veloq groepeert activiteiten die dezelfde weg volgen tot routes.",
+      "chipReview": "Te beoordelen"
+    },
+    "exportMenu": {
+      "label": "Exporteren"
     },
     "columns": {
       "date": "Datum",
@@ -4509,7 +4557,14 @@
       "reading": "{{done}} van {{size}} MB opgeslagen",
       "waiting": "Verbinding hersteld, doorgaan vanaf {{done}} van {{size}} MB",
       "finished": "Export opgeslagen",
-      "failed": "Export mislukt"
+      "failed": "Export mislukt",
+      "gpxTrack": "GPX-track exporteren",
+      "fitActivity": "FIT-activiteit exporteren",
+      "fitCourse": "FIT-parcours exporteren",
+      "bulkGpx": "GPX exporteren als zip",
+      "bulkGpxCount": "{{count}} GPX exporteren als zip",
+      "bulkFit": "FIT exporteren als zip",
+      "bulkFitCount": "{{count}} FIT exporteren als zip"
     },
     "read": {
       "loading": "Lezen van de telefoon",
@@ -4558,8 +4613,6 @@
       "exportLibrary": "Bibliotheek exporteren"
     },
     "sections": {
-      "acceptAllCount_one": "Alles accepteren ({{count}} te controleren)",
-      "acceptAllCount_other": "Alles accepteren ({{count}} te controleren)",
       "acceptedAll_one": "Secties geaccepteerd: {{count}}",
       "acceptedAll_other": "Secties geaccepteerd: {{count}}",
       "accepted": "{{name}} geaccepteerd",
@@ -4612,7 +4665,6 @@
       "noCurves": "Geen ronde heeft nog een curve om met de referentie te vergelijken.",
       "noHistory": "Er is in deze sectie nog niets veranderd.",
       "noValue": "Geen waarde",
-      "none": "Geen secties gevonden",
       "noneRetired": "Geen sectie is uitgefaseerd",
       "outsideBand": "Buiten de afstandsband",
       "overTime": "In de tijd",
@@ -4686,9 +4738,18 @@
       "hidden": "Sectie verborgen",
       "retire": "Uit de lijst halen",
       "retiredToast": "{{name}} uit de lijst gehaald",
-      "acceptAllNone": "Er wachten geen secties op beoordeling.",
       "acceptSelected": "Accepteren",
-      "editBoundsDisabled": "Grenzen kunnen worden bewerkt bij een ingeschakelde sectie met een gps-track."
+      "editBoundsDisabled": "Grenzen kunnen worden bewerkt bij een ingeschakelde sectie met een gps-track.",
+      "noSections": "Nog geen secties",
+      "noneDetail": "Veloq vindt secties zodra je activiteiten hetzelfde terrein meer dan één keer bestrijken.",
+      "reviewNotice_one": "{{count}} sectie te beoordelen",
+      "reviewNotice_other": "{{count}} secties te beoordelen",
+      "showThem": "Toon ze",
+      "acceptAll": "Alles accepteren",
+      "newSection": "Nieuwe sectie",
+      "pickActivity": "Kies een activiteit om een sectie uit te maken",
+      "open": "Openen",
+      "lastTraversal": "Laatste doorkomst"
     },
     "workouts": {
       "open": "Een training maken",
@@ -4734,7 +4795,9 @@
       "confirmDelete": "{{name}} verwijderen?",
       "confirmDeleteBody": "De training wordt van je telefoon verwijderd. Sessies die je al hebt gedaan, behouden hun sets.Ongedaan maken kan alleen zolang de melding open staat.",
       "colLastDone": "Laatst gedaan",
-      "cancel": "Annuleren"
+      "cancel": "Annuleren",
+      "exerciseRemoved": "{{exercise}} verwijderd",
+      "more": "Meer"
     },
     "live": {
       "open": "De live-sessie volgen",
@@ -6376,6 +6439,7 @@
   },
   "layout": {
     "editTitle": "Dit scherm bewerken",
+    "editCardStats": "Kaartgegevens bewerken",
     "alwaysShown": "Altijd zichtbaar",
     "moveUp": "{{name}} omhoog",
     "moveDown": "{{name}} omlaag",
@@ -6392,6 +6456,14 @@
     "purposeCommuter": "Woon-werkverkeer",
     "purposeStrength": "Kracht",
     "purposePoolAndTrack": "Zwembad en baan",
-    "purposeData": "Data"
+    "purposeData": "Data",
+    "editScreens": "Schermen bewerken",
+    "screenTitle": {
+      "section": "Sectie",
+      "route": "Route",
+      "fitness": "Fitness",
+      "activity": "Activiteit",
+      "feed_card": "Feedkaart"
+    }
   }
 }

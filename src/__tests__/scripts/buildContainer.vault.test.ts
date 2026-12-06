@@ -14,6 +14,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { gitFreeEnv } from '../__shared__/gitFixture';
+
 const projectRoot = path.join(__dirname, '../../..');
 const entry = path.join(projectRoot, 'scripts/lib/build-container-entry.sh');
 const lib = require('../../../scripts/lib/build-container.js');
@@ -32,13 +34,35 @@ describe('choosing the image a build starts from', () => {
     expect(chosen).toEqual({ image: `veloq-build:warm-${FINGERPRINT}`, layer: 'warm' });
   });
 
-  it('falls back to the toolchain layer when only other fingerprints are held', () => {
+  it('starts from the newest warm image of another fingerprint before a cold toolchain layer', () => {
     const chosen = lib.chooseImage({
       fingerprint: FINGERPRINT,
-      localImages: ['veloq-build:warm-ffffffffffffffffffffffff'],
+      localImages: [
+        'veloq-build:toolchain-pins1',
+        'veloq-build:warm-eeeeeeeeeeeeeeeeeeeeeeee',
+        'veloq-build:warm-ffffffffffffffffffffffff',
+      ],
       toolchain,
+      localToolchain: 'veloq-build:toolchain-pins1',
     });
-    expect(chosen).toEqual({ image: toolchain, layer: 'toolchain' });
+    expect(chosen).toEqual({
+      image: 'veloq-build:warm-eeeeeeeeeeeeeeeeeeeeeeee',
+      layer: 'warm, another fingerprint',
+    });
+  });
+
+  it('orders the host’s images newest first from the listing Docker prints', () => {
+    const listing = [
+      '2026-01-01 10:00:00 +0000 UTC|veloq-build:warm-aaaaaaaaaaaaaaaaaaaaaaaa',
+      '2026-03-01 10:00:00 +0000 UTC|veloq-build:warm-cccccccccccccccccccccccc',
+      '2026-02-01 10:00:00 +0000 UTC|veloq-build:toolchain-pins1',
+      '',
+    ].join('\n');
+    expect(lib.newestFirst(listing)).toEqual([
+      'veloq-build:warm-cccccccccccccccccccccccc',
+      'veloq-build:toolchain-pins1',
+      'veloq-build:warm-aaaaaaaaaaaaaaaaaaaaaaaa',
+    ]);
   });
 
   it('prefers the toolchain layer the host built over the published one', () => {
@@ -60,6 +84,40 @@ describe('choosing the image a build starts from', () => {
   it('refuses a fingerprint that is not a lowercase hex word', () => {
     expect(() => lib.warmTag('../latest')).toThrow(/fingerprint/);
     expect(() => lib.warmTag('')).toThrow(/fingerprint/);
+  });
+});
+
+describe('capping the warm images a host holds', () => {
+  const images = [
+    { tag: 'veloq-build:warm-aaaaaaaa', createdAt: '2026-12-01 10:00:00' },
+    { tag: 'veloq-build:warm-bbbbbbbb', createdAt: '2026-12-03 10:00:00' },
+    { tag: 'veloq-build:warm-cccccccc', createdAt: '2026-12-02 10:00:00' },
+    { tag: 'veloq-build:toolchain-pins1', createdAt: '2026-11-01 10:00:00' },
+  ];
+
+  it('holds one warm image by default, the one just built, and removes the others', () => {
+    expect(lib.DEFAULT_WARM_KEEP).toBe(1);
+    expect(lib.warmTagsToRemove(images, 'veloq-build:warm-aaaaaaaa')).toEqual([
+      'veloq-build:warm-bbbbbbbb',
+      'veloq-build:warm-cccccccc',
+    ]);
+  });
+
+  it('keeps the newest N warm images and the one just built', () => {
+    expect(lib.warmTagsToRemove(images, 'veloq-build:warm-aaaaaaaa', 2)).toEqual([
+      'veloq-build:warm-cccccccc',
+    ]);
+  });
+
+  it('never removes a toolchain layer', () => {
+    expect(lib.warmTagsToRemove(images, 'veloq-build:warm-bbbbbbbb', 1)).not.toContain(
+      'veloq-build:toolchain-pins1'
+    );
+  });
+
+  it('refuses a keep count that is not a whole number of at least one', () => {
+    expect(() => lib.warmTagsToRemove(images, 'veloq-build:warm-aaaaaaaa', 0)).toThrow(/keep/);
+    expect(() => lib.warmTagsToRemove(images, 'veloq-build:warm-aaaaaaaa', 1.5)).toThrow(/keep/);
   });
 });
 
@@ -93,6 +151,50 @@ describe('the caps a host sets', () => {
   });
 });
 
+describe('the cores a build is given', () => {
+  it('gives the first build the first block of cores the size of its cap', () => {
+    expect(lib.cpusetFor('8', 32, 0)).toBe('0-7');
+  });
+
+  it('gives a build started beside others the next block, so they do not share', () => {
+    expect(lib.cpusetFor('8', 32, 1)).toBe('8-15');
+    expect(lib.cpusetFor('8', 32, 3)).toBe('24-31');
+  });
+
+  it('wraps round when more builds run than the host has blocks', () => {
+    expect(lib.cpusetFor('8', 32, 4)).toBe('0-7');
+    expect(lib.cpusetFor('12', 32, 2)).toBe('0-11');
+  });
+
+  it('rounds a fractional cap up to whole cores', () => {
+    expect(lib.cpusetFor('2.5', 32, 0)).toBe('0-2');
+  });
+
+  it('gives every core when the cap is the host or more', () => {
+    expect(lib.cpusetFor('48', 32, 1)).toBe('0-31');
+  });
+});
+
+describe('whether a host is set up for build containers', () => {
+  const nowhere = { VELOQ_BUILD_CONTAINER_SETTING: '/nonexistent/build-container.json' };
+
+  it('is not when the host sets no caps, and Docker is not asked', () => {
+    const docker = jest.fn(() => true);
+    expect(lib.setUp(nowhere, docker)).toBe(false);
+    expect(docker).not.toHaveBeenCalled();
+  });
+
+  it('is when the caps are set and Docker answers', () => {
+    const env = { ...nowhere, VELOQ_BUILD_MEMORY: '12g', VELOQ_BUILD_CPUS: '6' };
+    expect(lib.setUp(env, () => true)).toBe(true);
+  });
+
+  it('is not when Docker does not answer', () => {
+    const env = { ...nowhere, VELOQ_BUILD_MEMORY: '12g', VELOQ_BUILD_CPUS: '6' };
+    expect(lib.setUp(env, () => false)).toBe(false);
+  });
+});
+
 describe('the container the runner starts', () => {
   const base = {
     image: `veloq-build:warm-${FINGERPRINT}`,
@@ -113,6 +215,11 @@ describe('the container the runner starts', () => {
     expect(args.slice(-tail.length)).toEqual(tail);
   });
 
+  it('shows the build only as many cores as its cap, so tools that count cores size to it', () => {
+    const args: string[] = lib.dockerArgs({ ...base, cpuset: '6-11' });
+    expect(args).toEqual(expect.arrayContaining(['--cpuset-cpus', '6-11']));
+  });
+
   it('mounts the worktree for the copy back and the git directory read-only', () => {
     const args: string[] = lib.dockerArgs(base);
     const mounts = args.filter((_, i) => args[i - 1] === '-v');
@@ -122,15 +229,27 @@ describe('the container the runner starts', () => {
     expect(mounts.filter((m) => !m.endsWith(':ro'))).toEqual(['/work/tree:/src']);
   });
 
-  it('runs as the host user, so what it copies back is not root’s', () => {
-    const args: string[] = lib.dockerArgs({ ...base, user: '1000:1000' });
-    expect(args).toEqual(expect.arrayContaining(['--user', '1000:1000']));
+  it('builds as the image’s owner and hands what it copies back to the host user', () => {
+    const args: string[] = lib.dockerArgs({ ...base, owner: '1000:1000' });
+    expect(args).not.toContain('--user');
+    expect(args).toEqual(expect.arrayContaining(['-e', 'VELOQ_BUILD_OWNER=1000:1000']));
     expect(args).toContain('GIT_CONFIG_VALUE_0=*');
+  });
+
+  it('refuses an owner that is not a uid and gid', () => {
+    expect(() => lib.dockerArgs({ ...base, owner: 'build' })).toThrow(/owner/);
   });
 
   it('names the outputs to copy back and nothing else', () => {
     const args: string[] = lib.dockerArgs(base);
     expect(args).toContain(`VELOQ_BUILD_OUTPUTS=${base.outputs[0]}`);
+  });
+
+  it('names the git directory of the worktree for the build to read', () => {
+    const args: string[] = lib.dockerArgs({ ...base, gitDir: '/work/main/.git/worktrees/tree' });
+    expect(args).toEqual(
+      expect.arrayContaining(['-e', 'VELOQ_BUILD_GITDIR=/work/main/.git/worktrees/tree'])
+    );
   });
 
   it('mounts a corpus read-only at run time and bakes none in', () => {
@@ -178,6 +297,7 @@ describe('the work inside the container', () => {
       cwd: work,
       encoding: 'utf8',
       env: {
+        ...gitFreeEnv(),
         NODE_ENV: 'test',
         PATH: process.env.PATH,
         VELOQ_BUILD_SRC: src,
@@ -193,6 +313,7 @@ describe('the work inside the container', () => {
     work = path.join(dir, 'work');
     fs.mkdirSync(src);
     fs.mkdirSync(work);
+    spawnSync('git', ['init', '-q', src], { env: gitFreeEnv() });
   });
 
   afterEach(() => {
@@ -242,9 +363,34 @@ describe('the work inside the container', () => {
     const left = fs
       .readdirSync(src, { recursive: true })
       .map(String)
-      .filter((p) => fs.statSync(path.join(src, p)).isFile())
+      .filter((p) => !p.startsWith('.git') && fs.statSync(path.join(src, p)).isFile())
       .sort();
     expect(left).toEqual(['lib/a.rs', 'out/app.apk']);
+  });
+
+  it('hands the copied outputs to the owner it is told', () => {
+    const owner = `${process.getuid!()}:${process.getgid!()}`;
+    const result = spawnSync(
+      'sh',
+      [entry, '--', 'sh', '-c', 'mkdir -p out && echo apk > out/app.apk'],
+      {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          ...gitFreeEnv(),
+          NODE_ENV: 'test',
+          PATH: process.env.PATH,
+          VELOQ_BUILD_SRC: src,
+          VELOQ_BUILD_WORK: work,
+          VELOQ_BUILD_OUTPUTS: 'out/app.apk',
+          VELOQ_BUILD_OWNER: owner,
+        },
+      }
+    );
+    expect(result.status).toBe(0);
+    const stat = fs.statSync(path.join(src, 'out/app.apk'));
+    expect(`${stat.uid}:${stat.gid}`).toBe(owner);
+    expect(fs.statSync(path.join(src, 'out')).uid).toBe(process.getuid!());
   });
 
   it('copies results back when the command fails, and keeps its exit status', () => {
@@ -269,10 +415,133 @@ describe('the work inside the container', () => {
     expect(fs.existsSync(path.join(src, 'out/missing.apk'))).toBe(false);
   });
 
+  it('reads the ignore rules as git does, so a file a later rule re-includes is brought in', () => {
+    write(src, '.gitignore', '*.png\n!keep/*.png\n');
+    write(src, 'keep/icon.png', 'icon');
+    write(src, 'other.png', 'scratch');
+    expect(run('true').status).toBe(0);
+    expect(fs.readFileSync(path.join(work, 'keep/icon.png'), 'utf8')).toBe('icon');
+    expect(fs.existsSync(path.join(work, 'other.png'))).toBe(false);
+  });
+
+  it('removes a re-included file the branch deleted and keeps what the warm tree ignores', () => {
+    write(work, 'keep/old.png', 'old');
+    write(work, 'built/out.png', 'built');
+    write(src, '.gitignore', '*.png\n!keep/*.png\n');
+    write(src, 'keep/icon.png', 'icon');
+    expect(run('true').status).toBe(0);
+    expect(fs.existsSync(path.join(work, 'keep/old.png'))).toBe(false);
+    expect(fs.readFileSync(path.join(work, 'built/out.png'), 'utf8')).toBe('built');
+  });
+
+  it('refuses a worktree that is not a git checkout, whose ignore rules it cannot read', () => {
+    fs.rmSync(path.join(src, '.git'), { recursive: true, force: true });
+    write(src, 'lib/a.rs', 'a');
+    const result = run('touch ran');
+    expect(result.status).not.toBe(0);
+    expect(fs.existsSync(path.join(work, 'ran'))).toBe(false);
+    expect(result.stderr).toMatch(/not a git checkout/);
+  });
+
+  it('lets the command read the commit of a checkout whose git directory is its own', () => {
+    write(src, 'lib/a.rs', 'a');
+    const gitdir = path.join(src, '.git');
+    const result = spawnSync('sh', [entry, '--', 'git', 'rev-parse', '--absolute-git-dir'], {
+      cwd: work,
+      encoding: 'utf8',
+      env: {
+        ...gitFreeEnv(),
+        NODE_ENV: 'test',
+        PATH: process.env.PATH,
+        VELOQ_BUILD_SRC: src,
+        VELOQ_BUILD_WORK: work,
+        VELOQ_BUILD_OUTPUTS: '',
+        VELOQ_BUILD_GITDIR: gitdir,
+      },
+    });
+    expect(result.status).toBe(0);
+    expect(fs.realpathSync(result.stdout.trim())).toBe(fs.realpathSync(gitdir));
+  });
+
+  it('brings the per-developer services file the Android project reads, and no other ignored file', () => {
+    write(src, '.gitignore', 'google-services.json\n.env\n');
+    write(src, 'google-services.json', '{"project_info":{}}');
+    write(src, '.env', 'KEY=secret');
+    expect(run('true').status).toBe(0);
+    expect(fs.readFileSync(path.join(work, 'google-services.json'), 'utf8')).toBe(
+      '{"project_info":{}}'
+    );
+    expect(fs.existsSync(path.join(work, '.env'))).toBe(false);
+  });
+
+  describe('the installed dependencies', () => {
+    let bin: string;
+    let log: string;
+
+    function runWithNpm(command: string) {
+      return spawnSync('sh', [entry, '--', 'sh', '-c', command], {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          ...gitFreeEnv(),
+          NODE_ENV: 'test',
+          PATH: `${bin}:${process.env.PATH}`,
+          VELOQ_BUILD_SRC: src,
+          VELOQ_BUILD_WORK: work,
+          VELOQ_BUILD_OUTPUTS: '',
+          NPM_LOG: log,
+        },
+      });
+    }
+
+    beforeEach(() => {
+      bin = path.join(path.dirname(src), 'bin');
+      log = path.join(path.dirname(src), 'npm.log');
+      write(bin, 'npm', '#!/bin/sh\necho "$*" >> "$NPM_LOG"\nmkdir -p node_modules\n');
+      fs.chmodSync(path.join(bin, 'npm'), 0o755);
+    });
+
+    function npmCalls() {
+      return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+    }
+
+    it('leaves the warm installation alone when the lockfile is the one it was built from', () => {
+      write(work, 'package-lock.json', 'lock-a');
+      write(work, 'node_modules/pkg/index.js', 'dep');
+      write(src, 'package-lock.json', 'lock-a');
+      expect(runWithNpm('true').status).toBe(0);
+      expect(npmCalls()).toEqual([]);
+    });
+
+    it('reinstalls before the command when the branch changed the lockfile', () => {
+      write(work, 'package-lock.json', 'lock-a');
+      write(work, 'node_modules/pkg/index.js', 'dep');
+      write(src, 'package-lock.json', 'lock-b');
+      const result = runWithNpm('test -f "$NPM_LOG" && grep -q "^ci " "$NPM_LOG"');
+      expect(result.status).toBe(0);
+      expect(npmCalls()).toEqual(['ci --no-audit --no-fund --ignore-scripts', 'run postinstall']);
+    });
+
+    it('installs on a layer that holds no dependencies at all', () => {
+      write(src, 'package-lock.json', 'lock-a');
+      expect(runWithNpm('true').status).toBe(0);
+      expect(npmCalls()).toEqual(['ci --no-audit --no-fund --ignore-scripts', 'run postinstall']);
+    });
+
+    it('stops with the install’s failure rather than building on a broken installation', () => {
+      write(bin, 'npm', '#!/bin/sh\necho "$*" >> "$NPM_LOG"\nexit 9\n');
+      write(src, 'package-lock.json', 'lock-a');
+      const result = runWithNpm('touch ran');
+      expect(result.status).not.toBe(0);
+      expect(fs.existsSync(path.join(work, 'ran'))).toBe(false);
+      expect(result.stderr).toMatch(/could not install/);
+    });
+  });
+
   it('refuses to run without the directories it syncs between', () => {
     const result = spawnSync('sh', [entry, '--', 'true'], {
       encoding: 'utf8',
-      env: { NODE_ENV: 'test', PATH: process.env.PATH },
+      env: { ...gitFreeEnv(), NODE_ENV: 'test', PATH: process.env.PATH },
     });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/VELOQ_BUILD_SRC/);

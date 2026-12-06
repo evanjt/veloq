@@ -96,11 +96,11 @@ tags:
     file: helpers/navigate-to-fitness.yaml
 
 - assertVisible:
-    id: "fitness-ctl-value"
+    id: "fitness-ctl"
     optional: true
 
 - assertVisible:
-    id: "fitness-atl-value"
+    id: "fitness-atl"
     optional: true
 
 - takeScreenshot: "screenshots/critical-fitness"

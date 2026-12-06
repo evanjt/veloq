@@ -7,7 +7,7 @@ import { useTheme, useMetricSystem } from '@/shared/app';
 import { colors, darkColors, spacing, layout, bodyDiagram, typography, stroke } from '@/theme';
 import type { MuscleVolume, ExerciseSummary } from '@/types';
 import { formatWeightRounded as formatWeight } from '@/shared/format/weight';
-import { Row } from '@/shared/ui';
+import { Row, textStyle } from '@/shared/ui';
 
 import { muscleName } from '../lib/muscleNames';
 import { navigateTo } from '@/shared/app/navigation';
@@ -50,7 +50,7 @@ export const StrengthExerciseList = React.memo(function StrengthExerciseList({
           >
             <View style={[styles.dot, { backgroundColor: roles.primary }]} />
             <View style={styles.content}>
-              <NameText style={[styles.name, isDark && styles.nameDark]}>
+              <NameText style={textStyle('bodyMedium', 'primary', isDark)}>
                 {exercise.exerciseName}
               </NameText>
               <Text style={[styles.meta, isDark && styles.metaDark]}>
@@ -82,8 +82,6 @@ const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusFull,
   },
   content: { flex: 1 },
-  name: { ...typography.bodyMedium, color: colors.textPrimary },
-  nameDark: { color: darkColors.textPrimary },
   meta: {
     ...typography.caption,
     color: colors.textSecondary,

@@ -39,9 +39,11 @@ export {
   type HomeRadiusMapProps,
 } from './components/HomeRadiusMap';
 export { MapKey, MapKeyRamp, MapKeySwatch } from './components/MapKey';
+export type { MapTapTarget } from './lib/mapTapTarget';
 export { DivergingKeyScale } from './components/DivergingKeyScale';
 export {
   type MapCameraState,
+  type MapFeatureHit,
   type MapPressEvent,
   MapSurface,
   type MapSurfaceRef,
@@ -72,8 +74,11 @@ export {
   TERRAIN_3D_CONFIG,
   getStyleIcon,
   isDarkStyle,
+  registerSatelliteComposites,
   statusBarStyleForMap,
   type MapStyleType,
+  type MapStyleChoice,
+  type SmartFallback,
 } from './components/mapStyles';
 export { SyncProgressBanner, TimelineSlider } from './components/timeline';
 export { useEngineMapActivities } from './hooks/useEngineMapActivities';
@@ -154,7 +159,7 @@ export {
 } from './lib/mapPeriod';
 export { sportChipOrder } from './lib/sportChipOrder';
 export { mapDistanceBandOf, mapDistanceOptions, mapDistanceValue } from './lib/mapDistanceBand';
-export { offlineMapStyle } from './lib/offlineStyleFallback';
+export { drawnMapStyle, type DrawnStyleState } from './lib/drawnMapStyle';
 export { recycleDrawnSurfaces } from './lib/mapSurfaceRegistry';
 export { readSnapshotQueueReport } from './lib/snapshotQueueTrace';
 export { submitSectionCreation } from './hooks/submitSectionCreation';
@@ -207,5 +212,5 @@ export {
   noDataRanges,
   type LineBand,
 } from './lib/deltaLineColor';
-export { MAP_3D_SCALE } from './lib/mapLineWidths';
+export { MAP_3D_SCALE, SECTION_LINE_DASH } from './lib/mapLineWidths';
 export { cutLineByProgress } from './lib/lineProgressCut';

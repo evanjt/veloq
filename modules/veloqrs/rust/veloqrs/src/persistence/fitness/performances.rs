@@ -37,8 +37,8 @@ fn direction_stats(
 
 /// Attempts on a route and where one of them sits among them.
 /// The count is the comparable performances; the percentile is the
-/// share of those slower than `current_activity_id`, `None` when it is not one
-/// of them or is the only one.
+/// share of the others slower than `current_activity_id`, `None` when it is not
+/// one of them or there are too few for a percentile.
 fn attempt_standing(
     performances: &[RoutePerformance],
     current_activity_id: Option<&str>,
@@ -48,15 +48,12 @@ fn attempt_standing(
         .filter(|p| p.moving_time > 0 && p.distance > 0.0)
         .collect();
     let count = timed.len() as u32;
-    if count < 2 {
-        return (count, None);
-    }
     let current = current_activity_id
         .and_then(|id| timed.iter().find(|p| p.activity_id == id))
         .map(|p| p.moving_time);
-    let percentile = current.map(|moving_time| {
+    let percentile = current.and_then(|moving_time| {
         let slower = timed.iter().filter(|p| p.moving_time > moving_time).count();
-        slower as f64 * 100.0 / count as f64
+        crate::persistence::records::share_slower(slower, count)
     });
     (count, percentile)
 }
@@ -257,6 +254,7 @@ pub(crate) mod laps {
         section_id: &str,
         sport_type_filter: Option<&str>,
         since: i64,
+        until: i64,
     ) -> u32 {
         let activity_sport = crate::persistence::records::activity_sport_sql();
         let complete = crate::persistence::records::complete_traversal_clause("sa", "s");
@@ -270,9 +268,9 @@ pub(crate) mod laps {
                  WHERE sa.section_id = ?1 AND sa.excluded = 0
                    AND (sa.lap_time IS NULL OR sa.lap_pace IS NULL OR sa.lap_time <= 0)
                    AND (?2 IS NULL OR {activity_sport} = ?2)
-                   AND am.date >= ?3{complete}"
+                   AND am.date >= ?3 AND am.date <= ?4{complete}"
             ),
-            params![section_id, sport_type_filter, since],
+            params![section_id, sport_type_filter, since, until],
             |row| row.get::<_, u32>(0),
         )
         .unwrap_or_else(|e| {
@@ -2477,25 +2475,36 @@ mod tests {
         }
     }
 
-    fn four() -> Vec<RoutePerformance> {
+    fn five() -> Vec<RoutePerformance> {
         vec![
             perf("a", 300),
             perf("b", 320),
             perf("c", 340),
             perf("d", 360),
+            perf("e", 380),
         ]
     }
 
     #[test]
-    fn test_attempt_standing_fastest_of_four() {
-        // 3 of the 4 are slower
-        assert_eq!(attempt_standing(&four(), Some("a")), (4, Some(75.0)));
+    fn test_attempt_standing_fastest_of_five_beat_every_other() {
+        assert_eq!(attempt_standing(&five(), Some("a")), (5, Some(100.0)));
+    }
+
+    #[test]
+    fn test_attempt_standing_middle_of_five_beat_half_the_others() {
+        assert_eq!(attempt_standing(&five(), Some("c")), (5, Some(50.0)));
+    }
+
+    #[test]
+    fn test_attempt_standing_four_attempts_carry_no_percentile() {
+        let four = &five()[..4];
+        assert_eq!(attempt_standing(four, Some("a")), (4, None));
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_attempt_standing_slowest_of_four() {
-        assert_eq!(attempt_standing(&four(), Some("d")), (4, Some(0.0)));
+    fn test_attempt_standing_slowest_of_five() {
+        assert_eq!(attempt_standing(&five(), Some("e")), (5, Some(0.0)));
     }
 
     #[test]
@@ -2507,8 +2516,15 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_attempt_standing_ignores_zero_moving_time() {
-        let attempts = vec![perf("a", 300), perf("b", 0), perf("c", 340)];
-        assert_eq!(attempt_standing(&attempts, Some("a")), (2, Some(50.0)));
+        let attempts = vec![
+            perf("a", 300),
+            perf("b", 0),
+            perf("c", 340),
+            perf("d", 360),
+            perf("e", 380),
+            perf("f", 400),
+        ];
+        assert_eq!(attempt_standing(&attempts, Some("a")), (5, Some(100.0)));
     }
 
     #[test]
@@ -2541,11 +2557,15 @@ mod tests {
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_attempt_standing_ties_are_not_slower() {
-        let attempts = vec![perf("a", 300), perf("b", 300), perf("c", 400)];
-        let (count, percentile) = attempt_standing(&attempts, Some("a"));
-        assert_eq!(count, 3);
-        // 1 of 3 is slower, the tie is not
-        assert!((percentile.unwrap() - 33.3333).abs() < 0.001);
+        let attempts = vec![
+            perf("a", 300),
+            perf("b", 300),
+            perf("c", 400),
+            perf("d", 400),
+            perf("e", 400),
+        ];
+        // 3 of the 4 others are slower, the tie is not
+        assert_eq!(attempt_standing(&attempts, Some("a")), (5, Some(75.0)));
     }
 }
 

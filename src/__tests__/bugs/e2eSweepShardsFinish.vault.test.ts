@@ -440,6 +440,18 @@ describe('the simulator boot action', () => {
   ) as { runs: { steps: { id?: string; run?: string }[] } };
   const bootScript = action.runs.steps.find((step) => step.id === 'simulator')?.run ?? 'exit 9';
   const UDID = 'AAAA1111-BB22-CC33-DD44-EEEEEE555555';
+  const AVAILABLE = JSON.stringify({
+    devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-26-2': [
+        {
+          udid: UDID,
+          name: 'iPhone 17 Pro Max',
+          deviceTypeIdentifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max',
+          isAvailable: true,
+        },
+      ],
+    },
+  });
 
   function stubbedRunner() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-simctl-'));
@@ -453,7 +465,7 @@ describe('the simulator boot action', () => {
         '#!/usr/bin/env bash',
         `echo "$*" >> "${calls}"`,
         'case "$*" in',
-        `  "simctl list devices available") echo "    iPhone 17 Pro Max (${UDID}) (Shutdown)" ;;`,
+        `  "simctl list devices available -j") echo '${AVAILABLE}' ;;`,
         `  "simctl list devices booted") cat "${booted}" 2>/dev/null ;;`,
         `  "simctl boot ${UDID}") echo "    iPhone 17 Pro Max (${UDID}) (Booted)" > "${booted}" ;;`,
         `  "simctl shutdown ${UDID}") : > "${booted}" ;;`,
@@ -469,7 +481,11 @@ describe('the simulator boot action', () => {
       GITHUB_ENV: githubEnv,
       GITHUB_OUTPUT: path.join(dir, 'github-output'),
     };
-    const run = spawnSync('bash', ['-e', '-c', bootScript], { env, encoding: 'utf8' });
+    const run = spawnSync('bash', ['-e', '-c', bootScript], {
+      cwd: REPO_ROOT,
+      env,
+      encoding: 'utf8',
+    });
     expect(run.status).toBe(0);
     const exported = Object.fromEntries(
       fs

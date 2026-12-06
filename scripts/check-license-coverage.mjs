@@ -2,7 +2,12 @@
 import { createRequire } from 'node:module';
 import { resolve, join } from 'node:path';
 
-import { trackedText } from './lib/indexedSources.mjs';
+import {
+  COUNTRY_SOURCE_MODULE,
+  renderCountrySource,
+  snapshotLicence,
+} from './lib/countrySource.mjs';
+import { trackedText, treeSources } from './lib/indexedSources.mjs';
 
 const root = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? '.');
 const require = createRequire(join(root, 'package.json'));
@@ -33,7 +38,7 @@ const aliases = {
   'react-native-worklets': 'React Native Worklets',
   uniffi: 'UniFFI',
 };
-const firstParty = new Set(['veloqrs', 'tracematch']);
+const firstParty = new Set(['veloqrs', 'tracematch', 'veloq-link']);
 
 function licenceEntries() {
   const file = read('src/app/licenses.tsx');
@@ -109,6 +114,45 @@ for (const name of [...packages, ...rust]) {
   const entry = entries.get(aliases[name] ?? name);
   if (!entry?.license || !entry?.repository) missing.push(`${name}: screen licence or repository`);
   if (!notice.includes(`| ${name} |`)) missing.push(`${name}: notice`);
+}
+
+// A data file the engine embeds is not a dependency, so the loop above never sees it. Each data
+// directory holds a SNAPSHOT naming the source it was taken from, and that source has to be an
+// entry on the licences screen and a link in the notice. The licence line the SNAPSHOT states is
+// the one the screen shows, through the generated module, and the notice has to state it too.
+const dataDir = 'modules/veloqrs/rust/veloqrs/data';
+const countryDir = `${dataDir}/country`;
+const screenRepositories = new Set([...entries.values()].map((entry) => entry.repository));
+const dataDirectories = new Set(
+  [...treeSources(root, [dataDir]).keys()].map((file) => file.slice(0, file.lastIndexOf('/')))
+);
+for (const directory of dataDirectories) {
+  const snapshot = trackedText(root, `${directory}/SNAPSHOT`);
+  if (snapshot === undefined) {
+    missing.push(`${directory}: no SNAPSHOT naming its source`);
+    continue;
+  }
+  const sources = [...snapshot.matchAll(/https:\/\/[^\s)]+/g)].map((match) => match[0]);
+  if (sources.length === 0) missing.push(`${directory}/SNAPSHOT: names no source URL`);
+  if (!sources.some((source) => screenRepositories.has(source)))
+    missing.push(`${directory}: no licences screen entry for its source`);
+  for (const source of sources) {
+    if (!notice.includes(source)) missing.push(`${directory}: notice lacks ${source}`);
+  }
+  const licence = snapshotLicence(snapshot);
+  if (licence === undefined) {
+    missing.push(`${directory}/SNAPSHOT: names no licence line`);
+    continue;
+  }
+  if (!notice.includes(licence)) missing.push(`${directory}: notice lacks the licence line`);
+  if (
+    directory === countryDir &&
+    trackedText(root, COUNTRY_SOURCE_MODULE) !== renderCountrySource(licence)
+  ) {
+    missing.push(
+      `${COUNTRY_SOURCE_MODULE}: licence line is not the one ${directory}/SNAPSHOT states`
+    );
+  }
 }
 if (missing.length) {
   console.error(`check-license-coverage: ${missing.join(', ')}`);

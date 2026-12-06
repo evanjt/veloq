@@ -232,6 +232,13 @@ const GUARDS = [
       'a third-party script or style added to the connect page, which could read the link to the phone and every activity it shows',
   },
   {
+    name: 'check:connect-export-labels',
+    kind: 'correctness',
+    cmd: node('check-connect-export-labels.mjs'),
+    catches:
+      'a connect export labelled from a retired per-page key set, or a locale missing one of the file-kind labels, so one action reads differently in two places',
+  },
+  {
     name: 'check:connect-write-policy',
     kind: 'correctness',
     cmd: node('check-connect-write-policy.mjs'),
@@ -293,6 +300,19 @@ const GUARDS = [
       'a client member that only hands itself to a delegate, a second door to a function the bound namespace already exports',
   },
   {
+    name: 'check:gallery-coverage',
+    kind: 'style',
+    paths: [
+      'src/shared/ui/index.ts',
+      'src/shared/gallery/',
+      'scripts/check-gallery-coverage.mjs',
+      'scripts/lib/galleryCoverage.mjs',
+    ],
+    cmd: node('check-gallery-coverage.mjs'),
+    catches:
+      'a shared UI component added with no gallery entry, so the design discussion has no picture of it and the gallery drifts the way the screen captures did',
+  },
+  {
     name: 'lint:connect-css',
     kind: 'style',
     paths: ['web/connect/'],
@@ -328,6 +348,14 @@ const GUARDS = [
     paths: ['web/connect/', 'scripts/lint-connect-new-tab.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-new-tab.mjs'),
     catches: 'a link that opens a new tab without telling the athlete',
+  },
+  {
+    name: 'lint:connect-day-format',
+    kind: 'correctness',
+    paths: ['web/connect/', 'scripts/lint-connect-day-format.mjs', 'scripts/lib/'],
+    cmd: node('lint-connect-day-format.mjs'),
+    catches:
+      'a connect page that prints an ISO day in a table cell, an axis or a palette row beside days the page locale writes, so one page shows two date formats',
   },
   {
     name: 'lint:connect-css-elements',
@@ -1408,6 +1436,14 @@ const GUARDS = [
     cmd: node('lint-connect-i18n-namespaces.mjs'),
     catches:
       'a connect page calling t() under a namespace its locale chunk does not carry, so the reader sees a raw translation key where the words belong, on a label, a toast or a confirm',
+  },
+  {
+    name: 'lint:local-card-surfaces',
+    kind: 'style',
+    paths: ['src/', 'scripts/lint-local-card-surfaces.mjs', 'scripts/lib/'],
+    cmd: node('lint-local-card-surfaces.mjs'),
+    catches:
+      'a component drawing its own rounded card surface or card elevation instead of rendering Card, which gives its card a different edge from the cards beside it',
   },
   {
     name: 'lint:hand-rolled-buttons',

@@ -7,7 +7,6 @@
 
 import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { useTranslation } from 'react-i18next';
 import {
@@ -20,6 +19,8 @@ import {
   TrackPreview,
   normaliseTrackPoints,
 } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 import { useTheme } from '@/shared/app';
 import { EngineReadPlaceholder } from '@/shared/app/EngineUnavailableState';
 import {
@@ -30,7 +31,7 @@ import {
 } from '@/features/routes';
 import { formatFullDate } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import { confirmAction } from '@/shared/ui/dialog';
@@ -94,31 +95,33 @@ function NamedCorridorsScreenContent() {
           corridors.map((corridor) => {
             const details = (
               <>
-                <Text style={[styles.name, isDark && styles.textDark]}>{corridor.name}</Text>
-                <Text style={[styles.meta, isDark && styles.textSecondaryDark]}>
+                <Txt>{corridor.name}</Txt>
+                <Txt role="caption" tone="secondary">
                   {t('namedCorridors.created', {
                     date: formatFullDate(ledgerDate(corridor.createdAt)),
                   })}
-                </Text>
+                </Txt>
                 {corridor.dormant ? (
-                  <Text
+                  <Txt
                     testID={`named-corridor-${corridor.intentId}-dormant`}
-                    style={[styles.meta, isDark && styles.textSecondaryDark]}
+                    role="caption"
+                    tone="secondary"
                   >
                     {t('namedCorridors.dormant')}
-                  </Text>
+                  </Txt>
                 ) : (
-                  <Text style={[styles.link, isDark && { color: darkColors.actionLink }]}>
+                  <Txt role="bodySmall" tone="accent">
                     {onSection(corridor)}
-                  </Text>
+                  </Txt>
                 )}
                 {!corridor.dormant && !corridor.primary && (
-                  <Text
+                  <Txt
                     testID={`named-corridor-${corridor.intentId}-secondary`}
-                    style={[styles.meta, isDark && styles.textSecondaryDark]}
+                    role="caption"
+                    tone="secondary"
                   >
                     {t('namedCorridors.secondary')}
-                  </Text>
+                  </Txt>
                 )}
               </>
             );
@@ -128,7 +131,7 @@ function NamedCorridorsScreenContent() {
                 variant="flat"
                 testID={`named-corridor-${corridor.intentId}`}
               >
-                <View style={styles.row}>
+                <Stack row gap="sm">
                   <FootprintPreview footprint={corridor.footprint} isDark={isDark} />
                   {corridor.dormant ? (
                     <View style={styles.body}>{details}</View>
@@ -156,7 +159,7 @@ function NamedCorridorsScreenContent() {
                       color={isDark ? darkColors.errorText : colors.errorText}
                     />
                   </IconButton>
-                </View>
+                </Stack>
               </Card>
             );
           })
@@ -168,13 +171,7 @@ function NamedCorridorsScreenContent() {
 
 const styles = StyleSheet.create({
   content: { padding: layout.screenPadding, gap: spacing.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   body: { flex: 1, gap: spacing.xs, minHeight: layout.minTapTarget },
-  name: { ...typography.body, color: colors.textPrimary },
-  meta: { ...typography.caption, color: colors.textSecondary },
-  link: { ...typography.bodySmall, color: colors.actionLink },
-  textDark: { color: darkColors.textPrimary },
-  textSecondaryDark: { color: darkColors.textSecondary },
 });
 
 export default withScreenBoundary(NamedCorridorsScreenContent, 'Named Corridors');

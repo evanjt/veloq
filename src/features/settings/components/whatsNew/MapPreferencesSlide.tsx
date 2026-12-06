@@ -6,6 +6,7 @@ import { useMapPreferences } from '../../stores/MapPreferencesContext';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { SMART_3D_MIN_RELIEF_M } from '@/features/maps';
 import { formatElevation } from '@/shared/format/format';
+import { Txt } from '@/shared/ui/Txt';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { MapStylePreviewPicker } from '@/features/settings/components/MapStylePreviewPicker';
 import { Terrain3DPicker } from '@/features/settings/components/Terrain3DPicker';
@@ -35,18 +36,14 @@ export function MapPreferencesSlide() {
           />
         </View>
       </View>
-      <Text
-        style={[styles.hint, { color: isDark ? darkColors.textSecondary : colors.textSecondary }]}
-      >
+      <Txt role="caption" tone="secondary" style={styles.hint}>
         {t('settings.terrain3DSmartHint', {
           height: formatElevation(SMART_3D_MIN_RELIEF_M, isMetric),
         })}
-      </Text>
-      <Text
-        style={[styles.hint, { color: isDark ? darkColors.textSecondary : colors.textSecondary }]}
-      >
+      </Txt>
+      <Txt role="caption" tone="secondary" style={styles.hint}>
         {t('whatsNew.v022.mapStylesHint' as never)}
-      </Text>
+      </Txt>
     </View>
   );
 }
@@ -68,8 +65,6 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   hint: {
-    fontSize: typography.label.fontSize,
-    lineHeight: 15,
     textAlign: 'center',
     paddingHorizontal: spacing.sm,
   },

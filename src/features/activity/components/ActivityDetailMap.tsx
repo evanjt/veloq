@@ -25,28 +25,43 @@ import {
   useInMapSurfaceSlot,
   type CreationState,
   type LngLat,
+  type MapPressEvent,
+  type MapTapTarget,
   type SectionCreationError,
   type SectionCreationResult,
   type TerrainCamera,
 } from '@/features/maps';
-import { useCustomSections, useRouteSettings, useSectionMatches } from '@/features/routes';
+import {
+  useCustomSections,
+  useRouteMatch,
+  useRouteSettings,
+  useSectionMatches,
+} from '@/features/routes';
 import { useMapPreferences } from '@/features/settings';
 
 import { mapSheetHostKey, useHostCardCount } from '@/shared/app/mapSheetHost';
-import { useHostFocusSeq, useHostSelection } from '@/shared/app/mapSelection';
+import {
+  clearMapSelection,
+  selectOnMap,
+  useHostFocusSeq,
+  useHostSelection,
+} from '@/shared/app/mapSelection';
 import { intervalLine, selectionPoints } from '../lib/selectionPoints';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
 import {
   mapSheetCoveredCorner,
   mapSheetCoveredSides,
   mapSheetCoveredHeight,
+  MAP_SHEET_HALF_STOP,
+  MAP_SHEET_PEEK_STOP,
+  requestSheetStop,
   useMapSheetStop,
 } from '@/shared/app/mapSheetStop';
 import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { ComponentErrorBoundary, showNotice } from '@/shared/ui';
 import { toActivityType } from '@/types';
 import { useMapPreviewCoordinates } from '../hooks/useMapPreviewCoordinates';
-import type { Section as NativeSection } from 'veloqrs';
+import type { RouteGroup as NativeRouteGroup, Section as NativeSection } from 'veloqrs';
 import { useActivity, useActivityDetailStreams, useSectionOverlays } from '../hooks';
 import { useActivityMapChoices } from '../hooks/useActivityMapChoices';
 import { groupSectionEncounters, sectionRowLabels } from '../lib/groupSectionEncounters';
@@ -62,6 +77,7 @@ import {
 
 /** Stable empty list so the custom-sections hook keeps skipping its own read. */
 const NO_CUSTOM_SECTIONS: NativeSection[] = [];
+const NO_ROUTE_GROUPS: NativeRouteGroup[] = [];
 
 export interface ActivityDetailMapProps {
   /** The activity's id. */
@@ -113,6 +129,7 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
     }),
     [detail]
   );
+  const { routeGroup: matchedRoute } = useRouteMatch(id, detail?.routeGroups ?? NO_ROUTE_GROUPS);
   const { sections: engineSectionMatches } = useSectionMatches(id, preComputedMatches);
   const encounters = useMemo(() => detail?.encounters ?? [], [detail]);
   const { sectionOverlays } = useSectionOverlays(
@@ -133,6 +150,7 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
   // A scrub or a marker hold draws its section while it lasts, and the section a row tap holds otherwise.
   const markedSectionId =
     highlightedSectionId ?? (selection?.kind === 'section' ? selection.id : null);
+  const selectedSectionId = selection?.kind === 'section' ? selection.id : null;
   const selectedIntervalLine = useMemo(
     () => intervalLine(selection, coordinates),
     [selection, coordinates]
@@ -161,10 +179,25 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
       ? sectionOverlays
       : null;
 
-  // A marker tap opens the Sections tab of the card on show on that section's row.
-  const handleSectionMarkerPress = useCallback(
-    (sectionId: string) => activityCardWriter(hostKey, cardIndex).showSection(sectionId),
-    [hostKey, cardIndex]
+  // A tap on a section or the matched route holds it as the card's selection, opens the tab that
+  // lists it, and raises the sheet from Peek so its row can be seen. The sheet is never lowered.
+  const handleMapTap = useCallback(
+    (target: MapTapTarget) => {
+      selectOnMap(hostKey, cardIndex, target);
+      const card = activityCardWriter(hostKey, cardIndex);
+      if (target.kind === 'section') card.showSection(target.id);
+      else card.showRoute();
+      if (stop === MAP_SHEET_PEEK_STOP) requestSheetStop(hostKey, MAP_SHEET_HALF_STOP);
+    },
+    [hostKey, cardIndex, stop]
+  );
+  // A tap on bare map drops the selection before the context lines get the tap.
+  const handleBareMapPress = useCallback(
+    (event: MapPressEvent) => {
+      clearMapSelection(hostKey, cardIndex);
+      return handleContextPress(event);
+    },
+    [hostKey, cardIndex, handleContextPress]
   );
 
   // The athlete's 3D mode, style and camera angle are written as this activity's override.
@@ -275,9 +308,10 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
             sectionOverlays={visibleSectionOverlays}
             sectionRowLabels={rowLabels}
             activeTab={activeTab}
-            highlightedSectionId={activeTab === 'sections' ? markedSectionId : null}
-            onSectionMarkerPress={isRouteMatchingOn ? handleSectionMarkerPress : undefined}
-            onContextPress={handleContextPress}
+            routeOverlayId={matchedRoute?.id ?? null}
+            highlightedSectionId={activeTab === 'sections' ? markedSectionId : selectedSectionId}
+            onMapTap={isRouteMatchingOn ? handleMapTap : undefined}
+            onContextPress={handleBareMapPress}
           />
         </ComponentErrorBoundary>
       ) : null}

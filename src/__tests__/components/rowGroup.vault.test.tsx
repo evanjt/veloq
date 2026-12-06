@@ -9,7 +9,7 @@
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 
 import { RowDivider, RowGroup, ROW_DIVIDER_INSET } from '@/shared/ui/RowGroup';
 import { colors, darkColors, iconSize, spacing } from '@/theme';
@@ -50,6 +50,19 @@ describe('RowGroup', () => {
       backgroundColor: colour,
       marginLeft: 48,
     });
+  });
+
+  it('holds its rows and dividers in one block, so a gap around the group does not space them', async () => {
+    const { getByTestId } = await render(
+      <RowGroup>
+        <Text>Gears</Text>
+        <Text>Chains</Text>
+      </RowGroup>
+    );
+    const group = getByTestId('row-group');
+    expect(within(group).getByText('Gears')).toBeTruthy();
+    expect(within(group).getByText('Chains')).toBeTruthy();
+    expect(within(group).getByTestId('row-divider')).toBeTruthy();
   });
 
   it('draws no divider around a single row', async () => {

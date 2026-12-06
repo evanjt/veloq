@@ -30,7 +30,7 @@ import {
 } from '@/features/activity/lib/groupSectionEncounters';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { useRowPress } from '@/shared/app/rowFocus';
-import { duration, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { debug } from '@/shared/debug/debug';
 import type { SectionScrubHandlers } from '@/features/activity/lib/sectionScrubGesture';
 import { confirmAction, inform } from '@/shared/ui/dialog';
@@ -78,7 +78,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   const openDetail = useOpenDetail();
   const bottomClearance = useBottomClearance();
   const { selection, press: pressRow } = useRowPress();
-  // A scrub or a marker hold marks its row while it lasts, and the section a tap holds otherwise.
+  // A scrub marks its row while it lasts, and the section a tap holds otherwise.
   const markedSectionId =
     highlightedSectionId ?? (selection?.kind === 'section' ? selection.id : null);
 
@@ -137,8 +137,6 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   // Anchoring on the first row (rather than listTop + paddingTop) removes
   // off-by-one drift caused by parent transforms / safe-area insets / etc.
   const [isScrubbing, setIsScrubbing] = useState(false);
-  const isScrubbingRef = useRef(false);
-  isScrubbingRef.current = isScrubbing;
   // Shared value mirror of isScrubbing - gesture worklets run on the UI thread
   // where JS refs aren't visible, so we need a SharedValue they can read.
   const isScrubbingSV = useSharedValue(false);
@@ -303,11 +301,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   }, [groups]);
 
   // ----- Focus from a map marker -----
-  // The tapped section's card scrolls to the middle and is marked for the hold
-  // duration. The scroll waits a frame, since the tab may mount with the tap,
-  // and neither it nor the hold is cancelled when the parent clears the focus.
+  // The tapped section's card scrolls to the middle; the held selection marks it. The scroll
+  // waits a frame, since the tab may mount with the tap. The focus is reported handled only once
+  // the scroll has been issued: a sheet that re-presents unmounts the list in between, and the
+  // held focus is what makes the remounted list scroll.
   const focusFrameRef = useRef<number | null>(null);
-  const focusHoldRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusRetriesRef = useRef(0);
 
   const scrollToGroup = useCallback((index: number) => {
@@ -318,27 +316,18 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     if (!focusSectionId) return;
     const index = sectionGroupIndex(groups, focusSectionId);
     if (index === null) return;
-    onHighlightedSectionIdChange(focusSectionId);
-    onFocusHandled?.();
-
     focusRetriesRef.current = 0;
     if (focusFrameRef.current != null) cancelAnimationFrame(focusFrameRef.current);
     focusFrameRef.current = requestAnimationFrame(() => {
       focusFrameRef.current = null;
       scrollToGroup(index);
+      onFocusHandled?.();
     });
-
-    if (focusHoldRef.current != null) clearTimeout(focusHoldRef.current);
-    focusHoldRef.current = setTimeout(() => {
-      focusHoldRef.current = null;
-      if (!isScrubbingRef.current) onHighlightedSectionIdChange(null);
-    }, duration.hold);
-  }, [focusSectionId, groups, onFocusHandled, onHighlightedSectionIdChange, scrollToGroup]);
+  }, [focusSectionId, groups, onFocusHandled, scrollToGroup]);
 
   useEffect(
     () => () => {
       if (focusFrameRef.current != null) cancelAnimationFrame(focusFrameRef.current);
-      if (focusHoldRef.current != null) clearTimeout(focusHoldRef.current);
     },
     []
   );
@@ -348,7 +337,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   // which renders it, then scroll to it on the next frame.
   const handleScrollToIndexFailed = useCallback(
     ({ index, averageItemLength }: { index: number; averageItemLength: number }) => {
-      if (focusRetriesRef.current >= 3) return;
+      if (focusRetriesRef.current >= 8) return;
       focusRetriesRef.current += 1;
       flatListRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
       focusFrameRef.current = requestAnimationFrame(() => {

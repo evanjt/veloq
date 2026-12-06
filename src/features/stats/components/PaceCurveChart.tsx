@@ -5,9 +5,8 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { type Palette, spacing, themedStyles, typography } from '@/theme';
 import { CurveChart, useChartColors } from '@/shared/charts';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { CurveEmptyState } from './CurveEmptyState';
-import { ChartReadout, ErrorState, Row, Switch } from '@/shared/ui';
+import { ChartReadout, ErrorState, Row, SwitchRow, textStyle } from '@/shared/ui';
 import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
 import {
   CURVE_PLOT_HEIGHT,
@@ -248,16 +247,13 @@ export function PaceCurveChart({
     <View style={styles.container}>
       {/* The GAP toggle, which only running has; the section names the curve. */}
       {isRunning ? (
-        <View style={styles.gapToggle}>
-          <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={styles.gapLabel}>
-            {t('stats.gap')}
-          </Text>
-          <Switch
-            value={showGap}
-            onValueChange={setShowGap}
-            accessibilityLabel={t('stats.gradeAdjustedPace')}
-          />
-        </View>
+        <SwitchRow
+          testID="pace-curve-gap-toggle"
+          inset="none"
+          title={t('stats.gradeAdjustedPace')}
+          value={showGap}
+          onValueChange={setShowGap}
+        />
       ) : null}
 
       {/* The scrubbed point, or the resting effort. */}
@@ -295,7 +291,9 @@ export function PaceCurveChart({
           accessibilityLabel={selectedActivity.name}
           onPress={handleActivityTap}
         >
-          <NameText style={styles.activityLabel}>{selectedActivity.name}</NameText>
+          <NameText style={textStyle('captionBold', 'primary', isDark)}>
+            {selectedActivity.name}
+          </NameText>
         </Row>
       ) : null}
 
@@ -336,25 +334,9 @@ export function PaceCurveChart({
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     container: {},
-    gapToggle: {
-      flexDirection: 'row',
-      alignSelf: 'flex-end',
-      alignItems: 'center',
-      gap: spacing.xsPlus,
-      marginBottom: spacing.sm,
-    },
-    gapLabel: {
-      ...typography.caption,
-      color: palette.textSecondary,
-    },
     sourceNote: {
       ...typography.caption,
       color: palette.textSecondary,
       marginBottom: spacing.xs,
-    },
-
-    activityLabel: {
-      ...typography.captionBold,
-      color: palette.textPrimary,
     },
   });

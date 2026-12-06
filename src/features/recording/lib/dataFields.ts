@@ -16,7 +16,6 @@ export const ALL_DATA_FIELDS: DataFieldType[] = [
   'elevation',
   'elevationGain',
   'calories',
-  'timer',
   'movingTime',
   'lapTime',
   'lapDistance',
@@ -31,13 +30,13 @@ export const MAX_DATA_FIELDS = 6;
 /** The tiles a recording of this sport shows until the athlete chooses otherwise. */
 export function defaultDataFields(sport: ActivityType): DataFieldType[] {
   const mode = getRecordingMode(sport);
-  if (mode === 'manual') return ['timer', 'distance'];
+  if (mode === 'manual') return ['movingTime', 'distance'];
   const effort: DataFieldType = measuresPower(sport)
     ? 'power'
     : isPaceSport(sport)
       ? 'pace'
       : 'calories';
-  if (mode === 'indoor') return ['heartrate', effort, 'cadence', 'timer'];
+  if (mode === 'indoor') return ['heartrate', effort, 'cadence', 'movingTime'];
   if (isPaceSport(sport)) return ['pace', 'distance', 'heartrate', 'movingTime'];
   return ['speed', 'distance', 'heartrate', measuresPower(sport) ? 'power' : 'movingTime'];
 }
@@ -59,7 +58,20 @@ const UNCHOSEN_LAYOUTS: Readonly<Record<string, readonly DataFieldType[]>> = {
   manual: ['timer', 'distance'],
 };
 
-/** The stored layouts with every unchosen one dropped, so the sport default shows instead. */
+/**
+ * A stored layout with the elapsed timer tile read as moving time, the header
+ * already showing elapsed time. A layout that holds moving time loses the timer.
+ */
+function withoutTimer(fields: DataFieldType[]): DataFieldType[] {
+  if (!fields.includes('timer')) return fields;
+  const hasMoving = fields.includes('movingTime');
+  return fields.flatMap((f) => (f !== 'timer' ? [f] : hasMoving ? [] : ['movingTime' as const]));
+}
+
+/**
+ * The stored layouts with every unchosen one dropped, so the sport default shows
+ * instead, and the retired timer tile read as moving time.
+ */
 export function chosenLayouts(
   dataFields: Readonly<Record<string, DataFieldType[]>>
 ): Record<string, DataFieldType[]> {
@@ -71,7 +83,7 @@ export function chosenLayouts(
       Array.isArray(fields) &&
       fields.length === unchosen.length &&
       fields.every((f, i) => f === unchosen[i]);
-    if (!isUnchosen) chosen[mode] = fields;
+    if (!isUnchosen) chosen[mode] = Array.isArray(fields) ? withoutTimer(fields) : fields;
   }
   return chosen;
 }

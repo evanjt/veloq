@@ -74,4 +74,10 @@ describe('the login screen links', () => {
       );
     }
   });
+
+  it('keeps the intervals.icu group whole, so its links wrap only as a unit', () => {
+    render(<LoginScreen />);
+
+    expect(screen.getByTestId('login-intervals-links')).toHaveStyle({ flexWrap: 'nowrap' });
+  });
 });

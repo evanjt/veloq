@@ -33,7 +33,10 @@ afterAll(() => {
 
 /** True while the process exists and is not a zombie. */
 function survives(pid: number): boolean {
-  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
   const state = ps.stdout.trim();
   return state !== '' && !state.startsWith('Z');
 }
@@ -122,6 +125,7 @@ describe('guard runner bounds each guard', () => {
     const run = spawnSync('node', [RUNNER, '--set', 'all', '--json'], {
       cwd: ROOT,
       encoding: 'utf8',
+      env: gitFreeEnv(),
     });
     expect(run.status).toBe(0);
     const guards: { name: string; bound?: number }[] = JSON.parse(run.stdout);

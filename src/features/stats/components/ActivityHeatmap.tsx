@@ -17,6 +17,7 @@ import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { scrollerEdges, usePagerScrollerGesture } from '@/shared/ui/pagerScrollers';
 import { isReduceMotionOn } from '@/shared/ui/reduceMotion';
 import { Text } from 'react-native-paper';
+import { Txt } from '@/shared/ui/Txt';
 import { useTranslation } from 'react-i18next';
 import { Picture, Skia } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
@@ -499,13 +500,9 @@ export function ActivityHeatmap({
         title={t('stats.activityCalendar')}
         subtitle={labels.range}
         accessory={
-          <Text
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            testID="activity-heatmap-count"
-            style={[styles.subtitle, isDark && styles.textDark]}
-          >
+          <Txt role="caption" tone="secondary" dense testID="activity-heatmap-count">
             {t('stats.activitiesCount', { count: totalActivities })}
-          </Text>
+          </Txt>
         }
       />
 
@@ -567,26 +564,20 @@ export function ActivityHeatmap({
                       >
                         {m.year}
                       </Text>
-                      <Text
-                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                        style={[styles.monthLabel, isDark && styles.textDark]}
-                      >
+                      <Txt role="caption" tone="secondary" dense>
                         {m.name}
-                      </Text>
+                      </Txt>
                     </View>
                   ) : (
-                    <Text
+                    <Txt
                       key={m.col}
-                      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                      style={[
-                        styles.monthLabel,
-                        styles.monthLabelAbsolute,
-                        isDark && styles.textDark,
-                        { left: m.col * HEATMAP_PITCH },
-                      ]}
+                      role="caption"
+                      tone="secondary"
+                      dense
+                      style={[styles.monthLabelAbsolute, { left: m.col * HEATMAP_PITCH }]}
                     >
                       {m.name}
-                    </Text>
+                    </Txt>
                   )
                 )}
               </View>
@@ -674,12 +665,9 @@ export function ActivityHeatmap({
 
       {/* Legend: the measure the colour stands for, and its bins */}
       <View testID="activity-heatmap-legend" style={styles.legend}>
-        <Text
-          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-          style={[styles.legendTitle, isDark && styles.textDark]}
-        >
+        <Txt role="captionBold" tone="secondary" dense>
           {t('stats.longestSession')}
-        </Text>
+        </Txt>
         <ChartKey
           isDark={isDark}
           maxFontSizeMultiplier={DENSE_TEXT_SCALE}
@@ -698,10 +686,6 @@ export function ActivityHeatmap({
 
 const styles = StyleSheet.create({
   container: {},
-  subtitle: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   partial: {
     ...typography.caption,
     color: colors.textSecondary,
@@ -741,10 +725,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     color: colors.textPrimary,
   },
-  monthLabel: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
   monthLabelAbsolute: {
     position: 'absolute',
     bottom: 0,
@@ -763,10 +743,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     columnGap: spacing.sm,
     rowGap: spacing.xs,
-  },
-  legendTitle: {
-    ...typography.captionBold,
-    color: colors.textSecondary,
   },
   dayControl: {
     position: 'absolute',

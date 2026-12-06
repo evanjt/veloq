@@ -22,6 +22,50 @@ export function activityFormatListed(
   return queries?.lists(METHODS[format]) ?? false;
 }
 
+/** Why an activity format is not offered. */
+export type ExportReason = 'noTrack' | 'noSamples' | 'needsUpdate';
+
+export type ActivityExport = { available: true } | { available: false; reason: ExportReason };
+
+/** The translation key of each reason, which every place that shows one reads. */
+export const EXPORT_REASON_KEYS = {
+  noTrack: 'connectPage.activity.exportNoTrack',
+  noSamples: 'connectPage.activity.exportNoSamples',
+  needsUpdate: 'connectPage.routes.exportNeedsUpdate',
+} as const satisfies Record<ExportReason, string>;
+
+/**
+ * What each activity format offers: GPX needs a track, FIT needs timed samples, and either needs
+ * the phone to list the method that writes it. A method the phone lacks is reported as needing an
+ * update ahead of what the activity holds, because the data cannot be asked for either way.
+ */
+export function activityExports(
+  facts: { hasGpsTrack: boolean; hasSamples: boolean },
+  listed: Record<ActivityFormat, boolean>
+): Record<ActivityFormat, ActivityExport> {
+  const pick = (format: ActivityFormat, held: boolean, reason: ExportReason): ActivityExport =>
+    !listed[format]
+      ? { available: false, reason: 'needsUpdate' }
+      : held
+        ? { available: true }
+        : { available: false, reason };
+  return {
+    gpx: pick('gpx', facts.hasGpsTrack, 'noTrack'),
+    fit: pick('fit', facts.hasSamples, 'noSamples'),
+  };
+}
+
+/** `activityExports` for a phone, reading which methods it lists. */
+export function activityExportsOn(
+  queries: QueryClient | undefined,
+  facts: { hasGpsTrack: boolean; hasSamples: boolean }
+): Record<ActivityFormat, ActivityExport> {
+  return activityExports(facts, {
+    gpx: activityFormatListed(queries, 'gpx'),
+    fit: activityFormatListed(queries, 'fit'),
+  });
+}
+
 /** The reason an answer that is not ready saves nothing, in the phone's own words. */
 function notReady(answer: { outcome: string } | null | undefined): ExportOutcome {
   const outcome = answer?.outcome;

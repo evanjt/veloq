@@ -124,6 +124,13 @@ export function recentRecordsRoute(): Route {
   return routeOf({ ...OPENING, recent: recentRecordWindow() });
 }
 
+/** The activity page with its create panel open, the entry from the sections list. */
+export const newSectionRoute = (activityId: string): Route => ({
+  screen: 'activity',
+  id: activityId,
+  query: [['create', '1']],
+});
+
 export type Status = 'custom' | 'removed' | 'lift' | 'record';
 
 export type ListRow = {
@@ -134,6 +141,10 @@ export type ListRow = {
   passes: number;
   /** Faster (positive) or slower (negative) in the section's main sport, as the engine reports it. */
   trend: number | null;
+  /** The fastest timed pass, in seconds. */
+  best: number | null;
+  /** The start of the newest timed pass, in epoch seconds. */
+  last: number | null;
   status: Status[];
 };
 
@@ -166,6 +177,8 @@ export function listRows(screen: Pick<Screen, 'sections'> | null): ListRow[] {
     grade: row.avgGradePercent,
     passes: row.visitCount,
     trend: row.trend,
+    best: row.bestTimeSecs,
+    last: row.lastAttempt,
     status: statusOf(row),
   }));
 }

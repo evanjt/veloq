@@ -9,6 +9,7 @@
  * which is which.
  */
 
+import { hostFocusSeq, hostSelection } from '@/shared/app/mapSelection';
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { PaperProvider } from 'react-native-paper';
@@ -30,7 +31,7 @@ import {
 import { fixtures } from '@/data/demo/fixtures';
 import { getRouteCoordinates } from '@/shared/demo/routes/routes';
 import { useMapSheetStops } from '@/shared/app/mapSheetStop';
-import { useMapSheetHosts } from '@/shared/app/mapSheetHost';
+import { mapSheetHostKey, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { useDebugStore } from '@/features/settings/light';
 
 const DEMO_ROUTE = 'route-valais-ride-2';
@@ -449,7 +450,7 @@ const mockEngine = {
     distanceMeters: routeLengthM,
     elevationGainMeters: 640,
     encodedRepresentative: new ArrayBuffer(0),
-    excludedActivityIds: [],
+    excludedAttempts: [],
     mapSignatures: [],
     missingTimeStreamIds: [],
   })),
@@ -853,7 +854,7 @@ describe("a section sheet's rows above the chart", () => {
     }
   );
 
-  it('opens the map on the section from Show on map, first in the menu', async () => {
+  it('shows the section on the map behind the page from Show on map, first in the menu', async () => {
     jest.useFakeTimers();
     await openSectionWithHeader();
     jest.mocked(router.dismissTo).mockClear();
@@ -861,8 +862,22 @@ describe("a section sheet's rows above the chart", () => {
     const rows = await menuRows();
     expect(rows[0]).toBe('sections.showOnMap');
 
-    // The section page is a sheet over the map: it has to be popped, or it stays covering the popup.
     await fireEvent.press(screen.getByRole('menuitem', { name: 'sections.showOnMap' }));
+    expect(router.dismissTo).not.toHaveBeenCalled();
+    const key = mapSheetHostKey('section', SECTION_ID);
+    expect(hostSelection(key, 0)).toEqual({ kind: 'section', id: SECTION_ID });
+    expect(hostFocusSeq(key, 0)).toBe(1);
+  });
+
+  it('opens the Map tab on the section from Open in map', async () => {
+    jest.useFakeTimers();
+    await openSectionWithHeader();
+    jest.mocked(router.dismissTo).mockClear();
+
+    expect(await menuRows()).toContain('sections.openInMap');
+
+    // The section page is a sheet over the map: it has to be popped, or it stays covering the popup.
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'sections.openInMap' }));
     expect(router.dismissTo).toHaveBeenCalledTimes(1);
     expect(router.dismissTo).toHaveBeenCalledWith({
       pathname: '/map',

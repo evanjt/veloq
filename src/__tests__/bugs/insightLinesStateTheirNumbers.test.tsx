@@ -80,25 +80,25 @@ describe('the section record subtitle', () => {
     traversalCount: 9,
   };
 
-  vaultIt('joins the time and the day with a middle dot and names the day', () => {
+  vaultIt('names the day the record was set, the time being the sheet hero', () => {
     const [insight] = generateSectionPRInsights([record], Date.now(), t);
 
     expect(insight.subtitle).not.toContain(' - ');
     expect(insight.subtitle).not.toMatch(/\dd ago/);
-    expect(insight.subtitle).toBe('5:12 · Yesterday');
+    expect(insight.subtitle).toBe('Yesterday');
   });
 
   vaultIt('names a record set today', () => {
     const [insight] = generateSectionPRInsights([{ ...record, daysAgo: 0 }], Date.now(), t);
 
-    expect(insight.subtitle).toBe('5:12 · Today');
+    expect(insight.subtitle).toBe('Today');
   });
 
   vaultIt('dates the day from the moment the bundle was read', () => {
     const now = Date.now() + 3 * TIME.DAY;
     const [insight] = generateSectionPRInsights([{ ...record, daysAgo: 3 }], now, t);
 
-    expect(insight.subtitle).toBe('5:12 · Today');
+    expect(insight.subtitle).toBe('Today');
   });
 });
 
@@ -120,8 +120,8 @@ describe('the efficiency subtitle', () => {
   it('signs a fall when efficiency improves', () => {
     const [insight] = generateEfficiencyTrendInsights([trend({})], Date.now(), t);
 
-    expect(insight.subtitle).toMatch(/[-−]6 bpm/);
-    expect(insight.body).toMatch(/[-−]6 bpm/);
+    expect(insight.supportingData?.hero?.value).toMatch(/^[-−]6$/);
+    expect(insight.line).toMatch(/[-−]6 bpm/);
   });
 
   it('signs a rise once when efficiency worsens', () => {
@@ -132,8 +132,8 @@ describe('the efficiency subtitle', () => {
     );
 
     expect(insight.title).toContain('+6 bpm');
-    expect(insight.subtitle).toContain('+6 bpm');
-    expect(insight.body).toContain('+6 bpm');
+    expect(insight.subtitle).not.toContain('bpm');
+    expect(insight.body).not.toContain('bpm');
     expect(`${insight.title}${insight.subtitle}${insight.body}`).not.toContain('++');
   });
 

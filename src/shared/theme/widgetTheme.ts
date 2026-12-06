@@ -11,7 +11,6 @@
  */
 import {
   bodyDiagram,
-  brand,
   colors,
   darkColors,
   insightToneColor,
@@ -19,6 +18,7 @@ import {
   recording,
   verdictColor,
 } from '@/theme/colors';
+import { themePalette } from '@/theme/palette';
 import { layout, spacing } from '@/theme/spacing';
 import type { WidgetPalette } from 'veloqrs';
 
@@ -34,10 +34,10 @@ export const widgetPalette: { light: WidgetPalette; dark: WidgetPalette } = {
     surface: colors.surface,
     textPrimary: colors.textPrimary,
     textSecondary: colors.textSecondary,
-    primary: brand.blue600,
+    primary: themePalette(false).actionPrimary,
     textOnPrimary: colors.textOnFill,
     gold: colors.achievement,
-    blue: brand.blueDark,
+    blue: colors.chartSeries,
     fatigue: colors.fatigue,
     chartFitness: colors.fitness,
     chartFatigue: colors.fatigue,
@@ -66,10 +66,10 @@ export const widgetPalette: { light: WidgetPalette; dark: WidgetPalette } = {
     surface: darkColors.surfaceRaised,
     textPrimary: darkColors.textPrimary,
     textSecondary: darkColors.textSecondary,
-    primary: brand.blue550,
+    primary: themePalette(true).actionPrimary,
     textOnPrimary: colors.textOnFill,
     gold: darkColors.achievement,
-    blue: brand.blue,
+    blue: darkColors.secondary,
     fatigue: darkColors.fatigue,
     chartFitness: darkColors.fitness,
     chartFatigue: darkColors.fatigue,

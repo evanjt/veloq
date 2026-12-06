@@ -41,6 +41,8 @@ const DESKTOP = {
   createdAt: 1_699_000_000,
   lastSeenAt: CONNECTED_SINCE,
   connectedSince: CONNECTED_SINCE,
+  kind: 'browser',
+  scope: ['read', 'edit'],
 };
 const TABLET = {
   id: '9',
@@ -48,6 +50,8 @@ const TABLET = {
   createdAt: 1_698_000_000,
   lastSeenAt: null,
   connectedSince: null,
+  kind: 'browser',
+  scope: ['read'],
 };
 
 beforeAll(async () => {

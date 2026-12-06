@@ -1091,9 +1091,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
-  ubrn_uniffi_veloqrs_fn_method_remotemanager_confirm_pairing(
+  ubrn_uniffi_veloqrs_fn_method_remotemanager_confirm_pairing_granting(
     uniffiSelf: bigint,
     accept: number,
+    granted: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
   ubrn_uniffi_veloqrs_fn_method_remotemanager_connected_count(
@@ -1124,7 +1125,7 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
-  ubrn_uniffi_veloqrs_fn_method_remotemanager_pairing_request(
+  ubrn_uniffi_veloqrs_fn_method_remotemanager_pairing_ask(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
@@ -1589,6 +1590,10 @@ interface NativeModuleInterface {
     bpm: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_layout_screens(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_purpose_state(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1602,6 +1607,11 @@ interface NativeModuleInterface {
     screen: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_screen_layout(
+    uniffiSelf: bigint,
+    screen: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_athlete_profile(
     uniffiSelf: bigint,
     json: Uint8Array,
@@ -1645,6 +1655,11 @@ interface NativeModuleInterface {
     days: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_summary_card_choice(
+    uniffiSelf: bigint,
+    choice: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_threshold_override(
     uniffiSelf: bigint,
     sport: Uint8Array,
@@ -1652,6 +1667,10 @@ interface NativeModuleInterface {
     value: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_summary_card_choice(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_thresholds_screen_data(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2325,14 +2344,14 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_accept_offer(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_begin_pairing(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_cancel_pairing(): number;
-  ubrn_uniffi_veloqrs_checksum_method_remotemanager_confirm_pairing(): number;
+  ubrn_uniffi_veloqrs_checksum_method_remotemanager_confirm_pairing_granting(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_connected_count(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_disconnect_all(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_disconnect_linked_device(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_linked_devices_screen(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_linked_rooms(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_list_linked_devices(): number;
-  ubrn_uniffi_veloqrs_checksum_method_remotemanager_pairing_request(): number;
+  ubrn_uniffi_veloqrs_checksum_method_remotemanager_pairing_ask(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_phone_answer(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_phone_request(): number;
   ubrn_uniffi_veloqrs_checksum_method_remotemanager_phone_secret(): number;
@@ -2420,9 +2439,11 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_get_setting(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_history_range_estimate(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_hr_zone_for(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_layout_screens(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_purpose_state(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_record_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_athlete_profile(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_purpose(): number;
@@ -2431,7 +2452,9 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_settings(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_sport_settings(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_stream_retention_days(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_summary_card_choice(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_threshold_override(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_summary_card_choice(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_thresholds_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_strengthmanager_new(): number;
   ubrn_uniffi_veloqrs_checksum_method_strengthmanager_batch_fetch_owed_fit_files(): number;

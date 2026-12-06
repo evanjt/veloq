@@ -31,7 +31,10 @@ afterAll(() => {
 
 /** True while the process exists and is not a zombie. `ps` works on Linux and macOS alike. */
 function survives(pid: number): boolean {
-  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
   const state = ps.stdout.trim();
   return state !== '' && !state.startsWith('Z');
 }
@@ -93,15 +96,14 @@ function landVars(root: string): Record<string, string> {
 }
 
 function resolver(root: string): { status: number | null; signal: string | null; output: string } {
-  const env = {
-    ...gitFreeEnv(),
-    PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
-    VELOQ_PROVISION_TIMEOUT: '2',
-    ...landVars(root),
-  };
   const run = spawnSync('sh', ['scripts/land-resolve.sh'], {
     cwd: root,
-    env,
+    env: {
+      ...gitFreeEnv(),
+      PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+      VELOQ_PROVISION_TIMEOUT: '2',
+      ...landVars(root),
+    },
     encoding: 'utf8',
     timeout: 30_000,
   });

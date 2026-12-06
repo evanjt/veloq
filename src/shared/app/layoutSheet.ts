@@ -11,6 +11,8 @@ export interface LayoutSheetInput {
   blocks: readonly FfiLayoutBlock[];
   /** What each block is called, by id, in the athlete's language. */
   labels: Readonly<Record<string, string>>;
+  /** Whether the athlete sets the order too. Off, the editor offers the switches alone. */
+  reorder?: boolean | undefined;
 }
 
 /** Opens the layout editor over the screen that asked for it; resolves true when the layout changed. */

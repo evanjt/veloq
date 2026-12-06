@@ -31,11 +31,7 @@ runs:
       id: simulator
       shell: bash
       run: |
-        DEVICE="iPhone 17 Pro Max"
-        UDID=$(xcrun simctl list devices available | grep "$DEVICE" | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')
-        if [ -z "$UDID" ]; then
-          UDID=$(xcrun simctl list devices available | grep "iPhone" | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')
-        fi
+        UDID=$(xcrun simctl list devices available -j | node scripts/pick-ios-simulator.mjs)
         echo "Using simulator: $UDID"
         xcrun simctl boot "$UDID" || true
         echo "udid=$UDID" >> "$GITHUB_OUTPUT"

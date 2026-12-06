@@ -11,7 +11,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { Button } from '@/shared/ui';
+import { Button, Stack } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
 import { useUsesGarmin } from '../../hooks/useGarminOffer';
@@ -32,7 +32,7 @@ export function GarminSlide() {
         {t('whatsNew.tutorial.garminWhy')}
       </Text>
       {usesGarmin ? (
-        <View style={styles.actions}>
+        <Stack row justify="center" gap="lg">
           <Button
             testID="tour-garmin-never"
             label={t('whatsNew.tutorial.neverRemind')}
@@ -40,7 +40,7 @@ export function GarminSlide() {
             size="sm"
             onPress={never}
           />
-        </View>
+        </Stack>
       ) : null}
     </View>
   );
@@ -56,11 +56,5 @@ const styles = StyleSheet.create({
   status: {
     ...typography.bodySmall,
     textAlign: 'center',
-  },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.lg,
   },
 });

@@ -1031,7 +1031,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(await connect.evaluate(`document.getElementById('map-selection')`)).toBeNull();
 
       await connect.evaluate(
-        `[...document.querySelectorAll('#map-list button')].find((b) => b.textContent === 'Fit all activities')?.click()`
+        `document.querySelector('#map-stage .map-cluster [data-action="fit"]').click()`
       );
       await connect.until(`location.hash.includes('view=')`);
       const row = await connect.evaluate<{ key: string; name: string }>(

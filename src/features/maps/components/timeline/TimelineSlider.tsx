@@ -77,7 +77,7 @@ const POSITION_EPSILON = 1e-9;
 const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
 /** Tick labels sit under the tick mark, and the row is tall enough for one line at the cap. */
 const TICK_LABEL_TOP = 6;
-const TICK_ROW_HEIGHT = TICK_LABEL_TOP + denseExtent(typography.micro.fontSize, 1.4);
+const TICK_ROW_HEIGHT = TICK_LABEL_TOP + denseExtent(typography.caption.fontSize, 1.4);
 
 export function TimelineSlider({
   minDate,

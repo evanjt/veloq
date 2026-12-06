@@ -75,3 +75,52 @@ fn a_write_is_not_answered_to_a_watch() {
     let reply = parsed(&answer(r#"{"id":2,"method":"settings.set","params":{}}"#));
     assert!(reply["error"].is_string());
 }
+
+const NEARBY_REQUEST: &str = r#"{"id":7,"method":"nearby.places","params":{"latitude":46.0,"longitude":7.0,"sport":"Ride"}}"#;
+
+/// Scenario: a watch wakes the phone's app and asks for the places near it while the engine is
+/// closed.
+///
+/// Expected behaviour: the engine opens at the database it is handed and the reply is the link's
+/// answer to that request, carrying the watch's own id; no database file answers nothing.
+#[test]
+fn a_nearby_ask_with_the_engine_closed_opens_it_and_keeps_the_request_id() {
+    let _guard = crate::test_globals::serial_global_state();
+    crate::persistence::clear_persistent_engine();
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("routes.db");
+    std::fs::File::create(&db).unwrap();
+
+    let reply = answer_at(db.to_str().unwrap(), NEARBY_REQUEST).expect("an answer");
+
+    let reply = parsed(&reply);
+    assert_eq!(reply["id"], 7, "{reply}");
+    assert_eq!(reply["result"]["places"], serde_json::json!([]), "{reply}");
+    crate::persistence::clear_persistent_engine();
+}
+
+#[test]
+fn a_nearby_ask_with_no_database_answers_nothing() {
+    assert_eq!(
+        answer_at("/nonexistent/dir/routes.db", NEARBY_REQUEST),
+        None
+    );
+}
+
+#[test]
+fn a_write_asked_while_the_engine_is_closed_is_still_unknown_to_the_watch() {
+    let _guard = crate::test_globals::serial_global_state();
+    crate::persistence::clear_persistent_engine();
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("routes.db");
+    std::fs::File::create(&db).unwrap();
+
+    let reply = answer_at(
+        db.to_str().unwrap(),
+        r#"{"id":3,"method":"settings.set","params":{}}"#,
+    )
+    .expect("an answer");
+
+    assert!(parsed(&reply)["error"].is_string());
+    crate::persistence::clear_persistent_engine();
+}

@@ -24,13 +24,16 @@ import { Text } from 'react-native-paper';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, slopToMinTapTarget, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, slopToMinTapTarget, typography } from '@/theme';
 
 import { Icon } from './Icon';
 import { PressTarget } from './PressTarget';
+import { stackStyle } from './Stack';
 
 /** The type roles a standalone link is drawn in. */
 export type TextLinkSize = 'bodySmall' | 'bodySmallBold' | 'caption';
+
+const LINK_ROW = stackStyle({ row: true, gap: 'xs' });
 
 const LINK_SLOP: Record<TextLinkSize, ReturnType<typeof slopToMinTapTarget>> = {
   bodySmall: slopToMinTapTarget(typography.bodySmall.lineHeight),
@@ -78,7 +81,7 @@ export function TextLink({
       accessibilityLabel={label}
       accessibilityState={accessibilityState}
       hitSlop={LINK_SLOP[size]}
-      style={[styles.link, { minHeight: typography[size].lineHeight }, style]}
+      style={[LINK_ROW, { minHeight: typography[size].lineHeight }, style]}
     >
       {iconPosition === 'leading' && glyph}
       <Text style={[styles[size], styles.text, { color: tint }]}>{label}</Text>
@@ -111,11 +114,6 @@ export function InlineLink({ accessibilityLabel, onPress, children, style }: Inl
 }
 
 const styles = StyleSheet.create({
-  link: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   text: {
     textDecorationLine: 'underline',
   },

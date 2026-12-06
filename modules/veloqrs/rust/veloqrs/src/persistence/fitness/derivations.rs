@@ -325,6 +325,28 @@ pub(crate) mod pooled {
         section_distance_meters: f64,
         since: i64,
     ) -> Option<crate::FfiEfficiencyTrend> {
+        section_efficiency_trend_between(
+            conn,
+            section_id,
+            sport_type,
+            section_name,
+            section_distance_meters,
+            since,
+            i64::MAX,
+        )
+    }
+
+    /// [`section_efficiency_trend`] over efforts dated from `since` to
+    /// `until`, both inclusive.
+    pub(crate) fn section_efficiency_trend_between(
+        conn: &Connection,
+        section_id: &str,
+        sport_type: &str,
+        section_name: &str,
+        section_distance_meters: f64,
+        since: i64,
+        until: i64,
+    ) -> Option<crate::FfiEfficiencyTrend> {
         if section_distance_meters <= 0.0 {
             return None;
         }
@@ -342,7 +364,7 @@ pub(crate) mod pooled {
                  LEFT JOIN sections s ON s.id = sa.section_id
                  WHERE sa.section_id = ?1
                    AND am.sport_type = ?2
-                   AND am.date >= ?3{efforts}
+                   AND am.date >= ?3 AND am.date <= ?4{efforts}
                  ORDER BY am.date ASC"
             ))
             .map_err(|e| {
@@ -356,7 +378,7 @@ pub(crate) mod pooled {
             .ok()?;
 
         let rows: Vec<(super::Effort, String)> = stmt
-            .query_map(rusqlite::params![section_id, sport_type, since], |row| {
+            .query_map(rusqlite::params![section_id, sport_type, since, until], |row| {
                 Ok((
                     super::Effort {
                         time_secs: row.get(0)?,

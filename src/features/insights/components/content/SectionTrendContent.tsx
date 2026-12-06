@@ -5,7 +5,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useTheme } from '@/shared/app';
-import { getActivityIcon } from '@/shared/activity/activityUtils';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import { useSectionPerformances } from '@/features/routes';
 import { fromInsightsPath } from '@/shared/app/sectionOrigin';
 import { useSectionDetail } from '@/shared/native/useSectionDetail';
@@ -13,10 +13,18 @@ import { Shimmer } from '@/shared/ui/Shimmer';
 import { navigateTo } from '@/shared/app/navigation';
 import { RecentEffortsList } from './RecentEffortsList';
 import { formatDuration } from '@/shared/format/format';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import type { Insight, SupportingSection } from '@/types';
 import { SheetContext } from './SheetContext';
-import { Button, Card, composeAccessibilityLabel, ErrorState, PressTarget } from '@/shared/ui';
+import {
+  Button,
+  Card,
+  composeAccessibilityLabel,
+  ErrorState,
+  PressTarget,
+  Stack,
+  Txt,
+} from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import type { TFunc } from '../../types';
 import { sectionRowKey, sectionWithSport } from '../../lib/cardSport';
@@ -135,8 +143,8 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
           <View style={styles.sectionContent}>
             <View style={styles.sectionNameRow}>
               {section.sportType ? (
-                <Icon
-                  name={getActivityIcon(section.sportType)}
+                <SportIcon
+                  type={section.sportType}
                   size={iconSize.sm}
                   color={isDark ? darkColors.textSecondary : colors.textSecondary}
                   style={styles.sportIcon}
@@ -146,14 +154,12 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
                 {name}
               </NameText>
             </View>
-            <View style={styles.sectionMeta}>
-              {bestTime != null ? (
-                <Text style={[styles.bestTime, isDark && styles.bestTimeDark]}>{bestTime}</Text>
-              ) : null}
+            <Stack row gap="xs">
+              {bestTime != null ? <Txt role="bodyCompactBold">{bestTime}</Txt> : null}
               {traversals != null ? (
-                <Text style={[styles.traversals, isDark && styles.traversalsDark]}>
+                <Txt role="caption" tone="secondary">
                   {traversals}
-                </Text>
+                </Txt>
               ) : null}
               {change != null && changeValue != null ? (
                 <Text
@@ -168,7 +174,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
                 size={iconSize.sm}
                 color={rowTrendColor(section.trend, isDark)}
               />
-            </View>
+            </Stack>
           </View>
 
           <View style={styles.chevronButton}>
@@ -197,9 +203,9 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
                 testID="section-stream-failure"
               />
             ) : isLoading ? (
-              <View style={[styles.shimmerRow, isDark && styles.shimmerRowDark]}>
+              <Card variant="tinted" padding="sm">
                 <Shimmer width="100%" height={40} borderRadius={8} />
-              </View>
+              </Card>
             ) : records.length > 0 ? (
               <RecentEffortsList records={records} bests={bests} />
             ) : (
@@ -300,25 +306,6 @@ const styles = StyleSheet.create({
   sectionNameDark: {
     color: darkColors.textPrimary,
   },
-  sectionMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  bestTime: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  bestTimeDark: {
-    color: darkColors.textPrimary,
-  },
-  traversals: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  traversalsDark: {
-    color: darkColors.textSecondary,
-  },
   change: {
     ...typography.captionBold,
     fontVariant: ['tabular-nums'],
@@ -327,14 +314,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingBottom: spacing.sm,
     gap: spacing.xs,
-  },
-  shimmerRow: {
-    backgroundColor: opacity.overlay.subtle,
-    borderRadius: layout.borderRadiusSm,
-    padding: spacing.xs,
-  },
-  shimmerRowDark: {
-    backgroundColor: opacity.overlayDark.light,
   },
   noEfforts: {
     ...typography.bodyCompact,

@@ -106,8 +106,11 @@ describe.each(BASES)('on the %s base', (base) => {
     const layers = activity(palette, 's1');
     expect(paint(layers, 'route-line')['line-color']).toBe(palette.muted);
     expect(paint(layers, 'route-line')['line-opacity']).toBe(1);
+    // The highlighted section keeps its own hue rather than turning to ink, so it still reads
+    // as the slot the list names; only the others are muted.
     const portion = paint(layers, 'portion-line')['line-color'] as unknown[];
-    expect(portion[2]).toBe(palette.ink);
+    expect(JSON.stringify(portion[2])).toContain('colorIndex');
+    expect(JSON.stringify(portion[2])).toContain(palette.layer.sections[0]);
     expect(portion[3]).toBe(palette.muted);
   });
 

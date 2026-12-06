@@ -166,7 +166,7 @@ const mockEngine = {
       customName: 'Quarry Lane',
     },
     activityCount: 2,
-    excludedActivityIds: [],
+    excludedAttempts: [],
     mapSignatures: [],
     missingTimeStreamIds: mockMissingStreams,
   })),

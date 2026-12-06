@@ -1,0 +1,33 @@
+[package]
+name = "veloq-link"
+version = "0.5.0"
+edition = "2024"
+authors = ["Evan Thomas <evan@evanjt.com>"]
+license = "Apache-2.0"
+publish = false
+description = "The remote link's wire protocol: pairing derivations, reply frames, STUN and, behind the client feature, a WebRTC client"
+
+[features]
+default = []
+# The WebRTC client: offers a data channel, pairs, and asks the phone for reads.
+client = ["dep:str0m", "dep:getrandom"]
+# Runs the known-answer tests that are kept for a release run.
+vault = []
+
+[dependencies]
+base64 = "0.23"
+flate2 = "1"
+serde_json = "1.0"
+subtle = "2.6"
+getrandom = { version = "0.4", optional = true }
+
+# SHA-256 and HMAC come from the operating system on Apple targets and from
+# `sha2` and `hmac` on the rest, so an Apple build holds no hash crate of its own.
+# The WebRTC stack takes its crypto providers by target the same way.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+str0m = { version = "0.25", default-features = false, features = ["apple-crypto"], optional = true }
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+str0m = { version = "0.25", default-features = false, features = ["rust-crypto"], optional = true }
+hmac = "0.13"
+sha2 = "0.11"

@@ -51,6 +51,8 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/param-editor': null,
   'sheets/rename': null,
   'sheets/recovery-key': null,
+  'sheets/export-form': null,
+  'sheets/pairing-ask': null,
   'sheets/day-activities': null,
   'sheets/smoothing': null,
   'sheets/stat-detail': null,
@@ -68,6 +70,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/language': null,
   'sheets/insight-debug': null,
   'sheets/edit-layout': null,
+  'sheets/exercise-picker': null,
 
   'activity/[id]': { overMap: true },
   'exercise/[category]': { titleKey: 'strength.history', largeTitle: true },
@@ -82,12 +85,16 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   account: { titleKey: 'settings.account', largeTitle: true },
   'athlete-thresholds': { titleKey: 'thresholds.title', largeTitle: true },
   'background-jobs': { titleKey: 'backgroundJobs.title', largeTitle: true },
+  'backup-destinations': { titleKey: 'backup.sectionDestinations', largeTitle: true },
+  'backup-export': { titleKey: 'backup.sectionExport', largeTitle: true },
   'backup-history': { titleKey: 'backup.history', largeTitle: true },
+  'backup-restore': { titleKey: 'backup.sectionRestore', largeTitle: true },
   'backup-settings': { titleKey: 'backup.title', largeTitle: true },
   'best-efforts': { titleKey: 'bestEffortsScreen.title' },
   'cache-settings': { titleKey: 'settings.storage', largeTitle: true },
   // No large title: on iOS 26 the dashboard scrolled under a title that never collapsed.
   debug: { title: 'Developer dashboard' },
+  'dev-gallery': { title: 'Component gallery' },
   'detection-preview': { titleKey: 'settings.previewSections' },
   'detection-settings': { titleKey: 'settings.routesAndSections', largeTitle: true },
   'display-settings': { titleKey: 'settings.display', largeTitle: true },
@@ -203,6 +210,8 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/param-editor': 'choose',
   'sheets/rename': 'choose',
   'sheets/recovery-key': 'choose',
+  'sheets/export-form': 'choose',
+  'sheets/pairing-ask': 'choose',
   'sheets/day-activities': 'read',
   'sheets/smoothing': 'read',
   'sheets/stat-detail': 'read',
@@ -220,6 +229,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/language': 'choose',
   'sheets/insight-debug': 'fullscreen',
   'sheets/edit-layout': 'choose',
+  'sheets/exercise-picker': 'choose',
 };
 
 /** The stops a sheet route rests at, or undefined for a route that is not a sheet. */

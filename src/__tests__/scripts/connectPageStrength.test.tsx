@@ -25,6 +25,7 @@ import {
 } from '../../../web/connect/workoutBuilder';
 import { createInstance } from 'i18next';
 import { saveText } from '../../../web/connect/download';
+import { dayText } from '../../../web/connect/format';
 
 import { mostWorkedMuscle, muscleSplit, splitText } from '../../../web/connect/strengthView';
 import en from '../../i18n/locales/en-GB.json';
@@ -147,7 +148,7 @@ describe('the strength page', () => {
 });
 
 describe('the workouts page', () => {
-  it('renames a saved workout with the rename write and not a full save', async () => {
+  it('renames a saved workout through Save, with its exercises, and not a rename write', async () => {
     const phone = demoPhone();
     const saved = (results['strength.workouts'] as { workouts: { id: string }[] }).workouts[0];
     let root!: ReactTestRenderer;
@@ -162,17 +163,20 @@ describe('the workouts page', () => {
         .findAll((node) => node.type === 'input' && node.props.id === 'workout-name')[0]
         .props.onChange({ currentTarget: { value: 'Pull day' } });
     });
-    const rename = root.root
-      .findAllByType(Button)
-      .find((button) => button.props.children === 'connectPage.routes.actionRename');
+    const buttons = root.root.findAllByType(Button);
+    expect(
+      buttons.filter((button) => button.props.children === 'connectPage.routes.actionRename')
+    ).toHaveLength(0);
+    const save = buttons.find((button) => button.props.children === 'connectPage.workouts.save');
     await act(async () => {
-      rename?.props.onClick();
+      save?.props.onClick();
     });
     await settle();
-    expect(phone.callsOf('strength.renameWorkout')).toEqual([
-      { method: 'strength.renameWorkout', params: { id: saved.id, name: 'Pull day' } },
-    ]);
-    expect(phone.callsOf('strength.saveWorkout')).toEqual([]);
+    expect(phone.callsOf('strength.renameWorkout')).toHaveLength(0);
+    const sent = phone.callsOf('strength.saveWorkout');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.params).toMatchObject({ id: saved.id, name: 'Pull day' });
+    expect((sent[0]?.params as { exercises: unknown[] }).exercises.length).toBeGreaterThan(0);
     root.unmount();
   });
 });
@@ -375,6 +379,27 @@ describe('saving the exercise table', () => {
       ],
       ...shown,
     ]);
+    root.unmount();
+  });
+});
+
+describe('the weeks chart on the strength page', () => {
+  it('writes each week’s start day in the page’s day format, with no ISO day beside it', async () => {
+    const phone = demoPhone();
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<StrengthPage {...strengthProps('#/strength?range=last90Days')} />));
+    });
+    await settle();
+    const screen = results['strength.screen'] as { weekly: { startTs: number }[] };
+    const oldest = Math.min(...screen.weekly.map((week) => week.startTs));
+    const weeks = root.root.findAll(
+      (node) => node.props.kind === 'bar' && Array.isArray(node.props.categories)
+    );
+    expect(weeks.length).toBeGreaterThan(0);
+    const categories = weeks[0]!.props.categories as string[];
+    expect(categories[0]).toBe(dayText(oldest));
+    expect(categories.some((text) => /^\d{4}-\d{2}-\d{2}$/.test(text))).toBe(false);
     root.unmount();
   });
 });

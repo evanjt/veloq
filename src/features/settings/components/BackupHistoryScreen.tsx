@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Card, Row, Spinner } from '@/shared/ui';
+import { Button, Card, Row, Spinner, Txt } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { Icon } from '@/shared/ui/Icon';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { inform } from '@/shared/ui/dialog';
 import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
 import { useImportDatabaseBackup } from '@/features/settings/hooks/exportIndex';
@@ -37,7 +36,6 @@ import {
 } from '@/features/settings/lib/restorePoints';
 import { restoreBackendEntry } from '@/features/settings/lib/restoreBackendEntry';
 import { showRestoreNotice } from '@/features/settings/lib/restoreNotice';
-import { settingsStyles } from './settingsStyles';
 import { BackupEntryRow } from './BackupEntryRow';
 
 /**
@@ -129,7 +127,6 @@ export function BackupHistoryScreen() {
   const sharedFolder = isSharedBackupFolder();
   const divider = <RowDivider />;
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const detailStyle = [styles.detail, isDark && settingsStyles.textSecondary];
 
   return (
     <Card variant="flat" padding="none">
@@ -142,20 +139,22 @@ export function BackupHistoryScreen() {
         <Row>
           {/* The iPhone's device backup cannot be read from here: the platform
               hands it back only while a new phone is set up. */}
-          <Text testID="backup-none-found" style={detailStyle}>
+          <Txt testID="backup-none-found" role="caption" tone="secondary">
             {setUpDestination
               ? t('backup.noBackupsAtDestination')
               : Platform.OS === 'ios'
                 ? t('backup.noBrowsableDestination')
                 : t('backup.noDestinationSetUp')}
-          </Text>
+          </Txt>
         </Row>
       ) : null}
       {shown.map(({ backend, entries }, index) => (
         <View key={backend.id} testID={`backup-group-${backend.id}`}>
           {index > 0 ? divider : null}
           <View style={styles.groupLabel}>
-            <Text style={detailStyle}>{carrierName(t, backend.id)}</Text>
+            <Txt role="caption" tone="secondary">
+              {carrierName(t, backend.id)}
+            </Txt>
           </View>
           {entries.map((entry) => (
             <BackupEntryRow
@@ -177,7 +176,9 @@ export function BackupHistoryScreen() {
           <Row testID="backup-shared-folder-hint">
             <Icon name="information-outline" size={iconSize.lg} color={iconColor} />
             <View style={styles.fill}>
-              <Text style={detailStyle}>{t('backup.sharedFolderRestoreHint')}</Text>
+              <Txt role="caption" tone="secondary">
+                {t('backup.sharedFolderRestoreHint')}
+              </Txt>
               <View style={styles.actions}>
                 <Button
                   testID="backup-shared-folder-import"
@@ -199,10 +200,6 @@ export function BackupHistoryScreen() {
 const styles = StyleSheet.create({
   fill: {
     flex: 1,
-  },
-  detail: {
-    ...typography.caption,
-    color: colors.textSecondary,
   },
   groupLabel: {
     paddingHorizontal: spacing.md,

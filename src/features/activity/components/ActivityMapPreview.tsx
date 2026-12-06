@@ -1,3 +1,4 @@
+import { useDrawnMapStyle } from '@/features/maps/hooks/useDrawnMapStyle';
 import React, { useMemo, useState, useEffect } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { useIsFocused } from 'expo-router';
@@ -19,6 +20,7 @@ import {
   subscribeSnapshotFailure,
   type TerrainSnapshotWebViewRef,
 } from '@/features/maps';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { StaticCompassArrow, Spinner } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useIsOnline } from '@/shared/app/NetworkContext';
@@ -28,16 +30,7 @@ import { useMapPreviewCoordinates } from '../hooks/useMapPreviewCoordinates';
 import { isWithinPreviewRange, onPreviewRangeChange } from '../lib/previewRange';
 import { mapPreviewState, tracksOwed } from '../lib/mapPreviewState';
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  colorWithOpacity,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  raised,
-  spacing,
-} from '@/theme';
+import { colorWithOpacity, iconSize, layout, opacity, spacing } from '@/theme';
 import { CARD_FIT_INSET, CARD_FOOTER_CLEARANCE } from '@/features/activity/lib/cardLayout';
 import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
@@ -78,7 +71,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     useMapPreferences();
   // A body with no sport falls back to Other in every helper, as it always has.
   const sport = toActivityType(activity.sportType);
-  const mapStyle = getStyleForActivity(sport, activity.id);
+  const mapStyle = useDrawnMapStyle(getStyleForActivity(sport, activity.id));
   const activityColor = sportMarkColour(sport, isDark);
   const terrain3DMode = terrain3DModeFor(getTerrain3DMode, activity);
   const savedCamera = getActivityCamera(activity.id) ?? null;
@@ -379,11 +372,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
         />
         {Math.abs(bearing) > 5 && (
           <View
-            style={[
-              styles.compassOverlay,
-              { backgroundColor: (isDark ? darkColors : colors).surfaceRaised },
-              raised('mapOverlay', isDark),
-            ]}
+            style={[styles.compassOverlay, elevatedGround('mapOverlay', isDark)]}
             testID="activity-map-preview-compass"
           >
             <StaticCompassArrow bearing={bearing} size={iconSize.sm} />

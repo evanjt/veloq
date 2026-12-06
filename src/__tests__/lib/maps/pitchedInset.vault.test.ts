@@ -48,6 +48,7 @@ function makeMap(initial: { center: Pt; pitch: number }) {
       const shift = (options.padding.top - options.padding.bottom) / 2;
       return { center: [middle[0], middle[1] - shift] as Pt, zoom: 12 };
     },
+    once: () => undefined,
     jumpTo: (options: { center?: Pt; pitch?: number; padding?: Inset; zoom?: number }) => {
       if (options.center) state.center = options.center;
       if (options.zoom !== undefined) state.zoom = options.zoom;

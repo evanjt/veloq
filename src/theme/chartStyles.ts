@@ -2,9 +2,13 @@ import { StyleSheet } from 'react-native';
 import { colors, darkColors } from './colors';
 import { typography } from './typography';
 
-import { PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLOT_HEIGHT } from './chartConstants';
+import {
+  PERFORMANCE_BELOW_PLOT_HEIGHT,
+  PERFORMANCE_PLACEHOLDER_HEIGHT,
+  PERFORMANCE_PLOT_HEIGHT,
+} from './chartConstants';
 
-export { PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLOT_HEIGHT };
+export { PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLACEHOLDER_HEIGHT, PERFORMANCE_PLOT_HEIGHT };
 
 /** The one chart text role: a 12px caption in tabular figures, never below it. */
 const chartText = {
@@ -46,10 +50,5 @@ export const chartStyles = StyleSheet.create({
   },
   chartLabelStrongDark: {
     color: darkColors.textPrimary,
-  },
-
-  /** Dark mode text override */
-  textDark: {
-    color: darkColors.textSecondary,
   },
 });

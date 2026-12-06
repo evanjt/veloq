@@ -86,6 +86,7 @@ import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { DirectionSummaryStats } from '@/features/routes/lib/performanceTypes';
 import { StatsRow } from './StatsRow';
 import { Icon } from '@/shared/ui/Icon';
+import { Stack } from '@/shared/ui';
 
 const X_STRIP = typography.caption.lineHeight;
 /** Every mark round a point reaches as far as the reticle, so the plot is inset by it. */
@@ -514,10 +515,10 @@ export function SectionScatterChart({
           </GestureDetector>
         </View>
       </ChartSurface>
-      <View style={styles.showDataRow}>
+      <Stack row gap="sm">
         <View style={styles.showDataRowStart}>{showDataRowStart}</View>
         <ChartShowDataButton table={spoken.table} testID="section-scatter-chart" />
-      </View>
+      </Stack>
 
       {fastCount > 0 || slowCount > 0 ? (
         <View style={styles.offScaleRow} testID="section-scatter-off-scale">
@@ -639,7 +640,7 @@ function OffScaleCount({
 }) {
   const ink = isDark ? darkColors.textSecondary : colors.textSecondary;
   return (
-    <View style={styles.offScaleItem} accessible accessibilityLabel={spoken}>
+    <Stack row gap="xxs" accessible accessibilityLabel={spoken}>
       <Text
         maxFontSizeMultiplier={DENSE_TEXT_SCALE}
         style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}
@@ -647,7 +648,7 @@ function OffScaleCount({
         {label}
       </Text>
       <Icon name={pointing === 'up' ? 'arrow-up' : 'arrow-down'} size={iconSize.xs} color={ink} />
-    </View>
+    </Stack>
   );
 }
 
@@ -657,11 +658,6 @@ const styles = StyleSheet.create({
   },
   plot: {
     height: PERFORMANCE_PLOT_HEIGHT,
-  },
-  showDataRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   showDataRowStart: {
     flex: 1,
@@ -687,10 +683,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
     paddingTop: spacing.xs,
-  },
-  offScaleItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
   },
 });

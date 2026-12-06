@@ -67,6 +67,17 @@ describe('the recording sport badge', () => {
     );
   });
 
+  it('keeps the lock toggle at the platform tap-target minimum', async () => {
+    await drawHeader();
+
+    expect(reach(screen.getByTestId('recording-lock-toggle')).width).toBeGreaterThanOrEqual(
+      layout.minTapTarget
+    );
+    expect(reach(screen.getByTestId('recording-lock-toggle')).height).toBeGreaterThanOrEqual(
+      layout.minTapTarget
+    );
+  });
+
   it('refuses a press while the controls are locked', async () => {
     await drawHeader({ isLocked: true });
 

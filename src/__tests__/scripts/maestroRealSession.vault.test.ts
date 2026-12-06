@@ -261,17 +261,6 @@ const RECORDING_FLOWS = fs
   .filter((f) => parse(path.join(FLOWS, f)).header.onFlowComplete)
   .sort();
 
-/**
- * The taps a cleanup hook makes after its discard, for a flow whose body turns a switch on and
- * whose hook turns it back off. Every other cleanup hook taps only the discard.
- */
-const SWITCH_RESTORES: Partial<Record<string, string[]>> = {
-  'recording-strength-session.yaml': [
-    'settings-experimental-dashboard-link',
-    'experimental-switch-strengthRecorder',
-  ],
-};
-
 describe('a real session', () => {
   it('has the recording flows with a cleanup hook to check', () => {
     expect(RECORDING_FLOWS.length).toBeGreaterThan(0);
@@ -317,9 +306,6 @@ describe('a demo session', () => {
   });
 
   it.each(RECORDING_FLOWS)('%s still discards its own leftover recording', (flow) => {
-    expect(runHook(flow, demoSession(true)).taps).toEqual([
-      '(?i)discard',
-      ...(SWITCH_RESTORES[flow] ?? []),
-    ]);
+    expect(runHook(flow, demoSession(true)).taps).toEqual(['(?i)discard']);
   });
 });

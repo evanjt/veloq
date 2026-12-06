@@ -10,7 +10,8 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { MapSheetCardCloseSpace } from '@/shared/app/MapSheetCards';
-import { Button, HeroDateLine, HeroPeek, HeroStatsRow } from '@/shared/ui';
+import { Button, HeroDateLine, HeroPeek, HeroStatsRow, Stack } from '@/shared/ui';
+import { stackStyle } from '@/shared/ui/Stack';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { SectionNameEditor } from './SectionNameEditor';
@@ -26,7 +27,7 @@ import {
 import { sectionGradeStats } from '@/features/routes/lib/heroStats';
 import type { SectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import type { NameSaveOutcome } from '@/features/routes/lib/sectionRenameFailure';
-import { iconSize, slopToMinTapTarget, spacing, themePalette, typography } from '@/theme';
+import { iconSize, slopToMinTapTarget, themePalette, typography } from '@/theme';
 import type { FrequentSection } from '@/types';
 import type { FfiDirectionLine } from 'veloqrs';
 import type { Period } from '@/shared/app/period';
@@ -130,7 +131,7 @@ export function SectionHeader({
         onSaveName={onSaveName}
         accessory={
           onAccept ? (
-            <View style={styles.nameAccessory}>
+            <Stack row gap="xs">
               <Button
                 testID="section-accept-button"
                 variant="secondary"
@@ -140,7 +141,7 @@ export function SectionHeader({
                 icon="check-circle-outline"
               />
               <MapSheetCardCloseSpace />
-            </View>
+            </Stack>
           ) : (
             <MapSheetCardCloseSpace />
           )
@@ -159,7 +160,7 @@ export function SectionHeader({
           ))}
           {section.isLift ? (
             <PressTarget
-              style={styles.liftState}
+              style={LIFT_STATE}
               testID="section-lift-state"
               accessibilityRole="button"
               accessibilityLabel={t('sections.notLift')}
@@ -200,23 +201,14 @@ export function SectionHeader({
 
 const LIFT_STATE_HEIGHT = typography.caption.lineHeight;
 const liftStateSlop = slopToMinTapTarget(LIFT_STATE_HEIGHT);
+const LIFT_STATE = stackStyle({ row: true, gap: 'xs' });
 
 const styles = StyleSheet.create({
-  nameAccessory: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   // The date line and the kept state share one wrapping row, so a flagged or pinned section
   // costs the peek no line of its own.
   dateRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-  },
-  liftState: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
 });

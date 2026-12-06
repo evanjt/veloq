@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { useMapPreferences, type ActivityCameraState } from '@/features/settings';
-import type { MapStyleType, TerrainCamera } from '@/features/maps';
+import type { MapStyleChoice, TerrainCamera } from '@/features/maps';
 
 /**
  * The choices the athlete makes on one activity's map, written as that
@@ -25,7 +25,7 @@ export function useActivityMapChoices(activityId: string | undefined) {
   );
 
   const onStyleChange = useCallback(
-    (style: MapStyleType) => {
+    (style: MapStyleChoice) => {
       if (activityId) setActivityOverride(activityId, { style });
     },
     [activityId, setActivityOverride]

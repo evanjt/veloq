@@ -28,22 +28,8 @@ export const styles = StyleSheet.create({
   autoPauseLabel: {
     ...typography.captionBold,
   },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   lockChip: {
-    width: 28,
-    height: 28,
     borderRadius: layout.borderRadiusFull,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   statusDot: {
     width: 8,
@@ -74,10 +60,6 @@ export const styles = StyleSheet.create({
     margin: spacing.md,
     borderRadius: layout.borderRadius,
     borderWidth: stroke.hairline,
-  },
-  indoorTimer: {
-    ...typography.heroNumber,
-    marginTop: spacing.md,
   },
   // Manual entry styles
   manualForm: {

@@ -249,3 +249,63 @@ fn a_wiped_library_takes_the_stored_context_with_it() {
     assert_eq!(native_snapshot_json(), None);
     crate::persistence::clear_persistent_engine();
 }
+
+/// Scenario: the app stored its context with the summary card on fitness, then
+/// the athlete set the card to HRV. One widget was placed with no choice of its
+/// own, another picked form as its hero.
+///
+/// Expected behaviour: the snapshot's card is the athlete's current choice,
+/// read from the engine and not from the stale context, so the first widget
+/// follows it. The metrics a placement composes its own card from are all
+/// still there, so the second keeps its pick.
+#[test]
+fn a_widget_follows_the_stored_card_choice_and_a_placement_keeps_its_own() {
+    let _guard = serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("widget_card_choice.db");
+    store_context(&FfiWidgetContext {
+        summary_card: Some(SummaryPrefs {
+            enabled: true,
+            hero_metric: "fitness".to_string(),
+            show_sparkline: true,
+            supporting_metrics: vec!["ftp".to_string()],
+        }),
+        ..context()
+    });
+    crate::persistence::with_persistent_engine(|engine| {
+        crate::persistence::summary_card_choice::write(
+            &engine.db,
+            SummaryPrefs {
+                enabled: true,
+                hero_metric: "hrv".to_string(),
+                show_sparkline: false,
+                supporting_metrics: vec!["rhr".to_string()],
+            },
+        )
+    })
+    .expect("the engine")
+    .expect("the write");
+
+    let json = native_snapshot_json().expect("a snapshot");
+    let snapshot: serde_json::Value = serde_json::from_str(&json).expect("JSON a widget can read");
+
+    let card = &snapshot["summaryCard"];
+    assert_eq!(card["hero"]["id"], "hrv");
+    assert_eq!(card["sparkline"], "none");
+    let supporting: Vec<&str> = card["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(supporting, ["rhr"]);
+
+    let offered: Vec<&str> = snapshot["summaryMetrics"]
+        .as_array()
+        .expect("the metrics a placement composes from")
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    for own_pick in ["fitness", "form", "ftp"] {
+        assert!(offered.contains(&own_pick), "{own_pick} in {offered:?}");
+    }
+}

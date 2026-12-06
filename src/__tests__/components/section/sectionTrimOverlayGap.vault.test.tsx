@@ -22,11 +22,8 @@ function renderOverlay(startIndex: number) {
       pointCount={POINT_COUNT}
       startIndex={startIndex}
       endIndex={END_INDEX}
-      isSaving={false}
-      isExpandMode={false}
       onStartChange={onStartChange}
       onEndChange={jest.fn()}
-      onToggleExpand={jest.fn()}
     />
   );
   act(() => {

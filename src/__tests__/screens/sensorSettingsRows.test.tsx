@@ -58,6 +58,8 @@ jest.mock('@/features/sensors', () => ({
   turnOnBluetooth: jest.fn(),
   displayedSensorSource: require('@/features/sensors/lib/sensorSource').displayedSensorSource,
   metricsSuppliedBy: require('@/features/sensors/lib/sensorSource').metricsSuppliedBy,
+  SensorRow: require('@/features/sensors/components/SensorRow').SensorRow,
+  FORMAT_SAMPLE: require('@/features/sensors/lib/sensorDisplay').FORMAT_SAMPLE,
 }));
 
 const FAR: DiscoveredSensor = {

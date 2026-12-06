@@ -39,13 +39,7 @@ const ACTIVITY_NAMES = [
 
 /** The helpers this feature used to publish, now shared, kept here so the move
  *  cannot quietly come back and close the cycle again. */
-const SHARED_HELPERS = [
-  'getActivityIcon',
-  'isPaceSport',
-  'isSwimmingActivity',
-  'measuresPower',
-  'sortByDateId',
-];
+const SHARED_HELPERS = ['isPaceSport', 'isSwimmingActivity', 'measuresPower', 'sortByDateId'];
 
 function undefinedNames(mod: Record<string, unknown>, names: string[]): string[] {
   return names.filter((name) => mod[name] === undefined);
@@ -60,7 +54,6 @@ const ROUTES_NAMES = [
   'DebugInfoPanel',
   'DebugWarningBanner',
   'DEFAULT_SECTION_HIDE_FLAGS',
-  'getAllSectionDisplayNames',
   'getPhaseDisplayKey',
   'GroupingParamPanel',
   'groupingParamsOf',

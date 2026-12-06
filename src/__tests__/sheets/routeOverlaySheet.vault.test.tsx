@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 
 import RouteOverlaySheet, { type RouteOverlaySheetInput } from '@/app/sheets/route-overlay';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
@@ -165,7 +165,9 @@ it('labels a measured overlap and marks a route the measurement did not answer',
   const { screen } = await renderPicker();
   await waitFor(() => expect(screen.getByText(/sections\.overlapPercent.*75/)).toBeTruthy());
   expect(screen.queryByText(/"percent":"0/)).toBeNull();
-  expect(screen.getAllByLabelText(/common\.noData/)).toHaveLength(2);
+  expect(
+    screen.getAllByLabelText(/common\.noData/).filter((node) => String(node.type) === 'Text')
+  ).toHaveLength(2);
   restore();
 });
 
@@ -179,7 +181,9 @@ it('prints no percentage before the first measurement or after a failed one', as
   await act(async () => {});
 
   expect(screen.queryByText(/sections\.overlapPercent/)).toBeNull();
-  expect(screen.getAllByLabelText(/common\.noData/)).toHaveLength(3);
+  expect(
+    screen.getAllByLabelText(/common\.noData/).filter((node) => String(node.type) === 'Text')
+  ).toHaveLength(3);
   restore();
 });
 
@@ -228,4 +232,14 @@ it('resolves cancelled when it unmounts without a tap', async () => {
   const { screen, result } = await renderPicker();
   await screen.unmount();
   await expect(result).resolves.toEqual({ kind: 'cancelled' });
+});
+
+it('marks only the chosen route with the shared row check', async () => {
+  const { screen } = await renderPicker('long');
+  const check = (id: string) =>
+    within(screen.getByTestId(id)).queryByTestId('row-selected', { includeHiddenElements: true });
+
+  expect(check('route-overlay-option-long')).not.toBeNull();
+  expect(check('route-overlay-option-short')).toBeNull();
+  expect(check('route-overlay-none')).toBeNull();
 });

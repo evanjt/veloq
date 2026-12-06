@@ -77,6 +77,7 @@ const POLYLINE_BASE64 = Buffer.from([
 /** A reply as the link writes it. */
 function reply(): InsightsReply {
   return {
+    blocks: [],
     currentWeek: stats(2, 4, 120),
     previousWeek: stats(5, 9, 360),
     chronicPeriod: stats(18, 36, 1400),

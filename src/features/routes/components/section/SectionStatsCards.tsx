@@ -4,17 +4,20 @@
  */
 
 import { useMetricSystem } from '@/shared/app';
-import React, { useState, useMemo, useCallback } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { View, StyleSheet, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { FfiPaceText } from 'veloqrs';
 import { getIntlLocale } from '@/shared/format/format';
 import { formatAttemptFigure, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { colors, darkColors, iconSize, layout, spacing, themePalette, typography } from '@/theme';
-import { Card, CardHeader, DisclosureChevron, PressTarget } from '@/shared/ui';
+import { markedRowStyle } from '@/shared/ui/Card';
+import { Card, CardHeader, DisclosureChevron, PressTarget, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { rowIsMarked, rowPressAction, useRowPress } from '@/shared/app/rowFocus';
+import type { MapSelection } from '@/shared/app/mapSelection';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import { attemptCountKeys } from '@/features/routes/lib/detailPeek';
 import { DirectionArrow, directionWord } from './DirectionCue';
@@ -72,6 +75,32 @@ export interface SectionStatsCardsProps {
    * record. Until then they draw no record mark. Absent means settled.
    */
   recordsSettled?: boolean | undefined;
+  /** The scroll the calendar sits in, which moves to the month row a selection marks. */
+  scrollRef?: React.RefObject<ScrollViewInstance | null> | undefined;
+}
+
+/** The month row whose entry is the selected effort, or null when no month entry is that effort. */
+function markedMonthOf(
+  summary: CalendarSummary,
+  selection: MapSelection | null
+): { year: number; month: number; activityId: string } | null {
+  if (selection === null || selection.kind !== 'effort') return null;
+  for (const year of summary.years) {
+    for (const month of year.months) {
+      const entries = [month.forward, month.reverse];
+      const marked = entries.some(
+        (entry) =>
+          entry !== undefined &&
+          rowIsMarked(selection, { kind: 'effort', id: entry.bestActivityId })
+      );
+      if (marked) return { year: year.year, month: month.month, activityId: selection.id };
+    }
+  }
+  return null;
+}
+
+function monthRowKey(marked: { year: number; month: number; activityId: string }): string {
+  return `${marked.year}-${marked.month}-${marked.activityId}`;
 }
 
 export function SectionStatsCards({
@@ -82,11 +111,57 @@ export function SectionStatsCards({
   referenceActivityId,
   rangeCount,
   recordsSettled = true,
+  scrollRef,
 }: SectionStatsCardsProps) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
+  const { selection, press } = useRowPress();
   const isMetric = useMetricSystem();
   const [expandedYears, setExpandedYears] = useState<Set<number>>(() => new Set());
+  const marked = useMemo(
+    () => markedMonthOf(calendarSummary, selection),
+    [calendarSummary, selection]
+  );
+  const markedKey = marked ? monthRowKey(marked) : null;
+  const markedYear = marked?.year ?? null;
+  const markedRow = useRef<ViewInstance>(null);
+  // The month row a press on this card just focused. It is on the screen already, so it stays put.
+  const ownPressKey = useRef<string | null>(null);
+
+  // A selection that marks a row of a collapsed year opens the year, so the row exists to scroll to.
+  // It is set while rendering, once per selection, so the row is in the commit that shows it.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (markedKey !== openedFor) {
+    setOpenedFor(markedKey);
+    if (markedYear !== null && !expandedYears.has(markedYear)) {
+      setExpandedYears(new Set(expandedYears).add(markedYear));
+    }
+  }
+
+  const markedYearOpen = markedYear !== null && expandedYears.has(markedYear);
+  useEffect(() => {
+    const row = markedRow.current;
+    const scroll = scrollRef?.current;
+    const content = scroll?.getInnerViewRef?.();
+    if (markedKey === null || !row || !scroll || !content) return;
+    if (ownPressKey.current === markedKey) {
+      ownPressKey.current = null;
+      return;
+    }
+    row.measureLayout(content, (_x: number, y: number) => {
+      requestAnimationFrame(() =>
+        scroll.scrollTo({ y: Math.max(0, y - spacing.sm), animated: false })
+      );
+    });
+  }, [markedKey, markedYearOpen, scrollRef]);
+
+  const pressMonthEntry = (year: number, month: number, activityId: string, open: () => void) => {
+    const subject = { kind: 'effort', id: activityId } as const;
+    if (rowPressAction(selection, subject) === 'focus') {
+      ownPressKey.current = monthRowKey({ year, month, activityId });
+    }
+    press(subject, open);
+  };
 
   const toggleYear = useCallback((year: number) => {
     setExpandedYears((prev) => {
@@ -163,15 +238,12 @@ export function SectionStatsCards({
                   size={iconSize.md}
                   color={isDark ? darkColors.textSecondary : colors.textSecondary}
                 />
-                <Text
-                  style={[
-                    styles.calendarYearText,
-                    isWholeRange && styles.calendarYearFill,
-                    isDark && styles.textLight,
-                  ]}
+                <Txt
+                  role="bodyBold"
+                  style={[isWholeRange && styles.calendarYearFill, isDark && styles.textLight]}
                 >
                   {yearData.year}
-                </Text>
+                </Txt>
                 {isWholeRange ? null : (
                   <Text style={[styles.calendarYearSubtitle, isDark && styles.textSecondary]}>
                     {yearFwd && yearRev ? (
@@ -243,9 +315,14 @@ export function SectionStatsCards({
                     const isMonthRevOverallPr =
                       rev && reversePr && rev.bestActivityId === reversePr.bestActivityId;
 
+                    const isMarkedMonth =
+                      marked?.year === yearData.year && marked.month === monthData.month;
+
                     return (
                       <View
                         key={monthData.month}
+                        ref={isMarkedMonth ? markedRow : undefined}
+                        testID={`calendar-month-${yearData.year}-${monthData.month}`}
                         style={[styles.calendarMonthRow, isDark && styles.calendarMonthRowDark]}
                       >
                         <Text style={[styles.calendarMonthName, isDark && styles.textSecondary]}>
@@ -259,13 +336,30 @@ export function SectionStatsCards({
                         </Text>
                         <View style={styles.calendarMonthEntries}>
                           {fwd ? (
-                            <View style={styles.calendarMonthEntryRow}>
+                            <Stack row>
                               <PressTarget
-                                style={styles.calendarMonthEntry}
+                                style={[
+                                  styles.calendarMonthEntry,
+                                  rowIsMarked(selection, {
+                                    kind: 'effort',
+                                    id: fwd.bestActivityId,
+                                  }) && markedRowStyle,
+                                ]}
                                 accessibilityRole="button"
+                                accessibilityState={{
+                                  selected: rowIsMarked(selection, {
+                                    kind: 'effort',
+                                    id: fwd.bestActivityId,
+                                  }),
+                                }}
                                 accessibilityLabel={`${directionWord(t, 'forward')}, ${formatBest(fwd)}, ${fwd.bestActivityName}`}
                                 onPress={() =>
-                                  openDetail({ kind: 'activity', id: fwd.bestActivityId })
+                                  pressMonthEntry(
+                                    yearData.year,
+                                    monthData.month,
+                                    fwd.bestActivityId,
+                                    () => openDetail({ kind: 'activity', id: fwd.bestActivityId })
+                                  )
                                 }
                               >
                                 <DirectionArrow
@@ -299,16 +393,33 @@ export function SectionStatsCards({
                                   </Text>
                                 ) : null}
                               </PressTarget>
-                            </View>
+                            </Stack>
                           ) : null}
                           {rev ? (
-                            <View style={styles.calendarMonthEntryRow}>
+                            <Stack row>
                               <PressTarget
-                                style={styles.calendarMonthEntry}
+                                style={[
+                                  styles.calendarMonthEntry,
+                                  rowIsMarked(selection, {
+                                    kind: 'effort',
+                                    id: rev.bestActivityId,
+                                  }) && markedRowStyle,
+                                ]}
                                 accessibilityRole="button"
+                                accessibilityState={{
+                                  selected: rowIsMarked(selection, {
+                                    kind: 'effort',
+                                    id: rev.bestActivityId,
+                                  }),
+                                }}
                                 accessibilityLabel={`${directionWord(t, 'reverse')}, ${formatBest(rev)}, ${rev.bestActivityName}`}
                                 onPress={() =>
-                                  openDetail({ kind: 'activity', id: rev.bestActivityId })
+                                  pressMonthEntry(
+                                    yearData.year,
+                                    monthData.month,
+                                    rev.bestActivityId,
+                                    () => openDetail({ kind: 'activity', id: rev.bestActivityId })
+                                  )
                                 }
                               >
                                 <DirectionArrow
@@ -342,7 +453,7 @@ export function SectionStatsCards({
                                   </Text>
                                 ) : null}
                               </PressTarget>
-                            </View>
+                            </Stack>
                           ) : null}
                         </View>
                       </View>
@@ -381,10 +492,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   calendarYearRowDark: {},
-  calendarYearText: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
-  },
   // Without the subtitle the year takes its room, so the trophies keep the row's right edge.
   calendarYearFill: {
     flex: 1,
@@ -421,10 +528,6 @@ const styles = StyleSheet.create({
   calendarMonthEntries: {
     flex: 1,
     gap: spacing.xxs,
-  },
-  calendarMonthEntryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   calendarMonthEntry: {
     flex: 1,

@@ -41,3 +41,4 @@ export {
   PRIMARY_SPORT_FAMILY,
   type PrimarySport,
 } from './stores';
+export { fitnessBlocksOnPage, hiddenFitnessBlocks } from './lib/fitnessLayout';

@@ -349,8 +349,6 @@ export function reachOf(inSrc: number, inDelegates: number): Reach {
  * reader has to re-investigate every time.
  */
 export const OWNED_ELSEWHERE: Record<string, string> = {
-  // The share-sheet export calls it once that screen is built; the engine side lands first.
-  'VeloqEngine.runLibraryExport': 'called by the library export screen once it is built',
   // The followed route's turns are read as `follower.turns()` on a local with
   // no declared type, which the scan cannot place on an export.
   'RouteFollower.turns':

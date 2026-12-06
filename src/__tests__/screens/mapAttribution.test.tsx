@@ -30,7 +30,6 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/features/maps', () => ({
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
-  FILTER_CHIP: { fill: 'teal', ink: 'black' },
   DEFAULT_MAP_PERIOD: 'all',
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   getPeriodStart: () => new Date('2026-01-01'),
