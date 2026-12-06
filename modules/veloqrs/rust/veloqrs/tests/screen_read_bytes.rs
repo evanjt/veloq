@@ -240,6 +240,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         held_back,
         provenance,
         heatmap_hidden,
+        imagery_sharp,
     )
 }
 
@@ -258,6 +259,7 @@ fn section_detail(v: FfiSectionDetailData) -> Lowered {
         geometry_versions => |v: &FfiSectionDetailData| v.geometry_versions.len(),
         pinned_version,
         blocks => |v: &FfiSectionDetailData| v.blocks.len(),
+        imagery_sharp,
     )
 }
 
@@ -299,6 +301,7 @@ fn route_detail(v: FfiRouteDetailData) -> Lowered {
         excluded_attempts => |v: &FfiRouteDetailData| v.excluded_attempts.len(),
         map_signatures => |v: &FfiRouteDetailData| v.map_signatures.len(),
         missing_time_stream_ids => |v: &FfiRouteDetailData| v.missing_time_stream_ids.len(),
+        imagery_sharp,
     )
 }
 

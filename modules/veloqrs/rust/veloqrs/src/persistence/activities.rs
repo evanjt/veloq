@@ -762,6 +762,7 @@ pub(crate) fn feed_card(
         sync_failure: None,
         stub,
         heatmap_hidden: false,
+        imagery_sharp: None,
         id: body.id,
     })
 }
@@ -846,6 +847,59 @@ pub(crate) mod pooled {
             })
         })?
         .collect()
+    }
+
+    /// Whether a regional orthophoto covers this activity's ground. None when
+    /// the activity has no bounds row or no satellite composite is registered.
+    pub(crate) fn imagery_sharp(conn: &Connection, id: &str) -> Option<bool> {
+        imagery_sharp_over(conn, &[id.to_string()])
+    }
+
+    /// Whether a regional orthophoto covers any ground the activities' bounds
+    /// rows span together. None when none of them has a bounds row or no
+    /// satellite composite is registered.
+    pub(crate) fn imagery_sharp_over(conn: &Connection, ids: &[String]) -> Option<bool> {
+        const CHUNK: usize = 500;
+
+        let mut union: Option<crate::basemap::GeoBox> = None;
+        for chunk in ids.chunks(CHUNK) {
+            let placeholders = crate::persistence::sql::question_marks(chunk.len());
+            let sql = format!(
+                "SELECT MIN(min_lat), MAX(max_lat), MIN(min_lng), MAX(max_lng) FROM activities
+                 WHERE id IN ({placeholders}) AND min_lat IS NOT NULL AND max_lat IS NOT NULL
+                   AND min_lng IS NOT NULL AND max_lng IS NOT NULL"
+            );
+            let params_vec: Vec<&dyn rusqlite::ToSql> =
+                chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+            let found = conn
+                .prepare_cached(&sql)
+                .ok()?
+                .query_row(params_vec.as_slice(), |row| {
+                    let edge = |i: usize| row.get::<_, Option<f64>>(i);
+                    Ok(match (edge(0)?, edge(1)?, edge(2)?, edge(3)?) {
+                        (Some(south), Some(north), Some(west), Some(east)) => {
+                            Some(crate::basemap::GeoBox {
+                                west,
+                                south,
+                                east,
+                                north,
+                            })
+                        }
+                        _ => None,
+                    })
+                })
+                .ok()?;
+            union = match (union, found) {
+                (Some(a), Some(b)) => Some(crate::basemap::GeoBox {
+                    south: a.south.min(b.south),
+                    north: a.north.max(b.north),
+                    west: a.west.min(b.west),
+                    east: a.east.max(b.east),
+                }),
+                (a, b) => a.or(b),
+            };
+        }
+        crate::basemap::regional_imagery_covers(&union?)
     }
 
     /// Whether the library holds this activity.
@@ -1524,6 +1578,7 @@ pub(crate) mod pooled {
                     card.sync_failure = crate::persistence::activity_sync_failures::of(conn, &key)
                         .unwrap_or_default();
                     card.heatmap_hidden = crate::persistence::tiles::is_heatmap_hidden(conn, &key);
+                    card.imagery_sharp = imagery_sharp(conn, &key);
                     cards.push(card);
                 }
                 None => log::warn!("veloqrs: [feed] stored body for {} skipped", key),

@@ -22,7 +22,7 @@ import { Linking, Platform } from 'react-native';
 
 import { openableSystemPath } from '@/features/insights';
 import { armSystemRecordingPath } from '@/features/recording';
-import { applyOpenedBackup, receiveOpenedBackup, useDebugStore } from '@/features/settings';
+import { applyOpenedFile, receiveOpenedFile, useDebugStore } from '@/features/settings';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
 import { i18n } from '@/i18n';
 
@@ -63,9 +63,9 @@ export async function redirectSystemPath({
 }): Promise<string | null> {
   const path = await launchLink(received, initial);
   // A backup opened or shared into the app restores where the athlete already is.
-  if (receiveOpenedBackup(path)) {
+  if (receiveOpenedFile(path)) {
     await ensureCredentialsHydrated();
-    void applyOpenedBackup(i18n.t);
+    void applyOpenedFile(i18n.t);
     return null;
   }
   const developer = developerLinksOpen();

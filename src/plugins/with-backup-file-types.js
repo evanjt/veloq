@@ -9,6 +9,9 @@ const { withInfoPlist, withAndroidManifest, AndroidConfig } = require("expo/conf
  * alternate for every zip archive rather than its owner. An opened file is
  * copied into the app, never edited where it lies.
  *
+ * Activity files (FIT, GPX, TCX) are declared as alternate documents the same
+ * way, so the app is offered beside the apps that own them.
+ *
  * Android gets a VIEW filter for a zip and one for each own extension. A
  * content provider rarely names the file in its path, so the extension filter
  * catches a file manager's and the zip filter carries the rest; the restore
@@ -41,6 +44,25 @@ const SEALED_BACKUP_TYPE = {
   UTTypeTagSpecification: { "public.filename-extension": ["sealed"] },
 };
 
+/** A FIT activity file, which no system type covers. */
+const FIT_TYPE = {
+  UTTypeIdentifier: "com.veloq.app.fit-activity",
+  UTTypeDescription: "FIT Activity",
+  UTTypeConformsTo: ["public.data"],
+  UTTypeTagSpecification: { "public.filename-extension": ["fit"] },
+};
+
+/** A TCX activity file, an XML document. */
+const TCX_TYPE = {
+  UTTypeIdentifier: "com.veloq.app.tcx-activity",
+  UTTypeDescription: "TCX Activity",
+  UTTypeConformsTo: ["public.xml"],
+  UTTypeTagSpecification: { "public.filename-extension": ["tcx"] },
+};
+
+/** The system's own GPX type, which the app opens without declaring. */
+const GPX_TYPE_IDENTIFIER = "com.topografix.gpx";
+
 const DOCUMENT_TYPES = [
   {
     CFBundleTypeName: BACKUP_TYPE.UTTypeDescription,
@@ -66,6 +88,24 @@ const DOCUMENT_TYPES = [
     LSHandlerRank: "Alternate",
     LSItemContentTypes: ["public.zip-archive"],
   },
+  {
+    CFBundleTypeName: FIT_TYPE.UTTypeDescription,
+    CFBundleTypeRole: "Viewer",
+    LSHandlerRank: "Alternate",
+    LSItemContentTypes: [FIT_TYPE.UTTypeIdentifier],
+  },
+  {
+    CFBundleTypeName: TCX_TYPE.UTTypeDescription,
+    CFBundleTypeRole: "Viewer",
+    LSHandlerRank: "Alternate",
+    LSItemContentTypes: [TCX_TYPE.UTTypeIdentifier],
+  },
+  {
+    CFBundleTypeName: "GPX Activity",
+    CFBundleTypeRole: "Viewer",
+    LSHandlerRank: "Alternate",
+    LSItemContentTypes: [GPX_TYPE_IDENTIFIER],
+  },
 ];
 
 /** Replace the entries this plugin owns by key, keeping any another plugin added. */
@@ -79,7 +119,7 @@ function setBackupDocumentTypes(plist) {
     ...plist,
     UTExportedTypeDeclarations: mergeBy(
       plist.UTExportedTypeDeclarations,
-      [BACKUP_TYPE, DATABASE_BACKUP_TYPE, SEALED_BACKUP_TYPE],
+      [BACKUP_TYPE, DATABASE_BACKUP_TYPE, SEALED_BACKUP_TYPE, FIT_TYPE, TCX_TYPE],
       "UTTypeIdentifier"
     ),
     CFBundleDocumentTypes: mergeBy(plist.CFBundleDocumentTypes, DOCUMENT_TYPES, "CFBundleTypeName"),
@@ -120,6 +160,9 @@ const VIEW_FILTERS = [
       { $: { "android:pathPattern": endingIn("veloq") } },
       { $: { "android:pathPattern": endingIn("veloqdb") } },
       { $: { "android:pathPattern": endingIn("sealed") } },
+      { $: { "android:pathPattern": endingIn("fit") } },
+      { $: { "android:pathPattern": endingIn("gpx") } },
+      { $: { "android:pathPattern": endingIn("tcx") } },
     ],
   },
 ];

@@ -9,9 +9,9 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { formatDistance, formatElevation } from '@/shared/format/format';
-import { colors, darkColors, iconSize, layout, spacing, typography, stroke } from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import type { PreviewSection, PreviewSectionStatus } from 'veloqrs';
-import { Badge, IconButton, Stack, type BadgeTone } from '@/shared/ui';
+import { Badge, Card, IconButton, Stack, type BadgeTone } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { formatPercent } from '@/shared/format';
 import { NameText } from '@/shared/ui/NameText';
@@ -42,16 +42,11 @@ export function PreviewSectionPopover({ section, newNumber, onClose }: PreviewSe
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const surface = isDark ? darkColors.surface : colors.surface;
-  const border = isDark ? darkColors.border : colors.border;
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <View
-      style={[styles.card, { backgroundColor: surface, borderColor: border }]}
-      testID="preview-section-popover"
-    >
+    <Card variant="outline" padding="md" style={styles.card} testID="preview-section-popover">
       <Stack row justify="between" gap="sm">
         <NameText style={[styles.name, { color: textPrimary }]}>
           {section.name ?? t('settings.previewNewSectionName', { number: newNumber ?? 1 })}
@@ -94,15 +89,12 @@ export function PreviewSectionPopover({ section, newNumber, onClose }: PreviewSe
           </Txt>
         )}
       </View>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: layout.borderRadius,
-    borderWidth: stroke.hairline,
-    padding: spacing.md,
     gap: spacing.sm,
   },
   name: {

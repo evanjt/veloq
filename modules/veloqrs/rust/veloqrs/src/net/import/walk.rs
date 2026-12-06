@@ -15,12 +15,17 @@
 //! it knows, by the `.FIT` magic at byte 8 of the file header, so a misnamed
 //! ride is tried and a file that is nothing the import reads is skipped rather
 //! than failed.
+//!
+//! An entry is named by its path below the collection, joined with `/`: a
+//! file in a picked folder is `sub/ride.fit`, an entry of an archive in it is
+//! `pack.zip/ride.fit`, and an archive that is the collection names its entries
+//! from itself, `ride.fit`. The names are what the import screen shows.
 
 use crate::remote::digest::Sha256Stream;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The most one entry may inflate to. The largest ride file measured is
 /// 1.4 MB, so this refuses an archive built to exhaust memory and nothing an
@@ -94,6 +99,11 @@ fn is_litter(name: &str) -> bool {
     name.starts_with("__MACOSX/") || base.starts_with("._") || base == ".DS_Store"
 }
 
+/// Whether an entry of this name is one the walk decodes: a named format that is not litter.
+pub(super) fn reads_name(name: &str) -> bool {
+    named(name) != Named::Unknown && !is_litter(name)
+}
+
 fn has_fit_magic(prefix: &[u8]) -> bool {
     prefix.get(8..12) == Some(b".FIT")
 }
@@ -119,6 +129,18 @@ struct Walk<'a> {
     budget: u64,
     held: u64,
     peak: u64,
+    /// The collection's root, which entry names are relative to.
+    root: PathBuf,
+}
+
+/// The name of an entry inside an archive whose entries are named under
+/// `prefix`, which is empty when the archive is the collection itself.
+fn within(prefix: &str, inner: &str) -> String {
+    if prefix.is_empty() {
+        inner.to_string()
+    } else {
+        format!("{prefix}/{inner}")
+    }
 }
 
 impl Walk<'_> {
@@ -130,6 +152,21 @@ impl Walk<'_> {
             return ControlFlow::Continue(());
         }
         (self.visit)(index, entry())
+    }
+
+    /// The name of a file on disk as the collection names it: its path below
+    /// the root, joined with `/`. The root names itself by its file name.
+    fn relative_name(&self, path: &Path) -> String {
+        let relative = path.strip_prefix(&self.root).unwrap_or(path);
+        let parts: Vec<_> = relative
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        if parts.is_empty() {
+            let base = path.file_name().unwrap_or(path.as_os_str());
+            return base.to_string_lossy().into_owned();
+        }
+        parts.join("/")
     }
 
     /// A file on disk or an entry of an archive, whose bytes `reader` gives.
@@ -166,7 +203,7 @@ impl Walk<'_> {
                 let charged = bytes.len() as u64;
                 self.held += charged;
                 self.peak = self.peak.max(self.held);
-                let flow = self.archive(name, Cursor::new(bytes), depth + 1);
+                let flow = self.archive(name, name, Cursor::new(bytes), depth + 1);
                 self.held -= charged;
                 flow
             }
@@ -219,16 +256,19 @@ impl Walk<'_> {
         }))
     }
 
+    /// An archive read from `source`, named `name` when it fails to open and
+    /// with its entries named under `prefix`.
     fn archive<R: Read + Seek>(
         &mut self,
-        label: &str,
+        name: &str,
+        prefix: &str,
         source: R,
         depth: u32,
     ) -> Result<ControlFlow<()>, WalkError> {
         let mut archive = match zip::ZipArchive::new(source) {
             Ok(archive) => archive,
             Err(e) => {
-                return Ok(self.emit(|| failed(label, &format!("the archive did not open: {e}"))));
+                return Ok(self.emit(|| failed(name, &format!("the archive did not open: {e}"))));
             }
         };
         for i in 0..archive.len() {
@@ -237,8 +277,8 @@ impl Walk<'_> {
                 continue;
             }
             let entry_name = match inner {
-                Some(name) => format!("{label}/{name}"),
-                None => format!("{label}/entry {i}"),
+                Some(inner) => within(prefix, &inner),
+                None => within(prefix, &format!("entry {i}")),
             };
             let mut file = match archive.by_index(i) {
                 Ok(file) => file,
@@ -291,13 +331,20 @@ impl Walk<'_> {
         if !meta.is_file() {
             return Ok(ControlFlow::Continue(()));
         }
-        let name = path.to_string_lossy().into_owned();
+        let name = self.relative_name(path);
         if is_litter(&name) {
             return Ok(ControlFlow::Continue(()));
         }
         if named(&name) == Named::Zip {
+            // The collection itself is an archive, so its entries are named
+            // from it and not under its own name.
+            let prefix = if path == self.root.as_path() {
+                ""
+            } else {
+                name.as_str()
+            };
             let file = File::open(path)?;
-            return self.archive(&name, BufReader::new(file), depth + 1);
+            return self.archive(&name, prefix, BufReader::new(file), depth + 1);
         }
         match File::open(path) {
             Ok(file) => self.entry(&name, &mut BufReader::new(file), depth),
@@ -395,6 +442,7 @@ pub(super) fn walk_within(
         budget,
         held: 0,
         peak: 0,
+        root: root.to_path_buf(),
     };
     let flow = walk.path(root, 0);
     (flow, walk.peak)

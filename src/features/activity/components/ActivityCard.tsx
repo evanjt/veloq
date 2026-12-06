@@ -1,3 +1,4 @@
+import { useDrawnMapStyle } from '@/features/maps/hooks/useDrawnMapStyle';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -114,11 +115,11 @@ interface ActivityCardProps {
 // White text theme (used on any dark/satellite map, or dark theme + light map)
 const WHITE_TEXT = {
   text: ink.white,
-  textSecondary: colorWithOpacity(ink.white, 0.85),
+  textSecondary: colorWithOpacity(ink.white, opacity.strong),
   dot: colorWithOpacity(ink.white, opacity.disabled),
   divider: colorWithOpacity(ink.white, opacity.tint2),
-  secondaryText: colorWithOpacity(ink.white, 0.9),
-  shadow: colorWithOpacity(ink.black, 0.8),
+  secondaryText: colorWithOpacity(ink.white, opacity.strong),
+  shadow: colorWithOpacity(ink.black, opacity.strong),
 };
 
 // Dark text theme (only for light theme + light map)
@@ -128,7 +129,7 @@ const DARK_TEXT = {
   dot: colorWithOpacity(ink.black, opacity.tint4),
   divider: colorWithOpacity(ink.black, opacity.tint2),
   secondaryText: colors.textSecondary,
-  shadow: colorWithOpacity(ink.white, 0.8),
+  shadow: colorWithOpacity(ink.white, opacity.strong),
 };
 
 // Gradient + text combos driven by app theme x map style
@@ -136,14 +137,14 @@ const GRADIENT = {
   // Light theme + light map: white wash blends into light UI
   lightLight: {
     top: [
-      colorWithOpacity(ink.white, 0.92),
+      colorWithOpacity(ink.white, opacity.solid),
       colorWithOpacity(ink.white, opacity.disabled),
       'transparent',
     ] as const,
     bottom: [
       'transparent',
-      colorWithOpacity(ink.white, 0.6),
-      colorWithOpacity(ink.white, 0.95),
+      colorWithOpacity(ink.white, opacity.pressed),
+      colorWithOpacity(ink.white, opacity.solid),
     ] as const,
     ...DARK_TEXT,
   },
@@ -151,13 +152,13 @@ const GRADIENT = {
   lightDark: {
     top: [
       colorWithOpacity(ink.black, opacity.disabled),
-      colorWithOpacity(ink.black, 0.2),
+      colorWithOpacity(ink.black, opacity.tint3),
       'transparent',
     ] as const,
     bottom: [
       'transparent',
-      colorWithOpacity(ink.black, 0.25),
-      colorWithOpacity(ink.black, 0.55),
+      colorWithOpacity(ink.black, opacity.tint4),
+      colorWithOpacity(ink.black, opacity.disabled),
     ] as const,
     ...WHITE_TEXT,
   },
@@ -170,8 +171,8 @@ const GRADIENT = {
     ] as const,
     bottom: [
       'transparent',
-      colorWithOpacity(ink.black, 0.35),
-      colorWithOpacity(ink.black, 0.72),
+      colorWithOpacity(ink.black, opacity.dim),
+      colorWithOpacity(ink.black, opacity.pressed),
     ] as const,
     ...WHITE_TEXT,
   },
@@ -179,13 +180,13 @@ const GRADIENT = {
   darkDark: {
     top: [
       colorWithOpacity(ink.black, opacity.disabled),
-      colorWithOpacity(ink.black, 0.2),
+      colorWithOpacity(ink.black, opacity.tint3),
       'transparent',
     ] as const,
     bottom: [
       'transparent',
-      colorWithOpacity(ink.black, 0.25),
-      colorWithOpacity(ink.black, 0.6),
+      colorWithOpacity(ink.black, opacity.tint4),
+      colorWithOpacity(ink.black, opacity.pressed),
     ] as const,
     ...WHITE_TEXT,
   },
@@ -313,7 +314,10 @@ export const ActivityCard = React.memo(
     // A body with no sport falls back to Other in every helper, as it always has.
     const sport = toActivityType(activity.sportType);
     const activityColor = sportMarkColour(sport, isDark);
-    const mapStyle = getStyleForActivity(sport, activity.id);
+    const mapStyle = useDrawnMapStyle(
+      getStyleForActivity(sport, activity.id),
+      activity.imagerySharp
+    );
     const theme = getGradientTheme(isDark, mapStyle);
     const hasGpsData = activity.hasGps;
 
@@ -341,6 +345,7 @@ export const ActivityCard = React.memo(
       <View testID={`activity-card-${activity.id}-secondary-stats`} style={styles.secondaryRow}>
         {/* A second touch area for the card's own press. The card's label speaks
             these stats, so a screen reader never reaches this. */}
+        {/* press-area: the card's second touch area over its secondary stats */}
         <PressTarget
           accessible={false}
           accessibilityRole="none"
@@ -465,6 +470,7 @@ export const ActivityCard = React.memo(
     if (!hasGpsData) {
       return withMenu(
         <View style={cardContainers.wrapper}>
+          {/* press-area: the card's press target around its content */}
           <PressTarget
             testID={pressTargetId}
             onPress={handlePress}
@@ -559,6 +565,7 @@ export const ActivityCard = React.memo(
 
     const routeChip =
       routeHighlight && showsRouteChip ? (
+        // press-area: a chip that carries a route name and its own speech
         <PressTarget
           accessibilityRole="button"
           accessibilityLabel={composeAccessibilityLabel(
@@ -637,6 +644,7 @@ export const ActivityCard = React.memo(
         {/* Primary stats: a second touch area for the card's own press,
               spoken in the card's label. The section chip inside is
               reached through the card's actions. */}
+        {/* press-area: the card's primary stats row */}
         <PressTarget
           accessible={false}
           accessibilityRole="none"
@@ -660,6 +668,7 @@ export const ActivityCard = React.memo(
           {showsSectionChip ? (
             <View style={[styles.rightColumn, largeText && styles.flowRightColumn]}>
               {sectionHighlights && showsSectionChip ? (
+                // press-area: a chip that carries section counts
                 <PressTarget
                   accessibilityRole="button"
                   accessibilityLabel={composeAccessibilityLabel(
@@ -735,6 +744,7 @@ export const ActivityCard = React.memo(
     // Tap and hold for the whole card. The name and the stats sit above it so
     // their own chips take the tap, and a press anywhere else lands here.
     const pressOverlay = (
+      // press-area: the card's press overlay
       <PressTarget
         testID={pressTargetId}
         onPress={handlePress}
@@ -1008,7 +1018,6 @@ const styles = StyleSheet.create({
   compactName: {
     ...typography.cardTitle,
     flex: 1,
-    letterSpacing: -0.3,
   },
   compactNoMapIcon: {
     marginLeft: spacing.xsPlus,
@@ -1026,6 +1035,5 @@ const styles = StyleSheet.create({
   },
   compactStatValue: {
     ...typography.bodyBold,
-    letterSpacing: -0.3,
   },
 });

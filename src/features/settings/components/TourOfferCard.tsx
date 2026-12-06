@@ -13,10 +13,10 @@ import Constants from 'expo-constants';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { useTourOffer } from '../hooks/useFeedAsk';
+import type { TourOffer } from '../lib/tourOffer';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 export function TourOfferCard() {
-  const { t } = useTranslation();
   const takeTourOffer = useWhatsNewStore((s) => s.takeTourOffer);
   const declineTourOffer = useWhatsNewStore((s) => s.declineTourOffer);
   const offer = useTourOffer();
@@ -31,7 +31,17 @@ export function TourOfferCard() {
   );
 
   if (!offer) return null;
+  return <TourOfferCardView offer={offer} open={open} dismiss={dismiss} />;
+}
 
+interface ViewProps {
+  offer: TourOffer;
+  open: () => void;
+  dismiss: () => void;
+}
+
+export function TourOfferCardView({ offer, open, dismiss }: ViewProps) {
+  const { t } = useTranslation();
   const leftover = offer.kind === 'leftover';
   const title = leftover
     ? t(

@@ -81,3 +81,30 @@ describe('gallerySheet', () => {
     expect(html.match(/<figcaption>/g)).toHaveLength(2);
   });
 });
+
+describe('gallerySheet annotated toggle', () => {
+  const record = {
+    file: 'a__v__light__x1__en-AU.png',
+    id: 'a',
+    variant: 'v',
+    theme: 'light',
+    scale: 1,
+    locale: 'en-AU',
+    source: 'src/a.tsx',
+  };
+
+  it('offers the annotated view and links the second PNG for a cell that has one', () => {
+    const html = gallerySheet({
+      run: 'r',
+      done: true,
+      records: [{ ...record, annotatedFile: 'a__v__light__x1__en-AU__annotated.png' }],
+    });
+    expect(html).toContain('a__v__light__x1__en-AU__annotated.png');
+    expect(html).toContain('showAnnotated(');
+  });
+
+  it('offers no annotated toggle when no cell has a second PNG', () => {
+    const html = gallerySheet({ run: 'r', done: true, records: [record] });
+    expect(html).not.toContain('showAnnotated(');
+  });
+});

@@ -1,0 +1,74 @@
+# Read the recovery key off its screen and save it if it is not saved yet:
+# copy the groups shown, take "I've saved it", and type back the two groups the
+# screen asks for, which it picks at random and names by number. A key already
+# saved is only read. Leaves the key in `output.recoveryKey` and in the run's
+# log, since the test that opens this phone's backup elsewhere needs it. A test
+# phone's key only.
+# Precondition: the recovery key screen shows the key (no device lock, or the
+# lock already passed). Leaves the screen closed.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-groups"
+    timeout: 15000
+
+- copyTextFrom:
+    id: "recovery-key-groups"
+
+# The groups read back with the spaces of the text or the commas of the label.
+- evalScript: ${output.recoveryKey = maestro.copiedText.trim().split(/[\s,]+/).join(' ')}
+- evalScript: "${console.log('recovery key ' + output.recoveryKey)}"
+
+- runFlow:
+    when:
+      notVisible:
+        id: "recovery-key-consequence"
+    commands:
+      - runFlow:
+          file: go-back.yaml
+
+- runFlow:
+    when:
+      visible:
+        id: "recovery-key-consequence"
+    commands:
+      - tapOn:
+          id: "recovery-key-saved"
+      - extendedWaitUntil:
+          visible:
+            id: "recovery-key-confirm-0"
+          timeout: 10000
+      - evalScript: ${output.group = 1}
+      - repeat:
+          while:
+            true: ${output.group <= output.recoveryKey.split(' ').length}
+          commands:
+            - runFlow:
+                when:
+                  visible:
+                    id: "recovery-key-confirm-0"
+                    text: "Group ${output.group}"
+                commands:
+                  - tapOn:
+                      id: "recovery-key-confirm-0"
+                  - inputText: ${output.recoveryKey.split(' ')[output.group - 1]}
+            - runFlow:
+                when:
+                  visible:
+                    id: "recovery-key-confirm-1"
+                    text: "Group ${output.group}"
+                commands:
+                  - tapOn:
+                      id: "recovery-key-confirm-1"
+                  - inputText: ${output.recoveryKey.split(' ')[output.group - 1]}
+            - evalScript: ${output.group = output.group + 1}
+      - runFlow:
+          file: dismiss-keyboard.yaml
+      - tapOn:
+          id: "recovery-key-confirm"
+
+- extendedWaitUntil:
+    notVisible:
+      id: "recovery-key-screen"
+    timeout: 10000

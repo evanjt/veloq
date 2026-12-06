@@ -288,6 +288,21 @@ fn a_row_that_fails_to_store_takes_its_original_back_out() {
     assert!(!engine.has_stored_activity(&key));
 }
 
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_file_row_body_names_the_device_the_file_was_recorded_with() {
+    let mut activity = parse_fit_activity(&outdoor_ride().to_fit()).unwrap();
+    activity.device = Some("Forerunner 255".into());
+    let named: serde_json::Value =
+        serde_json::from_str(&body_of("src-file-a", "Ride", &activity, None, &[]).raw).unwrap();
+    assert_eq!(named["device_name"], "Forerunner 255");
+
+    activity.device = None;
+    let bare: serde_json::Value =
+        serde_json::from_str(&body_of("src-file-a", "Ride", &activity, None, &[]).raw).unwrap();
+    assert!(bare.get("device_name").is_none());
+}
+
 /// Scenario: a file whose list entry carries a figure the file lacks.
 ///
 /// Expected behaviour: the list entry fills what the file does not say, the

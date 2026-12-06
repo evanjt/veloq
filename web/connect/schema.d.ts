@@ -272,6 +272,11 @@ export type FfiActivityDetailData = {
    */
   heatmapHidden: boolean;
   /**
+   * Whether a regional orthophoto covers any of the activity's ground. None
+   * when the activity has no bounds or no imagery providers are registered.
+   */
+  imagerySharp: boolean | null;
+  /**
    * The screen's cards and chart lanes in the order the athlete's layout
    * draws them, hidden ones included. A `lane_` block is shown when the
    * athlete chose that lane; with none shown the screen draws the sport's
@@ -609,7 +614,7 @@ export type FfiActivityNewGround = {
 /**
  * Where an activity's data was filled from, as its screen says it.
  */
-export type FfiActivityProvenance = 'intervals' | 'garminOnPhone';
+export type FfiActivityProvenance = 'intervals' | 'garminOnPhone' | 'fileOnPhone';
 
 /**
  * One stored activity as the detail screen reads it, typed from the body
@@ -2174,6 +2179,13 @@ export type FfiFeedCard = {
    * rows it hid from this one.
    */
   heatmapHidden: boolean;
+  /**
+   * Whether a regional orthophoto covers any of the activity's ground, so a
+   * surface choosing between imagery and the basemap knows the imagery is
+   * sharp there. None when the activity has no bounds or no imagery
+   * providers are registered.
+   */
+  imagerySharp: boolean | null;
 };
 
 /**
@@ -7310,6 +7322,13 @@ export type FfiRouteDetailData = {
    * hidden ones included.
    */
   blocks: FfiLayoutBlock[];
+  /**
+   * Whether a regional orthophoto covers any of this ground, so the map
+   * choosing between imagery and the basemap knows the imagery is sharp
+   * there. None when the ground has no bounds or no imagery providers are
+   * registered.
+   */
+  imagerySharp: boolean | null;
 };
 
 /**
@@ -8220,6 +8239,13 @@ export type FfiSectionDetailData = {
    * hidden ones included.
    */
   blocks: FfiLayoutBlock[];
+  /**
+   * Whether a regional orthophoto covers any of this ground, so the map
+   * choosing between imagery and the basemap knows the imagery is sharp
+   * there. None when the ground has no bounds or no imagery providers are
+   * registered.
+   */
+  imagerySharp: boolean | null;
 };
 
 /**

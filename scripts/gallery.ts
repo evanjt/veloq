@@ -1,7 +1,7 @@
 // Pulls a gallery capture run off an emulator or a listed test handset into a captioned contact
 // sheet.
 //
-//   npm run gallery [-- --entries a,b] [--out dir]
+//   npm run gallery [-- --entries a,b] [--out dir] [--annotate]
 //
 // It opens `veloq://dev-gallery?capture=1` in the development build, polls the run's manifest for
 // `done`, copies the run folder out through `run-as` and writes `<out>/<run>/index.html`.
@@ -89,6 +89,7 @@ function main(): void {
     process.exit(1);
   }
   const entries = argument('--entries')?.split(',');
+  const annotate = process.argv.includes('--annotate');
   const out = resolve(argument('--out') ?? 'gallery');
 
   const before = new Set(
@@ -101,7 +102,7 @@ function main(): void {
     '-a',
     'android.intent.action.VIEW',
     '-d',
-    '"veloq://dev-gallery?capture=1"',
+    `"veloq://dev-gallery?capture=1${annotate ? '&annotate=1' : ''}"`,
     id,
   ]);
 
@@ -133,10 +134,10 @@ function main(): void {
   mkdirSync(dir, { recursive: true });
   for (const record of manifest.records) {
     if (record.error) continue;
-    writeFileSync(
-      resolve(dir, record.file),
-      runAs(serial, id, `cat files/gallery/${run}/${record.file}`)
-    );
+    for (const file of [record.file, record.annotatedFile]) {
+      if (!file) continue;
+      writeFileSync(resolve(dir, file), runAs(serial, id, `cat files/gallery/${run}/${file}`));
+    }
   }
   writeFileSync(resolve(dir, 'index.html'), gallerySheet(manifest, entries));
   console.log(`wrote ${resolve(dir, 'index.html')}`);

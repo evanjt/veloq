@@ -229,6 +229,14 @@ describe('Button', () => {
     expect(layout.minTapTarget).toBe(MIN_TAP_TARGET[Platform.OS === 'android' ? 'android' : 'ios']);
   });
 
+  it('tells a screen reader what the press does when the label alone does not', async () => {
+    const { getByTestId } = await render(
+      <Button label="x" accessibilityHint="Opens the editor" onPress={jest.fn()} testID="b" />
+    );
+
+    expect(getByTestId('b').props.accessibilityHint).toBe('Opens the editor');
+  });
+
   it('does not fire onPress while disabled', async () => {
     const onPress = jest.fn();
     const { getByTestId } = await render(

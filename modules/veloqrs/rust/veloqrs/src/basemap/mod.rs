@@ -35,6 +35,7 @@ mod preseed;
 mod store;
 mod throttle;
 
+pub(crate) use composite::{regional_imagery_covers, regional_imagery_covers_point};
 pub use composite::{BlankTile, CompositeMember, GeoBox};
 pub use fetch::{FILL_PACE, TileFetchError, TileFetcher};
 pub(crate) use geo::for_collection;

@@ -131,6 +131,7 @@ jest.mock('@/features/maps', () => ({
 }));
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => 'light',
     getTerrain3DMode: () => 'off',
   }),

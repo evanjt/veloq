@@ -26,6 +26,8 @@ const ALLOWED = new Set([
   'mapPalette',
   'colourIndexExpression',
   'colorWithOpacity',
+  // The opacity steps a layer paints at: numbers, not colours, so no base map changes them.
+  'opacity',
   'mixColour',
   'sectionPaletteIndex',
   'MapPalette',

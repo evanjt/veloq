@@ -33,18 +33,8 @@ import type { PreviewParams } from 'veloqrs';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { formatDistance } from '@/shared/format/format';
-import { ToggleButton, PressTarget } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
-import {
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  spacing,
-  typography,
-  stroke,
-  themePalette,
-} from '@/theme';
+import { Button, Card, ToggleButton } from '@/shared/ui';
+import { colors, darkColors, layout, spacing, typography, themePalette } from '@/theme';
 import {
   DETECTION_PARAM_RANGES,
   DETECTION_PRESETS,
@@ -84,8 +74,6 @@ export function PreviewParamPanel({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const surface = isDark ? darkColors.surface : colors.surface;
-  const border = isDark ? darkColors.border : colors.border;
   const openSheet = useSheetOpener();
 
   const set = (key: keyof PreviewParams) => (value: number) =>
@@ -132,58 +120,56 @@ export function PreviewParamPanel({
   );
 
   return (
-    <ScrollView
-      style={[styles.card, { backgroundColor: surface, borderColor: border }]}
-      contentContainerStyle={styles.cardContent}
-      testID="preview-param-panel"
-    >
-      {row(
-        'proximityThreshold',
-        t('settings.sectionProximity', { distance: distance('proximityThreshold') }),
-        distance('proximityThreshold')
-      )}
-      {row(
-        'minSectionLength',
-        t('settings.sectionMinLength', { distance: distance('minSectionLength') }),
-        distance('minSectionLength')
-      )}
-      {row(
-        'maxSectionLength',
-        t('settings.sectionMaxLength', { distance: distance('maxSectionLength') }),
-        distance('maxSectionLength')
-      )}
-      {row(
-        'minActivities',
-        t('settings.sectionMinActivities', { count: params.minActivities }),
-        String(params.minActivities)
-      )}
-      {row(
-        'divergenceThreshold',
-        t('settings.sectionSameTraffic', { value: formatDecimal(params.divergenceThreshold, 2) }),
-        formatDecimal(params.divergenceThreshold, 2)
-      )}
+    <Card variant="outline" padding="none" style={styles.card}>
+      <ScrollView contentContainerStyle={styles.cardContent} testID="preview-param-panel">
+        {row(
+          'proximityThreshold',
+          t('settings.sectionProximity', { distance: distance('proximityThreshold') }),
+          distance('proximityThreshold')
+        )}
+        {row(
+          'minSectionLength',
+          t('settings.sectionMinLength', { distance: distance('minSectionLength') }),
+          distance('minSectionLength')
+        )}
+        {row(
+          'maxSectionLength',
+          t('settings.sectionMaxLength', { distance: distance('maxSectionLength') }),
+          distance('maxSectionLength')
+        )}
+        {row(
+          'minActivities',
+          t('settings.sectionMinActivities', { count: params.minActivities }),
+          String(params.minActivities)
+        )}
+        {row(
+          'divergenceThreshold',
+          t('settings.sectionSameTraffic', { value: formatDecimal(params.divergenceThreshold, 2) }),
+          formatDecimal(params.divergenceThreshold, 2)
+        )}
 
-      <View style={styles.presetRow}>
-        <Txt
-          style={[
-            styles.presetLabel,
-            { color: isDark ? darkColors.textSecondary : colors.textSecondary },
-          ]}
-        >
-          {t('settings.sectionPresets')}
-        </Txt>
-        {DETECTION_PRESET_NAMES.map((name) => (
-          <ToggleButton
-            key={name}
-            testID={`preset-${name}`}
-            label={t(PRESET_LABELS[name])}
-            selected={active === name}
-            onPress={() => settle({ ...DETECTION_PRESETS[name] })}
-            disabled={disabled}
-          />
-        ))}
-      </View>
-    </ScrollView>
+        <View style={styles.presetRow}>
+          <Txt
+            style={[
+              styles.presetLabel,
+              { color: isDark ? darkColors.textSecondary : colors.textSecondary },
+            ]}
+          >
+            {t('settings.sectionPresets')}
+          </Txt>
+          {DETECTION_PRESET_NAMES.map((name) => (
+            <ToggleButton
+              key={name}
+              testID={`preset-${name}`}
+              label={t(PRESET_LABELS[name])}
+              selected={active === name}
+              onPress={() => settle({ ...DETECTION_PRESETS[name] })}
+              disabled={disabled}
+            />
+          ))}
+        </View>
+      </ScrollView>
+    </Card>
   );
 }
 
@@ -221,17 +207,17 @@ function ParamRow({
   const { min, max, step } = DETECTION_PARAM_RANGES[paramKey];
   return (
     <View style={styles.paramRow}>
-      <PressTarget
+      <Button
+        label={label}
+        icon="pencil"
+        variant="ghost"
+        size="sm"
         onPress={onEdit}
         disabled={disabled}
         testID={`param-edit-${paramKey}`}
-        accessibilityRole="button"
         accessibilityHint={t('settings.sectionParamEditHint')}
         style={styles.editRow}
-      >
-        <Txt style={[styles.paramLabel, { color: txt }]}>{label}</Txt>
-        <Icon name="pencil" size={iconSize.sm} color={txt} />
-      </PressTarget>
+      />
       <Slider
         testID={`param-slider-${paramKey}`}
         accessibilityLabel={label}
@@ -269,8 +255,6 @@ const PARAM_ROW_MIN_HEIGHT = layout.minTapTarget;
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    borderRadius: layout.borderRadius,
-    borderWidth: stroke.hairline,
   },
   cardContent: {
     flexGrow: 1,
@@ -284,9 +268,7 @@ const styles = StyleSheet.create({
     minHeight: PARAM_ROW_MIN_HEIGHT,
   },
   editRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+    alignSelf: 'flex-start',
     minHeight: layout.minTapTarget,
   },
   paramLabel: {

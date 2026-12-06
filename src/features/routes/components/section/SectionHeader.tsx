@@ -5,6 +5,7 @@
  * best and average. The kept state and the lift flag are words beside the date line.
  */
 
+import type { SectionDirection } from './DirectionCue';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -56,7 +57,7 @@ export interface SectionHeaderProps {
   /** What the lines read as, the basis the chart plots on. */
   basis?: AttemptBasis | undefined;
   /** Called with the record's activity when a direction's PR is pressed. */
-  onShowRecord?: ((activityId: string) => void) | undefined;
+  onShowRecord?: ((activityId: string, direction: SectionDirection) => void) | undefined;
   /** Which kept state shows, as `sectionActionChips` decides it. */
   chips?: SectionActionChips | undefined;
   /** Some laps of some activity are excluded, not the whole activity. */
@@ -159,6 +160,7 @@ export function SectionHeader({
             </HeroDateLine>
           ))}
           {section.isLift ? (
+            // press-area: a status badge that clears the lift flag
             <PressTarget
               style={LIFT_STATE}
               testID="section-lift-state"

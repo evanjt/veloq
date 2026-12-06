@@ -7,7 +7,7 @@
  * than being a fixed number of degrees.
  */
 import {
-  SECTION_MAP_BOUNDS_PADDING,
+  SECTION_MAP_BOUNDS_SPAN_SHARE,
   sectionCameraSpec,
 } from '@/features/routes/lib/sectionMapCamera';
 import { boundsOfLngLat } from '@/features/maps/lib/coordinates';
@@ -19,7 +19,7 @@ const SHORT_SECTION: [number, number][] = [
 
 describe('section map camera', () => {
   it('fits bounds rather than pinning a centre and zoom', () => {
-    const bounds = boundsOfLngLat(SHORT_SECTION, SECTION_MAP_BOUNDS_PADDING)!;
+    const bounds = boundsOfLngLat(SHORT_SECTION, SECTION_MAP_BOUNDS_SPAN_SHARE)!;
 
     const camera = sectionCameraSpec(bounds);
 
@@ -30,7 +30,7 @@ describe('section map camera', () => {
   });
 
   it('pads a short section by a fraction of its own extent', () => {
-    const padded = boundsOfLngLat(SHORT_SECTION, SECTION_MAP_BOUNDS_PADDING)!;
+    const padded = boundsOfLngLat(SHORT_SECTION, SECTION_MAP_BOUNDS_SPAN_SHARE)!;
 
     // 0.0015° x 0.0012° raw, so 15% padding is 0.000225° x 0.00018°.
     expect(padded.sw[0]).toBeCloseTo(7.446775, 9);

@@ -373,6 +373,8 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   // screen, so none of it has a caller here yet.
   'BasemapManager.setPath':
     'the basemap tile store, reached from the offline map work rather than a screen',
+  'BasemapManager.regionalImageryCoversPoint':
+    'read by the Explore Map when it opens, through the basemap store handle the scan does not follow',
   'BasemapManager.getCacheSize':
     'read by the cache screen and the hub total, through a lazy require the scan does not follow',
   'BasemapManager.getSourceSize':

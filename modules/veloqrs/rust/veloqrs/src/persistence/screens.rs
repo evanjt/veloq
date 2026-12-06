@@ -3632,6 +3632,7 @@ pub mod pooled {
                 conn,
                 crate::persistence::screen_layout::Screen::Route,
             ),
+            imagery_sharp: activities::imagery_sharp_over(conn, &activity_ids),
         }
     }
 
@@ -3957,6 +3958,7 @@ pub mod pooled {
                 .unwrap_or_default(),
             provenance: crate::persistence::origin::provenance_of(activity_id),
             heatmap_hidden: crate::persistence::tiles::is_heatmap_hidden(conn, activity_id),
+            imagery_sharp: activities::imagery_sharp(conn, activity_id),
             blocks: crate::persistence::screen_layout::read(
                 conn,
                 crate::persistence::screen_layout::Screen::Activity,
@@ -4677,6 +4679,16 @@ pub mod pooled {
                 conn,
                 crate::persistence::screen_layout::Screen::Section,
             ),
+            imagery_sharp: section.as_ref().and_then(|s| {
+                let points = crate::persistence::codec::decode_polyline(&s.encoded_polyline)?;
+                let bounds = crate::Bounds::from_points(&points)?;
+                crate::basemap::regional_imagery_covers(&crate::basemap::GeoBox {
+                    south: bounds.min_lat,
+                    north: bounds.max_lat,
+                    west: bounds.min_lng,
+                    east: bounds.max_lng,
+                })
+            }),
             section,
         }
     }
@@ -5890,6 +5902,49 @@ mod tests {
             assert!(read.iter().all(|b| b.id != "gone"));
             assert!(read.iter().find(|b| b.id == "chart").unwrap().anchor);
             assert_eq!(read.len(), default.len());
+        }
+
+        /// Scenario: a regional orthophoto provider holds one box of ground, and
+        /// the library holds a ride inside it, a ride outside it, and an
+        /// activity with no bounds row.
+        ///
+        /// Expected behaviour: the detail reads say `Some(true)`, `Some(false)`
+        /// and `None` in that order.
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn the_detail_read_says_whether_a_regional_orthophoto_covers_the_ground() {
+            crate::basemap::set_composite(
+                "satellite-global".into(),
+                vec![crate::basemap::CompositeMember {
+                    source: "north-land".into(),
+                    min_zoom: 10,
+                    max_zoom: 20,
+                    boxes: vec![crate::basemap::GeoBox {
+                        west: 10.0,
+                        south: 40.0,
+                        east: 12.0,
+                        north: 42.0,
+                    }],
+                    blank_tiles: vec![],
+                }],
+            );
+            let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+            for (id, lat, lng) in [("inside", 41.0, 11.0), ("outside", 10.0, -40.0)] {
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                         VALUES (?1, 'Ride', ?2, ?2 + 0.1, ?3, ?3 + 0.1, 1740000000)",
+                        rusqlite::params![id, lat, lng],
+                    )
+                    .expect("bounds row");
+            }
+
+            let read = |id: &str| pooled::activity_detail_data(&engine.db, id, 1).imagery_sharp;
+
+            assert_eq!(read("inside"), Some(true));
+            assert_eq!(read("outside"), Some(false));
+            assert_eq!(read("no-track"), None);
         }
 
         /// Scenario: the athlete hid a ride from the heatmap and opens it, then
@@ -7416,6 +7471,100 @@ mod tests {
         assert_eq!(average.count, 3);
         assert_eq!(average.total_duration, 5_000.0);
         assert_eq!(average.total_tss, 250.0);
+    }
+
+    fn register_north_land_imagery() {
+        crate::basemap::set_composite(
+            "satellite-global".into(),
+            vec![crate::basemap::CompositeMember {
+                source: "north-land".into(),
+                min_zoom: 10,
+                max_zoom: 20,
+                boxes: vec![crate::basemap::GeoBox {
+                    west: 6.0,
+                    south: 45.0,
+                    east: 8.0,
+                    north: 47.0,
+                }],
+                blank_tiles: vec![],
+            }],
+        );
+    }
+
+    /// Scenario: a regional orthophoto provider holds one box of ground; one
+    /// route runs inside it, one outside it, one spans both, and one id is
+    /// unknown.
+    ///
+    /// Expected behaviour: the route read says `Some(true)`, `Some(false)`,
+    /// `Some(true)` and `None`.
+    #[test]
+    fn the_route_read_says_whether_imagery_covers_its_activities() {
+        let _serial = crate::test_globals::serial_global_state();
+        register_north_land_imagery();
+        let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+        for (id, lat, lng) in [("in", 46.0, 7.0), ("out", 10.0, -40.0)] {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                     VALUES (?1, 'Ride', ?2, ?2 + 0.1, ?3, ?3 + 0.1, 1740000000)",
+                    rusqlite::params![id, lat, lng],
+                )
+                .expect("bounds row");
+        }
+        seed_route_group(&engine, "inside", &["in"]);
+        seed_route_group(&engine, "outside", &["out"]);
+        seed_route_group(&engine, "both", &["out", "in"]);
+
+        let read = |id: &str| pooled::route_detail_data(&engine.db, id).imagery_sharp;
+
+        assert_eq!(read("inside"), Some(true));
+        assert_eq!(read("outside"), Some(false));
+        assert_eq!(read("both"), Some(true));
+        assert_eq!(read("unknown"), None);
+    }
+
+    /// Scenario: the same provider box, a section whose polyline lies inside
+    /// it and one far outside it, and an id with no section.
+    ///
+    /// Expected behaviour: the section read says `Some(true)`, `Some(false)`
+    /// and `None`.
+    #[test]
+    fn the_section_read_says_whether_imagery_covers_its_polyline() {
+        use tempfile::TempDir;
+
+        let _serial = crate::test_globals::serial_global_state();
+        register_north_land_imagery();
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("section_imagery.db");
+        let db_path = path.to_str().expect("utf-8");
+        crate::persistence::read_pool::bind(db_path);
+        let engine = engine_with_a_traversed_section(db_path);
+        let far: Vec<crate::GpsPoint> = track(30)
+            .into_iter()
+            .map(|p| crate::GpsPoint {
+                latitude: p.latitude - 36.0,
+                longitude: p.longitude - 47.0,
+                elevation: None,
+            })
+            .collect();
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                     distance_meters, disabled, version, source_activity_id)
+                 VALUES ('far', 'auto', 'Far Climb', 'Ride', ?1, 800.0, 0, 1, NULL)",
+                rusqlite::params![serde_json::to_string(&far).expect("polyline")],
+            )
+            .expect("section");
+
+        let read = |id: &str| pooled::section_detail_data(&engine.db, id).imagery_sharp;
+
+        assert_eq!(read("auto1"), Some(true));
+        assert_eq!(read("far"), Some(false));
+        assert_eq!(read("none"), None);
+
+        crate::persistence::read_cache::close();
     }
 
     /// The section detail bundle contains the fixture's two traversals.

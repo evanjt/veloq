@@ -3,9 +3,11 @@ import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { Text } from 'react-native-paper';
 import { Txt } from '@/shared/ui/Txt';
+import { Divider } from '@/shared/ui/Divider';
+import { Stack } from '@/shared/ui/Stack';
 import { RangeCoverage } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
-import { colors, darkColors, typography, spacing, stroke } from '@/theme';
+import { colors, darkColors, typography, spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
 
 import type { ZoneDistribution } from '@/types';
@@ -102,14 +104,15 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
       </View>
 
       {/* Total time */}
-      <View style={[styles.totalRow, isDark && styles.totalRowDark]}>
+      <Divider space="md" />
+      <Stack row justify="between" align="center">
         <Txt role="caption" tone="secondary">
           {t('stats.totalTime')}
         </Txt>
         <Txt role="bodySmallBold">
           {formatDurationHuman(data.reduce((sum, d) => sum + d.seconds, 0))}
         </Txt>
-      </View>
+      </Stack>
 
       {notDownloaded ? (
         <RangePartlyDownloadedNote testID="zone-distribution-partial" style={styles.partial} />
@@ -130,18 +133,6 @@ const styles = StyleSheet.create({
   },
   bars: {
     marginBottom: spacing.sm,
-  },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: stroke.hairline,
-    borderTopColor: colors.border,
-  },
-  totalRowDark: {
-    borderTopColor: darkColors.border,
   },
   partial: {
     marginTop: spacing.sm,

@@ -1,3 +1,4 @@
+import { useDrawnMapStyle } from '@/features/maps/hooks/useDrawnMapStyle';
 import React from 'react';
 
 import { useMapPreferences } from '@/features/settings';
@@ -22,7 +23,7 @@ export function ActivityDetailLoading({
   animated,
 }: ActivityDetailLoadingProps) {
   const { getStyleForActivity } = useMapPreferences();
-  const style = getStyleForActivity('Ride', activityId);
+  const style = useDrawnMapStyle(getStyleForActivity('Ride', activityId));
   const is3D = [true, false].find((candidate) => hasTerrainPreview(activityId, style, candidate));
   const previewUri = is3D === undefined ? null : getTerrainPreviewUri(activityId, style, is3D);
   return (

@@ -13,7 +13,6 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { sportIcon } from '@/shared/activity/sportIcon';
 import { FitText, SelectButton, textStyle } from '@/shared/ui';
 import { attemptCountKeys } from '@/features/routes/lib/detailPeek';
 
@@ -78,7 +77,7 @@ export function SportSelectButton({
           value: option.type,
           label: labelOf(option),
           buttonLabel: nameOf(option.type),
-          icon: sportIcon(option.type).glyph,
+          icon: { sport: option.type },
         })),
       ]}
       value={selectedType ?? (all === undefined ? null : ALL_SPORTS)}

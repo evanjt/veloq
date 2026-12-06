@@ -40,6 +40,8 @@ export interface SectionDetailBundle {
   pinnedVersion: SectionDetailData['pinnedVersion'];
   /** The card's blocks in the order the athlete's layout draws them, hidden ones included. */
   blocks: FfiLayoutBlock[];
+  /** Whether a regional orthophoto covers the section's ground; undefined while unknown. */
+  imagerySharp: boolean | undefined;
 }
 
 /** How a section that no longer has a row left the catalogue. */
@@ -70,6 +72,7 @@ function fetchSectionDetailData(sectionId: string): SectionDetailRead {
       geometryVersions: result.geometryVersions,
       pinnedVersion: result.pinnedVersion,
       blocks: result.blocks,
+      imagerySharp: result.imagerySharp,
     }),
     (result) => !result.section
   );

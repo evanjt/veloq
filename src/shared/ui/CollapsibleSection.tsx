@@ -46,6 +46,8 @@ interface CollapsibleSectionProps {
   headerRight?: React.ReactNode;
   /** A short summary drawn at the header's trailing edge and read after the title. */
   value?: string;
+  /** What a screen reader says for the header, when it differs from the title. */
+  accessibilityLabel?: string;
   /** Optional test ID for the header */
   testID?: string;
 }
@@ -61,6 +63,7 @@ export function CollapsibleSection({
   estimatedHeight = 200,
   headerRight,
   value,
+  accessibilityLabel,
   testID,
 }: CollapsibleSectionProps) {
   const { isDark } = useTheme();
@@ -111,7 +114,7 @@ export function CollapsibleSection({
     <View style={[styles.container, style]}>
       <HeadingControl
         testID={testID}
-        accessibilityLabel={composeAccessibilityLabel(title, value)}
+        accessibilityLabel={accessibilityLabel ?? composeAccessibilityLabel(title, value)}
         accessibilityState={{ expanded }}
         onPress={handlePress}
         style={styles.header}

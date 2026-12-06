@@ -95,6 +95,7 @@ export const InsightsPanel = React.memo(function InsightsPanel({
       >
         <View style={styles.list}>
           {__DEV__ ? (
+            // press-area: a long press on the insight rows, in development builds
             <PressTarget
               accessibilityRole="button"
               accessibilityLabel={t('insights.title')}

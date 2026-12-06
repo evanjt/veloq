@@ -205,16 +205,19 @@ class Link:
             self.end(None)
 
     def on_message(self, message):
+        # The phone frames its unasked messages, the farewell among them, under id 0.
         if isinstance(message, bytes):
             done = self.frames.push(message)
-            if done:
-                self.answer(done[0], json.loads(done[1]))
-            return
-        value = json.loads(message)
+            if not done:
+                return
+            rid, value = done[0], json.loads(done[1])
+        else:
+            value = json.loads(message)
+            rid = value.get("id")
         if value.get("event") == "farewell":
             self.end(FAREWELL.get(value.get("reason"), "The phone ended the connection."))
         elif "event" not in value:
-            self.answer(value.get("id"), value)
+            self.answer(rid, value)
 
     def answer(self, rid, reply):
         future = self.waiting.pop(rid, None)
@@ -234,18 +237,19 @@ class Link:
         if self.gone.is_set():
             raise LinkError(self.reason)
         self.next_id += 1
-        message = {"id": self.next_id, "method": method, "params": params}
+        rid = self.next_id
+        message = {"id": rid, "method": method, "params": params}
         if versioned:
             message["protocol"] = self.protocol
         future = asyncio.get_running_loop().create_future()
-        self.waiting[self.next_id] = future
+        self.waiting[rid] = future
         self.channel.send(json.dumps(message))
         try:
             reply = await asyncio.wait_for(future, wait)
         except TimeoutError:
             raise LinkError("the phone did not answer in time: open Veloq on it") from None
         finally:
-            self.waiting.pop(self.next_id, None)
+            self.waiting.pop(rid, None)
         if reply.get("error") == "version":
             raise LinkError(
                 f"the phone speaks versions {reply['minProtocol']} to {reply['maxProtocol']}"

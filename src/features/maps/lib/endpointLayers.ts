@@ -19,12 +19,12 @@ import {
 /** The images the endpoint glyph layer draws; a surface that shows endpoints registers them. */
 export const ENDPOINT_IMAGES: MapImageSpec[] = [SECTION_START_ICON, SECTION_END_ICON];
 
-const ENDPOINT_RADIUS = 7;
-const ENDPOINT_BORDER_RADIUS = 8.5;
+const ENDPOINT_DOT_HALF_WIDTH = 7;
+const ENDPOINT_RING_HALF_WIDTH = 8.5;
 
 /** How far a marker's casing reaches from its point, at the scale a page draws it. */
 export function endpointCasingRadius(scale = 1): number {
-  return ENDPOINT_BORDER_RADIUS * scale;
+  return ENDPOINT_RING_HALF_WIDTH * scale;
 }
 // The icons are 64 px squares, so this draws the glyph at 9 px inside a 14 px dot.
 const ENDPOINT_ICON_SIZE = 0.14;
@@ -63,7 +63,7 @@ export function buildEndpointLayers(
       type: 'circle',
       source,
       paint: {
-        'circle-radius': ENDPOINT_RADIUS * scale,
+        'circle-radius': ENDPOINT_DOT_HALF_WIDTH * scale,
         'circle-color': ['case', isStart, palette.start, palette.ink],
       },
     },

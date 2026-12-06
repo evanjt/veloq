@@ -183,6 +183,7 @@ const DataFieldTile = React.memo(function DataFieldTile({
 
   // Only an empty sensor tile does anything on a tap, so only it is a button.
   return (
+    // press-area: a sensor tile that presses only while empty
     <PressTarget
       testID={`data-field-${field}`}
       onPress={emptyKind ? handleEmptyTap : undefined}

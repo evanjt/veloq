@@ -389,7 +389,7 @@ describe('PerformanceChartPanel plot height', () => {
       panel({ curves: forwardCurves(false), highlightedActivityId: 'act-0' })
     );
     const reserveOf = () =>
-      StyleSheet.flatten(tree.getByTestId('performance-below-plot').props.style).minHeight;
+      StyleSheet.flatten(tree.getByTestId('performance-plot-region').props.style).minHeight;
 
     const seen = [reserveOf()];
     await chooseView(tree, 'histogram');
@@ -399,8 +399,21 @@ describe('PerformanceChartPanel plot height', () => {
     await chooseView(tree, 'scatter');
     seen.push(reserveOf());
 
-    expect(PERFORMANCE_BELOW_PLOT_HEIGHT).toEqual(expect.any(Number));
-    expect(seen).toEqual(Array(4).fill(PERFORMANCE_BELOW_PLOT_HEIGHT));
+    expect(PERFORMANCE_BELOW_PLOT_HEIGHT).toBeGreaterThan(0);
+    expect(seen).toEqual(Array(4).fill(PERFORMANCE_PLACEHOLDER_HEIGHT));
+  });
+
+  vaultIt('holds every line that differs between views inside the reserved region', async () => {
+    const tree = await render(
+      panel({ curves: forwardCurves(false), highlightedActivityId: 'act-0' })
+    );
+    const region = () => tree.getByTestId('performance-plot-region');
+
+    expect(within(region()).getByTestId('performance-below-plot')).toBeTruthy();
+    await chooseView(tree, 'delta');
+    await fireEvent.press(tree.getByTestId('selected-attempt-compare'));
+    expect(within(region()).getByTestId('delta-compare')).toBeTruthy();
+    expect(within(region()).getByTestId('section-delta-caption')).toBeTruthy();
   });
 
   vaultIt('draws the typical attempt at the same height when no attempt is chosen', async () => {

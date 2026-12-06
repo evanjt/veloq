@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { Row, ScreenScrollView, SectionTitle, Txt } from '@/shared/ui';
@@ -6,6 +6,9 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
 import { GALLERY_ENTRIES, findVariant, galleryEnabled } from '@/shared/gallery';
+import { AnnotationOverlay } from '@/shared/gallery/AnnotationOverlay';
+import { annotationsFor, type Annotation } from '@/shared/gallery/annotations';
+import { collectNodes } from '@/shared/gallery/collectNodes';
 import { CaptureRun } from '@/shared/gallery/CaptureRun';
 import { layout, spacing } from '@/theme';
 
@@ -33,8 +36,33 @@ function GalleryIndex() {
   );
 }
 
-function GalleryVariantView({ entryId, variantName }: { entryId: string; variantName: string }) {
+function GalleryVariantView({
+  entryId,
+  variantName,
+  annotate,
+}: {
+  entryId: string;
+  variantName: string;
+  annotate: boolean;
+}) {
   const theme = useTheme();
+  const contentRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  useEffect(() => {
+    if (!annotate) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      if (contentRef.current) {
+        void collectNodes(contentRef.current as never).then((nodes) => {
+          if (live) setAnnotations(nodes.flatMap(annotationsFor));
+        });
+      }
+    }, 0);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [annotate, entryId, variantName]);
   const found = findVariant(entryId, variantName);
   return (
     <View
@@ -46,23 +74,39 @@ function GalleryVariantView({ entryId, variantName }: { entryId: string; variant
         padding: spacing.md,
       }}
     >
-      <View style={{ width: '100%', maxWidth: layout.maxContentWidth, alignItems: 'flex-start' }}>
+      <View
+        ref={contentRef}
+        collapsable={false}
+        style={{ width: '100%', maxWidth: layout.maxContentWidth, alignItems: 'flex-start' }}
+      >
         {found ? (
           found.entry.render(found.variant.props)
         ) : (
           <Txt>{`No variant ${entryId}/${variantName}`}</Txt>
         )}
+        {annotations.length > 0 ? <AnnotationOverlay annotations={annotations} /> : null}
       </View>
     </View>
   );
 }
 
 function DevGalleryScreenContent() {
-  const params = useLocalSearchParams<{ entry?: string; variant?: string; capture?: string }>();
+  const params = useLocalSearchParams<{
+    entry?: string;
+    variant?: string;
+    capture?: string;
+    annotate?: string;
+  }>();
   if (!galleryEnabled(__DEV__)) return <Redirect href="/" />;
-  if (params.capture === '1') return <CaptureRun />;
+  if (params.capture === '1') return <CaptureRun annotate={params.annotate === '1'} />;
   if (params.entry && params.variant) {
-    return <GalleryVariantView entryId={params.entry} variantName={params.variant} />;
+    return (
+      <GalleryVariantView
+        entryId={params.entry}
+        variantName={params.variant}
+        annotate={params.annotate === '1'}
+      />
+    );
   }
   return <GalleryIndex />;
 }

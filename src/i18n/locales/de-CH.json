@@ -36,7 +36,8 @@
       "connectGarmin": "Garmin verbinden"
     },
     "provenance": {
-      "garminOnPhone": "Aus deiner Garmin-Datei ergänzt"
+      "garminOnPhone": "Aus deiner Garmin-Datei ergänzt",
+      "fileOnPhone": "Aus einer Datei auf diesem Handy importiert"
     },
     "syncFailed": {
       "title": "Synchronisierung fehlgeschlagen",
@@ -2123,6 +2124,10 @@
     "terrain3DSmart": "Schlau",
     "terrain3DAlways": "Immer",
     "terrain3DSmartHint": "Schlau zeigt d Charte i de Nöischte und bi de Aktivitäte in 3D, wenn zwüsche em tüüfste und em höchste Punkt vonere Route {{height}} oder meh liged.",
+    "smartSatellite": "Intelligenter Satellit",
+    "smartFallback": "Wo Bilder schwach sind",
+    "smartFallbackTheme": "Design",
+    "smartSatelliteHint": "Intelligenter Satellit zeigt Luftbilder, wo eine nationale Luftbildvermessung die Route abdeckt, und sonst die Karte {{fallback}}.",
     "noData": "Nüüt da",
     "primarySport": "Hauptsport",
     "routeMatching": "Route-Matching",
@@ -3626,7 +3631,8 @@
       },
       "provenance": {
         "intervals": "Vo intervals.icu synchronisiert",
-        "garminOnPhone": "Uf em Handy vo Garmin ufzeichnet"
+        "garminOnPhone": "Uf em Handy vo Garmin ufzeichnet",
+        "fileOnPhone": "Aus einer Datei auf diesem Handy importiert"
       },
       "group": {
         "time": "Ziit und Distanz",

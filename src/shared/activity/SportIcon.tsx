@@ -8,7 +8,7 @@
 import React, { memo } from 'react';
 import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { Icon } from '@/shared/ui/Icon';
+import { Icon, type IconName } from '@/shared/ui/Icon';
 import { colourTokens, iconSize, layout, spacing, type ColourToken } from '@/theme';
 import { sportIcon } from './sportIcon';
 
@@ -25,7 +25,7 @@ interface SportIconProps {
   surface?: SportSurface;
   /** A raw ground colour, for an icon on a fill that is not one of the surfaces. */
   ground?: string;
-  testID?: string;
+  testID?: string | undefined;
   style?: StyleProp<TextStyle>;
 }
 
@@ -72,3 +72,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
+
+/** A glyph slot that takes an icon name, or a sport so the slot draws its corner badge too. */
+export type SlotGlyph = IconName | { sport: string };
+
+interface SlotIconProps {
+  glyph: SlotGlyph;
+  size: number;
+  color: string;
+  surface?: SportSurface;
+  ground?: string;
+  testID?: string | undefined;
+}
+
+/** Draws a `SlotGlyph`: a plain name as one glyph, a sport as `SportIcon`. */
+export function SlotIcon({ glyph, size, color, surface, ground, testID }: SlotIconProps) {
+  if (typeof glyph === 'string')
+    return <Icon name={glyph} size={size} color={color} testID={testID} />;
+  return (
+    <SportIcon
+      type={glyph.sport}
+      size={size}
+      color={color}
+      testID={testID}
+      {...(surface !== undefined && { surface })}
+      {...(ground !== undefined && { ground })}
+    />
+  );
+}

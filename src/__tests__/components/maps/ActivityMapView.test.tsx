@@ -46,10 +46,12 @@ jest.mock('@/features/maps/lib/mapSurfacePatch', () => {
   };
 });
 
+let mockChosenStyle = 'light';
+
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
-    preferences: { defaultStyle: 'light' },
-    getStyleForActivity: () => 'light',
+    preferences: { defaultStyle: 'light', smartFallback: 'theme' },
+    getStyleForActivity: () => mockChosenStyle,
     getTerrain3DMode: () => 'off',
   }),
 }));
@@ -100,6 +102,7 @@ function renderActivityMap(props: Partial<React.ComponentProps<typeof ActivityMa
 
 beforeEach(() => {
   mockCached.clear();
+  mockChosenStyle = 'light';
 });
 
 describe('ActivityMapView', () => {
@@ -614,6 +617,38 @@ describe('ActivityMapView', () => {
         });
 
         expect(lastSource('section-creation-markers')?.data.features).toHaveLength(1);
+      });
+    });
+
+    describe('under the smart style', () => {
+      const ACTIVITY_ID = 'ride-smart';
+
+      beforeEach(() => {
+        mockChosenStyle = 'smart';
+        mockCached.add(`${ACTIVITY_ID}-satellite-true`);
+        mockCached.add(`${ACTIVITY_ID}-light-true`);
+      });
+
+      const posterUri = () => screen.getByTestId('activity-map-poster').props.source?.uri;
+
+      it('draws satellite where the engine says imagery is sharp', async () => {
+        await renderActivityMap({
+          activityId: ACTIVITY_ID,
+          initial3DCamera: CAMERA_3D,
+          imagerySharp: true,
+        });
+
+        expect(posterUri()).toContain('satellite');
+      });
+
+      it.each([false, undefined])('draws the basemap when the flag is %s', async (imagerySharp) => {
+        await renderActivityMap({
+          activityId: ACTIVITY_ID,
+          initial3DCamera: CAMERA_3D,
+          imagerySharp,
+        });
+
+        expect(posterUri()).toContain('light');
       });
     });
 

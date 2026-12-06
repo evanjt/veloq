@@ -16,7 +16,12 @@ import { inform } from '@/shared/ui/dialog';
 
 import { backupEntryLabel } from '../lib/backupEntryLabel';
 import { describeBackupFailure } from '../lib/backupFailure';
-import { answerRestorePrompt, restoreFoundBackup, type BackupSource } from '../lib/restorePrompt';
+import {
+  answerRestorePrompt,
+  restoreFoundBackup,
+  type BackupSource,
+  type FoundBackup,
+} from '../lib/restorePrompt';
 import { showRestoreNotice } from '../lib/restoreNotice';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
@@ -67,6 +72,17 @@ export function RestoreOfferCard() {
 
   if (!found) return null;
 
+  return <RestoreOfferCardView found={found} busy={busy} onRestore={handleRestore} />;
+}
+
+interface ViewProps {
+  found: FoundBackup;
+  busy: boolean;
+  onRestore: () => void;
+}
+
+export function RestoreOfferCardView({ found, busy, onRestore }: ViewProps) {
+  const { t } = useTranslation();
   return (
     <OfferCard
       testID="restore-offer-card"
@@ -82,7 +98,7 @@ export function RestoreOfferCard() {
         {
           testID: 'restore-offer-restore',
           label: t('common.restore'),
-          onPress: handleRestore,
+          onPress: onRestore,
           loading: busy,
           disabled: busy,
         },

@@ -876,8 +876,10 @@ impl SyncService {
         let token = self.claim_run_for(request)?;
         match self.build_session() {
             Ok(session) => Ok(session.for_run(token)),
-            Err(e) => {
-                self.finish(SyncState::Idle, Some(e), false);
+            Err(_) => {
+                // No credential is a state, not a failed sync: an athlete who
+                // imports files never signs in, and no run was attempted.
+                self.finish(SyncState::Idle, None, false);
                 Err(FfiStartOutcome::NotConfigured)
             }
         }
@@ -5320,6 +5322,12 @@ impl SyncManager {
         )
     }
 
+    /// Whether the import reads a file of this name: a format it decodes that
+    /// is not litter. A picked folder is staged by this rule alone.
+    fn import_reads_name(&self, name: String) -> bool {
+        crate::net::import::reads_name(&name)
+    }
+
     /// Stop the import at its next file. What is stored stays.
     fn cancel_import(&self) {
         crate::net::import::cancel();
@@ -6901,6 +6909,16 @@ mod tests {
         assert_eq!(svc.snapshot().state, SyncState::AuthExpired);
         assert_eq!(svc.try_start().err(), Some(FfiStartOutcome::NotConfigured));
         assert!(!FfiStartOutcome::NotConfigured.is_retryable());
+    }
+
+    #[test]
+    fn a_start_with_no_credential_records_no_sync_error() {
+        let svc = SyncService::new();
+        assert_eq!(svc.try_start().err(), Some(FfiStartOutcome::NotConfigured));
+        let s = svc.snapshot();
+        assert_eq!(s.state, SyncState::Idle);
+        assert_eq!(s.last_error, None);
+        assert_eq!(s.last_error_reason, None);
     }
 
     #[test]

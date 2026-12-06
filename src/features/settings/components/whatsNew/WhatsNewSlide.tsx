@@ -116,7 +116,6 @@ const styles = StyleSheet.create({
   body: {
     ...typography.bodyMedium,
     textAlign: 'center',
-    lineHeight: 22,
   },
   frame: {
     marginTop: TOUR_PICTURE_GAP,

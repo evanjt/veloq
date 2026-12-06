@@ -11,7 +11,7 @@
 import type { TFunction } from 'i18next';
 
 import { applyHeldImport } from './heldImport';
-import { applyOpenedBackup } from './openedBackup';
+import { applyOpenedFile } from './openedBackup';
 import { offerRestorePrompt } from './restorePrompt';
 
 /** `launchCount` is the activity count read before the launch sync stores any. */
@@ -21,6 +21,6 @@ export async function runLaunchRestores(
   isCurrent: () => boolean
 ): Promise<void> {
   await applyHeldImport(t);
-  await applyOpenedBackup(t);
+  await applyOpenedFile(t);
   await offerRestorePrompt(launchCount, isCurrent);
 }

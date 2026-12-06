@@ -1,14 +1,14 @@
-import React, { memo, useMemo, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useMemo, useEffect, useRef } from 'react';
 import { Animated, type TextInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { formatDistance, formatDuration, formatFullDateWithWeekday } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { sportIcon } from '@/shared/activity/sportIcon';
+import { SportIcon } from '@/shared/activity/SportIcon';
 import type { ActivityBoundsItem, ActivityMapData } from '@/types';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { motionSpring, motionTiming } from '@/shared/ui/reduceMotion';
-import { duration } from '@/theme';
+import { duration, iconSize } from '@/theme';
 import { MapPopup } from './MapPopup';
 
 const FADE_IN_MS = duration.instant;
@@ -49,9 +49,10 @@ export const ActivityPopup = memo(function ActivityPopup({
   const activityDistance = selected?.activity.distance;
   const activityDuration = selected?.activity.duration;
 
-  // Memoize icon name
-  const activityIcon = useMemo(
-    () => (activityType ? sportIcon(activityType).glyph : 'run'),
+  const renderSportIcon = useCallback(
+    (color: string) => (
+      <SportIcon type={activityType ?? 'Run'} size={iconSize.md} color={color} surface="surface" />
+    ),
     [activityType]
   );
 
@@ -123,7 +124,7 @@ export const ActivityPopup = memo(function ActivityPopup({
       stats={[
         {
           key: 'sport',
-          icon: activityIcon,
+          renderIcon: renderSportIcon,
           value: activityType ? t(`activityTypes.${activityType}`, activityType) : '',
         },
         {

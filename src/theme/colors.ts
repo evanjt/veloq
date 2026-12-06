@@ -583,6 +583,12 @@ export const opacity = {
   disabled: opacityTokens['opacity-disabled'],
   // How far a press fades on iOS. Android draws the ripple instead.
   pressed: opacityTokens['opacity-pressed'],
+  // A dense wash over a busy ground: secondary text on a map, the dark end of a scrim.
+  strong: opacityTokens['opacity-strong'],
+  // A wash that reads as nearly opaque.
+  solid: opacityTokens['opacity-solid'],
+  // A surface that stays drawn while it is not seen.
+  liveHidden: opacityTokens['opacity-live-hidden'],
   // Light mode overlays (black with opacity)
   overlay: {
     subtle: 'rgba(0, 0, 0, 0.03)',

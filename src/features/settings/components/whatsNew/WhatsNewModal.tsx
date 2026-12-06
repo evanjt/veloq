@@ -19,7 +19,16 @@ import { useTranslation } from 'react-i18next';
 import { navigateTab } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
 import { useReduceMotion } from '@/shared/ui/reduceMotion';
-import { colors, darkColors, spacing, layout, ink, colorWithOpacity, duration } from '@/theme';
+import {
+  colors,
+  darkColors,
+  spacing,
+  layout,
+  ink,
+  colorWithOpacity,
+  duration,
+  opacity,
+} from '@/theme';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useCutoverSummary, useGroupSummaries, useSectionSummaries } from '@/features/routes';
@@ -309,7 +318,7 @@ export function WhatsNewModal() {
         style={styles.overlay}
         onLayout={(event: LayoutChangeEvent) => setOverlayHeight(event.nativeEvent.layout.height)}
       >
-        {/* press-feedback: none, the scrim is the way out and not a control */}
+        {/* press-feedback: none, the scrim is the way out and not a control; press-area: it is not a button */}
         <Pressable
           focusable={false}
           accessibilityRole="button"
@@ -560,7 +569,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: colorWithOpacity(ink.black, 0.6),
+    backgroundColor: colorWithOpacity(ink.black, opacity.pressed),
   },
   card: {
     borderRadius: layout.borderRadius,

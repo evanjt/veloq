@@ -59,6 +59,7 @@ import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/features/insights/lib/pushPayload
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
 import { ENGINE_ERROR_TAGS } from '@/shared/native/engineError';
+import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
 import { PHASE_DISPLAY_KEYS } from '@/features/routes/lib/detectionProgress';
 import { SUPPORTED_LOCALES } from '@/i18n/types';
 import { MUSCLE_NAME_KEYS } from '@/features/strength/lib/muscleNames';
@@ -2244,6 +2245,41 @@ describe('name lists written on two sides agree', () => {
     if (s.mode === 'equal') expect(a).toEqual(b);
     else expect(a.filter((name) => !b.includes(name))).toEqual([]);
   });
+});
+
+/**
+ * The block ids each screen's registry in `screen_layout.rs` lists, keyed by the screen's engine
+ * name. Lanes are left out: the chart that draws a lane names it.
+ */
+function engineLayoutBlocks(): Record<string, string[]> {
+  const source = read(`${RUST}/persistence/screen_layout.rs`);
+  const names = new Map(
+    [...source.matchAll(/Screen::(\w+) => "(\w+)"/g)].map((m) => [m[1], m[2]] as const)
+  );
+  return Object.fromEntries(
+    [...source.matchAll(/Screen::(\w+) => (\w+_BLOCKS)\b/g)].map(([, variant, constName]) => {
+      const body =
+        new RegExp(`const ${constName}: &\\[BlockSpec\\] = &\\[([\\s\\S]*?)\\];`).exec(
+          source
+        )?.[1] ?? '';
+      const ids = [...body.matchAll(/\b(?:block|anchor)\("(\w+)"\)/g)].map((m) => m[1]);
+      return [names.get(variant) ?? variant, ids];
+    })
+  );
+}
+
+// The layout editor names a block from the label table, by its id. A block the table leaves out
+// is listed under its raw id, so every block an engine registry lists needs a label.
+it('the layout editor names every block each engine screen registry lists', () => {
+  const labelled = LAYOUT_BLOCK_LABEL_KEYS as Readonly<Record<string, Record<string, string>>>;
+  const screens = engineLayoutBlocks();
+
+  expect(Object.keys(screens).length).toBeGreaterThan(0);
+  const unnamed = Object.entries(screens).flatMap(([screen, ids]) => {
+    if (ids.length === 0) return [`${screen}: no blocks read`];
+    return ids.filter((id) => !(id in (labelled[screen] ?? {}))).map((id) => `${screen}.${id}`);
+  });
+  expect(unnamed).toEqual([]);
 });
 
 // The summary card's picker owns its choices. The engine writes them into the widget snapshot,

@@ -128,6 +128,53 @@ pub fn candidates(members: &[CompositeMember], z: u8, x: u32, y: u32) -> Vec<Str
         .collect()
 }
 
+/// The composite whose regional members say where sharp imagery exists. Its
+/// box-less member is the global layer, which answers everywhere and loses
+/// detail past tile zoom 14.
+const SATELLITE_COMPOSITE: &str = "satellite-global";
+
+/// Whether any regional member has a box sharing ground with `bounds`. A
+/// member with no box is the global layer and does not count.
+pub fn imagery_sharp(bounds: &GeoBox, members: &[CompositeMember]) -> bool {
+    members
+        .iter()
+        .any(|m| m.boxes.iter().any(|b| overlaps(b, bounds)))
+}
+
+/// [`imagery_sharp`] against the members of the composite `name`, or `None`
+/// while that composite is not registered.
+fn regional_imagery_covers_in(name: &str, bounds: &GeoBox) -> Option<bool> {
+    COMPOSITES
+        .lock_recover()
+        .get(name)
+        .map(|members| imagery_sharp(bounds, members))
+}
+
+/// Whether a regional orthophoto covers `bounds`, or `None` while the
+/// satellite composite is not registered.
+pub(crate) fn regional_imagery_covers(bounds: &GeoBox) -> Option<bool> {
+    regional_imagery_covers_in(SATELLITE_COMPOSITE, bounds)
+}
+
+/// Half the side, in degrees, of the box a single point is widened to, because
+/// rectangles that only touch share no ground and a point has no extent.
+const POINT_HALF_SIDE: f64 = 1e-6;
+
+/// Whether a regional orthophoto covers the point, or `None` while the
+/// satellite composite is not registered.
+pub(crate) fn regional_imagery_covers_point(lng: f64, lat: f64) -> Option<bool> {
+    regional_imagery_covers(&point_box(lng, lat))
+}
+
+fn point_box(lng: f64, lat: f64) -> GeoBox {
+    GeoBox {
+        west: lng - POINT_HALF_SIDE,
+        south: lat - POINT_HALF_SIDE,
+        east: lng + POINT_HALF_SIDE,
+        north: lat + POINT_HALF_SIDE,
+    }
+}
+
 /// The edges of a web-mercator tile in EPSG:3857 metres, as
 /// `[west, south, east, north]`, on the standard 256-pixel grid.
 pub(crate) fn tile_bounds_metres(z: u8, x: u32, y: u32) -> [f64; 4] {
@@ -282,5 +329,83 @@ mod tests {
             candidates_of("composite-known", 12, x, y).map(|c| c[0].clone()),
             Some("north-land".to_string())
         );
+    }
+
+    fn ground(west: f64, south: f64, east: f64, north: f64) -> GeoBox {
+        GeoBox {
+            west,
+            south,
+            east,
+            north,
+        }
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn bounds_inside_a_regional_box_are_sharp() {
+        assert!(imagery_sharp(&ground(10.5, 40.5, 11.0, 41.0), &members()));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn bounds_outside_every_regional_box_are_not_sharp() {
+        assert!(!imagery_sharp(
+            &ground(-40.0, 10.0, -39.0, 11.0),
+            &members()
+        ));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn bounds_straddling_a_box_edge_are_sharp() {
+        assert!(imagery_sharp(&ground(11.5, 41.5, 13.0, 43.0), &members()));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn bounds_that_only_touch_a_box_edge_are_not_sharp() {
+        assert!(!imagery_sharp(
+            &ground(12.0, 41.0, 13.0, 42.0),
+            &[member("north-land", 10, 20, &[[10.0, 40.0, 12.0, 42.0]]),]
+        ));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_global_member_alone_never_makes_bounds_sharp() {
+        let world = [member("world", 0, 14, &[])];
+
+        assert!(!imagery_sharp(&ground(-180.0, -90.0, 180.0, 90.0), &world));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn no_members_make_nothing_sharp() {
+        assert!(!imagery_sharp(&ground(10.5, 40.5, 11.0, 41.0), &[]));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn coverage_is_unknown_until_the_global_satellite_composite_is_registered() {
+        assert_eq!(
+            regional_imagery_covers_in("composite-unregistered", &ground(10.5, 40.5, 11.0, 41.0)),
+            None
+        );
+        set("composite-registered".into(), members());
+        assert_eq!(
+            regional_imagery_covers_in("composite-registered", &ground(10.5, 40.5, 11.0, 41.0)),
+            Some(true)
+        );
+        assert_eq!(
+            regional_imagery_covers_in("composite-registered", &ground(-40.0, 10.0, -39.0, 11.0)),
+            Some(false)
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_point_inside_a_regional_box_is_sharp_and_one_outside_is_not() {
+        assert!(imagery_sharp(&point_box(10.5, 40.5), &members()));
+        assert!(!imagery_sharp(&point_box(-39.5, 10.5), &members()));
     }
 }

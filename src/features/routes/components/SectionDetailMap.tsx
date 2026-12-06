@@ -207,6 +207,7 @@ export function SectionDetailMap({
         <SectionMapView
           onContextPress={handleContextPress}
           section={section}
+          imagerySharp={detail?.imagerySharp}
           sportType={sport}
           height={height}
           interactive

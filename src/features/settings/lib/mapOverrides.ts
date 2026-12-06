@@ -33,11 +33,23 @@ export function countMapOverrides(
   return count;
 }
 
+/** Whether any style choice, the default, a sport or the Explore Map, is smart. */
+export function anyChoiceIsSmart(
+  prefs: Pick<MapPreferences, 'defaultStyle' | 'globalMapStyle' | 'activityTypeStyles'>
+): boolean {
+  return (
+    prefs.defaultStyle === 'smart' ||
+    prefs.globalMapStyle === 'smart' ||
+    Object.values(prefs.activityTypeStyles).includes('smart')
+  );
+}
+
 /** The settings hub line for Maps: the default style, then the 3D mode as the Maps screen words it. */
 export function mapsHubSubtitle(
   t: TFunction,
   prefs: Pick<MapPreferences, 'defaultStyle' | 'terrain3DMode'>
 ): string {
   const mode = t(TERRAIN_LABELS[prefs.terrain3DMode] as never);
-  return `${t(`settings.${prefs.defaultStyle}` as never)}, ${t('settings.terrain3DMode' as never, { mode })}`;
+  const style = prefs.defaultStyle === 'smart' ? 'smartSatellite' : prefs.defaultStyle;
+  return `${t(`settings.${style}` as never)}, ${t('settings.terrain3DMode' as never, { mode })}`;
 }

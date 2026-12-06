@@ -15,6 +15,7 @@ jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => 'satellite',
     getTerrain3DMode: () => 'smart',
     getActivityCamera: () => undefined,

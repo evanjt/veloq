@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "Preenchido a partir do seu arquivo Garmin",
+      "fileOnPhone": "Importada de um ficheiro neste telemóvel",
       "veloqNumbers": "Calculado pelo Veloq neste telemóvel a partir dos seus ficheiros Garmin."
     },
     "syncFailed": {
@@ -2312,6 +2313,10 @@
     "terrain3DSmart": "Inteligente",
     "terrain3DAlways": "Sempre",
     "terrain3DSmartHint": "O Inteligente mostra em 3D os cartões do Feed e os mapas das atividades quando os pontos mais baixo e mais alto de um percurso distam {{height}} ou mais.",
+    "smartSatellite": "Satélite inteligente",
+    "smartFallback": "Onde as imagens são fracas",
+    "smartFallbackTheme": "Tema",
+    "smartSatelliteHint": "O satélite inteligente mostra imagens onde um levantamento aéreo nacional cobre o percurso e o mapa {{fallback}} nos restantes locais.",
     "noData": "Sem dados",
     "primarySport": "Desporto principal",
     "routeMatching": "Correspondência de percursos",
@@ -3968,7 +3973,8 @@
       },
       "provenance": {
         "intervals": "Sincronizada a partir do intervals.icu",
-        "garminOnPhone": "Registada no telemóvel a partir do Garmin"
+        "garminOnPhone": "Registada no telemóvel a partir do Garmin",
+        "fileOnPhone": "Importada de um ficheiro neste telemóvel"
       },
       "group": {
         "time": "Tempo e distância",

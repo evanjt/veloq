@@ -33,6 +33,7 @@ export const SectionChangedContent = React.memo(function SectionChangedContent({
   if (!line || !drawable || drawable.length < 2) return null;
 
   return (
+    // press-area: a drawing of a section that opens it
     <PressTarget
       testID="section-changed-link"
       accessibilityRole="link"

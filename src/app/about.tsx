@@ -157,11 +157,9 @@ const styles = {
   appDescription: {
     ...typography.bodySmall,
     textAlign: 'center' as const,
-    lineHeight: 20,
   },
   disclaimer: {
     ...typography.bodySmall,
-    lineHeight: 20,
     marginTop: spacing.md,
     textAlign: 'center' as const,
   },

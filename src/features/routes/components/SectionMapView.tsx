@@ -20,7 +20,6 @@ import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
   cameraMove,
   colorWithOpacity,
-  colors,
   iconSize,
   layout,
   mapPalette,
@@ -78,6 +77,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { useThrottledValue } from '@/shared/ui/useThrottledValue';
+import { ExpandMark } from '@/shared/ui/ExpandMark';
 import { Icon } from '@/shared/ui/Icon';
 import type { FrequentSection, RoutePoint, ActivityType } from '@/types';
 import { toActivityType } from '@/features/routes/types';
@@ -101,7 +101,7 @@ import {
 } from './sectionMapLayerSpecs';
 import { useStableBy } from '@/shared/app/useStableBy';
 import {
-  SECTION_MAP_BOUNDS_PADDING,
+  SECTION_MAP_BOUNDS_SPAN_SHARE,
   SECTION_MAP_FIT_PADDING,
   SECTION_MAP_MAX_ZOOM,
   sectionCameraSpec,
@@ -111,6 +111,8 @@ import { styles } from './sectionMapView.styles';
 
 interface SectionMapViewProps {
   section: FrequentSection;
+  /** Whether a regional orthophoto covers the ground shown; a smart style draws satellite only when it does. */
+  imagerySharp?: boolean | undefined;
   /**
    * The sport the screen is reading the section in. Without one the map takes
    * the section's only sport, and for ground several sports have taken, the
@@ -194,6 +196,7 @@ const EMPTY_LAYERS: ReturnType<typeof buildSectionLayers> = [];
 
 export const SectionMapView = memo(function SectionMapView({
   section,
+  imagerySharp,
   sportType,
   height = 200,
   interactive = false,
@@ -248,7 +251,7 @@ export const SectionMapView = memo(function SectionMapView({
     drawn: drawnMapStyle,
     next: nextMapStyle,
     cycle: toggleMapStyle,
-  } = useMapStyleToggle(currentMapStyle, setCurrentMapStyle);
+  } = useMapStyleToggle(currentMapStyle, setCurrentMapStyle, imagerySharp);
   // Controls and legends over the map follow the app theme, not the base drawn under them.
   const { isDark } = useTheme();
   const activityColor = sportMarkColour(validSportType ?? 'Other', isDark);
@@ -388,7 +391,7 @@ export const SectionMapView = memo(function SectionMapView({
     if (framedSection.current === frameKey) return;
     const nextBounds = boundsOfLngLat(
       isExpanding ? extensionCoords : sectionCoords,
-      SECTION_MAP_BOUNDS_PADDING
+      SECTION_MAP_BOUNDS_SPAN_SHARE
     );
     if (!nextBounds) return;
     framedSection.current = frameKey;
@@ -407,7 +410,7 @@ export const SectionMapView = memo(function SectionMapView({
   };
   useEffect(() => {
     if (!focusFrame || focusFrame.seq === focusedSeq.current) return;
-    const frame = boundsOfLngLat(focusFrame.points, SECTION_MAP_BOUNDS_PADDING);
+    const frame = boundsOfLngLat(focusFrame.points, SECTION_MAP_BOUNDS_SPAN_SHARE);
     if (!frame) return;
     focusedSeq.current = focusFrame.seq;
     const inset = focusFitInset(Platform.OS, Platform.Version, sheetWindow, focusCover);
@@ -827,6 +830,7 @@ export const SectionMapView = memo(function SectionMapView({
         </View>
       ) : (
         // A preview: a tap opens fullscreen, or what the caller passed instead
+        // press-area: a map preview that opens fullscreen
         <PressTarget
           style={[styles.container, { height }]}
           accessibilityRole="button"
@@ -839,11 +843,7 @@ export const SectionMapView = memo(function SectionMapView({
         >
           {mapContent}
           {attributionOverlay}
-          {showExpandOverlay ? (
-            <View style={styles.expandOverlay}>
-              <Icon name="fullscreen" size={iconSize.md} color={colors.textOnFill} />
-            </View>
-          ) : null}
+          {showExpandOverlay ? <ExpandMark /> : null}
         </PressTarget>
       )}
 

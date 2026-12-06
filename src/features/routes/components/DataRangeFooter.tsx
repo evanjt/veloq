@@ -55,7 +55,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 18,
   },
   textSecondary: {
     color: darkColors.textSecondary,

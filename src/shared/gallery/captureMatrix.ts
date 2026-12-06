@@ -41,6 +41,15 @@ export function captureFileName(c: CaptureCoordinates): string {
   return `${c.id}__${c.variant}__${c.theme}__${scaleToken(c.scale)}__${c.locale}.png`;
 }
 
+/** The annotated twin of a cell's PNG, drawn only for the light theme at scale 1. */
+export function annotatedFileName(file: string): string {
+  return file.replace(/\.png$/, '__annotated.png');
+}
+
+export function isAnnotatedCell(c: Pick<CaptureCoordinates, 'theme' | 'scale'>): boolean {
+  return c.theme === 'light' && c.scale === 1;
+}
+
 /** Every cell of the capture run, in one order: entry, variant, theme, scale, locale. */
 export function captureMatrix(
   registry: readonly GalleryEntry[],

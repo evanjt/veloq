@@ -27,10 +27,11 @@
 // reaches a screen reader as "button" and nothing else, under the label and
 // tap-target guards both.
 //
-// A press target that is not a button, a card or a row stays on `PressTarget`.
-// The ratchet does not know the difference, which is why it is a ceiling that
-// falls rather than a rule that refuses: a sweep lowers the number for the
-// controls it converted and leaves the rest standing.
+// A press target that is not a button, a card or a row stays on `PressTarget`
+// and says so: `// press-area: <why>` (or `{/* press-area: <why> */}`) in the
+// comment directly above the tag. The reason is required and is for the next
+// reader. A marked target is not counted, so a tree with no hand-rolled button
+// holds an empty baseline, and a new unmarked press target is refused.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
@@ -54,6 +55,40 @@ const EXEMPT = ['src/shared/ui/', 'src/__tests__/'];
 /** A rendered press primitive, opening tag only. */
 const RENDERED = /<(?:TouchableOpacity|Pressable|PressTarget)[\s/>]/g;
 
+/**
+ * Whether the comment directly above the tag opens with `press-area: <reason>`.
+ * The comment is the run of `//` lines, or the `{/* ... *\/}` block, that ends
+ * on the line above the tag; code between it and the tag breaks the link.
+ */
+function declaredPressArea(text, index) {
+  const lines = text.slice(0, index).split('\n');
+  lines.pop();
+  const comment = [];
+  let i = lines.length - 1;
+  if (i >= 0 && /\*\/\}?\s*$/.test(lines[i])) {
+    while (i >= 0) {
+      comment.unshift(lines[i]);
+      if (/\/\*/.test(lines[i])) break;
+      i -= 1;
+    }
+  } else {
+    while (i >= 0 && /^\s*\/\//.test(lines[i])) {
+      comment.unshift(lines[i]);
+      i -= 1;
+    }
+  }
+  return /press-area:\s*\S/.test(comment.join('\n'));
+}
+
+/** The count of rendered press targets in a file that carry no press-area reason. */
+function unmarked(text) {
+  let n = 0;
+  for (const match of text.matchAll(RENDERED)) {
+    if (!declaredPressArea(text, match.index)) n += 1;
+  }
+  return n;
+}
+
 const tree = treeView(ROOT, [relative(ROOT, SRC)]);
 
 /** An import from Paper naming one of its buttons, aliased or not. */
@@ -75,7 +110,7 @@ for (const file of tree.files(
     }
   }
   if (EXEMPT.some((prefix) => rel.startsWith(prefix))) continue;
-  const hits = (tree.text(file).match(RENDERED) || []).length;
+  const hits = unmarked(tree.text(file));
   if (hits > 0) counts[rel] = hits;
 }
 

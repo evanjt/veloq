@@ -46,6 +46,19 @@ export function engineErrorTag(error: unknown): EngineErrorTag | undefined {
 }
 
 /**
+ * The engine's own words for a failure. Across the binding `message` is only the
+ * variant's class name, so the words are in `inner.msg` when a tag is present.
+ * Anything else reads its `message`, and a non-error reads as empty.
+ */
+export function engineErrorMessage(error: unknown): string {
+  if (engineErrorTag(error)) {
+    const msg = (error as { inner?: { msg?: unknown } }).inner?.msg;
+    if (typeof msg === 'string') return msg;
+  }
+  return error instanceof Error ? error.message : '';
+}
+
+/**
  * The failure as one line of text: the engine's tag when it sent one, the
  * string form of anything else. A surface that names a failed read in a sentence
  * takes this, so the tag and the fallback are spelled once.

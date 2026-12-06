@@ -11,7 +11,16 @@ import { Text } from 'react-native-paper';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 
 import { navigateTo } from '@/shared/app/navigation';
-import { colors, colorWithOpacity, duration, iconSize, layout, spacing, typography } from '@/theme';
+import {
+  colors,
+  colorWithOpacity,
+  duration,
+  opacity,
+  iconSize,
+  layout,
+  spacing,
+  typography,
+} from '@/theme';
 import { selectStatusMessage, type StatusSlotInput } from '../lib/statusSlot';
 import { InlineNotice, OpenSettingsButton } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -155,7 +164,7 @@ const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusSm,
   },
   splitRow: {
-    backgroundColor: colorWithOpacity(colors.successFill, 0.85),
+    backgroundColor: colorWithOpacity(colors.successFill, opacity.strong),
   },
   text: {
     ...typography.bodyCompact,

@@ -19,6 +19,7 @@ import { iconSize, layout, themePalette } from '@/theme';
 
 import { Badge } from './Badge';
 import { Card } from './Card';
+import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import { Icon, type IconName } from './Icon';
 import { NameText } from './NameText';
 import { Shimmer, SkeletonLine } from './Shimmer';
@@ -44,7 +45,7 @@ interface TrackRowProps {
   /** The preview's points, already normalised; fewer than two draws the placeholder. */
   points: NormalisedPoint[];
   /** The glyph on the empty preview. */
-  placeholderIcon: IconName;
+  placeholderIcon: SlotGlyph;
   /** Marks after the name: a pin, a record, a trend, the sports. */
   nameMarks?: React.ReactNode;
   /** The meta line's leading items, `TrackMetaText` for plain text. */
@@ -100,7 +101,12 @@ export function TrackRow({
             <TrackPreview points={points} isDark={isDark} />
           ) : (
             <View style={[styles.previewPlaceholder, { backgroundColor: palette.surfaceTinted }]}>
-              <Icon name={placeholderIcon} size={iconSize.md} color={palette.iconMuted} />
+              <SlotIcon
+                glyph={placeholderIcon}
+                size={iconSize.md}
+                color={palette.iconMuted}
+                ground={palette.surfaceTinted}
+              />
             </View>
           )}
         </View>

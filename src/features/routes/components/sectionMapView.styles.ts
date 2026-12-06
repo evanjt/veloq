@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 
-import { colorWithOpacity, ink, layers, layout, opacity, spacing } from '@/theme';
+import { layers, layout } from '@/theme';
 import { MAP_CONTROL_GAP } from '@/features/maps';
 
 export const styles = StyleSheet.create({
@@ -19,14 +19,6 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: layout.borderRadius,
-  },
-  expandOverlay: {
-    position: 'absolute',
-    bottom: spacing.sm,
-    right: spacing.sm,
-    backgroundColor: colorWithOpacity(ink.black, opacity.disabled),
-    borderRadius: layout.borderRadiusSm,
-    padding: spacing.xs,
   },
   controlsContainer: {
     // `top` comes from the caller, alongside the legend's: the map draws under

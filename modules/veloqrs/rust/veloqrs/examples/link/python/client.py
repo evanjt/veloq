@@ -79,9 +79,9 @@ def day(wall: int) -> str:
     return (DATE0 + timedelta(days=wall // DAY)).isoformat()
 
 
-async def timed(link: Link, method: str, params) -> dict:
+async def timed(link: Link, method: str, params, versioned: bool = True) -> dict:
     started = time.perf_counter()
-    result = await link.ask(method, params)
+    result = await link.ask(method, params, versioned=versioned)
     size = len(json.dumps(result).encode())
     print(f"{method:<16}{size:>9,} B{(time.perf_counter() - started) * 1000:9.1f} ms")
     return result
@@ -124,7 +124,7 @@ async def run(args) -> None:
             "client": {"kind": "tool", "userAgent": None, "tool": "veloq-link-python",
                        "toolVersion": "0.1.0"},
         }
-        info = await link.ask("link.hello", hello, versioned=False)
+        info = await timed(link, "link.hello", hello, versioned=False)
         link.protocol = info["protocol"]
         print(f"Connected to {info.get('device') or 'the phone'} (Veloq {info['app']}).")
         await read(link, int(time.time()) + time.localtime().tm_gmtoff)

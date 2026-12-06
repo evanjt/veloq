@@ -43,6 +43,7 @@ function MenuRow({ row, isDark }: { row: MapLayerRow; isDark: boolean }) {
   const { checked } = row;
   const isToggle = checked !== undefined;
   return (
+    // press-area: a menu row that holds a glyph, a label and a state
     <PressTarget
       testID={row.testID}
       style={styles.menuRow}
@@ -123,7 +124,7 @@ export function MapLayersMenu({
   const { t } = useTranslation();
   return (
     <>
-      {/* press-feedback: none, an invisible scrim over the map that only closes the menu */}
+      {/* press-feedback: none, an invisible scrim over the map that only closes the menu; press-area: it is not a button */}
       <Pressable
         focusable={false}
         testID={backdropTestID}

@@ -1015,6 +1015,13 @@ const GUARDS = [
     catches: 'the native widget theme drifting from the app tokens',
   },
   {
+    name: 'check:shortcut-glyphs',
+    kind: 'correctness',
+    cmd: tsx('gen-shortcut-glyphs.ts', '--check'),
+    catches:
+      'a launcher shortcut drawable whose path data differs from the glyph the sport family list names',
+  },
+  {
     name: 'lint:reachability',
     kind: 'style',
     cmd: node('reachability-audit.mjs'),

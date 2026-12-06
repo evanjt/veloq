@@ -22,7 +22,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Button, Card, SelectButton } from '@/shared/ui';
-import { PERFORMANCE_BELOW_PLOT_HEIGHT, spacing } from '@/theme';
+import { PERFORMANCE_PLACEHOLDER_HEIGHT, spacing } from '@/theme';
 import {
   attemptComparable,
   deltasAgainst,
@@ -36,6 +36,7 @@ import {
 } from '@/features/routes/lib/deltaLayout';
 import { ATTEMPT_NAME_KEY, referenceNameKey } from '@/features/routes/lib/deltaReference';
 import {
+  pickRequestedAttempt,
   resolveChartDirection,
   splitAndPositionChartData,
   type ChartDirection,
@@ -72,6 +73,8 @@ const NO_PROGRESSION: FfiRecordProgressions = { forward: [], reverse: [] };
 /** An attempt a screen asks the chart to select. The nonce makes the same ride a new request. */
 export interface ShowAttemptRequest {
   activityId: string;
+  /** The traversal the record was set in, since one ride can run the section both ways. */
+  direction: ChartDirection;
   nonce: number;
 }
 
@@ -289,8 +292,7 @@ export function PerformanceChartPanel({
   };
   // The record's lap is the one rung best, so a ride that lapped the section twice selects it.
   const requested = showAttempt
-    ? (allPoints.find((point) => point.activityId === showAttempt.activityId && point.isBest) ??
-      allPoints.find((point) => point.activityId === showAttempt.activityId))
+    ? pickRequestedAttempt(allPoints, showAttempt.activityId, showAttempt.direction)
     : undefined;
   // The choice is taken while rendering, as a new read's clearing is, so no frame draws between.
   const [takenNonce, setTakenNonce] = useState<number | null>(null);
@@ -369,97 +371,99 @@ export function PerformanceChartPanel({
         range={rangeMenu}
       />
       {belowControls}
-      {showsCompare ? (
-        <View style={styles.compareRow}>
-          <SelectButton
-            testID="delta-compare"
-            accessibilityLabel={t('sections.deltaCompareWith')}
-            options={compareOptions}
-            value={compared !== undefined ? attemptValue : String(reference)}
-            onChange={(value) => {
-              if (value === attemptValue) return;
-              setComparedId(null);
-              setRequestedReference(Number(value) as FfiReferenceSource);
-            }}
-          />
+      <View testID="performance-plot-region" style={styles.plotRegion}>
+        {showsCompare ? (
+          <View style={styles.compareRow}>
+            <SelectButton
+              testID="delta-compare"
+              accessibilityLabel={t('sections.deltaCompareWith')}
+              options={compareOptions}
+              value={compared !== undefined ? attemptValue : String(reference)}
+              onChange={(value) => {
+                if (value === attemptValue) return;
+                setComparedId(null);
+                setRequestedReference(Number(value) as FfiReferenceSource);
+              }}
+            />
+          </View>
+        ) : null}
+        <View style={styles.plot}>
+          {shownPlot === 'delta' && deltas && curves && typical ? (
+            <Card variant="flat" padding="none">
+              <SectionDeltaSummaryChart
+                summary={typical}
+                referenceSource={deltas.referenceSource}
+                splitStepM={curves.splitStepM}
+                sectionLengthM={curves.sectionLengthM}
+                isDark={isDark}
+              />
+            </Card>
+          ) : shownPlot === 'delta' && deltas && curves ? (
+            <Card variant="flat" padding="none">
+              <SectionDeltaChart
+                deltas={deltas}
+                gridStepM={curves.gridStepM}
+                sectionLengthM={curves.sectionLengthM}
+                isDark={isDark}
+                highlightedActivityId={emphasisedId}
+                reference={reference}
+                comparedActivityId={compared}
+                onScrubDistanceChange={onScrubDistanceChange}
+                onSelectLap={selectLap}
+              />
+            </Card>
+          ) : shownPlot === 'histogram' && histogram ? (
+            <Card variant="flat" padding="none">
+              <AttemptHistogramChart
+                histogram={histogram}
+                activityType={activityType}
+                isDark={isDark}
+                useTimeAxis={useTimeAxis}
+                highlightedTime={highlightedTime}
+                recordTime={recordTime}
+                recordHeld={recordHeld}
+              />
+            </Card>
+          ) : (
+            <Card variant="flat" padding="none">
+              <SectionScatterChart
+                {...scatterProps}
+                selectedDirection={direction}
+                selectedPointId={attempt?.id}
+                onSelectPoint={selectAttempt}
+                showDataRowStart={excludedLink}
+              />
+            </Card>
+          )}
+          {showsDirection && (forwardStats?.count ?? 0) > 0 && (reverseStats?.count ?? 0) > 0 ? (
+            <Button
+              testID="section-chart-direction"
+              variant="secondary"
+              size="sm"
+              icon="swap-horizontal"
+              label={t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward')}
+              style={styles.directionChip}
+              onPress={() => {
+                setRequestedDirection(direction === 'reverse' ? 'forward' : 'reverse');
+                setComparedId(null);
+                clearChoice();
+              }}
+            />
+          ) : null}
         </View>
-      ) : null}
-      <View style={styles.plot}>
-        {shownPlot === 'delta' && deltas && curves && typical ? (
-          <Card variant="flat" padding="none">
-            <SectionDeltaSummaryChart
-              summary={typical}
-              referenceSource={deltas.referenceSource}
-              splitStepM={curves.splitStepM}
-              sectionLengthM={curves.sectionLengthM}
+        <View testID="performance-below-plot">
+          {showsScatter ? (
+            <ScatterLegend
               isDark={isDark}
+              direction={direction}
+              showTrend={!!trend && trend.length >= 2}
+              showRecord={!!recordsSettled && shown.some((d) => d.isBest === true && !d.isExcluded)}
+              showThisActivity={shown.some((d) => d.activityId === highlightedActivityId)}
+              showOutsideBand={shown.some((d) => d.outsideDistanceBand === true)}
+              showEstimated={shown.some((d) => d.estimated === true && !d.isExcluded)}
             />
-          </Card>
-        ) : shownPlot === 'delta' && deltas && curves ? (
-          <Card variant="flat" padding="none">
-            <SectionDeltaChart
-              deltas={deltas}
-              gridStepM={curves.gridStepM}
-              sectionLengthM={curves.sectionLengthM}
-              isDark={isDark}
-              highlightedActivityId={emphasisedId}
-              reference={reference}
-              comparedActivityId={compared}
-              onScrubDistanceChange={onScrubDistanceChange}
-              onSelectLap={selectLap}
-            />
-          </Card>
-        ) : shownPlot === 'histogram' && histogram ? (
-          <Card variant="flat" padding="none">
-            <AttemptHistogramChart
-              histogram={histogram}
-              activityType={activityType}
-              isDark={isDark}
-              useTimeAxis={useTimeAxis}
-              highlightedTime={highlightedTime}
-              recordTime={recordTime}
-              recordHeld={recordHeld}
-            />
-          </Card>
-        ) : (
-          <Card variant="flat" padding="none">
-            <SectionScatterChart
-              {...scatterProps}
-              selectedDirection={direction}
-              selectedPointId={attempt?.id}
-              onSelectPoint={selectAttempt}
-              showDataRowStart={excludedLink}
-            />
-          </Card>
-        )}
-        {showsDirection && (forwardStats?.count ?? 0) > 0 && (reverseStats?.count ?? 0) > 0 ? (
-          <Button
-            testID="section-chart-direction"
-            variant="secondary"
-            size="sm"
-            icon="swap-horizontal"
-            label={t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward')}
-            style={styles.directionChip}
-            onPress={() => {
-              setRequestedDirection(direction === 'reverse' ? 'forward' : 'reverse');
-              setComparedId(null);
-              clearChoice();
-            }}
-          />
-        ) : null}
-      </View>
-      <View testID="performance-below-plot" style={styles.belowPlot}>
-        {showsScatter ? (
-          <ScatterLegend
-            isDark={isDark}
-            direction={direction}
-            showTrend={!!trend && trend.length >= 2}
-            showRecord={!!recordsSettled && shown.some((d) => d.isBest === true && !d.isExcluded)}
-            showThisActivity={shown.some((d) => d.activityId === highlightedActivityId)}
-            showOutsideBand={shown.some((d) => d.outsideDistanceBand === true)}
-            showEstimated={shown.some((d) => d.estimated === true && !d.isExcluded)}
-          />
-        ) : null}
+          ) : null}
+        </View>
       </View>
       {attempt ? (
         <View style={styles.card}>
@@ -502,6 +506,10 @@ export function PerformanceChartPanel({
 }
 
 const styles = StyleSheet.create({
+  // Every line that differs between views sits in here, so the panel's total does not move on a switch.
+  plotRegion: {
+    minHeight: PERFORMANCE_PLACEHOLDER_HEIGHT,
+  },
   compareRow: {
     alignItems: 'flex-end',
     marginBottom: spacing.xs,
@@ -514,9 +522,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.xs,
     right: spacing.xs,
-  },
-  belowPlot: {
-    minHeight: PERFORMANCE_BELOW_PLOT_HEIGHT,
   },
   card: {
     marginTop: spacing.sm,

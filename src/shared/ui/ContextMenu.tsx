@@ -37,6 +37,7 @@ import {
 } from '@/theme';
 import { elevatedGround } from './elevatedGround';
 import { Icon } from './Icon';
+import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import * as haptics from './haptics';
 import { PressTarget } from './PressTarget';
 
@@ -69,7 +70,7 @@ export type ContextMenuEntry = ContextMenuAction | ContextMenuGroup;
 
 /** A row of the anchored popup, which draws no system symbol and may draw no glyph. */
 export type MenuPopupAction = Omit<ContextMenuAction, 'icon' | 'systemIcon'> & {
-  icon?: IconName | undefined;
+  icon?: SlotGlyph | undefined;
 };
 
 type MenuPopupEntry = MenuPopupAction | { key: string; label: string; items: MenuPopupAction[] };
@@ -199,7 +200,7 @@ function MenuRow({
       }}
       style={styles.row}
     >
-      {item.icon ? <Icon name={item.icon} size={iconSize.md} color={glyphColor} /> : null}
+      {item.icon ? <SlotIcon glyph={item.icon} size={iconSize.md} color={glyphColor} /> : null}
       <Text style={[styles.rowLabel, { color: labelColor }]}>{item.label}</Text>
       {checkable ? <MenuCheck checked={!!item.checked} color={checkColor} /> : null}
     </PressTarget>

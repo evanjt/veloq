@@ -8,7 +8,7 @@ import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { GestureDetector } from 'react-native-gesture-handler';
 
 import { useTheme } from '@/shared/app';
-import { spacing, typography, themedStyles, type Palette, stroke, chartStyles } from '@/theme';
+import { spacing, typography, stroke, chartStyles } from '@/theme';
 import {
   chartLinePaint,
   chartStroke,
@@ -32,6 +32,7 @@ import {
   getIntlLocale,
 } from '@/shared/format/format';
 import { ABSENT } from '@/shared/format/absent';
+import { Divider } from '@/shared/ui/Divider';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
 import { StatTile } from '@/shared/ui/StatTile';
@@ -157,7 +158,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
 }: WellnessTrendsChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const styles = themedStyles(makeStyles, isDark);
+  const styles = useMemo(makeStyles, []);
   const chartColors = useChartColors();
   const isMetric = useMetricSystem();
   // The sparkline column as the first row lays it out, which places the one canvas over every row.
@@ -621,11 +622,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
               <View
                 key={metric.key}
                 testID={`wellness-row-${metric.key}`}
-                style={[
-                  styles.metricRow,
-                  { minHeight: rowHeight },
-                  i === activeMetrics.length - 1 && styles.metricRowLast,
-                ]}
+                style={[styles.metricRow, { minHeight: rowHeight }]}
               >
                 {/* Left: the label, which names the row's line, and the row's own range */}
                 <View
@@ -686,6 +683,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
                     captionTestID={metricDisplayValues[i]?.caption?.testID}
                   />
                 </View>
+                {i < activeMetrics.length - 1 ? <Divider style={styles.metricRule} /> : null}
               </View>
             ))}
 
@@ -739,7 +737,7 @@ const LABEL_COLUMN_WIDTH = denseExtent(typography.caption.fontSize, 5.4);
 /** The value column fits a five-figure reading such as "103.4" at the cap. */
 const VALUE_COLUMN_WIDTH = denseExtent(typography.pillValue.fontSize, 3);
 
-const makeStyles = (palette: Palette) =>
+const makeStyles = () =>
   StyleSheet.create({
     container: {},
     // The rows set their own height, so the plot is sized by them rather than filling.
@@ -757,11 +755,13 @@ const makeStyles = (palette: Palette) =>
       flexDirection: 'row',
       alignItems: 'center',
       paddingVertical: ROW_PADDING,
-      borderBottomWidth: stroke.hairline,
-      borderBottomColor: palette.border,
     },
-    metricRowLast: {
-      borderBottomWidth: 0,
+    // The rule sits on the row's lower edge and takes no room of its own.
+    metricRule: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
     },
     metricInfo: {
       width: LABEL_COLUMN_WIDTH,

@@ -279,6 +279,7 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
           <ActivityMapView
             coordinates={coordinates}
             hasStoredTrack={detail?.hasGpsTrack ?? false}
+            imagerySharp={detail?.imagerySharp}
             activityType={toActivityType(activity.sportType)}
             activityId={activity.id}
             streams={streams}

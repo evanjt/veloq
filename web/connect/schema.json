@@ -1895,6 +1895,17 @@
           "type": "boolean",
           "description": "Whether the athlete hid this activity from the heatmap. It stays in\nevery list, statistic and section and on its own map."
         },
+        "imagerySharp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether a regional orthophoto covers any of the activity's ground. None\nwhen the activity has no bounds or no imagery providers are registered."
+        },
         "blocks": {
           "type": "array",
           "items": {
@@ -1931,6 +1942,7 @@
         "heldBack",
         "provenance",
         "heatmapHidden",
+        "imagerySharp",
         "blocks"
       ],
       "additionalProperties": false,
@@ -2530,7 +2542,8 @@
       "type": "string",
       "enum": [
         "intervals",
-        "garminOnPhone"
+        "garminOnPhone",
+        "fileOnPhone"
       ],
       "description": "Where an activity's data was filled from, as its screen says it."
     },
@@ -5594,6 +5607,17 @@
         "heatmapHidden": {
           "type": "boolean",
           "description": "Whether the athlete hid the activity from the heatmap. The detail\nrecord carries the same flag; a list that offers a bulk hide marks the\nrows it hid from this one."
+        },
+        "imagerySharp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether a regional orthophoto covers any of the activity's ground, so a\nsurface choosing between imagery and the basemap knows the imagery is\nsharp there. None when the activity has no bounds or no imagery\nproviders are registered."
         }
       },
       "required": [
@@ -5617,7 +5641,8 @@
         "hasAltitude",
         "syncFailure",
         "stub",
-        "heatmapHidden"
+        "heatmapHidden",
+        "imagerySharp"
       ],
       "additionalProperties": false,
       "description": "What one feed card draws, typed from the stored body.\n\nBuilt from the body rather than `activity_metrics`, which files a body\nwith no sport as a ride and keeps heart rate and power as whole numbers."
@@ -15354,6 +15379,17 @@
             "$ref": "#/$defs/FfiLayoutBlock"
           },
           "description": "The screen's blocks in the order the athlete's layout draws them,\nhidden ones included."
+        },
+        "imagerySharp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether a regional orthophoto covers any of this ground, so the map\nchoosing between imagery and the basemap knows the imagery is sharp\nthere. None when the ground has no bounds or no imagery providers are\nregistered."
         }
       },
       "required": [
@@ -15365,7 +15401,8 @@
         "excludedAttempts",
         "mapSignatures",
         "missingTimeStreamIds",
-        "blocks"
+        "blocks",
+        "imagerySharp"
       ],
       "additionalProperties": false,
       "description": "Everything the route detail screen paints with that one sport and one\nrange do not change. It carries this route and nothing of any other, so it\nstays the same size as the library grows; the attempt times come from the\nroute detail performance read."
@@ -17098,6 +17135,17 @@
             "$ref": "#/$defs/FfiLayoutBlock"
           },
           "description": "The section card's blocks in the order the athlete's layout draws them,\nhidden ones included."
+        },
+        "imagerySharp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether a regional orthophoto covers any of this ground, so the map\nchoosing between imagery and the basemap knows the imagery is sharp\nthere. None when the ground has no bounds or no imagery providers are\nregistered."
         }
       },
       "required": [
@@ -17113,7 +17161,8 @@
         "history",
         "geometryVersions",
         "pinnedVersion",
-        "blocks"
+        "blocks",
+        "imagerySharp"
       ],
       "additionalProperties": false,
       "description": "The section detail reads that do not depend on time streams."

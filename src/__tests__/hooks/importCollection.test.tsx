@@ -31,6 +31,7 @@ jest.mock('expo-file-system/legacy', () => ({
     requestDirectoryPermissionsAsync: jest.fn(),
     readDirectoryAsync: jest.fn(),
   },
+  getInfoAsync: jest.fn(),
 }));
 jest.mock('@/features/settings/lib/backup', () => ({
   importPickedArchive: jest.fn(),
@@ -38,6 +39,7 @@ jest.mock('@/features/settings/lib/backup', () => ({
 jest.mock('@/shared/native/collectionImport', () => ({
   startCollectionImport: jest.fn(() => true),
   cancelCollectionImport: jest.fn(),
+  importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
   readImportProgress: jest.fn(),
 }));
 
@@ -222,7 +224,12 @@ it('sends an archive pick through the archive import and shows the export counts
 });
 
 it('reports a refused archive and deletes the copy', async () => {
-  importArchive.mockRejectedValue(new Error('This backup is sealed and needs its secret'));
+  importArchive.mockRejectedValue(
+    Object.assign(new Error('VeloqError.Database'), {
+      tag: 'Database',
+      inner: { msg: 'This backup is sealed and needs its secret' },
+    })
+  );
   picker.mockResolvedValue(exportZip);
   const { result } = await renderHook(() => useImportCollection());
   await act(async () => {
@@ -262,4 +269,54 @@ it('says another import is running when the archive started no job', async () =>
   });
   expect(result.current.refused).toBe(true);
   expect(del).toHaveBeenCalled();
+});
+
+describe('a picked folder', () => {
+  const saf = FileSystem.StorageAccessFramework as unknown as {
+    requestDirectoryPermissionsAsync: jest.Mock;
+    readDirectoryAsync: jest.Mock;
+  };
+  const info = FileSystem.getInfoAsync as jest.Mock;
+  const copy = FileSystem.copyAsync as jest.Mock;
+  const makeDir = FileSystem.makeDirectoryAsync as jest.Mock;
+  const tree = 'content://watch/tree/root';
+  const child = (path: string) => `${tree}/document/root%2F${encodeURIComponent(path)}`;
+
+  // root/ holds Activity/{two fits}, Music/song.mp3 and GarminDevice.xml.
+  const listing: Record<string, string[]> = {
+    [tree]: [child('Activity'), child('Music'), child('GarminDevice.xml')],
+    [child('Activity')]: [child('Activity/2026-12-01.fit'), child('Activity/2026-12-02.fit')],
+    [child('Music')]: [child('Music/song.mp3')],
+  };
+
+  beforeEach(() => {
+    saf.requestDirectoryPermissionsAsync.mockResolvedValue({ granted: true, directoryUri: tree });
+    saf.readDirectoryAsync.mockImplementation(async (uri: string) => listing[uri] ?? []);
+    info.mockImplementation(async (uri: string) => ({ exists: true, isDirectory: uri in listing }));
+  });
+
+  it('copies only the files the engine reads, under their relative path', async () => {
+    const { result } = await renderHook(() => useImportCollection());
+    await act(async () => {
+      await result.current.pickFolder();
+    });
+
+    expect(start).toHaveBeenCalledTimes(1);
+    const dir = start.mock.calls[0][0] as string;
+    expect(copy.mock.calls.map(([c]) => c.to)).toEqual([
+      `${dir}/Activity/2026-12-01.fit`,
+      `${dir}/Activity/2026-12-02.fit`,
+    ]);
+    expect(makeDir).toHaveBeenCalledWith(`${dir}/Activity`, { intermediates: true });
+  });
+
+  it('starts nothing when the tree holds no file the engine reads', async () => {
+    listing[tree] = [child('Music')];
+    const { result } = await renderHook(() => useImportCollection());
+    await act(async () => {
+      await result.current.pickFolder();
+    });
+    expect(copy).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
 });

@@ -18,11 +18,34 @@ import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 import { useStreamBackfill } from '../hooks/useStreamBackfill';
 
 export function StreamConsentCard() {
-  const { t } = useTranslation();
   const { awaitingConsent, estimateRequests, estimateMegabytes, start, stop } = useStreamBackfill();
 
   if (!awaitingConsent) return null;
 
+  return (
+    <StreamConsentCardView
+      estimateRequests={estimateRequests}
+      estimateMegabytes={estimateMegabytes}
+      start={start}
+      stop={stop}
+    />
+  );
+}
+
+interface ViewProps {
+  estimateRequests: number;
+  estimateMegabytes: number;
+  start: () => void;
+  stop: () => void;
+}
+
+export function StreamConsentCardView({
+  estimateRequests,
+  estimateMegabytes,
+  start,
+  stop,
+}: ViewProps) {
+  const { t } = useTranslation();
   return (
     <OfferCard
       testID="stream-consent-card"

@@ -13,18 +13,29 @@ import { RowDivider } from '@/shared/ui/RowGroup';
 import { NavRow, ToggleButtonRow, Txt } from '@/shared/ui';
 import { HeatmapRow } from './HeatmapRow';
 import { HeatmapHiddenList } from './HeatmapHiddenList';
-import { countMapOverrides, TERRAIN_LABELS } from '../lib/mapOverrides';
-import type { MapStyleChoice } from '@/features/maps';
+import { anyChoiceIsSmart, countMapOverrides, TERRAIN_LABELS } from '../lib/mapOverrides';
+import type { MapStyleChoice, SmartFallback } from '@/features/maps';
 import type { Terrain3DMode } from '@/types';
 import { SettingsCard } from './SettingsCard';
 
 const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
+const SMART_FALLBACKS: SmartFallback[] = ['theme', 'light', 'dark'];
+const FALLBACK_LABELS = {
+  theme: 'settings.smartFallbackTheme',
+  light: 'settings.light',
+  dark: 'settings.dark',
+} as const;
 
 export function MapsSection() {
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   const { t } = useTranslation();
-  const { preferences: mapPreferences, setDefaultStyle, setTerrain3DMode } = useMapPreferences();
+  const {
+    preferences: mapPreferences,
+    setDefaultStyle,
+    setSmartFallback,
+    setTerrain3DMode,
+  } = useMapPreferences();
 
   const handleDefaultMapStyleChange = async (value: string) => {
     await setDefaultStyle(value as MapStyleChoice);
@@ -35,6 +46,19 @@ export function MapsSection() {
     await setTerrain3DMode(null, mode);
     await clearTerrainPreviews();
   };
+
+  const chooseSmartFallback = async (fallback: SmartFallback) => {
+    await setSmartFallback(fallback);
+    await clearTerrainPreviews();
+  };
+
+  // The basemap that smart actually draws: the theme's own when the fallback follows it.
+  const drawnFallback =
+    mapPreferences.smartFallback === 'theme'
+      ? isDark
+        ? 'dark'
+        : 'light'
+      : mapPreferences.smartFallback;
 
   const overrideCount = countMapOverrides(mapPreferences);
 
@@ -71,6 +95,29 @@ export function MapsSection() {
         value={mapPreferences.defaultStyle}
         onValueChange={handleDefaultMapStyleChange}
       />
+      {anyChoiceIsSmart(mapPreferences) && (
+        <View style={styles.headerRow}>
+          <Txt role="bodySmallBold">{t('settings.smartFallback')}</Txt>
+          <ToggleButtonRow
+            testID="smart-fallback"
+            value={mapPreferences.smartFallback}
+            onValueChange={chooseSmartFallback}
+            options={SMART_FALLBACKS.map((fallback) => ({
+              value: fallback,
+              label: t(FALLBACK_LABELS[fallback]),
+              testID: `smart-fallback-${fallback}`,
+            }))}
+          />
+          <Text
+            style={[
+              styles.terrainHint,
+              { color: isDark ? darkColors.textSecondary : colors.textSecondary },
+            ]}
+          >
+            {t('settings.smartSatelliteHint', { fallback: t(FALLBACK_LABELS[drawnFallback]) })}
+          </Text>
+        </View>
+      )}
 
       {/* The heatmap is something the map draws, so it lives here. */}
       <HeatmapRow />

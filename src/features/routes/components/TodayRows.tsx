@@ -187,6 +187,7 @@ const SectionHighlights = React.memo(function SectionHighlights({
         const gain = delta != null && delta > 0 ? delta : null;
 
         return (
+          // press-area: a list row
           <PressTarget
             key={section.id}
             style={styles.sectionRow}

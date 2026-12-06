@@ -114,7 +114,6 @@ const styles = StyleSheet.create({
   description: {
     ...typography.bodyMedium,
     textAlign: 'center',
-    lineHeight: 22,
   },
   error: {
     ...typography.bodyCompact,

@@ -154,7 +154,7 @@ function useRowText(onSurface: boolean) {
         stat: heroTextStyles.stat,
         statDivider: heroTextStyles.statDivider,
       },
-      pencil: colorWithOpacity(colors.textOnFill, 0.6),
+      pencil: colorWithOpacity(colors.textOnFill, opacity.pressed),
     };
   }
   const palette = isDark ? darkColors : colors;

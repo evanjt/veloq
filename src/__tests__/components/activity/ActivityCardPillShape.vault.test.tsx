@@ -40,6 +40,7 @@ jest.mock('expo-haptics', () => ({
 }));
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => 'satellite',
     getTerrain3DMode: () => 'smart',
     getActivityCamera: () => undefined,

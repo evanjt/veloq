@@ -15,3 +15,6 @@ export const cancelCollectionImport = (): void => sync.cancelImport();
 
 /** The import's state, counts and first failures. */
 export const readImportProgress = (): FfiImportProgress => sync.importProgress();
+
+/** Whether the import reads a file of this name, so a folder stages only those. */
+export const importReadsName = (name: string): boolean => sync.importReadsName(name);

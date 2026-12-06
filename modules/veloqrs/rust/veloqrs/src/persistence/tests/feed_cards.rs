@@ -90,6 +90,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             sync_failure: None,
             stub: crate::net::garmin_swap::FfiStubVerdict::NotStub,
             heatmap_hidden: false,
+            imagery_sharp: None,
         }
     );
 
@@ -486,4 +487,70 @@ fn test_feed_filter_bounds_leave_distance_and_time_absent_without_any() {
     assert_eq!(bounds.max_distance, None);
     assert_eq!(bounds.min_moving_time, None);
     assert_eq!(bounds.max_moving_time, None);
+}
+
+/// Scenario: a regional orthophoto provider holds one box of ground, and the
+/// library holds a ride inside it, a ride outside it, and a body with no
+/// track.
+///
+/// Expected behaviour: the first card reads `Some(true)`, the second
+/// `Some(false)`, and the card with no bounds row reads `None`.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_feed_card_says_whether_a_regional_orthophoto_covers_its_ground() {
+    crate::basemap::set_composite(
+        "satellite-global".into(),
+        vec![crate::basemap::CompositeMember {
+            source: "north-land".into(),
+            min_zoom: 10,
+            max_zoom: 20,
+            boxes: vec![crate::basemap::GeoBox {
+                west: 10.0,
+                south: 40.0,
+                east: 12.0,
+                north: 42.0,
+            }],
+            blank_tiles: vec![],
+        }],
+    );
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            ("inside", NOW, r#"{"id":"inside","type":"Ride"}"#),
+            ("outside", NOW - DAY, r#"{"id":"outside","type":"Ride"}"#),
+            (
+                "no-track",
+                NOW - 2 * DAY,
+                r#"{"id":"no-track","type":"Ride"}"#,
+            ),
+        ],
+    );
+    for (id, lat, lng) in [("inside", 41.0, 11.0), ("outside", 10.0, -40.0)] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                 VALUES (?1, 'Ride', ?2, ?2 + 0.1, ?3, ?3 + 0.1, 1740000000)",
+                rusqlite::params![id, lat, lng],
+            )
+            .expect("bounds row");
+    }
+
+    let sharp: Vec<(String, Option<bool>)> =
+        pooled::feed_card_page(&engine.db, &query("", 0, None))
+            .expect("page")
+            .cards
+            .into_iter()
+            .map(|c| (c.id, c.imagery_sharp))
+            .collect();
+
+    assert_eq!(
+        sharp,
+        vec![
+            ("inside".to_string(), Some(true)),
+            ("outside".to_string(), Some(false)),
+            ("no-track".to_string(), None),
+        ]
+    );
 }

@@ -67,6 +67,9 @@ export const opacityTokens = {
   'opacity-dim': 0.4,
   'opacity-disabled': 0.5,
   'opacity-pressed': 0.7,
+  'opacity-strong': 0.85,
+  'opacity-solid': 0.95,
+  'opacity-live-hidden': 0.01,
 } as const;
 
 /** The layer scale, as zIndex. */

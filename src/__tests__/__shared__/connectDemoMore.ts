@@ -412,6 +412,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     heldBack: null,
     provenance: 'intervals',
     heatmapHidden: false,
+    imagerySharp: null,
     blocks: [],
   };
 }
@@ -923,6 +924,7 @@ function routeDetail(index: number): Result<'route.detail'> {
         centerLng: (track[0] as [number, number])[1],
       };
     }),
+    imagerySharp: null,
     missingTimeStreamIds: [],
     blocks: [
       { id: 'stats', shown: true, anchor: false },
@@ -1175,6 +1177,7 @@ function sectionDetail(index: number): Result<'section.detail'> {
     missingTimeStreamIds: [],
     history: history.history,
     geometryVersions: history.geometryVersions,
+    imagerySharp: null,
     pinnedVersion: null,
     blocks: [
       { id: 'performance', shown: true, anchor: true },

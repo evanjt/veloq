@@ -51,7 +51,7 @@ jest.mock('@/features/settings/lib/heldImport', () => ({
   applyHeldImport: jest.fn(async () => false),
 }));
 jest.mock('@/features/settings/lib/openedBackup', () => ({
-  applyOpenedBackup: jest.fn(async () => false),
+  applyOpenedFile: jest.fn(async () => false),
 }));
 jest.mock('@/features/settings/lib/autobackup/webdavConfig', () => ({
   initWebdavConfig: async () => {},

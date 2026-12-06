@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "Complétée à partir de votre fichier Garmin",
+      "fileOnPhone": "Importée d'un fichier sur ce téléphone",
       "veloqNumbers": "Calculé par Veloq sur ce téléphone à partir de vos fichiers Garmin."
     },
     "syncFailed": {
@@ -2312,6 +2313,10 @@
     "terrain3DSmart": "Intelligent",
     "terrain3DAlways": "Toujours",
     "terrain3DSmartHint": "Intelligent affiche en 3D les cartes du fil et des activités quand les points les plus bas et les plus hauts d’un parcours sont à {{height}} ou plus l’un de l’autre.",
+    "smartSatellite": "Satellite intelligent",
+    "smartFallback": "Là où l’imagerie est faible",
+    "smartFallbackTheme": "Thème",
+    "smartSatelliteHint": "Le satellite intelligent affiche l’imagerie là où un relevé aérien national couvre le parcours, et la carte {{fallback}} ailleurs.",
     "noData": "Pas de données",
     "primarySport": "Sport principal",
     "routeMatching": "Correspondance de parcours",
@@ -3968,7 +3973,8 @@
       },
       "provenance": {
         "intervals": "Synchronisée depuis intervals.icu",
-        "garminOnPhone": "Enregistrée sur le téléphone depuis Garmin"
+        "garminOnPhone": "Enregistrée sur le téléphone depuis Garmin",
+        "fileOnPhone": "Importée d'un fichier sur ce téléphone"
       },
       "group": {
         "time": "Temps et distance",

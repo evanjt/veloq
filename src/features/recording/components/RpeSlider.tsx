@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { Stack } from '@/shared/ui/Stack';
-import { colors, darkColors, spacing, typography, layout, zoneColour } from '@/theme';
+import { colors, darkColors, opacity, spacing, typography, layout, zoneColour } from '@/theme';
 import { RPE_MAX, RPE_MIN, rpeZone } from '../lib/rpeZone';
 
 type RpeLabelKey = 'easy' | 'moderate' | 'hard' | 'veryHard' | 'max';
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     borderRadius: layout.borderRadius,
-    opacity: 0.3,
+    opacity: opacity.tint4,
   },
   rpeThumb: {
     position: 'absolute',

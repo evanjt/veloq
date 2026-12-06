@@ -38,6 +38,12 @@ jest.mock('@/shared/native/engine', () => ({
   getEngine: jest.fn(() => null),
 }));
 
+// The app root mounts the network provider the status pills read; a render here has none.
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ offlineIndicator: 'none', isOnline: true }),
+}));
+
 const KEBAB = /^[a-z0-9-]+$/;
 const ROOT = path.resolve(__dirname, '../../../..');
 
@@ -135,6 +141,52 @@ describe('gallery registry', () => {
           )
         )
       );
+      tree.unmount();
+    });
+  });
+  describe('the shared components render every variant', () => {
+    const SHARED_IDS = [
+      'floating-pill',
+      'floating-pill-stack',
+      'map-sheet-toggle-handle',
+      'track-preview',
+      'body-not-downloaded',
+      'permission-notice',
+      'open-settings-button',
+      'device-attribution',
+      'language-list',
+      'tip-buttons',
+      'hero-date-line',
+      'hero-name-row',
+      'hero-peek',
+      'hero-stats-row',
+      'chart-readout',
+      'block-list-editor',
+      'circle-option-row',
+      'collapsible-section',
+      'chrome-icon',
+      'external-link-row',
+      'fit-text',
+      'inline-link',
+      'progress-row',
+      'sheet-actions',
+      'stepper-control',
+    ];
+    const cases = SHARED_IDS.flatMap((id) => {
+      const found = GALLERY_ENTRIES.find((e) => e.id === id);
+      return (found?.variants ?? []).map((v) => [`${id}/${v.name}`, id, v.name] as const);
+    });
+
+    it('has an entry with variants for each', () => {
+      for (const id of SHARED_IDS) {
+        expect(GALLERY_ENTRIES.find((e) => e.id === id)?.variants.length).toBeGreaterThan(0);
+      }
+    });
+
+    it.each(cases)('%s', (_label, id, name) => {
+      const found = findVariant(id, name);
+      expect(found).toBeDefined();
+      const tree = render(found!.entry.render(found!.variant.props));
       tree.unmount();
     });
   });

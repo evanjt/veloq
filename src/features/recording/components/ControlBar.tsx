@@ -7,21 +7,13 @@ import { useTranslation } from 'react-i18next';
 import * as haptics from '@/shared/ui/haptics';
 
 import { useTheme } from '@/shared/app';
-import {
-  colors,
-  iconSize,
-  layout,
-  spacing,
-  recording,
-  stroke,
-  themePalette,
-  typography,
-} from '@/theme';
+import { iconSize, layout, spacing, recording, themePalette, typography } from '@/theme';
 import type { RecordingStatus, RecordingMode } from '@/types';
 import { mainButtonRole, type MainButtonRole } from '../lib/mainButtonRole';
-import { Icon } from '@/shared/ui/Icon';
-import { PressTarget } from '@/shared/ui/PressTarget';
+import { IconButton } from '@/shared/ui/IconButton';
 import { Stack } from '@/shared/ui/Stack';
+
+const PRIMARY_SIZE = 60;
 
 interface ControlBarProps {
   status: RecordingStatus;
@@ -194,15 +186,15 @@ function PrimaryButton({
       : themePalette(isDark).actionPrimary;
   return (
     <View style={styles.buttonContainer}>
-      <PressTarget
+      <IconButton
         testID={testID}
-        style={[styles.primaryButton, { backgroundColor: fill }]}
+        round={PRIMARY_SIZE}
+        ground={fill}
         onPress={onPress}
         accessibilityLabel={label}
-        accessibilityRole="button"
       >
-        <Icon name={icon} size={iconSize.xl} color={colors.textOnFill} />
-      </PressTarget>
+        <IconButton.Glyph name={icon} size={iconSize.xl} />
+      </IconButton>
       <Text style={[styles.buttonLabel, { color: themePalette(isDark).textSecondary }]}>
         {label}
       </Text>
@@ -227,22 +219,16 @@ function SideButton({
   const palette = themePalette(isDark);
   return (
     <View style={styles.buttonContainer}>
-      <PressTarget
+      <IconButton
         testID={testID}
-        style={[
-          styles.sideButton,
-          {
-            backgroundColor: palette.surfaceRaised,
-            borderColor: palette.controlBoundary,
-            borderWidth: stroke.one,
-          },
-        ]}
+        variant="secondary"
+        round={layout.minTapTarget}
+        style={{ backgroundColor: palette.surfaceRaised }}
         onPress={onPress}
         accessibilityLabel={label}
-        accessibilityRole="button"
       >
-        <Icon name={icon} size={iconSize.lg} color={palette.textPrimary} />
-      </PressTarget>
+        <IconButton.Glyph name={icon} size={iconSize.lg} />
+      </IconButton>
       <Text style={[styles.buttonLabel, { color: palette.textPrimary }]}>{label}</Text>
     </View>
   );
@@ -265,20 +251,6 @@ const styles = StyleSheet.create({
   buttonContainer: {
     alignItems: 'center',
     gap: spacing.xs,
-  },
-  primaryButton: {
-    width: 60,
-    height: 60,
-    borderRadius: layout.borderRadiusFull,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sideButton: {
-    width: layout.minTapTarget,
-    height: layout.minTapTarget,
-    borderRadius: layout.borderRadiusFull,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   buttonLabel: {
     ...typography.badge,

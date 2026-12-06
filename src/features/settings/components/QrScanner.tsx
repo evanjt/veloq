@@ -9,14 +9,13 @@ import {
   darkColors,
   iconSize,
   ink,
-  layout,
   opacity,
   spacing,
   typography,
   stroke,
 } from '@/theme';
 import { permissionOutcome } from '@/shared/app/permissions';
-import { Button, IconButton, PermissionNotice, Txt } from '@/shared/ui';
+import { Button, FloatingPill, IconButton, PermissionNotice, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 
 /** How long a code that is not wanted stays named before the camera reads again. */
@@ -157,9 +156,7 @@ export function QrScanner({
         <View style={[styles.corner, styles.cornerBR]} />
         {mismatch ? (
           <View style={styles.mismatch} accessibilityLiveRegion="polite">
-            <Txt style={styles.mismatchText} accessibilityRole="alert">
-              {mismatchText}
-            </Txt>
+            <FloatingPill testID={`${testID}-mismatch`} title={mismatchText} />
           </View>
         ) : null}
       </View>
@@ -220,16 +217,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: 'center',
     padding: spacing.sm,
-  },
-  mismatchText: {
-    ...typography.bodySmall,
-    color: chrome.text,
-    textAlign: 'center',
-    backgroundColor: chrome.strip,
-    borderRadius: layout.borderRadiusSm,
-    overflow: 'hidden',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
   },
   viewfinder: {
     position: 'absolute',

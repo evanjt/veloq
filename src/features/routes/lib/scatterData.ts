@@ -181,3 +181,22 @@ export function resolveChartDirection(
   if ((requested ?? linkedDirection) === 'reverse' && hasReverse) return 'reverse';
   return hasForward ? 'forward' : 'reverse';
 }
+
+/**
+ * The point a record press selects: the activity's traversal in the asked direction, its rung
+ * best when it lapped the section. An activity that ran the section both ways has a point in each
+ * direction, so the activity alone does not name one. When the asked direction holds none of the
+ * activity's points, its other traversal stands in.
+ */
+export function pickRequestedAttempt(
+  points: ScatterChartPoint[],
+  activityId: string,
+  direction: ChartDirection
+): ScatterChartPoint | undefined {
+  const own = points.filter((point) => point.activityId === activityId);
+  const inDirection = own.filter(
+    (point) => (point.direction === 'reverse' ? 'reverse' : 'forward') === direction
+  );
+  const pool = inDirection.length > 0 ? inDirection : own;
+  return pool.find((point) => point.isBest) ?? pool[0];
+}

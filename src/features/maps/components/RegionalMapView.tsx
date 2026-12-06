@@ -15,6 +15,7 @@ import {
   statusBarStyleForMap,
 } from './mapStyles';
 import { MapSurface, type MapCameraState, type MapSurfaceRef } from './MapSurface';
+import { useOpenImagerySharp } from '@/features/maps/hooks/useOpenImagerySharp';
 import { useMapStyleToggle } from '@/features/maps/hooks/useDrawnMapStyle';
 import { computeAttribution } from '@/features/maps/lib/computeAttribution';
 import { heatmapKeyColours } from '@/features/maps/lib/heatmapPaint';
@@ -145,11 +146,6 @@ export function RegionalMapView({
     },
     [setGlobalMapStyle]
   );
-  const {
-    drawn: mapStyle,
-    next: nextStyle,
-    cycle: toggleStyle,
-  } = useMapStyleToggle(chosenStyle, chooseStyle);
   // The one thing the map has selected, and so the one popup it shows.
   const { selection, selected, selectedSectionId, selectedRouteId, select, dropSelection } =
     useMapSelection();
@@ -241,6 +237,14 @@ export function RegionalMapView({
   // Camera, bounds, and pre-computed activity centers
   const { activityCenters, mapCenter, currentZoomRef, currentCenterRef, markUserInteracted } =
     useRegionalMapCamera({ activities, surfaceRef, cameraRestored, overviewPadding });
+
+  // Imagery is judged once, at the ground the map opens on, and not again on pan.
+  const imagerySharp = useOpenImagerySharp(mapCenter ?? null);
+  const {
+    drawn: mapStyle,
+    next: nextStyle,
+    cycle: toggleStyle,
+  } = useMapStyleToggle(chosenStyle, chooseStyle, imagerySharp);
 
   const clusterOverlayRef = useRef<ClusterCountOverlayRef>(null);
   const bearingAnim = useRef(new Animated.Value(0)).current;
@@ -417,8 +421,9 @@ export function RegionalMapView({
     if (focusedActivityRef.current === focusActivityId) return;
     const target = activities.find((a) => a.id === focusActivityId);
     if (!target) return;
-    focusedActivityRef.current = focusActivityId;
-    handleFocusActivity(target);
+    // Until the map is measured and the surface is up the fit cannot run. The id stays
+    // unfitted, and the effect runs again when the handler gains what it was missing.
+    if (handleFocusActivity(target)) focusedActivityRef.current = focusActivityId;
   }, [focusActivityId, activities, handleFocusActivity]);
 
   // Auto-show sections when zoomed in to neighborhood level, auto-hide when zoomed out.

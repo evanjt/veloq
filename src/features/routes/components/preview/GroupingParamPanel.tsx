@@ -22,9 +22,8 @@ import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { useTheme } from '@/shared/app/useTheme';
 import { formatDistance } from '@/shared/format/format';
-import { Card, PressTarget } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
-import { colors, darkColors, iconSize, layout, spacing, typography, themePalette } from '@/theme';
+import { Button, Card } from '@/shared/ui';
+import { colors, darkColors, layout, spacing, typography, themePalette } from '@/theme';
 import {
   GROUPING_PARAM_RANGES,
   isPastGroupingRange,
@@ -138,17 +137,17 @@ function ParamRow({
   const { min, max, step } = GROUPING_PARAM_RANGES[paramKey];
   return (
     <View style={styles.paramRow}>
-      <PressTarget
+      <Button
+        label={label}
+        icon="pencil"
+        variant="ghost"
+        size="sm"
         onPress={onEdit}
         disabled={disabled}
         testID={`grouping-edit-${paramKey}`}
-        accessibilityRole="button"
         accessibilityHint={t('settings.sectionParamEditHint')}
         style={styles.editRow}
-      >
-        <Txt style={[styles.paramLabel, { color: txt }]}>{label}</Txt>
-        <Icon name="pencil" size={iconSize.sm} color={txt} />
-      </PressTarget>
+      />
       <Slider
         testID={`grouping-slider-${paramKey}`}
         accessibilityLabel={label}
@@ -180,9 +179,7 @@ const PARAM_ROW_MIN_HEIGHT = layout.minTapTarget;
 const styles = StyleSheet.create({
   paramRow: { justifyContent: 'center', minHeight: PARAM_ROW_MIN_HEIGHT },
   editRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+    alignSelf: 'flex-start',
     minHeight: layout.minTapTarget,
   },
   paramLabel: { ...typography.caption, flexShrink: 1 },

@@ -602,6 +602,12 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     source: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_point(
+    uniffiSelf: bigint,
+    lng: number,
+    lat: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_basemapmanager_reset_tile_counts(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1874,6 +1880,11 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_reads_name(
+    uniffiSelf: bigint,
+    name: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
   ubrn_uniffi_veloqrs_fn_method_syncmanager_library_coverage(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2245,6 +2256,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_basemapmanager_flush(): number;
   ubrn_uniffi_veloqrs_checksum_method_basemapmanager_get_cache_size(): number;
   ubrn_uniffi_veloqrs_checksum_method_basemapmanager_get_source_size(): number;
+  ubrn_uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point(): number;
   ubrn_uniffi_veloqrs_checksum_method_basemapmanager_reset_tile_counts(): number;
   ubrn_uniffi_veloqrs_checksum_method_basemapmanager_set_budget(): number;
   ubrn_uniffi_veloqrs_checksum_method_basemapmanager_set_composite_source(): number;
@@ -2497,6 +2509,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_get_sync_status(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_hold_garmin_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_progress(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_library_coverage(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_for_activity(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_now(): number;

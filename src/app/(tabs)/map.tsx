@@ -36,6 +36,7 @@ import {
   useEngineMapActivities,
   useHeatmapPreference,
 } from '@/features/maps';
+import { resolveFocusActivityId } from '@/features/maps/lib/linkedFocus';
 import {
   ComponentErrorBoundary,
   ErrorState,
@@ -251,9 +252,14 @@ function MapScreenContent() {
     enabled: isReady,
   });
 
-  const { activity: selectActivityId, section: selectSectionId } = useLocalSearchParams<{
+  const {
+    activity: selectActivityId,
+    section: selectSectionId,
+    focus: linkedFocusId,
+  } = useLocalSearchParams<{
     activity?: string;
     section?: string;
+    focus?: string;
   }>();
 
   // Format synced date range for display
@@ -429,7 +435,7 @@ function MapScreenContent() {
                 sectionsGeoJSON={sectionsGeoJSON}
                 onAttributionChange={handleAttributionChange}
                 selectActivityId={selectActivityId}
-                focusActivityId={focusActivityId}
+                focusActivityId={resolveFocusActivityId(focusActivityId, linkedFocusId)}
                 sectionsEnabled={sectionsEnabled}
                 selectSectionId={sectionsEnabled ? selectSectionId : undefined}
                 keyCategories={keyCategories}
@@ -467,6 +473,7 @@ function MapScreenContent() {
           style={[styles.infoBar, { paddingBottom: sheetPadding }, isDark && styles.infoBarDark]}
         >
           <GestureDetector gesture={handleDrag}>
+            {/* press-area: the filter sheet's drag handle, a gesture surface that also toggles the sheet */}
             <PressTarget
               testID="map-filter-handle"
               onPress={() => setSheetExpanded((expanded) => !expanded)}
@@ -676,7 +683,7 @@ const styles = StyleSheet.create({
   infoBar: {
     flexGrow: 1,
     flexShrink: 1,
-    backgroundColor: colorWithOpacity(ink.white, 0.92),
+    backgroundColor: colorWithOpacity(ink.white, opacity.solid),
     borderTopLeftRadius: SHEET_CORNER_RADIUS,
     borderTopRightRadius: SHEET_CORNER_RADIUS,
     paddingHorizontal: spacing.md,
@@ -703,7 +710,7 @@ const styles = StyleSheet.create({
     backgroundColor: colorWithOpacity(ink.white, opacity.tint4),
   },
   infoBarDark: {
-    backgroundColor: colorWithOpacity(darkColors.surfaceInput, 0.92),
+    backgroundColor: colorWithOpacity(darkColors.surfaceInput, opacity.solid),
   },
   // The scroller's own style holds it at its content's width, so the grow is stated in full.
   sportChips: {

@@ -37,6 +37,7 @@ import {
   spacing,
   typography,
   stroke,
+  opacity,
 } from '@/theme';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
@@ -442,7 +443,7 @@ function SportSurface({
   return (
     <View
       testID={`record-surface-${mode}`}
-      style={[styles.sportSurface, { backgroundColor: colorWithOpacity(surface, 0.6) }]}
+      style={[styles.sportSurface, { backgroundColor: colorWithOpacity(surface, opacity.pressed) }]}
     >
       <SportIcon type={sport} size={iconSize.xxl} color={sportMarkColour(sport, isDark)} />
       <SectionTitle style={styles.sportSurfaceTitle}>

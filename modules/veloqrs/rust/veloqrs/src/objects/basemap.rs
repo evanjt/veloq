@@ -49,6 +49,13 @@ impl BasemapManager {
         basemap::set_composite(source, members);
     }
 
+    /// Whether a regional orthophoto covers the point, so a map that is not
+    /// about one activity can tell if imagery is sharp where it is centred.
+    /// None while the satellite composite is not registered.
+    fn regional_imagery_covers_point(&self, lng: f64, lat: f64) -> Option<bool> {
+        basemap::regional_imagery_covers_point(lng, lat)
+    }
+
     /// Where the Android map page asks for basemap tiles: the loopback ports
     /// and the per-launch token every path starts with. Binds the listener on
     /// the first call, and binds it again when a probe of its own ports finds

@@ -53,6 +53,7 @@ export function ActivityPeek({
   return (
     <HeroPeek testID="activity-card-peek">
       {debugEnabled ? (
+        // press-area: a long press on the name row that offers clones
         <PressTarget
           accessibilityRole="button"
           accessibilityLabel={name}

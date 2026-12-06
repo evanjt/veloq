@@ -345,6 +345,7 @@ const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toF
 const PROVENANCE: Record<string, string> = {
   intervals: 'Synced from intervals.icu',
   garminOnPhone: 'Recorded on the phone from Garmin',
+  fileOnPhone: 'Imported from a file on this phone',
 };
 
 /**

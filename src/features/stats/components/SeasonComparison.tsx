@@ -10,7 +10,6 @@ import { RangeCoverage } from 'veloqrs';
 import {
   colors,
   colorWithOpacity,
-  darkColors,
   ink,
   layout,
   opacity,
@@ -25,7 +24,15 @@ import type {
   SummaryStat,
   TrainingCardsRead,
 } from '@/features/stats/hooks/useEngineStats';
-import { ChangeChip, ErrorState, ToggleButton, CardHeader, EmptyState, Stack } from '@/shared/ui';
+import {
+  Card,
+  ChangeChip,
+  ErrorState,
+  ToggleButton,
+  CardHeader,
+  EmptyState,
+  Stack,
+} from '@/shared/ui';
 import { StatTile } from '@/shared/ui/StatTile';
 import { seasonChange } from '@/features/stats/lib/periodWindows';
 import { seasonColours } from '@/features/stats/lib/seasonColours';
@@ -121,7 +128,7 @@ function metricValue(
 }
 
 const BAR_WIDTH = 8;
-const BAR_GAP = 2;
+const BAR_GAP = spacing.xxs;
 /** The strip under the bars the month letters sit in. */
 const MONTH_STRIP = 20;
 /** Room kept above the tallest bar for its tick label. */
@@ -478,70 +485,70 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
       />
 
       {/* Summary / Tooltip */}
-      <View
-        style={[
-          styles.summary,
-          isDark && styles.summaryDark,
-          selectedMonth !== null && styles.summaryActive,
-          selectedMonth !== null && isDark && styles.summaryActiveDark,
-        ]}
-      >
-        {selectedMonth !== null && selectedMonthData ? (
-          <>
-            <Text testID="season-tooltip" style={[styles.tooltipMonth, isDark && styles.textLight]}>
-              {selectedMonthData.month}
-            </Text>
-            <Stack row gap="md">
-              <StatTile
-                testID="season-tooltip-previous"
-                size="sm"
-                figures="tabular"
-                keyColor={colorPrevious}
-                keyTestID="season-tooltip-dot-previous"
-                label={String(currentYear - 1)}
-                value={`${seasonNumberText(selectedMonthData.previous, metric)}${unit}`}
-              />
-              <StatTile
-                testID="season-tooltip-current"
-                size="sm"
-                figures="tabular"
-                keyColor={colorCurrent}
-                keyTestID="season-tooltip-dot-current"
-                label={String(currentYear)}
-                value={`${seasonNumberText(selectedMonthData.current, metric)}${unit}`}
-              />
-              {monthChange ? (
-                <ChangeChip text={monthChange.text} trend={monthChange.trend} isDark={isDark} />
-              ) : null}
-            </Stack>
-          </>
-        ) : (
-          <>
-            <StatTile
-              testID="season-summary-previous"
-              size="sm"
-              figures="tabular"
-              keyColor={colorPrevious}
-              keyTestID="season-summary-dot-previous"
-              label={String(currentYear - 1)}
-              value={`${seasonNumberText(totals.previousTotal, metric)}${unit}`}
-            />
-            <StatTile
-              testID="season-summary-current"
-              size="sm"
-              figures="tabular"
-              keyColor={colorCurrent}
-              keyTestID="season-summary-dot-current"
-              label={String(currentYear)}
-              value={`${seasonNumberText(totals.currentTotal, metric)}${unit}`}
-            />
-            {totalChange ? (
-              <Stack row gap="xsPlus">
-                <ChangeChip text={totalChange.text} trend={totalChange.trend} isDark={isDark} />
-              </Stack>
-            ) : null}
-          </>
-        )}
+      <View style={styles.summarySlot}>
+        <Card variant="tinted" padding="sm" highlighted={selectedMonth !== null}>
+          <Stack row justify="around" align="center" style={styles.summary}>
+            {selectedMonth !== null && selectedMonthData ? (
+              <>
+                <Text
+                  testID="season-tooltip"
+                  style={[styles.tooltipMonth, isDark && styles.textLight]}
+                >
+                  {selectedMonthData.month}
+                </Text>
+                <Stack row gap="md">
+                  <StatTile
+                    testID="season-tooltip-previous"
+                    size="sm"
+                    figures="tabular"
+                    keyColor={colorPrevious}
+                    keyTestID="season-tooltip-dot-previous"
+                    label={String(currentYear - 1)}
+                    value={`${seasonNumberText(selectedMonthData.previous, metric)}${unit}`}
+                  />
+                  <StatTile
+                    testID="season-tooltip-current"
+                    size="sm"
+                    figures="tabular"
+                    keyColor={colorCurrent}
+                    keyTestID="season-tooltip-dot-current"
+                    label={String(currentYear)}
+                    value={`${seasonNumberText(selectedMonthData.current, metric)}${unit}`}
+                  />
+                  {monthChange ? (
+                    <ChangeChip text={monthChange.text} trend={monthChange.trend} isDark={isDark} />
+                  ) : null}
+                </Stack>
+              </>
+            ) : (
+              <>
+                <StatTile
+                  testID="season-summary-previous"
+                  size="sm"
+                  figures="tabular"
+                  keyColor={colorPrevious}
+                  keyTestID="season-summary-dot-previous"
+                  label={String(currentYear - 1)}
+                  value={`${seasonNumberText(totals.previousTotal, metric)}${unit}`}
+                />
+                <StatTile
+                  testID="season-summary-current"
+                  size="sm"
+                  figures="tabular"
+                  keyColor={colorCurrent}
+                  keyTestID="season-summary-dot-current"
+                  label={String(currentYear)}
+                  value={`${seasonNumberText(totals.currentTotal, metric)}${unit}`}
+                />
+                {totalChange ? (
+                  <Stack row gap="xsPlus">
+                    <ChangeChip text={totalChange.text} trend={totalChange.trend} isDark={isDark} />
+                  </Stack>
+                ) : null}
+              </>
+            )}
+          </Stack>
+        </Card>
       </View>
 
       {/* Chart - Skia Picture + gesture overlay */}
@@ -600,25 +607,11 @@ const makeStyles = () =>
       flexDirection: 'row',
       gap: spacing.xs,
     },
-    summary: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-      alignItems: 'center',
+    summarySlot: {
       marginBottom: spacing.md,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.sm,
-      borderRadius: layout.borderRadiusSm,
-      backgroundColor: colors.stateHover,
+    },
+    summary: {
       minHeight: 44,
-    },
-    summaryDark: {
-      backgroundColor: darkColors.stateHover,
-    },
-    summaryActive: {
-      backgroundColor: colors.statePressed,
-    },
-    summaryActiveDark: {
-      backgroundColor: darkColors.statePressed,
     },
     tooltipMonth: {
       ...typography.bodyBold,

@@ -37,6 +37,20 @@ export function KeyboardClearance({ children }: { children: ReactNode }) {
   return padsForKeyboard ? <KeyboardPadding>{children}</KeyboardPadding> : <>{children}</>;
 }
 
+/** Whether the keyboard is up, for a screen that gives up a fixed region to keep its form in view. */
+export function useKeyboardUp(): boolean {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setUp(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setUp(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return up;
+}
+
 function KeyboardPadding({ children }: { children: ReactNode }) {
   const ref = useRef<ViewInstance>(null);
   const keyboard = useRef<KeyboardEvent | null>(null);

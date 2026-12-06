@@ -7,20 +7,10 @@ import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import {
-  colors,
-  colorWithOpacity,
-  darkColors,
-  iconSize,
-  ink,
-  layout,
-  opacity,
-  spacing,
-  typography,
-} from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { formatDistance } from '@/shared/format/format';
 import { useMetricSystem, useTheme } from '@/shared/app';
-import { Button } from '@/shared/ui';
+import { Button, Card } from '@/shared/ui';
 import { Stack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
@@ -128,9 +118,6 @@ export function SectionCreationOverlay({
     isMetric
   );
   const mutedText = { color: palette.textSecondary };
-  const detailsStyle = isDark
-    ? { backgroundColor: colorWithOpacity(ink.white, opacity.tint1) }
-    : null;
 
   return (
     <MapToolBar
@@ -163,7 +150,7 @@ export function SectionCreationOverlay({
           />
 
           {showTechnicalDetails ? (
-            <View style={[styles.technicalDetails, detailsStyle]}>
+            <Card variant="tinted" padding="sm" style={styles.technicalDetails}>
               {error.technicalDetails ? (
                 <Stack row align="start" gap="xs">
                   <Icon name="code-tags" size={iconSize.sm} color={palette.textSecondary} />
@@ -198,7 +185,7 @@ export function SectionCreationOverlay({
               <Txt style={[styles.helpText, mutedText]}>
                 {t('routes.shareDetailsWithDeveloper' as never)}
               </Txt>
-            </View>
+            </Card>
           ) : null}
         </View>
       ) : null}
@@ -215,9 +202,6 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   technicalDetails: {
-    backgroundColor: colorWithOpacity(ink.black, opacity.tint1),
-    borderRadius: layout.borderRadiusXs,
-    padding: spacing.sm,
     gap: spacing.xs,
   },
   technicalText: {

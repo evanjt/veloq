@@ -1,6 +1,6 @@
 import { i18n } from '@/i18n';
 import type { FormZone, WellnessData } from '@/types';
-import { colors, colorWithOpacity, darkColors, opacity } from '@/theme/colors';
+import { colors, colorWithOpacity, darkColors, opacity } from '@/theme';
 import { sortByDateId } from '@/shared/activity/activityUtils';
 
 export type { FormZone } from '@/types';

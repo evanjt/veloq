@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Circle, Group, Line, Path, Rect, Shadow, Skia, vec } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
-import { shaderWarmup } from '@/theme';
+import { brand, shaderWarmup, stroke } from '@/theme';
 
 /**
  * Mount this once near the root of the app (above the primary tab stack).
@@ -25,7 +25,7 @@ export const ShaderWarmup = React.memo(function ShaderWarmup() {
       <Canvas style={styles.canvas}>
         <Group>
           {/* Line - used by every line chart */}
-          <Line p1={vec(0, 0)} p2={vec(1, 1)} color={shaderWarmup.line} strokeWidth={1} />
+          <Line p1={vec(0, 0)} p2={vec(1, 1)} color={shaderWarmup.line} strokeWidth={stroke.one} />
 
           {/* Flat-filled path - the wash under a zero-based line */}
           {warmupPath ? <Path path={warmupPath} style="fill" color={shaderWarmup.area} /> : null}

@@ -18,8 +18,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import { colors, colorWithOpacity, darkColors } from '@/theme';
-import { SHEET_CORNER_RADIUS } from '@/theme/layout';
+import { colors, colorWithOpacity, darkColors, SHEET_CORNER_RADIUS, spacing } from '@/theme';
 
 export interface ScreenHeader {
   /** i18n key for the title. Resolved in the layout, so the screen stays pure. */
@@ -337,10 +336,10 @@ export interface SheetWindow {
  * the width less 8 each side over the width. Every top read on those phones is within half a
  * point of that. A detent under about 0.15 floats higher still, and no stop goes that low.
  */
-const IOS_SHEET_STATUS_BAR_GAP = 10;
+const IOS_SHEET_STATUS_BAR_OFFSET = 10;
 /** The largest top inset with a plain status bar, under which the sheet keeps its gap. */
 const IOS_PLAIN_STATUS_BAR_MAX = 40;
-const IOS_SHEET_FLOAT_MARGIN = 8;
+const IOS_SHEET_FLOAT_MARGIN = spacing.sm;
 
 function iosSheetFloats(osVersion: string | number): boolean {
   return parseInt(String(osVersion), 10) >= 26;
@@ -348,7 +347,7 @@ function iosSheetFloats(osVersion: string | number): boolean {
 
 /** The iOS sheet's largest height, the `maximumDetentValue` its detents are fractions of. */
 function iosSheetLargest(window: SheetWindow): number {
-  const gap = window.topInset <= IOS_PLAIN_STATUS_BAR_MAX ? IOS_SHEET_STATUS_BAR_GAP : 0;
+  const gap = window.topInset <= IOS_PLAIN_STATUS_BAR_MAX ? IOS_SHEET_STATUS_BAR_OFFSET : 0;
   return window.height - window.topInset - window.bottomInset - gap;
 }
 

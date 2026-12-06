@@ -4,7 +4,7 @@ import * as haptics from '@/shared/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import { useMapPreferences } from '@/features/settings';
 import { shareText } from '@/features/settings/light';
-import { type MapStyleType, resolveTerrain3D } from '@/features/maps';
+import { type MapStyleChoice, resolveTerrain3D } from '@/features/maps';
 import { useMapPreviewCoordinates } from '../hooks/useMapPreviewCoordinates';
 import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
@@ -35,10 +35,10 @@ interface ActivityCardContextMenuProps {
 }
 
 const MAP_STYLES: {
-  key: MapStyleType;
+  key: MapStyleChoice;
   icon: ContextMenuAction['icon'];
   systemIcon: ContextMenuAction['systemIcon'];
-  labelKey: 'settings.light' | 'settings.dark' | 'settings.satellite';
+  labelKey: 'settings.light' | 'settings.dark' | 'settings.satellite' | 'settings.smartSatellite';
 }[] = [
   { key: 'light', icon: 'white-balance-sunny', systemIcon: 'sun.max', labelKey: 'settings.light' },
   { key: 'dark', icon: 'weather-night', systemIcon: 'moon', labelKey: 'settings.dark' },
@@ -47,6 +47,12 @@ const MAP_STYLES: {
     icon: 'satellite-variant',
     systemIcon: 'globe.americas',
     labelKey: 'settings.satellite',
+  },
+  {
+    key: 'smart',
+    icon: 'auto-fix',
+    systemIcon: 'sparkles',
+    labelKey: 'settings.smartSatellite',
   },
 ];
 
@@ -107,7 +113,7 @@ export function ActivityCardContextMenu({
   );
 
   const handleStyleSelect = useCallback(
-    (style: MapStyleType) => {
+    (style: MapStyleChoice) => {
       haptics.selection();
       setActivityOverride(activity.id, { style });
     },

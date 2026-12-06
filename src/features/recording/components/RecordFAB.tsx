@@ -6,11 +6,10 @@ import { useIsFocused } from 'expo-router';
 import { navigateTo } from '@/shared/app/navigation';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { useBottomClearance } from '@/shared/ui';
-import { PressTarget } from '@/shared/ui/PressTarget';
-import { Icon } from '@/shared/ui/Icon';
+import { IconButton } from '@/shared/ui/IconButton';
 import { useFootCover } from '@/shared/ui/bottomPills';
 import { useTheme } from '@/shared/app';
-import { colors, floatingLayers, iconSize, layout, recording, spacing } from '@/theme';
+import { floatingLayers, iconSize, layout, recording, spacing } from '@/theme';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 
 const FAB_OFFSET = spacing.md;
@@ -30,19 +29,20 @@ function RecordFABInner() {
   if (sessionActive) return null;
 
   return (
-    <PressTarget
+    <IconButton
       testID="record-fab"
+      round={layout.recordFabSize}
+      ground={isDark ? recording.dark : recording.light}
       style={[
         styles.fab,
         elevatedGround('fab', isDark, isDark ? recording.dark : recording.light),
         { bottom: bottomClearance + FAB_OFFSET },
       ]}
       onPress={() => navigateTo('/record')}
-      accessibilityRole="button"
       accessibilityLabel={t('recording.startActivity', 'Start activity')}
     >
-      <Icon name="record-circle-outline" size={iconSize.xl} color={colors.textOnFill} />
-    </PressTarget>
+      <IconButton.Glyph name="record-circle-outline" size={iconSize.xl} />
+    </IconButton>
   );
 }
 
@@ -52,11 +52,6 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: spacing.md,
-    width: layout.recordFabSize,
-    height: layout.recordFabSize,
-    borderRadius: layout.borderRadiusFull,
-    alignItems: 'center',
-    justifyContent: 'center',
     zIndex: floatingLayers.recordButton,
     minWidth: layout.minTapTarget,
     minHeight: layout.minTapTarget,

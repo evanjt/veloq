@@ -13,17 +13,8 @@ import {
   type MetricId,
 } from '../stores/summaryCardPreferences';
 import { useSummaryCardData, SummaryCard } from '@/features/home';
-import {
-  colors,
-  darkColors,
-  layout,
-  type Palette,
-  spacing,
-  themedStyles,
-  typography,
-  stroke,
-} from '@/theme';
-import { SwitchRow, ToggleButtonRow } from '@/shared/ui';
+import { colors, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
+import { Divider, SwitchRow, ToggleButtonRow } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SubsectionHeader } from './SubsectionHeader';
 import { settingsStyles } from './settingsStyles';
@@ -129,10 +120,7 @@ export function SummaryCardSection() {
             if (!def) return null;
 
             return (
-              <View
-                key={metricId}
-                style={[styles.summaryMetricRow, isDark && styles.summaryMetricRowDark]}
-              >
+              <View key={metricId}>
                 <SwitchRow
                   inset="none"
                   title={t(def.labelKey as never)}
@@ -151,6 +139,7 @@ export function SummaryCardSection() {
                     }
                   }}
                 />
+                <Divider />
               </View>
             );
           })}
@@ -180,12 +169,5 @@ const makeStyles = (palette: Palette) =>
       ...typography.caption,
       color: palette.textSecondary,
       marginBottom: spacing.sm,
-    },
-    summaryMetricRow: {
-      borderBottomWidth: stroke.one,
-      borderBottomColor: palette.border,
-    },
-    summaryMetricRowDark: {
-      borderBottomColor: darkColors.border,
     },
   });

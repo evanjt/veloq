@@ -23,7 +23,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, spacing } from '@/theme';
+import { colors, colorWithOpacity, darkColors, spacing } from '@/theme';
 import { fallbackLetter } from '@/features/routes/lib/labelPreviewCentres';
 import type { CentreLabel } from '@/features/routes/lib/labelPreviewCentres';
 import type { PreviewCentre } from 'veloqrs';
@@ -60,7 +60,7 @@ export function PreviewCentrePicker({
   const showEnd = overflows && offset < content - viewport - 1;
 
   const fade = isDark ? darkColors.surfacePage : colors.surfacePage;
-  const fadeStops = [fade, `${fade}00`] as const;
+  const fadeStops = [fade, colorWithOpacity(fade, 0)] as const;
 
   return (
     <View>

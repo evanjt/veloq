@@ -60,6 +60,7 @@ export { layout, SHEET_CORNER_RADIUS } from './layout';
 export { surface, type SurfaceLevel, type SurfaceStyle } from './surface';
 export { iconSize, type IconSize } from './iconSize';
 export { stroke } from './stroke';
+export { navigationTheme } from './navigationTheme';
 export { floatingLayers, layers } from './layers';
 export { gapBetweenTargets, minTapTarget, slopToMinTapTarget } from './tapTarget';
 export { typography } from './typography';

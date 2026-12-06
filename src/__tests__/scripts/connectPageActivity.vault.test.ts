@@ -211,6 +211,9 @@ describe('the activity page data', () => {
     expect(notes['Fitness impact']).toBe('+1.3 fitness, +4.5 fatigue, -3.2 form');
     expect(notes['Source']).toBe('Recorded on the phone from Garmin');
     expect(notes['Section changes']).toBe('1');
+    const fromFile = factsOfDetail(undefined, { ...detail, provenance: 'fileOnPhone' }, 'a1');
+    const fileNotes = Object.fromEntries((fromFile.notes ?? []).map((n) => [n.label, n.value]));
+    expect(fileNotes['Source']).toBe('Imported from a file on this phone');
   });
 
   it('lists the passes in track order with lap time, place, record flag and history, and the standing on each route', () => {

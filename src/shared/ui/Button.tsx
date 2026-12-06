@@ -93,6 +93,8 @@ export interface ButtonProps {
   label: string;
   /** What a screen reader says when the label alone does not name the action. */
   accessibilityLabel?: string;
+  /** What the press does, for a screen reader, when the label does not say. */
+  accessibilityHint?: string;
   onPress: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -204,6 +206,7 @@ function Glyph({ glyph, size, color }: { glyph: ButtonGlyph; size: number; color
 export function Button({
   label,
   accessibilityLabel,
+  accessibilityHint,
   onPress,
   variant = 'primary',
   size = 'md',
@@ -249,6 +252,7 @@ export function Button({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{
         disabled,
         busy: loading,

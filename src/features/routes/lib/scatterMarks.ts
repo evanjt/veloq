@@ -28,9 +28,9 @@ import type { ActivityType, PerformanceDataPoint } from '@/types';
 export const TAP_REACH_PX = 24;
 
 /** The share of the span added at each end of a range the engine did not give. */
-const FALLBACK_PADDING = 0.12;
+const FALLBACK_SPAN_SHARE = 0.12;
 /** The share of the value added at each end when every point has the same one. */
-const FALLBACK_FLAT_PADDING = 0.05;
+const FALLBACK_FLAT_SPAN_SHARE = 0.05;
 
 /**
  * What a point is drawn as: a dot, a dimmed excluded attempt, a hollow route
@@ -99,7 +99,7 @@ export function scatterRange(
   const low = Math.min(...finite);
   const high = Math.max(...finite);
   const span = high - low;
-  const pad = span > 0 ? span * FALLBACK_PADDING : Math.abs(low) * FALLBACK_FLAT_PADDING || 1;
+  const pad = span > 0 ? span * FALLBACK_SPAN_SHARE : Math.abs(low) * FALLBACK_FLAT_SPAN_SHARE || 1;
   return [low - pad, high + pad];
 }
 

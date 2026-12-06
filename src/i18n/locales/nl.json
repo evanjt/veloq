@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "Aangevuld uit je Garmin-bestand",
+      "fileOnPhone": "Geïmporteerd uit een bestand op deze telefoon",
       "veloqNumbers": "Door Veloq op deze telefoon berekend uit je Garmin-bestanden."
     },
     "syncFailed": {
@@ -2261,6 +2262,10 @@
     "terrain3DSmart": "Slim",
     "terrain3DAlways": "Altijd",
     "terrain3DSmartHint": "Slim toont kaarten in de feed en bij activiteiten in 3D wanneer het laagste en hoogste punt van een route {{height}} of meer uit elkaar liggen.",
+    "smartSatellite": "Slimme satelliet",
+    "smartFallback": "Waar beelden schaars zijn",
+    "smartFallbackTheme": "Thema",
+    "smartSatelliteHint": "Slimme satelliet toont luchtbeelden waar een nationale luchtopname de route dekt, en elders de kaart {{fallback}}.",
     "noData": "Geen gegevens",
     "primarySport": "Hoofdsport",
     "routeMatching": "Route-matching",
@@ -3869,7 +3874,8 @@
       },
       "provenance": {
         "intervals": "Gesynchroniseerd vanuit intervals.icu",
-        "garminOnPhone": "Op de telefoon opgenomen vanaf Garmin"
+        "garminOnPhone": "Op de telefoon opgenomen vanaf Garmin",
+        "fileOnPhone": "Geïmporteerd uit een bestand op deze telefoon"
       },
       "group": {
         "time": "Tijd en afstand",

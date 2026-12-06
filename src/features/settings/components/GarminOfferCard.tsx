@@ -27,7 +27,7 @@ export function GarminOfferCard(props: Props) {
   );
 }
 
-function GarminOfferCardBody({ offer, decline }: Props) {
+export function GarminOfferCardBody({ offer, decline }: Props) {
   const { t } = useTranslation();
 
   if (!offer) return null;

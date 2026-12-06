@@ -327,7 +327,11 @@ describe('removeBackupKey', () => {
   });
 });
 
-const WRONG = new Error('Database error: The secret does not open this backup');
+/** The shape the engine throws for a key that opens nothing: `message` is the class name. */
+const WRONG = Object.assign(new Error('VeloqError.Database'), {
+  tag: 'Database',
+  inner: { msg: 'The secret does not open this backup' },
+});
 
 function opener(opensWith: string) {
   return jest.fn(async (secret: ArrayBuffer) => {

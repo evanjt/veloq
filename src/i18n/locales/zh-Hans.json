@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "由你的 Garmin 文件补全",
+      "fileOnPhone": "从这部手机上的文件导入",
       "veloqNumbers": "由 Veloq 根据你的 Garmin 文件在这部手机上计算。"
     },
     "syncFailed": {
@@ -2261,6 +2262,10 @@
     "terrain3DSmart": "智能",
     "terrain3DAlways": "始终",
     "terrain3DSmartHint": "当路线的最低点与最高点相差 {{height}} 或以上时，智能模式会在动态卡片和活动地图中显示 3D。",
+    "smartSatellite": "智能卫星",
+    "smartFallback": "影像不足的地方",
+    "smartFallbackTheme": "主题",
+    "smartSatelliteHint": "智能卫星在国家航测覆盖路线的地方显示影像，其他地方显示{{fallback}}地图。",
     "noData": "无数据",
     "primarySport": "主要运动",
     "routeMatching": "路线匹配",
@@ -3869,7 +3874,8 @@
       },
       "provenance": {
         "intervals": "已从 intervals.icu 同步",
-        "garminOnPhone": "由 Garmin 记录到手机"
+        "garminOnPhone": "由 Garmin 记录到手机",
+        "fileOnPhone": "从这部手机上的文件导入"
       },
       "group": {
         "time": "时间与距离",

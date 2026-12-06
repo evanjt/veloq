@@ -164,6 +164,7 @@ export function NotificationSection() {
             {t('notifications.settings.requiresOAuth')}
           </Text>
         ) : (
+          // press-area: a link row
           <PressTarget
             accessibilityRole="link"
             accessibilityLabel={t('notifications.settings.privacyHint')}

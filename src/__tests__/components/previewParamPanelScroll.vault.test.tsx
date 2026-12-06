@@ -58,8 +58,11 @@ describe('the parameter panel on a short screen', () => {
   it('still shares the leftover height out when there is room for all five', async () => {
     const { node } = await panel();
 
-    expect(flatten(node.props.style).flex).toBe(1);
-    expect(flatten(node.props.style).height).toBeUndefined();
+    // The card is the ScrollView's parent frame: it takes the leftover height and the scroller fills it.
+    let card = node.parent;
+    while (card && flatten(card.props.style)?.flex !== 1) card = card.parent;
+    expect(card).toBeTruthy();
+    expect(flatten(card?.props.style).height).toBeUndefined();
     expect(flatten(node.props.contentContainerStyle).flexGrow).toBe(1);
   });
 

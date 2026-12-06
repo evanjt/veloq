@@ -9,10 +9,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { duration, easing } from '@/theme';
-import { inScreenSheetDragHeight, inScreenSheetSettleHeight } from './inScreenSheetDrag';
+import {
+  inScreenSheetDragDecision,
+  inScreenSheetDragHeight,
+  inScreenSheetSettleHeight,
+} from './inScreenSheetDrag';
 import { useGestureCallback } from './useGestureCallback';
 
-/** A vertical drag this far claims the gesture, and a horizontal one this far leaves it. */
+/** A drag must travel this far before the sheet decides whether it takes it. */
 const DRAG_ACTIVATION = 12;
 const SETTLE = { duration: duration.standard, easing: easing.standard };
 
@@ -37,6 +41,9 @@ export function useInScreenSheet({
   const dragStart = useSharedValue(0);
   const dragging = useSharedValue(false);
   const dragMovesSheet = useSharedValue(true);
+  const touchStartX = useSharedValue(0);
+  const touchStartY = useSharedValue(0);
+  const touchDecided = useSharedValue(false);
   // The worklets read the stops from shared values, which a layout effect keeps current, so a
   // drag in progress never works from a stale render.
   const loweredStop = useSharedValue(lowered);
@@ -80,8 +87,33 @@ export function useInScreenSheet({
   const drag = (testID: string, claims?: (translationY: number) => boolean) =>
     Gesture.Pan()
       .withTestId(testID)
-      .activeOffsetY([-DRAG_ACTIVATION, DRAG_ACTIVATION])
-      .failOffsetX([-DRAG_ACTIVATION, DRAG_ACTIVATION])
+      .manualActivation(true)
+      .onTouchesDown((event) => {
+        'worklet';
+        const touch = event.allTouches[0];
+        if (!touch || event.allTouches.length > 1) return;
+        touchStartX.value = touch.absoluteX;
+        touchStartY.value = touch.absoluteY;
+        touchDecided.value = false;
+      })
+      .onTouchesMove((event, manager) => {
+        'worklet';
+        const touch = event.allTouches[0];
+        if (touchDecided.value || !touch) return;
+        const decision = inScreenSheetDragDecision({
+          translationX: touch.absoluteX - touchStartX.value,
+          translationY: touch.absoluteY - touchStartY.value,
+          slop: DRAG_ACTIVATION,
+        });
+        if (decision === 'wait') return;
+        touchDecided.value = true;
+        if (decision === 'fail') manager.fail();
+        else manager.activate();
+      })
+      .onTouchesUp((_event, manager) => {
+        'worklet';
+        if (!touchDecided.value) manager.fail();
+      })
       .onBegin(() => {
         dragStart.value = height.value;
       })

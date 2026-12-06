@@ -9,12 +9,14 @@
  * woken for every touch sample.
  */
 
+import { spacing } from '@/theme';
+
 export type PrecisionLevel = 'normal' | 'precision' | 'fine';
 
 const PRECISION_AT = 20;
 const FINE_AT = 60;
 /** How far back inside a threshold the finger must come to leave the level. */
-const LEAVE_MARGIN = 6;
+const LEAVE_MARGIN = spacing.xsPlus;
 /** The shortest gap between two crossing haptics. */
 const HAPTIC_FLOOR_MS = 80;
 

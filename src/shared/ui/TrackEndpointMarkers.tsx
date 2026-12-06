@@ -15,7 +15,7 @@ interface Point {
 }
 
 /** Half the 6px a thumbnail's start and finish are drawn across. */
-const MARKER_RADIUS = 3;
+const MARKER_HALF_WIDTH = 3;
 
 export function TrackEndpointMarkers({
   start,
@@ -36,16 +36,16 @@ export function TrackEndpointMarkers({
       <Circle
         cx={start.x}
         cy={start.y}
-        r={MARKER_RADIUS}
+        r={MARKER_HALF_WIDTH}
         fill={startColor}
         stroke={edgeColor}
         strokeWidth={stroke.one}
       />
       <Rect
-        x={end.x - MARKER_RADIUS}
-        y={end.y - MARKER_RADIUS}
-        width={MARKER_RADIUS * 2}
-        height={MARKER_RADIUS * 2}
+        x={end.x - MARKER_HALF_WIDTH}
+        y={end.y - MARKER_HALF_WIDTH}
+        width={MARKER_HALF_WIDTH * 2}
+        height={MARKER_HALF_WIDTH * 2}
         fill={endColor}
         stroke={edgeColor}
         strokeWidth={stroke.one}

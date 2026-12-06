@@ -7,10 +7,15 @@
  * reaches either.
  */
 
-import { RestoreRefusedError, restoreRefusal } from '@/features/settings/lib/restoreRefusal';
+import {
+  isWrongSecretError,
+  RestoreRefusedError,
+  restoreRefusal,
+} from '@/features/settings/lib/restoreRefusal';
 
-function engineError(tag: string, message: string): Error {
-  return Object.assign(new Error(message), { tag, inner: { msg: message } });
+/** The engine's shape: `message` is the class name, and the engine's words are in `inner`. */
+function engineError(tag: string, msg: string): Error {
+  return Object.assign(new Error(`VeloqError.${tag}`), { tag, inner: { msg } });
 }
 
 describe('naming a restore refusal', () => {
@@ -25,6 +30,15 @@ describe('naming a restore refusal', () => {
       'differentAccount'
     );
     expect(restoreRefusal(new Error('Record belongs to another athlete'))).toBe('differentAccount');
+  });
+
+  it('names the engine saying the recovery key does not open the backup as a wrong key', () => {
+    expect(restoreRefusal(engineError('Database', 'The secret does not open this backup'))).toBe(
+      'recoveryKeyNeeded'
+    );
+    expect(
+      isWrongSecretError(engineError('Database', 'The secret does not open this backup'))
+    ).toBe(true);
   });
 
   it("names the engine's signed-out refusal and a closed engine as a sign-in", () => {

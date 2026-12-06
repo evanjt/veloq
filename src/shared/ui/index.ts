@@ -38,6 +38,7 @@ export { ChangeChip } from './ChangeChip';
 export { Card } from './Card';
 export { Dot, dotDiameter, type DotSize } from './Dot';
 export { Divider, type DividerInset } from './Divider';
+export { ExpandMark } from './ExpandMark';
 export {
   MetaLine,
   TEXT_TONES,
@@ -138,7 +139,7 @@ export {
   readableColumn,
   formKeyboardProps,
 } from './ScreenScrollView';
-export { KeyboardClearance } from './KeyboardClearance';
+export { KeyboardClearance, useKeyboardUp } from './KeyboardClearance';
 export { SheetScrollView, sheetScrollProps } from './SheetScrollView';
 export { flattenStyle } from './flattenStyle';
 export { TipButtons } from './TipButtons';

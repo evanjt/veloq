@@ -9,7 +9,7 @@
  * silently into the fallback message at every call site.
  */
 
-import { engineErrorTag, engineErrorKey } from '@/shared/native/engineError';
+import { engineErrorKey, engineErrorMessage, engineErrorTag } from '@/shared/native/engineError';
 
 describe('reading a failure the engine reported', () => {
   it('names the variant off the tag the binding put there', () => {
@@ -45,5 +45,26 @@ describe('reading a failure the engine reported', () => {
     expect(engineErrorKey(new Error('did not finish in time'), 'alerts.failedToClear')).toBe(
       'alerts.failedToClear'
     );
+  });
+});
+
+describe("reading the engine's words for a failure", () => {
+  it('reads the inner message, not the class name the error carries', () => {
+    const thrown = Object.assign(new Error('VeloqError.Database'), {
+      tag: 'Database',
+      inner: { msg: 'disk I/O error' },
+    });
+    expect(engineErrorMessage(thrown)).toBe('disk I/O error');
+  });
+
+  it('reads the message of a failure that did not come from the engine', () => {
+    expect(engineErrorMessage(new Error('Catalogue clear did not finish in time'))).toBe(
+      'Catalogue clear did not finish in time'
+    );
+  });
+
+  it('reads nothing from a value that is neither an error nor the engine', () => {
+    expect(engineErrorMessage('Database')).toBe('');
+    expect(engineErrorMessage(undefined)).toBe('');
   });
 });

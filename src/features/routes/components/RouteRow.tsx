@@ -11,7 +11,6 @@ import { navigateTo } from '@/shared/app/navigation';
 import { useTranslation } from 'react-i18next';
 import { iconSize, spacing, typography, themePalette } from '@/theme';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
-import { sportIcon } from '@/shared/activity/sportIcon';
 import { SportIcons } from '@/shared/activity/SportIcons';
 import { formatDistance } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
@@ -101,7 +100,7 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
         countLabel
       )}
       points={previewPoints}
-      placeholderIcon={sportIcon(toActivityType(route.type)).glyph}
+      placeholderIcon={{ sport: toActivityType(route.type) }}
       name={displayName}
       nameMarks={
         // Every sport type the route's activities were recorded as.

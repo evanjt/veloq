@@ -2,10 +2,9 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { Button, Card, EmptyState, Stepper, PressTarget, Stack, Txt } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { Button, Card, EmptyState, Stepper, CollapsibleSection, Txt } from '@/shared/ui';
 import { readFeedCards } from '@/features/activity/light';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
@@ -41,37 +40,22 @@ function StatRow({ label, value, isDark }: { label: string; value: string; isDar
 function Section({
   title,
   icon,
-  isDark,
   defaultOpen = true,
   children,
 }: {
   title: string;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  isDark: boolean;
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
     <View style={styles.section}>
       <Card variant="flat" padding="none">
-        <PressTarget
-          style={styles.sectionHeader}
-          onPress={() => setOpen(!open)}
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityState={{ expanded: open }}
-        >
-          <Stack row gap="sm">
-            <Icon name={icon} size={iconSize.md} color={mutedColor} />
-            <Txt style={[styles.sectionTitle, { color: textColor }]}>{title}</Txt>
-          </Stack>
-          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={mutedColor} />
-        </PressTarget>
-        {open ? <View style={styles.sectionContent}>{children}</View> : null}
+        <CollapsibleSection title={title} icon={icon} expanded={open} onToggle={setOpen}>
+          <View style={styles.sectionContent}>{children}</View>
+        </CollapsibleSection>
       </Card>
     </View>
   );
@@ -255,7 +239,7 @@ export function SyncDebugSection() {
   return (
     <View testID="debug-sync-section">
       {/* Alignment */}
-      <Section title="Alignment" icon="swap-horizontal" isDark={isDark}>
+      <Section title="Alignment" icon="swap-horizontal">
         <View style={styles.trafficLight}>
           <View style={[styles.trafficDot, { backgroundColor: alignmentColor }]} />
           <Txt role="bodySmallBold">
@@ -320,7 +304,7 @@ export function SyncDebugSection() {
       </Section>
 
       {/* Engine Stats */}
-      <Section title="Engine Stats" icon="database" isDark={isDark}>
+      <Section title="Engine Stats" icon="database">
         {engineStats ? (
           <>
             <StatRow label="Activities" value={String(engineStats.activityCount)} isDark={isDark} />
@@ -366,7 +350,7 @@ export function SyncDebugSection() {
       </Section>
 
       {/* Sync Status */}
-      <Section title="Sync Status" icon="sync" isDark={isDark}>
+      <Section title="Sync Status" icon="sync">
         <StatRow
           label="Track Stage"
           value={trackStage ? FfiTrackStep[trackStage.step] : 'Idle'}
@@ -386,7 +370,7 @@ export function SyncDebugSection() {
       </Section>
 
       {/* Actions */}
-      <Section title="Actions" icon="wrench" isDark={isDark}>
+      <Section title="Actions" icon="wrench">
         <Button
           variant="secondary"
           style={styles.actionButton}
@@ -449,15 +433,6 @@ export function SyncDebugSection() {
 const styles = StyleSheet.create({
   section: {
     marginBottom: spacing.md,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: spacing.md,
-  },
-  sectionTitle: {
-    ...typography.bodyBold,
   },
   sectionContent: {
     paddingHorizontal: spacing.md,

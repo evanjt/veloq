@@ -39,6 +39,8 @@ export interface ActivityDetailBundle {
   activityCount: number;
   /** Whether the engine holds this activity's track, which the map then draws by URL */
   hasGpsTrack: boolean;
+  /** Whether a regional orthophoto covers the activity's ground; undefined when the engine has no verdict */
+  imagerySharp?: boolean | undefined;
   hasSamples: boolean;
   /** Sections held by the engine */
   sectionCount: number;
@@ -134,6 +136,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       exerciseGroups: result.exerciseGroups,
       activityCount: result.activityCount,
       hasGpsTrack: result.hasGpsTrack,
+      imagerySharp: result.imagerySharp,
       hasSamples: result.hasSamples,
       sectionCount: result.sectionCount,
       routeGroups: result.routeGroups,

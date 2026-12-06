@@ -328,8 +328,12 @@ function owes(job: BackgroundJob): boolean {
  * the jobs that only have a past run sit folded underneath.
  */
 export function BackgroundJobsActivityBar() {
+  return <BackgroundJobsList jobs={useBackgroundJobs()} />;
+}
+
+/** The list a set of jobs is drawn in, apart from the engine that reports them. */
+export function BackgroundJobsList({ jobs }: { jobs: readonly BackgroundJob[] }) {
   const { t } = useTranslation();
-  const jobs = useBackgroundJobs();
   const [pastOpen, setPastOpen] = useState(false);
   const active = jobs.filter(owes);
   const past = jobs.filter((job) => !owes(job) && job.lastRun !== null);

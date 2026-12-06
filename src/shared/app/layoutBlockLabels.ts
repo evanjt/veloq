@@ -40,6 +40,19 @@ export const LAYOUT_BLOCK_LABEL_KEYS = {
     duration: 'activity.stats.movingTime',
     elevation: 'sections.elevationGain',
   },
+  insights: {
+    section_pr: 'systemSurfaces.insightKind.sectionPr',
+    section_trend: 'systemSurfaces.insightKind.sectionTrend',
+    route: 'systemSurfaces.insightKind.route',
+    stale_pr: 'systemSurfaces.insightKind.stalePr',
+    fitness_milestone: 'systemSurfaces.insightKind.fitnessMilestone',
+    period_comparison: 'systemSurfaces.insightKind.periodComparison',
+    strength_progression: 'systemSurfaces.insightKind.strengthProgression',
+    strength_balance: 'systemSurfaces.insightKind.strengthBalance',
+    hrv_trend: 'systemSurfaces.insightKind.hrvTrend',
+    efficiency_trend: 'systemSurfaces.insightKind.efficiencyTrend',
+    section_changed: 'systemSurfaces.insightKind.sectionChanged',
+  },
 } as const satisfies Record<string, Record<string, ParseKeys>>;
 
 /**

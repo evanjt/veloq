@@ -96,6 +96,8 @@
     "ffi:orphans:check": "node scripts/engine-orphan-report.mjs --check",
     "gen:colour-tokens": "npx tsx scripts/gen-colour-tokens.ts",
     "gen:widget-theme": "npx tsx scripts/gen-widget-theme.ts",
+    "gen:shortcut-glyphs": "npx tsx scripts/gen-shortcut-glyphs.ts",
+    "check:shortcut-glyphs": "npx tsx scripts/gen-shortcut-glyphs.ts --check",
     "store:screenshots": "scripts/store-screenshots.sh",
     "store:validate": "npx tsx scripts/validate-store-metadata.ts",
     "store:render": "npx tsx scripts/store-screenshots.ts",

@@ -350,6 +350,7 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     syncFailure: null,
     stub: 'notStub',
     heatmapHidden: false,
+    imagerySharp: null,
   };
 }
 

@@ -86,6 +86,25 @@ describe('the iOS backup document types', () => {
     expect(rankOf('public.zip-archive')).toBe('Alternate');
   });
 
+  it.each(['fit', 'tcx'])(
+    'imports a type for the .%s activity file as an alternate',
+    (extension) => {
+      const type = declared(extension);
+      expect(type).toBeDefined();
+      const doc = (plist.CFBundleDocumentTypes ?? []).find((entry) =>
+        entry.LSItemContentTypes.includes(type!.UTTypeIdentifier)
+      );
+      expect(doc?.LSHandlerRank).toBe('Alternate');
+    }
+  );
+
+  it('opens the system GPX type as an alternate', () => {
+    const doc = (plist.CFBundleDocumentTypes ?? []).find((entry) =>
+      entry.LSItemContentTypes.includes('com.topografix.gpx')
+    );
+    expect(doc?.LSHandlerRank).toBe('Alternate');
+  });
+
   it('takes a copy of an opened file rather than editing it in place', () => {
     expect(plist.LSSupportsOpeningDocumentsInPlace).toBe(false);
   });
@@ -110,6 +129,14 @@ describe('the Android backup intent filters', () => {
   });
 
   it.each(['veloq', 'veloqdb', 'sealed'])('opens a file named .%s', (extension) => {
+    const view = withAction('android.intent.action.VIEW').find((filter) =>
+      attribute(filter, 'pathPattern').some((pattern) => pattern.endsWith(`.${extension}`))
+    );
+    expect(view).toBeDefined();
+    expect(names(view!.category)).toContain('android.intent.category.DEFAULT');
+  });
+
+  it.each(['fit', 'gpx', 'tcx'])('opens a file named .%s', (extension) => {
     const view = withAction('android.intent.action.VIEW').find((filter) =>
       attribute(filter, 'pathPattern').some((pattern) => pattern.endsWith(`.${extension}`))
     );

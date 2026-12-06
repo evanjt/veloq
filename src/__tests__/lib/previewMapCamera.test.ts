@@ -7,7 +7,7 @@
  * the rest of the result.
  */
 import {
-  PREVIEW_AREA_BOUNDS_PADDING,
+  PREVIEW_AREA_BOUNDS_SPAN_SHARE,
   PREVIEW_BIN_DEG,
   PREVIEW_MIN_EXTENT_DEG,
   previewAreaBounds,
@@ -177,7 +177,7 @@ describe('preview camera bounds', () => {
   });
 
   vaultIt('pads by a fraction of the framed extent, not a fixed degree count', () => {
-    expect(PREVIEW_AREA_BOUNDS_PADDING).toBeGreaterThan(0);
-    expect(PREVIEW_AREA_BOUNDS_PADDING).toBeLessThan(1);
+    expect(PREVIEW_AREA_BOUNDS_SPAN_SHARE).toBeGreaterThan(0);
+    expect(PREVIEW_AREA_BOUNDS_SPAN_SHARE).toBeLessThan(1);
   });
 });

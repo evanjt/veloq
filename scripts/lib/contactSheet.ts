@@ -9,6 +9,8 @@ export interface SheetTile {
   caption: string[];
   /** Replaces the picture when the capture did not produce one. */
   error?: string;
+  /** A second picture of the same cell with its layout labelled, shown when the page toggles it on. */
+  annotatedFile?: string;
   /** Marks the tile for a page toggle that shows one value at a time. */
   locale?: string;
 }
@@ -44,7 +46,10 @@ function tileHtml(tile: SheetTile): string {
   const body = tile.error
     ? `<pre class="error">${escapeHtml(tile.error)}</pre>`
     : `<a href="${escapeHtml(tile.file)}"><img src="${escapeHtml(tile.file)}" loading="lazy" alt="${escapeHtml(tile.file)}"></a>`;
-  return `<figure${locale}>${body}<figcaption>${caption}</figcaption></figure>`;
+  const annotated = tile.annotatedFile
+    ? `<a class="annotated hidden" href="${escapeHtml(tile.annotatedFile)}"><img src="${escapeHtml(tile.annotatedFile)}" loading="lazy" alt="${escapeHtml(tile.annotatedFile)}"></a>`
+    : '';
+  return `<figure${locale}>${body}${annotated}<figcaption>${caption}</figcaption></figure>`;
 }
 
 const STYLE = `body { font: 14px system-ui, sans-serif; margin: 1rem; }
@@ -77,6 +82,22 @@ export function contactSheet(options: SheetOptions): string {
     })
     .filter((section) => section !== '')
     .join('\n');
+  const hasAnnotated = options.sections.some((section) =>
+    section.rows.some((row) => row.tiles.some((tile) => tile.annotatedFile))
+  );
+  const annotatedToggle = hasAnnotated
+    ? `<nav><label><input type="checkbox" onchange="showAnnotated(this.checked)"> annotated</label></nav>
+<script>
+function showAnnotated(on) {
+  for (const figure of document.querySelectorAll('figure')) {
+    const twin = figure.querySelector('a.annotated');
+    if (!twin) continue;
+    twin.classList.toggle('hidden', !on);
+    figure.querySelector('a:not(.annotated)').classList.toggle('hidden', on);
+  }
+}
+</script>`
+    : '';
   const locales = options.locales ?? [];
   const toggle =
     locales.length > 0
@@ -94,6 +115,7 @@ export function contactSheet(options: SheetOptions): string {
 ${STYLE}
 </style>
 ${toggle}
+${annotatedToggle}
 ${sections}
 `;
 }

@@ -281,6 +281,10 @@ void uniffi_veloqrs_fn_method_basemapmanager_flush(
     /*handle*/ uint64_t ptr);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_basemapmanager_get_source_size(
     /*handle*/ uint64_t ptr, RustBuffer source);
+RustBuffer
+uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_point(
+    /*handle*/ uint64_t ptr, double lng, double lat,
+    RustCallStatus *uniffi_out_err);
 void uniffi_veloqrs_fn_method_basemapmanager_reset_tile_counts(
     /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_basemapmanager_set_budget(
@@ -1046,6 +1050,8 @@ void uniffi_veloqrs_fn_method_syncmanager_hold_garmin_key(
     /*handle*/ uint64_t ptr, RustBuffer key, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_syncmanager_import_progress(
     /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
+int8_t uniffi_veloqrs_fn_method_syncmanager_import_reads_name(
+    /*handle*/ uint64_t ptr, RustBuffer name, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_syncmanager_library_coverage(
     /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
 int8_t uniffi_veloqrs_fn_method_syncmanager_pull_garmin_for_activity(
@@ -1388,6 +1394,8 @@ uint16_t uniffi_veloqrs_checksum_method_basemapmanager_clear_unpinned_tiles();
 uint16_t uniffi_veloqrs_checksum_method_basemapmanager_flush();
 uint16_t uniffi_veloqrs_checksum_method_basemapmanager_get_cache_size();
 uint16_t uniffi_veloqrs_checksum_method_basemapmanager_get_source_size();
+uint16_t
+uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point();
 uint16_t uniffi_veloqrs_checksum_method_basemapmanager_reset_tile_counts();
 uint16_t uniffi_veloqrs_checksum_method_basemapmanager_set_budget();
 uint16_t uniffi_veloqrs_checksum_method_basemapmanager_set_composite_source();
@@ -1705,6 +1713,7 @@ uint16_t uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_undo();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_get_sync_status();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_hold_garmin_key();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_import_progress();
+uint16_t uniffi_veloqrs_checksum_method_syncmanager_import_reads_name();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_library_coverage();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_for_activity();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_now();
@@ -6621,6 +6630,19 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_fn_method_basemapmanager_get_source_size(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_"
+        "point"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_fn_method_basemapmanager_"
+                                "regional_imagery_covers_point"),
+      3,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_point(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_fn_method_basemapmanager_reset_tile_counts"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -10384,6 +10406,19 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_fn_method_syncmanager_import_progress(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_fn_method_syncmanager_import_reads_name"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(
+              rt,
+              "ubrn_uniffi_veloqrs_fn_method_syncmanager_import_reads_name"),
+          2,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_veloqrs_fn_method_syncmanager_import_reads_name(
+                    rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_veloqrs_fn_method_syncmanager_library_coverage"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -12396,6 +12431,19 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_checksum_method_basemapmanager_get_source_size(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_"
+        "covers_point"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_checksum_method_"
+                                "basemapmanager_regional_imagery_covers_point"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_checksum_method_basemapmanager_reset_tile_"
         "counts"] = jsi::Function::createFromHostFunction(
       rt,
@@ -15684,6 +15732,18 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_checksum_method_syncmanager_import_progress(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_checksum_method_"
+                                        "syncmanager_import_reads_name"),
+          0,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name(
+                    rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_veloqrs_checksum_method_syncmanager_library_coverage"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -17638,6 +17698,24 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_basemapmanager_get_source_size(
 
   return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
                                                          value);
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_point(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value =
+      uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_point(
+          uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                            args[0]),
+          uniffi_jsi::Bridging<double>::fromJs(rt, callInvoker, args[1]),
+          uniffi_jsi::Bridging<double>::fromJs(rt, callInvoker, args[2]),
+          &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
 jsi::Value
 NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_basemapmanager_reset_tile_counts(
@@ -22485,6 +22563,22 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_syncmanager_import_progress(
   return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
 jsi::Value
+NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_syncmanager_import_reads_name(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value = uniffi_veloqrs_fn_method_syncmanager_import_reads_name(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
+      &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return uniffi_jsi::Bridging<int8_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value
 NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_syncmanager_library_coverage(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
     size_t count) {
@@ -24428,6 +24522,15 @@ jsi::Value NativeVeloqrs::
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
   auto value = uniffi_veloqrs_checksum_method_basemapmanager_get_source_size();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point();
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
@@ -26698,6 +26801,14 @@ NativeVeloqrs::cpp_uniffi_veloqrs_checksum_method_syncmanager_import_progress(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
     size_t count) {
   auto value = uniffi_veloqrs_checksum_method_syncmanager_import_progress();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value
+NativeVeloqrs::cpp_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  auto value = uniffi_veloqrs_checksum_method_syncmanager_import_reads_name();
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }

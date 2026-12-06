@@ -42,6 +42,11 @@ export function MapPreferencesSlide() {
         })}
       </Txt>
       <Txt role="caption" tone="secondary" style={styles.hint}>
+        {t('settings.smartSatelliteHint', {
+          fallback: t(isDark ? 'settings.dark' : 'settings.light'),
+        })}
+      </Txt>
+      <Txt role="caption" tone="secondary" style={styles.hint}>
         {t('whatsNew.v022.mapStylesHint' as never)}
       </Txt>
     </View>

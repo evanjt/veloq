@@ -2,6 +2,10 @@ import type { ApiActivity } from './types';
 import { getDemoReferenceDate, formatLocalISOString } from '@/data/demo/random';
 import { addLocalDays } from '@/shared/time/localDay';
 
+/** Past the default six-month range, which is 180 days. */
+const OLD_RECORD_DAYS_AGO = 200;
+const OLD_RECORD_MOVING_TIME = 9000;
+
 // Permanent demo-test-N ids so e2e flows can target activities regardless of reference date.
 export function generateStableTestActivities(): (ApiActivity & { _routeId: string | null })[] {
   const referenceDate = getDemoReferenceDate();
@@ -479,6 +483,49 @@ export function generateStableTestActivities(): (ApiActivity & { _routeId: strin
       icu_zone_times: null,
       stream_types: ['time', 'heartrate', 'distance'],
       _routeId: null,
+    },
+    // demo-test-10: a hike two hundred days ago, past the default six-month
+    // range, on a route no other hike shares ground with. Its moving time is
+    // below every other hike there, so it holds the record of each section on
+    // that route while the range's best belongs to a later hike. The section
+    // header's separate best line depends on it.
+    {
+      id: 'demo-test-10',
+      start_date_local: (() => {
+        const d = addLocalDays(referenceDate, -OLD_RECORD_DAYS_AGO);
+        d.setHours(8, 0, 0, 0);
+        return formatLocalISOString(d);
+      })(),
+      type: 'Hike',
+      name: 'Autumn Ridge Hike',
+      description: 'Fast day on the long valley hike.',
+      distance: 13165,
+      moving_time: OLD_RECORD_MOVING_TIME,
+      elapsed_time: OLD_RECORD_MOVING_TIME + 600,
+      total_elevation_gain: 1000,
+      total_elevation_loss: 990,
+      average_speed: 13165 / OLD_RECORD_MOVING_TIME,
+      max_speed: 2.1,
+      average_heartrate: 128,
+      max_heartrate: 156,
+      average_cadence: null,
+      average_temp: 12,
+      calories: 900,
+      device_name: 'Demo Device',
+      trainer: false,
+      commute: false,
+      icu_average_watts: null,
+      icu_weighted_avg_watts: null,
+      icu_training_load: 70,
+      icu_intensity: 62,
+      icu_ftp: 250,
+      icu_atl: 42,
+      icu_ctl: 39,
+      icu_hr_zones: [130, 145, 160, 170, 180, 190],
+      icu_power_zones: [55, 75, 90, 105, 120, 150, 999],
+      icu_zone_times: null,
+      stream_types: ['time', 'latlng', 'heartrate', 'altitude', 'grade_smooth'],
+      _routeId: 'route-lauterbrunnen-hike-3',
     },
   ];
 

@@ -288,6 +288,7 @@ export enum FfiWeightUnit {
 export enum FfiActivityProvenance {
   Intervals = 0,
   GarminOnPhone = 1,
+  FileOnPhone = 2,
 }
 
 /** `FfiSectionSort` as generated, held to the source by the same test. */
@@ -942,6 +943,7 @@ export const basemap = {
   setSourceTemplate: jest.fn(),
   setCompositeSource: jest.fn(),
   tileListener: jest.fn(() => undefined),
+  regionalImageryCoversPoint: jest.fn(() => undefined),
   getCacheSize: jest.fn(() => Promise.resolve(0)),
   getSourceSize: jest.fn(() => Promise.resolve(0)),
   setBudget: jest.fn(() => Promise.resolve(0)),

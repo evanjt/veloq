@@ -184,7 +184,6 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.lg,
     backgroundColor: colorWithOpacity(ink.black, opacity.tint1),
     justifyContent: 'center',
-    paddingHorizontal: spacing.xs,
     overflow: 'hidden',
   },
   trackDark: {
@@ -198,11 +197,11 @@ const styles = StyleSheet.create({
     left: spacing.xs + HANDLE_SIZE + spacing.xs,
     right: spacing.md,
     textAlign: 'center',
-    letterSpacing: 1,
   },
   handle: {
     width: HANDLE_SIZE,
     height: HANDLE_SIZE,
+    marginHorizontal: spacing.xs,
     borderRadius: layout.borderRadiusFull,
     alignItems: 'center',
     justifyContent: 'center',

@@ -246,7 +246,10 @@ export function MuscleGroupView({
 
       {/* Bottom gradient + activity info overlay */}
       <LinearGradient
-        colors={['transparent', colorWithOpacity(ink.black, isDark ? opacity.pressed : 0.15)]}
+        colors={[
+          'transparent',
+          colorWithOpacity(ink.black, isDark ? opacity.pressed : opacity.tint3),
+        ]}
         style={styles.gradient}
         pointerEvents="none"
       />
@@ -357,7 +360,7 @@ const makeStyles = (palette: Palette) =>
     activityName: {
       ...typography.statsValue,
       color: colors.textOnFill,
-      textShadowColor: colorWithOpacity(ink.black, 0.6),
+      textShadowColor: colorWithOpacity(ink.black, opacity.pressed),
       ...mapTextShadow,
     },
     activityNameLight: {

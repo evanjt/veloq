@@ -24,6 +24,7 @@ import {
   ScreenScrollView,
   TextField,
   useBottomClearance,
+  useKeyboardUp,
   type ButtonProps,
 } from '@/shared/ui';
 import { selectLabel } from '@/shared/ui/SelectButton';
@@ -52,8 +53,7 @@ import type { ActivityTypeSheetInput } from '@/app/sheets/activity-type';
 import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { confirmAction } from '@/shared/ui/dialog';
-
-const MAP_FRACTION = 0.45;
+import { reviewMapHeight } from '@/features/recording/lib/reviewMapHeight';
 
 /** The effort a manual entry carries in, or null when it carries none on the 1 to 10 scale. */
 function parseRpe(raw: string | undefined): number | null {
@@ -290,7 +290,8 @@ function ReviewScreenContent() {
   // Save and Discard return to the root, which the guard lets through as the app's own navigation.
   useDiscardGuard(ownedReview && edited && !isProcessing && !leaving);
   const { height: windowHeight } = useWindowDimensions();
-  const mapHeight = hasGps ? windowHeight * MAP_FRACTION : 0;
+  const keyboardUp = useKeyboardUp();
+  const mapHeight = reviewMapHeight({ windowHeight, hasGps, keyboardUp });
   const bottomClearance = useBottomClearance();
 
   if (!ownedReview) return null;

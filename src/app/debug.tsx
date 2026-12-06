@@ -3,13 +3,12 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { View, StyleSheet, Platform, type ViewInstance } from 'react-native';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import Constants from 'expo-constants';
-import { Button, Card, ScreenScrollView, PressTarget, Stack } from '@/shared/ui';
+import { Button, Card, CollapsibleSection, Divider, ScreenScrollView, Stack } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
-import { Icon } from '@/shared/ui/Icon';
 import { shareText } from '@/features/settings/light';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { colors, darkColors, iconSize, spacing, themePalette, typography, stroke } from '@/theme';
+import { colors, darkColors, spacing, themePalette, typography, stroke } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
@@ -28,7 +27,14 @@ import {
   FIRST_SHOW_USE_DAYS,
   type DaysOfUse,
 } from '@/shared/app/SupportStore';
-import { overrideDaysOfUse, overrideSessionAsk, useDaysOfUse } from '@/features/settings';
+import {
+  OFFER_PREVIEWS,
+  OfferPreview,
+  overrideDaysOfUse,
+  overrideSessionAsk,
+  useDaysOfUse,
+  type PreviewableOffer,
+} from '@/features/settings';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import { readTaskRuns, clearTaskRuns, type TaskRunEntry } from '@/features/insights';
 import { SyncDebugSection } from '@/features/routes';
@@ -82,42 +88,33 @@ function formatDate(ts: number | null | undefined): string {
 interface CollapsibleSectionProps {
   title: string;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  isDark: boolean;
+  isDark?: boolean;
   defaultOpen?: boolean;
-  testID?: string;
+  testID?: string | undefined;
   children: React.ReactNode;
 }
 
-function CollapsibleSection({
+function DebugSection({
   title,
   icon,
-  isDark,
   defaultOpen = true,
   testID,
   children,
 }: CollapsibleSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
-  const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
     <View style={styles.section}>
       <Card variant="raised" padding="none">
-        <PressTarget
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityState={{ expanded: open }}
-          testID={testID}
-          style={styles.sectionHeader}
-          onPress={() => setOpen(!open)}
+        <CollapsibleSection
+          title={title}
+          icon={icon}
+          expanded={open}
+          onToggle={setOpen}
+          {...(testID === undefined ? {} : { testID })}
         >
-          <Stack row gap="sm">
-            <Icon name={icon} size={iconSize.md} color={mutedColor} />
-            <Txt style={[styles.sectionTitle, { color: textColor }]}>{title}</Txt>
-          </Stack>
-          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={iconSize.md} color={mutedColor} />
-        </PressTarget>
-        {open ? <View style={styles.sectionContent}>{children}</View> : null}
+          <View style={styles.sectionContent}>{children}</View>
+        </CollapsibleSection>
       </Card>
     </View>
   );
@@ -177,7 +174,7 @@ function SupportCardDebug({ isDark }: { isDark: boolean }) {
   ];
 
   return (
-    <CollapsibleSection
+    <DebugSection
       title="Support Card"
       icon="heart-outline"
       isDark={isDark}
@@ -245,7 +242,41 @@ function SupportCardDebug({ isDark }: { isDark: boolean }) {
           size="sm"
         />
       </View>
-    </CollapsibleSection>
+    </DebugSection>
+  );
+}
+
+/** Draws one feed offer card at a time from stand-in content, which demo has no state for. */
+function OfferPreviewDebug({ isDark }: { isDark: boolean }) {
+  const [shown, setShown] = useState<PreviewableOffer | null>(null);
+  const asks = Object.keys(OFFER_PREVIEWS) as PreviewableOffer[];
+
+  return (
+    <DebugSection
+      title="Offer cards"
+      icon="card-text-outline"
+      isDark={isDark}
+      defaultOpen={false}
+      testID="debug-section-offer-cards"
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+        {asks.map((ask) => (
+          <Button
+            key={ask}
+            testID={`debug-offer-preview-${ask}`}
+            label={ask}
+            onPress={() => setShown(shown === ask ? null : ask)}
+            variant="ghost"
+            size="sm"
+          />
+        ))}
+      </View>
+      {shown ? (
+        <View style={{ marginTop: spacing.md }}>
+          <OfferPreview ask={shown} />
+        </View>
+      ) : null}
+    </DebugSection>
   );
 }
 
@@ -268,7 +299,7 @@ function PseudoLocaleDebug({ isDark }: { isDark: boolean }) {
   }, [showing, savedLanguage]);
 
   return (
-    <CollapsibleSection
+    <DebugSection
       title="Pseudo-locale"
       icon="translate"
       isDark={isDark}
@@ -284,7 +315,7 @@ function PseudoLocaleDebug({ isDark }: { isDark: boolean }) {
         size="sm"
         style={styles.actionButton}
       />
-    </CollapsibleSection>
+    </DebugSection>
   );
 }
 
@@ -323,7 +354,7 @@ function BackgroundNotificationsDebug({
   }, []);
 
   return (
-    <CollapsibleSection
+    <DebugSection
       title="Background Notifications"
       icon="bell-badge-outline"
       isDark={isDark}
@@ -339,20 +370,20 @@ function BackgroundNotificationsDebug({
         </Txt>
       ) : pushRuns.length > 0 ? (
         pushRuns.map((run) => (
-          <View
-            key={`${run.ts}-${run.activityId}-${run.outcome}`}
-            style={[styles.taskRunRow, { borderBottomColor: themePalette(isDark).border }]}
-          >
-            <View style={styles.taskRunHeader}>
-              <Txt style={[styles.statValue, { color: textColor }]}>{run.outcome}</Txt>
-              <Txt role="code" tone="secondary">
-                {formatRunTime(run.ts)}
+          <React.Fragment key={`${run.ts}-${run.activityId}-${run.outcome}`}>
+            <View style={styles.taskRunRow}>
+              <View style={styles.taskRunHeader}>
+                <Txt style={[styles.statValue, { color: textColor }]}>{run.outcome}</Txt>
+                <Txt role="code" tone="secondary">
+                  {formatRunTime(run.ts)}
+                </Txt>
+              </View>
+              <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
+                {[run.activityId, run.detail].filter(Boolean).join(' · ')}
               </Txt>
             </View>
-            <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
-              {[run.activityId, run.detail].filter(Boolean).join(' · ')}
-            </Txt>
-          </View>
+            <Divider />
+          </React.Fragment>
         ))
       ) : (
         <Txt style={[styles.emptyText, { color: mutedColor }]}>
@@ -372,22 +403,22 @@ function BackgroundNotificationsDebug({
       {runs.length > 0 ? (
         <>
           {runs.map((run, idx) => (
-            <View
-              key={`${run.ts}-${idx}`}
-              style={[styles.taskRunRow, { borderBottomColor: themePalette(isDark).border }]}
-            >
-              <View style={styles.taskRunHeader}>
-                <Txt style={[styles.statValue, { color: textColor }]}>{run.stage}</Txt>
-                <Txt role="code" tone="secondary">
-                  {new Date(run.ts).toLocaleTimeString()}
+            <React.Fragment key={`${run.ts}-${idx}`}>
+              <View style={styles.taskRunRow}>
+                <View style={styles.taskRunHeader}>
+                  <Txt style={[styles.statValue, { color: textColor }]}>{run.stage}</Txt>
+                  <Txt role="code" tone="secondary">
+                    {new Date(run.ts).toLocaleTimeString()}
+                  </Txt>
+                </View>
+                <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
+                  {[run.eventType, run.activityId, run.sourceShape, run.detail]
+                    .filter(Boolean)
+                    .join(' · ') || ABSENT}
                 </Txt>
               </View>
-              <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
-                {[run.eventType, run.activityId, run.sourceShape, run.detail]
-                  .filter(Boolean)
-                  .join(' · ') || ABSENT}
-              </Txt>
-            </View>
+              <Divider />
+            </React.Fragment>
           ))}
           <Button
             label="Clear Log"
@@ -403,7 +434,7 @@ function BackgroundNotificationsDebug({
           No background task runs recorded yet.
         </Txt>
       )}
-    </CollapsibleSection>
+    </DebugSection>
   );
 }
 
@@ -453,7 +484,7 @@ function RequestBudgetDebug({
       : `${seen.pairResponses} responses, last ${seen.lastRemainingFifteenMinutes ?? ABSENT} / ${seen.lastRemainingDaily ?? ABSENT} at ${instant(seen.lastPairAt)}`;
 
   return (
-    <CollapsibleSection
+    <DebugSection
       title="Request budget"
       icon="gauge"
       isDark={isDark}
@@ -566,7 +597,7 @@ function RequestBudgetDebug({
           No request budget is kept in this build.
         </Txt>
       )}
-    </CollapsibleSection>
+    </DebugSection>
   );
 }
 
@@ -664,7 +695,7 @@ function DebugScreenContent() {
         refreshControl={<ScreenRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {/* Engine Stats */}
-        <CollapsibleSection title="Engine Stats" icon="database" isDark={isDark}>
+        <DebugSection title="Engine Stats" icon="database" isDark={isDark}>
           {stats ? (
             <>
               <StatRow label="Activities" value={String(stats.activityCount)} isDark={isDark} />
@@ -709,13 +740,13 @@ function DebugScreenContent() {
           ) : (
             <Txt style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* Sync alignment and the re-sync tools */}
         <SyncDebugSection />
 
         {/* Engine events: what Rust announced, what JavaScript heard */}
-        <CollapsibleSection
+        <DebugSection
           title="Engine Events"
           icon="bell-ring-outline"
           isDark={isDark}
@@ -748,10 +779,10 @@ function DebugScreenContent() {
           ) : (
             <Txt style={[styles.emptyText, { color: mutedColor }]}>Engine not initialised</Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* FFI Performance */}
-        <CollapsibleSection title="FFI Performance" icon="speedometer" isDark={isDark}>
+        <DebugSection title="FFI Performance" icon="speedometer" isDark={isDark}>
           {ffiMethods.length > 0 ? (
             <>
               {/* Header */}
@@ -807,12 +838,12 @@ function DebugScreenContent() {
               No FFI metrics recorded yet. Use the app with debug mode enabled.
             </Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         <RequestBudgetDebug isDark={isDark} dashboard={dashboard} onChanged={onRefresh} />
 
         {/* Preview queue trace: the last events the render pool recorded */}
-        <CollapsibleSection
+        <DebugSection
           title="Preview queue"
           icon="map-clock-outline"
           isDark={isDark}
@@ -831,10 +862,10 @@ function DebugScreenContent() {
               No preview pool has run this process.
             </Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* Sensor link trace: each link's connect, monitors, samples and teardown */}
-        <CollapsibleSection
+        <DebugSection
           title="Sensor links"
           icon="bluetooth-connect"
           isDark={isDark}
@@ -853,10 +884,10 @@ function DebugScreenContent() {
               No sensor has connected this process.
             </Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* Sync timeline */}
-        <CollapsibleSection title="Sync timeline" icon="timeline-clock-outline" isDark={isDark}>
+        <DebugSection title="Sync timeline" icon="timeline-clock-outline" isDark={isDark}>
           {timelineRuns.length > 0 ? (
             timelineRuns.map((run, i) => (
               <View key={`${run.startedAtMs}-${i}`} testID={`sync-timeline-run-${i}`}>
@@ -886,10 +917,10 @@ function DebugScreenContent() {
           ) : (
             <Txt style={[styles.emptyText, { color: mutedColor }]}>No sync observed yet.</Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* Tile store */}
-        <CollapsibleSection title="Map tiles" icon="map-outline" isDark={isDark}>
+        <DebugSection title="Map tiles" icon="map-outline" isDark={isDark}>
           {tileCounts.length > 0 ? (
             <>
               <View
@@ -930,10 +961,10 @@ function DebugScreenContent() {
               No tiles requested since start or the last reset.
             </Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* Memory */}
-        <CollapsibleSection title="Memory" icon="memory" isDark={isDark}>
+        <DebugSection title="Memory" icon="memory" isDark={isDark}>
           {mem ? (
             <>
               <StatRow label="JS Heap" value={`${mem.heapMB} MB`} isDark={isDark} />
@@ -945,7 +976,7 @@ function DebugScreenContent() {
               Hermes internals not available
             </Txt>
           )}
-        </CollapsibleSection>
+        </DebugSection>
 
         {/* Background Notifications */}
         <BackgroundNotificationsDebug
@@ -956,6 +987,7 @@ function DebugScreenContent() {
 
         {/* Support Card Testing */}
         <SupportCardDebug isDark={isDark} />
+        <OfferPreviewDebug isDark={isDark} />
 
         {__DEV__ ? <PseudoLocaleDebug isDark={isDark} /> : null}
 
@@ -980,15 +1012,6 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: spacing.md,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: spacing.md,
-  },
-  sectionTitle: {
-    ...typography.bodyBold,
   },
   sectionContent: {
     paddingHorizontal: spacing.md,
@@ -1040,7 +1063,6 @@ const styles = StyleSheet.create({
   },
   taskRunRow: {
     paddingVertical: spacing.xs,
-    borderBottomWidth: stroke.hairline,
   },
   taskRunHeader: {
     flexDirection: 'row',

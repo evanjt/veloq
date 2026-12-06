@@ -40,6 +40,22 @@ describe('layoutBlockLabels', () => {
     expect(LAYOUT_BLOCK_LABEL_KEYS.fitness.chart).toBe('fitnessScreen.fitnessAndFatigue');
   });
 
+  it('names each Insights card by the kind of insight it shows', () => {
+    expect(layoutBlockLabels('insights', keyOf)).toEqual({
+      section_pr: 'systemSurfaces.insightKind.sectionPr',
+      section_trend: 'systemSurfaces.insightKind.sectionTrend',
+      route: 'systemSurfaces.insightKind.route',
+      stale_pr: 'systemSurfaces.insightKind.stalePr',
+      fitness_milestone: 'systemSurfaces.insightKind.fitnessMilestone',
+      period_comparison: 'systemSurfaces.insightKind.periodComparison',
+      strength_progression: 'systemSurfaces.insightKind.strengthProgression',
+      strength_balance: 'systemSurfaces.insightKind.strengthBalance',
+      hrv_trend: 'systemSurfaces.insightKind.hrvTrend',
+      efficiency_trend: 'systemSurfaces.insightKind.efficiencyTrend',
+      section_changed: 'systemSurfaces.insightKind.sectionChanged',
+    });
+  });
+
   it('takes the lane names of an activity from the caller, beside its cards', () => {
     const labels = layoutBlockLabels('activity', keyOf, { lane_power: 'Power' });
 

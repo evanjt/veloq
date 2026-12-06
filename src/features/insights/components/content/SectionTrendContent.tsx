@@ -126,6 +126,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
   return (
     <Animated.View layout={LinearTransition}>
       <Card variant="flat" padding="none">
+        {/* press-area: a card row with several figures */}
         <PressTarget
           accessibilityRole="button"
           accessibilityLabel={composeAccessibilityLabel(

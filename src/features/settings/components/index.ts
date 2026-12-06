@@ -1,6 +1,6 @@
 export { ActivitySyncRow } from './ActivitySyncRow';
 export { ActivityHistoryRow } from './ActivityHistoryRow';
-export { BackgroundJobsActivityBar } from './BackgroundJobsActivityBar';
+export { BackgroundJobsActivityBar, BackgroundJobsList } from './BackgroundJobsActivityBar';
 export { BackgroundJobsHeaderItem } from './BackgroundJobsHeaderItem';
 export { RemoteLinkHeaderItem } from './RemoteLinkHeaderItem';
 export { BackupSection } from './BackupSection';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
-import { FfiMaxHrSource } from 'veloqrs';
+import { FfiHoldCause, FfiMaxHrSource } from 'veloqrs';
 import type { HrZoneBand, PowerZoneBand } from 'veloqrs';
 import { SummaryCard } from '@/features/home/components/SummaryCard';
 import { ActivityCard } from '@/features/activity/components/ActivityCard';
@@ -12,6 +12,8 @@ import { SectionRow } from '@/features/routes/components/SectionRow';
 import { RouteRow } from '@/features/routes/components/RouteRow';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { FormZoneChart } from '@/features/fitness/components/FormZoneChart';
+import { BackgroundJobsList } from '@/features/settings/components/BackgroundJobsActivityBar';
+import type { BackgroundJob } from '@/features/settings/hooks/useBackgroundJobs';
 import { InsightListCard } from '@/features/insights/components/InsightListCard';
 import { HeroNameRow, HeroStatsRow, HeroDateLine } from '@/shared/ui';
 import type { HeroStat } from '@/shared/ui';
@@ -44,6 +46,36 @@ const LONG_NAME =
   'Early morning out-and-back along the lakeshore to the far end of the valley and home again by the old railway cutting';
 const DEMO_ACTIVITY_ID = 'demo-test-0';
 
+const FINISHED_AT = Date.UTC(2026, 11, 5, 8, 30);
+const RESUMES_AT = Date.UTC(2026, 11, 6, 8, 30);
+
+function job(over: Partial<BackgroundJob> & Pick<BackgroundJob, 'id'>): BackgroundJob {
+  return {
+    state: 'idle',
+    completed: 0,
+    total: 0,
+    percent: null,
+    remaining: null,
+    phase: null,
+    resumesAt: null,
+    held: null,
+    pacedDays: null,
+    stagedHistory: null,
+    lastRun: null,
+    ...over,
+  };
+}
+
+const PARTIAL_RUN = {
+  finishedAt: FINISHED_AT,
+  outcome: 'partial',
+  handled: 40,
+  added: 12,
+  changed: 0,
+  retired: 0,
+  failed: 3,
+};
+
 type SummaryFixture = React.ComponentProps<typeof SummaryCard>;
 type ActivityCardFixture = React.ComponentProps<typeof ActivityCard>;
 type DetailCardFixture = React.ComponentProps<typeof ActivityDetailCard>;
@@ -51,6 +83,7 @@ type SectionRowFixture = React.ComponentProps<typeof SectionRow>;
 type RouteRowFixture = React.ComponentProps<typeof RouteRow>;
 type FitnessChartFixture = React.ComponentProps<typeof FitnessChart>;
 type FormChartFixture = React.ComponentProps<typeof FormZoneChart>;
+type BackgroundJobsFixture = React.ComponentProps<typeof BackgroundJobsList>;
 type InsightFixture = React.ComponentProps<typeof InsightListCard>;
 type ZoneTimeFixture = React.ComponentProps<typeof ZoneTimeCard>;
 type HrZonesFixture = React.ComponentProps<typeof HRZonesChart>;
@@ -372,6 +405,101 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
         return { powerZones: (detail?.powerZones ?? []) as PowerZoneBand[], ftp: 250 };
       }),
       { name: 'sparse', props: { powerZones: [], ftp: null } },
+    ],
+  }),
+  entry<BackgroundJobsFixture>({
+    id: 'background-jobs-list',
+    title: 'BackgroundJobsList',
+    source: 'src/features/settings/components/BackgroundJobsActivityBar.tsx',
+    note: 'Fixed job states stand in for the engine, which reports one state per job at a time.',
+    render: (props) => <BackgroundJobsList {...props} />,
+    variants: [
+      {
+        name: 'running',
+        props: {
+          jobs: [
+            job({ id: 'streamBackfill', state: 'running', completed: 120, total: 480 }),
+            job({
+              id: 'detection',
+              state: 'running',
+              phase: 'matching',
+              percent: 35,
+            }),
+          ],
+        },
+      },
+      {
+        name: 'waiting',
+        props: {
+          jobs: [
+            job({
+              id: 'elevationBackfill',
+              state: 'waiting',
+              remaining: 64,
+              resumesAt: RESUMES_AT,
+            }),
+          ],
+        },
+      },
+      {
+        name: 'held',
+        props: {
+          jobs: [
+            job({
+              id: 'streamBackfill',
+              state: 'waiting',
+              remaining: 210,
+              pacedDays: 3,
+              held: { until: RESUMES_AT, cause: FfiHoldCause.Upstream },
+            }),
+          ],
+        },
+      },
+      {
+        name: 'paused',
+        props: {
+          jobs: [job({ id: 'elevationBackfill', state: 'paused', remaining: 18 })],
+        },
+      },
+      {
+        name: 'partial',
+        props: {
+          jobs: [
+            job({
+              id: 'elevationBackfill',
+              state: 'partial',
+              remaining: 3,
+              lastRun: PARTIAL_RUN,
+            }),
+          ],
+        },
+      },
+      {
+        name: 'failed',
+        props: {
+          jobs: [
+            job({
+              id: 'detection',
+              state: 'failed',
+              remaining: 5,
+              lastRun: { ...PARTIAL_RUN, outcome: 'failed', added: 0, failed: 5 },
+            }),
+          ],
+        },
+      },
+      { name: 'idle', props: { jobs: [] } },
+      {
+        name: 'past-runs',
+        props: {
+          jobs: [
+            job({
+              id: 'cutover',
+              state: 'complete',
+              lastRun: { ...PARTIAL_RUN, outcome: 'complete', failed: 0, changed: 4 },
+            }),
+          ],
+        },
+      },
     ],
   }),
 ];

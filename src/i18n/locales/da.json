@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "Udfyldt fra din Garmin-fil",
+      "fileOnPhone": "Importeret fra en fil på denne telefon",
       "veloqNumbers": "Beregnet af Veloq på denne telefon ud fra dine Garmin-filer."
     },
     "syncFailed": {
@@ -2261,6 +2262,10 @@
     "terrain3DSmart": "Intelligent",
     "terrain3DAlways": "Altid",
     "terrain3DSmartHint": "Smart viser feed-kort og aktivitetskort i 3D, når en rutes laveste og højeste punkt ligger {{height}} eller mere fra hinanden.",
+    "smartSatellite": "Smart satellit",
+    "smartFallback": "Hvor billederne er dårlige",
+    "smartFallbackTheme": "Tema",
+    "smartSatelliteHint": "Smart satellit viser luftfotos, hvor en national luftkortlægning dækker ruten, og kortet {{fallback}} andre steder.",
     "noData": "Ingen data",
     "permissions": "Tilladelser",
     "primarySport": "Primær sport",
@@ -3869,7 +3874,8 @@
       },
       "provenance": {
         "intervals": "Synkroniseret fra intervals.icu",
-        "garminOnPhone": "Optaget på telefonen fra Garmin"
+        "garminOnPhone": "Optaget på telefonen fra Garmin",
+        "fileOnPhone": "Importeret fra en fil på denne telefon"
       },
       "group": {
         "time": "Tid og distance",

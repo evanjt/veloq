@@ -22,13 +22,14 @@ import { useExerciseSets } from '../hooks/useExerciseSets';
 import { formatBestSet, formatReps } from '../lib/formatting';
 import { formatWeight, formatWeightRounded } from '@/shared/format/weight';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
-import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
+import { denseExtent } from '@/shared/ui/DenseText';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import type { FfiExerciseGroup, FfiExercisePickerRow } from 'veloqrs';
 import {
   Button,
   Card,
   CardHeader,
+  Divider,
   ErrorState,
   InlineLink,
   PressTarget,
@@ -292,30 +293,18 @@ export function ExerciseTable({
               )}
 
               <View style={styles.headerRow}>
-                <Text
-                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                  style={[styles.colHeader, styles.colSet, isDark && styles.textSecondaryDark]}
-                >
+                <Txt role="label" tone="secondary" dense style={styles.colSet}>
                   {t('strength.setColumn')}
-                </Text>
-                <Text
-                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                  style={[styles.colHeader, styles.colReps, isDark && styles.textSecondaryDark]}
-                >
+                </Txt>
+                <Txt role="label" tone="secondary" dense style={styles.colReps}>
                   {t('strength.repsColumn')}
-                </Text>
-                <Text
-                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                  style={[styles.colHeader, styles.colWeight, isDark && styles.textSecondaryDark]}
-                >
+                </Txt>
+                <Txt role="label" tone="secondary" dense style={styles.colWeight}>
                   {t('strength.weightColumn')}
-                </Text>
-                <Text
-                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                  style={[styles.colHeader, styles.colTime, isDark && styles.textSecondaryDark]}
-                >
+                </Txt>
+                <Txt role="label" tone="secondary" dense style={styles.colTime}>
                   {t('strength.timeColumn')}
-                </Text>
+                </Txt>
               </View>
 
               {group.sets.map((set, setIdx) => {
@@ -325,6 +314,7 @@ export function ExerciseTable({
                 const isSelected = selected.has(set.setOrder);
                 return (
                   <View key={set.setOrder}>
+                    {/* press-area: a table row that selects sets on a long press */}
                     <PressTarget
                       testID={`exercise-set-${set.setOrder}`}
                       disabled={!editable}
@@ -391,7 +381,8 @@ export function ExerciseTable({
           ) : null}
 
           {/* Totals row */}
-          <View style={[styles.totalsRow, isDark && styles.totalsRowDark]}>
+          <Divider space="sm" />
+          <Stack row justify="between" align="center">
             <Txt role="sectionHeader" tone="secondary">
               {t('strength.totalLabel')}
             </Txt>
@@ -405,7 +396,7 @@ export function ExerciseTable({
                 </Txt>
               )}
             </View>
-          </View>
+          </Stack>
         </Card>
       </View>
 
@@ -507,11 +498,6 @@ const styles = StyleSheet.create({
   setRowBorderDark: {
     borderTopColor: darkColors.border,
   },
-  colHeader: {
-    ...typography.label,
-    color: colors.textSecondary,
-    letterSpacing: 0.5,
-  },
   colSet: {
     width: denseExtent(typography.tableValue.fontSize, SET_COLUMN_EMS),
     textAlign: 'center',
@@ -531,21 +517,6 @@ const styles = StyleSheet.create({
   },
   textDark: {
     color: darkColors.textPrimary,
-  },
-  textSecondaryDark: {
-    color: darkColors.textSecondary,
-  },
-  totalsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: spacing.sm,
-    marginTop: spacing.sm,
-    borderTopWidth: stroke.one,
-    borderTopColor: colors.border,
-  },
-  totalsRowDark: {
-    borderTopColor: darkColors.border,
   },
   totalsValues: {
     flexDirection: 'row',

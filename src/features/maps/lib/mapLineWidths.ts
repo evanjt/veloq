@@ -1,3 +1,5 @@
+import { spacing } from '@/theme';
+
 /**
  * The widths a detail map draws its subject line at, shared by the flat
  * builders and the 3D pages so the two cannot drift apart.
@@ -42,7 +44,7 @@ export const ROUTE_LINE_WIDTHS: LineWidthStops = [
  * How much wider than a Map tab section or route line the base's edge under it
  * is drawn, so half of this shows either side of the line on any ground.
  */
-export const OVERLAY_EDGE_MARGIN = 2;
+export const OVERLAY_EDGE_MARGIN = spacing.xxs;
 
 /**
  * The MapLibre width expression for `stops`, each width plus `extra` and the

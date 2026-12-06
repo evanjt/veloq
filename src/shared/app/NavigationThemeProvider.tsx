@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ThemeProvider } from 'expo-router';
 
-import { navigationTheme } from '@/theme/navigationTheme';
+import { navigationTheme } from '@/theme';
 import { useResolvedColorScheme } from './ThemeProvider';
 
 /** Hands the navigators the theme for the scheme the app resolved, in-app preference included. */

@@ -7,9 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { coverageProblems } from './lib/galleryCoverage.mjs';
 
 /** Exports that are drawn only inside something else or need a running app, with the reason. */
-/** A visual component whose states are not drawn yet; each is to leave this list for an entry. */
-const VISUAL_OWED = 'Visual: its entry is still to be drawn.';
-
 export const EXEMPTIONS = {
   BottomTabBar: 'Needs the navigator it draws tabs for; a fixture would be a stub of the router.',
   BottomPillSlot: 'A positioning host for pills over the tab bar, with nothing of its own to draw.',
@@ -36,38 +33,13 @@ export const EXEMPTIONS = {
   Stack: 'A flex layout helper, drawn by every entry that lays out children.',
   HeldRender:
     'Renders its child, or holds a previous child while a transition runs; no appearance of its own.',
-  FloatingPill: VISUAL_OWED,
-  FloatingPillStack: VISUAL_OWED,
-  MapSheetToggleHandle: VISUAL_OWED,
-  TrackPreview: VISUAL_OWED,
   TrackFetchPill: 'Reads the track download store, whose state a fixture cannot set.',
-  BodyNotDownloaded: VISUAL_OWED,
   SyncErrorBanner: 'Reads the sync store, whose state a fixture cannot set.',
   SyncPill: 'Reads the sync store, whose state a fixture cannot set.',
-  PermissionNotice: VISUAL_OWED,
-  OpenSettingsButton: VISUAL_OWED,
-  DeviceAttribution: VISUAL_OWED,
-  LanguageList: VISUAL_OWED,
-  TipButtons: VISUAL_OWED,
   ExplanationCard:
     'Draws engine-supplied explanation records, which a fixture would have to invent.',
-  HeroDateLine: VISUAL_OWED,
-  HeroNameRow: VISUAL_OWED,
-  HeroPeek: VISUAL_OWED,
-  HeroStatsRow: VISUAL_OWED,
-  ChartReadout: VISUAL_OWED,
-  BlockListEditor: VISUAL_OWED,
-  CircleOptionRow: VISUAL_OWED,
-  CollapsibleSection: VISUAL_OWED,
   CompassArrow:
     'Takes an Animated.Value driven by the map bearing; StaticCompassArrow has entries.',
-  ChromeIcon: VISUAL_OWED,
-  ExternalLinkRow: VISUAL_OWED,
-  FitText: VISUAL_OWED,
-  InlineLink: VISUAL_OWED,
-  ProgressRow: VISUAL_OWED,
-  SheetActions: VISUAL_OWED,
-  StepperControl: VISUAL_OWED,
 };
 
 function main() {

@@ -1,9 +1,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { useTheme } from '@/shared/app';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 import { Txt } from '@/shared/ui';
 import {
   rankingFactors,
@@ -43,9 +41,7 @@ interface RankingFactorsGroupProps {
 export const RankingFactorsGroup = React.memo(function RankingFactorsGroup({
   ranking,
 }: RankingFactorsGroupProps) {
-  const { isDark } = useTheme();
   const { t } = useTranslation();
-  const secondary = [styles.note, isDark && styles.noteDark];
 
   const valueOf = (factor: RankingFactor): string =>
     factor.change ??
@@ -63,7 +59,9 @@ export const RankingFactorsGroup = React.memo(function RankingFactorsGroup({
       <Txt role="label" tone="secondary">
         {t('insights.ranking.title')}
       </Txt>
-      <Text style={secondary}>{t('insights.ranking.intro')}</Text>
+      <Txt role="caption" tone="secondary">
+        {t('insights.ranking.intro')}
+      </Txt>
       {rankingFactors(ranking).map((factor) => {
         const explanation = explanationOf(factor);
         return (
@@ -74,7 +72,11 @@ export const RankingFactorsGroup = React.memo(function RankingFactorsGroup({
                 {valueOf(factor)}
               </Txt>
             </View>
-            {explanation ? <Text style={secondary}>{explanation}</Text> : null}
+            {explanation ? (
+              <Txt role="caption" tone="secondary">
+                {explanation}
+              </Txt>
+            ) : null}
           </View>
         );
       })}
@@ -93,13 +95,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: spacing.sm,
-  },
-  note: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    lineHeight: 18,
-  },
-  noteDark: {
-    color: darkColors.textSecondary,
   },
 });

@@ -128,6 +128,8 @@ interface ActivityMapViewProps {
   activityId?: string | undefined;
   /** Whether the engine holds the track, so the line is drawn from the engine's URL */
   hasStoredTrack?: boolean | undefined;
+  /** Whether regional imagery is sharp over the activity, which the smart style draws satellite on */
+  imagerySharp?: boolean | undefined;
   height?: number | undefined;
   /** Height covered at the map's bottom, such as the hero's name and stats, which a fit keeps the track above. */
   coveredBottom?: number | undefined;
@@ -211,6 +213,7 @@ export const ActivityMapView = memo(function ActivityMapView({
   activityType,
   activityId,
   hasStoredTrack,
+  imagerySharp,
   height = 300,
   coveredBottom = 0,
   coveredLeft = 0,
@@ -263,7 +266,7 @@ export const ActivityMapView = memo(function ActivityMapView({
     drawn: mapStyle,
     next: nextMapStyle,
     cycle: toggleMapStyle,
-  } = useMapStyleToggle(chosenStyle, chooseStyle);
+  } = useMapStyleToggle(chosenStyle, chooseStyle, imagerySharp);
   const { isFullscreen, openFullscreen, closeFullscreen } = useMapFullscreen({ enableFullscreen });
   const {
     is3D: is3DMode,

@@ -120,6 +120,7 @@ export function RouteDetailMap({ routeId, pageActivityId }: RouteDetailMapProps)
           onEffortPress={pickEffort}
           shownDirection={shownDirection}
           routeGroup={routeGroup}
+          imagerySharp={detail?.imagerySharp}
           selectedSportType={sport ? displayType : undefined}
           height={height}
           interactive

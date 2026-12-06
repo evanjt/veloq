@@ -1,0 +1,47 @@
+# Import an encrypted export from another phone with its recovery key
+# An export sealed on one phone opens on another only with the recovery key of
+# the first: no key on this phone opens it, so the restore asks for it. The
+# backup's check is shown before anything is replaced, and the restore says
+# what came back.
+# Precondition: the app is in demo mode (helpers/setup-demo-mode.yaml) and has
+# just been handed the sealed export as a file opened into it. A link opened
+# from a flow goes to the system's chooser on a phone with two Veloq builds, so
+# the runner hands it over: on Android an explicit VIEW intent to the app with
+# a `file:` URL in its own storage, on iOS `simctl openurl` with a `file:` URL
+# in its Documents/Inbox. Env: RECOVERY_KEY, the exporting phone's key as
+# backup-export-encrypted.yaml logs it.
+
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-sheet"
+    timeout: 60000
+
+- tapOn:
+    id: "recovery-key-input"
+
+- inputText: ${RECOVERY_KEY}
+
+- tapOn:
+    id: "recovery-key-open"
+
+- extendedWaitUntil:
+    visible:
+      text: "(?i)replace settings"
+    timeout: 60000
+
+- takeScreenshot: "screenshots/backup-import-recovery-key-check"
+
+- assertNotVisible:
+    id: "recovery-key-input-error"
+
+- tapOn:
+    text: "(?i)replace settings"
+
+- extendedWaitUntil:
+    visible:
+      text: ".*names, sections and routes.*"
+    timeout: 60000
+
+- takeScreenshot: "screenshots/backup-import-recovery-key-restored"

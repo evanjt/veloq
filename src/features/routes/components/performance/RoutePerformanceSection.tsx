@@ -16,6 +16,7 @@ import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { rowIsMarked, useRowPress } from '@/shared/app/rowFocus';
 import { useTranslation } from 'react-i18next';
 import { useRoutePerformances } from '@/features/routes/hooks/useRoutePerformances';
+import { useRouteDetailData } from '@/features/routes/hooks/useRouteDetailData';
 import { useDrawnMapStyle } from '@/features/maps';
 import { useMapPreferences } from '@/features/settings';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
@@ -85,7 +86,10 @@ export function RoutePerformanceSection({
   // The key repeats the colours the activity map draws its lines in, for the
   // base that map opens on.
   const { getStyleForActivity } = useMapPreferences();
-  const mapColours = mapPalette(useDrawnMapStyle(getStyleForActivity(activityType, activityId)));
+  const { data: routeDetail } = useRouteDetailData(routeGroup?.id);
+  const mapColours = mapPalette(
+    useDrawnMapStyle(getStyleForActivity(activityType, activityId), routeDetail?.imagerySharp)
+  );
   const activityColor = sportMarkColour(activityType, isDark);
 
   // The chart points and the record flag are the engine's route read, the one

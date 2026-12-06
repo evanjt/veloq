@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Text as RNText, View } from 'react-native';
 import { useTheme } from '@/shared/app';
 import {
   Badge,
@@ -8,6 +8,7 @@ import {
   ActivityCardSkeleton,
   DataTable,
   DisclosureChevron,
+  ExpandMark,
   ExpandableText,
   Icon,
   NameText,
@@ -53,8 +54,33 @@ import {
   TextField,
   TextLink,
   Txt,
+  BlockListEditor,
+  BodyNotDownloaded,
+  ChartReadout,
+  ChromeIcon,
+  CircleOptionRow,
+  CollapsibleSection,
+  DeviceAttribution,
+  ExternalLinkRow,
+  FitText,
+  FloatingPill,
+  FloatingPillStack,
+  HeroDateLine,
+  HeroNameRow,
+  HeroPeek,
+  HeroStatsRow,
+  InlineLink,
+  LanguageList,
+  MapSheetToggleHandle,
+  OpenSettingsButton,
+  PermissionNotice,
+  ProgressRow,
+  SheetActions,
+  StepperControl,
+  TipButtons,
+  TrackPreview,
 } from '@/shared/ui';
-import { typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, typography } from '@/theme';
 import type { ButtonSize, ButtonVariant } from '@/shared/ui';
 import { FEATURE_GALLERY_ENTRIES } from './featureEntries';
 import type { GalleryEntry, GalleryVariant } from './types';
@@ -97,6 +123,123 @@ function ChangeChipFixtureView(props: ChangeChipFixture) {
   const { isDark } = useTheme();
   return <ChangeChip {...props} isDark={isDark} />;
 }
+
+function ThemedTrackPreview({
+  points,
+}: {
+  points: React.ComponentProps<typeof TrackPreview>['points'];
+}) {
+  const { isDark } = useTheme();
+  return <TrackPreview points={points} isDark={isDark} width={96} height={72} />;
+}
+
+function ThemedChromeIcon({ name }: { name: React.ComponentProps<typeof ChromeIcon>['name'] }) {
+  const { isDark } = useTheme();
+  return (
+    <ChromeIcon
+      name={name}
+      size={24}
+      color={isDark ? darkColors.textPrimary : colors.textPrimary}
+    />
+  );
+}
+
+function ToggleHandleFixture({ initial, label }: { initial: boolean; label: string }) {
+  const [expanded, setExpanded] = React.useState(initial);
+  return <MapSheetToggleHandle expanded={expanded} onChange={setExpanded} label={label} />;
+}
+
+function CollapsibleFixture({
+  initial,
+  ...rest
+}: { initial: boolean } & Omit<
+  React.ComponentProps<typeof CollapsibleSection>,
+  'expanded' | 'onToggle' | 'children'
+>) {
+  const [expanded, setExpanded] = React.useState(initial);
+  return (
+    <CollapsibleSection {...rest} expanded={expanded} onToggle={setExpanded}>
+      <Txt>The content of the section.</Txt>
+    </CollapsibleSection>
+  );
+}
+
+type CircleChoice = 'light' | 'dark' | 'system';
+
+function CircleOptionFixture({ initial }: { initial: CircleChoice }) {
+  const [value, setValue] = React.useState<CircleChoice>(initial);
+  const swatch = (fill: string) =>
+    function Swatch(size: number) {
+      return (
+        <View
+          style={{
+            width: size,
+            height: size,
+            borderRadius: layout.borderRadiusFull,
+            backgroundColor: fill,
+          }}
+        />
+      );
+    };
+  return (
+    <CircleOptionRow
+      value={value}
+      onValueChange={setValue}
+      maxSize={64}
+      options={[
+        { value: 'light', label: 'Light', render: swatch(colors.surface) },
+        { value: 'dark', label: 'Dark', render: swatch(darkColors.surface) },
+        { value: 'system', label: 'System', render: swatch(colors.textSecondary) },
+      ]}
+    />
+  );
+}
+
+type BlockFixtureItem = React.ComponentProps<typeof BlockListEditor>['items'][number];
+
+function BlockListFixture({
+  initial,
+  reorder,
+}: {
+  initial: readonly BlockFixtureItem[];
+  reorder?: boolean;
+}) {
+  const [items, setItems] = React.useState(initial);
+  return (
+    <BlockListEditor
+      items={items}
+      reorder={reorder}
+      onChange={(next) =>
+        setItems(
+          next.map((choice) => ({
+            ...(initial.find((item) => item.id === choice.id) as BlockFixtureItem),
+            shown: choice.shown,
+          }))
+        )
+      }
+    />
+  );
+}
+
+const BLOCKS: readonly BlockFixtureItem[] = [
+  { id: 'summary', label: 'Summary', shown: true, anchor: true },
+  { id: 'zones', label: 'Zones', shown: true, anchor: false },
+  { id: 'laps', label: 'Laps', shown: false, anchor: false },
+];
+
+const TRACK_POINTS = [
+  { x: 0, y: 0.8 },
+  { x: 0.25, y: 0.3 },
+  { x: 0.5, y: 0.6 },
+  { x: 0.75, y: 0.1 },
+  { x: 1, y: 0.5 },
+];
+
+const HERO_STATS = [
+  { text: '42.2 km', label: 'Distance: 42.2 km' },
+  { text: '1:32:10', label: 'Moving time: 1:32:10' },
+  { text: '640 m', label: 'Climbing: 640 m' },
+];
 
 const LONG_LABEL =
   'A label long enough that it has to wrap onto a second and a third line on a narrow phone';
@@ -691,7 +834,7 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     source: 'src/shared/ui/Dot.tsx',
     render: (props) => <Dot {...props} />,
     variants: [
-      { name: 'sm', props: { color: '#888888', size: 'sm' } },
+      { name: 'sm', props: { color: colors.textSecondary, size: 'sm' } },
       { name: 'unset', props: { color: undefined } },
     ],
   }),
@@ -849,11 +992,24 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
       { name: 'labelled', props: { name: 'bike', size: 24, accessibilityLabel: 'Ride' } },
     ],
   }),
+  entry<Record<string, never>>({
+    id: 'expand-mark',
+    title: 'ExpandMark',
+    source: 'src/shared/ui/ExpandMark.tsx',
+    render: () => (
+      <View style={{ width: 96, height: 64 }}>
+        <ExpandMark />
+      </View>
+    ),
+    variants: [{ name: 'corner', props: {} }],
+  }),
   entry<{ expanded: boolean }>({
     id: 'disclosure-chevron',
     title: 'DisclosureChevron',
     source: 'src/shared/ui/DisclosureChevron.tsx',
-    render: ({ expanded }) => <DisclosureChevron expanded={expanded} size={24} color="#888888" />,
+    render: ({ expanded }) => (
+      <DisclosureChevron expanded={expanded} size={iconSize.lg} color={colors.textSecondary} />
+    ),
     variants: [
       { name: 'collapsed', props: { expanded: false } },
       { name: 'expanded', props: { expanded: true } },
@@ -941,6 +1097,456 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
       { name: 'short', props: { children: 'Morning loop' } },
       { name: 'long-truncated', props: { children: `${LONG_LABEL} ${LONG_LABEL}` } },
       { name: 'empty', props: { children: null } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof FloatingPill>>({
+    id: 'floating-pill',
+    title: 'FloatingPill',
+    source: 'src/shared/ui/FloatingPill.tsx',
+    render: (props) => <FloatingPill {...props} />,
+    variants: [
+      {
+        name: 'status',
+        props: { icon: 'sync', title: 'Syncing', detail: '12 of 40', testID: 'pill' },
+      },
+      {
+        name: 'status-long',
+        props: {
+          icon: 'sync',
+          title: LONG_LABEL,
+          detail: '12 of 40',
+          numericDetail: true,
+          testID: 'pill',
+        },
+      },
+      {
+        name: 'action',
+        props: { icon: 'map', title: 'Back to the route', onPress: noop, testID: 'pill' },
+      },
+      {
+        name: 'notice',
+        props: {
+          icon: 'alert',
+          title: 'Track not downloaded',
+          action: { label: 'Retry', onPress: noop, testID: 'pill-retry' },
+          onDismiss: noop,
+          testID: 'pill',
+        },
+      },
+    ],
+  }),
+  entry<Record<string, never>>({
+    id: 'floating-pill-stack',
+    title: 'FloatingPillStack',
+    source: 'src/shared/ui/FloatingPillStack.tsx',
+    note: 'The offline, paused and sync pills read their stores, so with nothing to report the stack draws nothing.',
+    render: () => (
+      <View style={{ height: 24 }}>
+        <FloatingPillStack />
+      </View>
+    ),
+    variants: [{ name: 'idle', props: {} }],
+  }),
+  entry<{ initial: boolean; label: string }>({
+    id: 'map-sheet-toggle-handle',
+    title: 'MapSheetToggleHandle',
+    source: 'src/shared/ui/MapSheetHandle.tsx',
+    render: (props) => <ToggleHandleFixture {...props} />,
+    variants: [
+      { name: 'collapsed', props: { initial: false, label: 'Sheet size' } },
+      { name: 'expanded', props: { initial: true, label: 'Sheet size' } },
+    ],
+  }),
+  entry<{ points: React.ComponentProps<typeof TrackPreview>['points'] }>({
+    id: 'track-preview',
+    title: 'TrackPreview',
+    source: 'src/shared/ui/TrackPreview.tsx',
+    render: (props) => <ThemedTrackPreview {...props} />,
+    variants: [
+      { name: 'track', props: { points: TRACK_POINTS } },
+      { name: 'single-point', props: { points: [{ x: 0.5, y: 0.5 }] } },
+      { name: 'empty', props: { points: [] } },
+    ],
+  }),
+  entry<Omit<React.ComponentProps<typeof BodyNotDownloaded>, 'onRetry' | 'testID'>>({
+    id: 'body-not-downloaded',
+    title: 'BodyNotDownloaded',
+    source: 'src/shared/ui/BodyNotDownloaded.tsx',
+    render: (props) => <BodyNotDownloaded {...props} onRetry={noop} testID="body" />,
+    variants: [
+      { name: 'waiting', props: { message: 'The track is not downloaded.', status: 'waiting' } },
+      { name: 'timed-out', props: { message: 'The track is not downloaded.', status: 'timedOut' } },
+      { name: 'offline', props: { message: 'The track is not downloaded.', status: 'offline' } },
+      {
+        name: 'not-configured',
+        props: { message: 'The track is not downloaded.', status: 'notConfigured' },
+      },
+    ],
+  }),
+  entry<Pick<React.ComponentProps<typeof PermissionNotice>, 'outcome' | 'reason' | 'icon'>>({
+    id: 'permission-notice',
+    title: 'PermissionNotice',
+    source: 'src/shared/ui/PermissionNotice.tsx',
+    render: (props) => <PermissionNotice {...props} onAllow={noop} testID="permission" />,
+    variants: [
+      {
+        name: 'askable',
+        props: {
+          outcome: 'askable',
+          reason: 'Location shows your position on the map.',
+          icon: 'map-marker',
+        },
+      },
+      {
+        name: 'blocked',
+        props: {
+          outcome: 'blocked',
+          reason: 'Location is off for this app.',
+          icon: 'map-marker-off',
+        },
+      },
+    ],
+  }),
+  entry<Record<string, never>>({
+    id: 'open-settings-button',
+    title: 'OpenSettingsButton',
+    source: 'src/shared/ui/PermissionNotice.tsx',
+    render: () => <OpenSettingsButton testID="open-settings" />,
+    variants: [{ name: 'default', props: {} }],
+  }),
+  entry<React.ComponentProps<typeof DeviceAttribution>>({
+    id: 'device-attribution',
+    title: 'DeviceAttribution',
+    source: 'src/shared/ui/GarminAttribution.tsx',
+    render: (props) => <DeviceAttribution {...props} />,
+    variants: [
+      { name: 'garmin', props: { deviceName: 'Garmin Edge 840' } },
+      { name: 'other', props: { deviceName: 'Wahoo ELEMNT Bolt' } },
+      { name: 'unnamed', props: { deviceName: null } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof LanguageList>>({
+    id: 'language-list',
+    title: 'LanguageList',
+    source: 'src/shared/ui/LanguageList.tsx',
+    render: (props) => <LanguageList {...props} />,
+    variants: [
+      { name: 'system', props: { language: 'system', onSelect: noop } },
+      { name: 'german', props: { language: 'de', onSelect: noop } },
+      { name: 'unset', props: { language: null, onSelect: noop } },
+    ],
+  }),
+  entry<Omit<React.ComponentProps<typeof TipButtons>, 'onTip'>>({
+    id: 'tip-buttons',
+    title: 'TipButtons',
+    source: 'src/shared/ui/TipButtons.tsx',
+    render: (props) => <TipButtons {...props} onTip={noop} />,
+    variants: [
+      {
+        name: 'three-tips',
+        props: {
+          isPurchasing: false,
+          products: [
+            { id: 'tip_large', displayPrice: '$9.99' },
+            { id: 'tip_small', displayPrice: '$1.99' },
+            { id: 'tip_medium', displayPrice: '$4.99' },
+          ],
+        },
+      },
+      {
+        name: 'purchasing-small',
+        props: {
+          isPurchasing: true,
+          small: true,
+          products: [
+            { id: 'tip_small', displayPrice: '$1.99' },
+            { id: 'tip_medium', displayPrice: '$4.99' },
+          ],
+        },
+      },
+    ],
+  }),
+  entry<React.ComponentProps<typeof HeroDateLine>>({
+    id: 'hero-date-line',
+    title: 'HeroDateLine',
+    source: 'src/shared/ui/DetailHero.tsx',
+    render: (props) => <HeroDateLine {...props} />,
+    variants: [
+      { name: 'short', props: { children: 'Fri 5 Dec, 7:12 am' } },
+      { name: 'long-fit', props: { children: `${LONG_LABEL} ${LONG_LABEL}` } },
+      { name: 'long-unfit', props: { children: `${LONG_LABEL} ${LONG_LABEL}`, fit: false } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof HeroNameRow>>({
+    id: 'hero-name-row',
+    title: 'HeroNameRow',
+    source: 'src/shared/ui/DetailHero.tsx',
+    render: (props) => <HeroNameRow {...props} onSurface />,
+    variants: [
+      { name: 'plain', props: { name: 'Morning loop' } },
+      {
+        name: 'icon',
+        props: { name: 'Morning loop', icon: { name: 'bike', color: colors.textSecondary } },
+      },
+      {
+        name: 'editable',
+        props: {
+          name: 'Morning loop',
+          icon: { name: 'bike', color: colors.textSecondary },
+          editable: { testIDPrefix: 'hero', onStartEdit: noop },
+        },
+      },
+      { name: 'long', props: { name: `${LONG_LABEL} ${LONG_LABEL}` } },
+    ],
+  }),
+  entry<{ text: string }>({
+    id: 'hero-peek',
+    title: 'HeroPeek',
+    source: 'src/shared/ui/DetailHero.tsx',
+    render: ({ text }) => (
+      <HeroPeek>
+        <Txt>{text}</Txt>
+      </HeroPeek>
+    ),
+    variants: [
+      { name: 'short', props: { text: 'Morning loop' } },
+      { name: 'long', props: { text: LONG_LABEL } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof HeroStatsRow>>({
+    id: 'hero-stats-row',
+    title: 'HeroStatsRow',
+    source: 'src/shared/ui/DetailHero.tsx',
+    render: (props) => <HeroStatsRow {...props} onSurface />,
+    variants: [
+      { name: 'three-stats', props: { stats: HERO_STATS } },
+      { name: 'skips-missing', props: { stats: [HERO_STATS[0], null, undefined, HERO_STATS[2]] } },
+      { name: 'empty', props: { stats: [] } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof ChartReadout>>({
+    id: 'chart-readout',
+    title: 'ChartReadout',
+    source: 'src/shared/ui/ChartReadout.tsx',
+    render: (props) => <ChartReadout {...props} />,
+    variants: [
+      {
+        name: 'end',
+        props: {
+          items: [
+            { key: 'power', label: 'Power', value: '224', unit: 'W' },
+            { key: 'hr', label: 'Heart rate', value: '148', unit: 'bpm' },
+          ],
+        },
+      },
+      {
+        name: 'spread-toggles',
+        props: {
+          align: 'spread',
+          items: [
+            {
+              key: 'power',
+              label: 'Power',
+              value: '224',
+              unit: 'W',
+              onPress: noop,
+              checked: true,
+              switchName: 'Power',
+            },
+            {
+              key: 'hr',
+              label: 'Heart rate',
+              value: '148',
+              unit: 'bpm',
+              onPress: noop,
+              checked: false,
+              switchName: 'Heart rate',
+            },
+          ],
+        },
+      },
+      { name: 'empty', props: { items: [] } },
+    ],
+  }),
+  entry<{ initial: readonly BlockFixtureItem[]; reorder?: boolean }>({
+    id: 'block-list-editor',
+    title: 'BlockListEditor',
+    source: 'src/shared/ui/BlockListEditor.tsx',
+    render: (props) => <BlockListFixture {...props} />,
+    variants: [
+      { name: 'reorderable', props: { initial: BLOCKS } },
+      { name: 'toggles-only', props: { initial: BLOCKS, reorder: false } },
+    ],
+  }),
+  entry<{ initial: CircleChoice }>({
+    id: 'circle-option-row',
+    title: 'CircleOptionRow',
+    source: 'src/shared/ui/CircleOption.tsx',
+    render: (props) => <CircleOptionFixture {...props} />,
+    variants: [
+      { name: 'first-selected', props: { initial: 'light' } },
+      { name: 'last-selected', props: { initial: 'system' } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof CollapsibleFixture>>({
+    id: 'collapsible-section',
+    title: 'CollapsibleSection',
+    source: 'src/shared/ui/CollapsibleSection.tsx',
+    render: (props) => <CollapsibleFixture {...props} />,
+    variants: [
+      { name: 'collapsed', props: { initial: false, title: 'Zones' } },
+      { name: 'expanded', props: { initial: true, title: 'Zones', subtitle: 'Time in each zone' } },
+      {
+        name: 'icon-value',
+        props: { initial: false, title: 'Heart rate', icon: 'heart-pulse', value: '148 bpm' },
+      },
+    ],
+  }),
+  entry<{ name: React.ComponentProps<typeof ChromeIcon>['name'] }>({
+    id: 'chrome-icon',
+    title: 'ChromeIcon',
+    source: 'src/shared/ui/ChromeIcon.tsx',
+    render: (props) => <ThemedChromeIcon {...props} />,
+    variants: [
+      { name: 'share', props: { name: 'share' } },
+      { name: 'delete', props: { name: 'delete' } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof ExternalLinkRow>>({
+    id: 'external-link-row',
+    title: 'ExternalLinkRow',
+    source: 'src/shared/ui/ExternalLinkRow.tsx',
+    render: (props) => <ExternalLinkRow {...props} />,
+    variants: [
+      { name: 'label', props: { url: 'https://example.org', label: 'Privacy policy' } },
+      {
+        name: 'icon',
+        props: { url: 'https://example.org', label: 'Privacy policy', icon: 'shield-account' },
+      },
+      { name: 'long', props: { url: 'https://example.org', label: LONG_LABEL } },
+    ],
+  }),
+  entry<{ text: string; width: number }>({
+    id: 'fit-text',
+    title: 'FitText',
+    source: 'src/shared/ui/FitText.tsx',
+    render: ({ text, width }) => (
+      <View style={{ width }}>
+        <FitText>{text}</FitText>
+      </View>
+    ),
+    variants: [
+      { name: 'fits', props: { text: '1:32:10', width: 200 } },
+      { name: 'shrinks', props: { text: '1:32:10 moving', width: 70 } },
+      { name: 'ellipsis', props: { text: LONG_LABEL, width: 70 } },
+    ],
+  }),
+  entry<{ words: string }>({
+    id: 'inline-link',
+    title: 'InlineLink',
+    source: 'src/shared/ui/TextLink.tsx',
+    render: ({ words }) => (
+      <RNText>
+        <Txt>Read the </Txt>
+        <InlineLink accessibilityLabel={words} onPress={noop}>
+          {words}
+        </InlineLink>
+        <Txt> before you continue.</Txt>
+      </RNText>
+    ),
+    variants: [
+      { name: 'short', props: { words: 'terms' } },
+      { name: 'wrapping', props: { words: LONG_LABEL } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof ProgressRow>>({
+    id: 'progress-row',
+    title: 'ProgressRow',
+    source: 'src/shared/ui/ProgressRow.tsx',
+    render: (props) => <ProgressRow {...props} />,
+    variants: [
+      {
+        name: 'partial',
+        props: { label: 'Downloading tracks', done: 120, total: 480, counts: '120 of 480' },
+      },
+      {
+        name: 'with-action',
+        props: {
+          label: 'Downloading tracks',
+          done: 120,
+          total: 480,
+          counts: '120 of 480',
+          action: <Button label="Cancel" onPress={noop} variant="ghost" size="sm" />,
+        },
+      },
+      {
+        name: 'indeterminate',
+        props: { label: 'Preparing', done: 0, total: 0, indeterminate: true, counts: '3 found' },
+      },
+      { name: 'total-unknown', props: { label: 'Preparing', done: 0, total: 0 } },
+      {
+        name: 'complete',
+        props: { label: 'Downloading tracks', done: 480, total: 480, counts: '480 of 480' },
+      },
+    ],
+  }),
+  entry<React.ComponentProps<typeof SheetActions>>({
+    id: 'sheet-actions',
+    title: 'SheetActions',
+    source: 'src/shared/ui/SheetHeader.tsx',
+    render: (props) => <SheetActions {...props} />,
+    variants: [
+      {
+        name: 'cancel-and-confirm',
+        props: { onCancel: noop, confirm: { label: 'Save', onPress: noop } },
+      },
+      {
+        name: 'confirm-disabled',
+        props: { onCancel: noop, confirm: { label: 'Save', onPress: noop, disabled: true } },
+      },
+      { name: 'cancel-only', props: { onCancel: noop } },
+    ],
+  }),
+  entry<React.ComponentProps<typeof StepperControl>>({
+    id: 'stepper-control',
+    title: 'StepperControl',
+    source: 'src/shared/ui/Stepper.tsx',
+    render: (props) => <StepperControl {...props} />,
+    variants: [
+      {
+        name: 'mid-range',
+        props: {
+          accessibilityLabel: 'Target power',
+          decrementLabel: 'Lower',
+          incrementLabel: 'Raise',
+          reading: '220 W',
+          onStep: noop,
+          onReadingPress: noop,
+        },
+      },
+      {
+        name: 'at-minimum',
+        props: {
+          accessibilityLabel: 'Target power',
+          decrementLabel: 'Lower',
+          incrementLabel: 'Raise',
+          reading: '100 W',
+          onStep: noop,
+          atMin: true,
+        },
+      },
+      {
+        name: 'compact-at-maximum',
+        props: {
+          accessibilityLabel: 'Target power',
+          decrementLabel: 'Lower',
+          incrementLabel: 'Raise',
+          reading: '400 W',
+          onStep: noop,
+          atMax: true,
+          compact: true,
+        },
+      },
     ],
   }),
   ...FEATURE_GALLERY_ENTRIES,

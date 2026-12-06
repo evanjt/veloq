@@ -5,7 +5,7 @@
 import type { MapPalette } from '@/theme';
 
 const SECTION_CREATION_LINE_WIDTH = 6;
-const SECTION_CREATION_MARKER_RADIUS = 11;
+const SECTION_CREATION_MARKER_HALF_WIDTH = 11;
 const SECTION_CREATION_MARKER_STROKE_WIDTH = 2;
 
 /** The range being picked is a selection, so it is ink; the activity map draws it with no casing. */
@@ -23,7 +23,7 @@ export function sectionCreationMarkerPaint(
   scale = 1
 ) {
   return {
-    'circle-radius': SECTION_CREATION_MARKER_RADIUS * scale,
+    'circle-radius': SECTION_CREATION_MARKER_HALF_WIDTH * scale,
     'circle-color': [
       'case',
       ['==', ['get', positionProperty], 'start'],

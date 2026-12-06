@@ -86,6 +86,7 @@ export function RetiredRowList({ data, rows, selectedId, onSelect }: RetiredRowL
         const restorable = r.restorableVersion != null ? Number(r.restorableVersion) : null;
         return (
           <Stack row gap="sm" key={id}>
+            {/* press-area: a list row */}
             <PressTarget
               testID={`retired-row-${id}`}
               onPress={() => onSelect(id)}

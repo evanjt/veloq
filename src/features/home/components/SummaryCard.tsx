@@ -252,6 +252,7 @@ export const SummaryCard = React.memo(function SummaryCard({
           {/* Top row: Hero value + zone */}
           <Stack row gap="sm">
             {/* Hero metric - tappable */}
+            {/* press-area: the hero metric, a number and its sparkline */}
             <PressTarget
               accessibilityRole={onHeroPress ? 'button' : undefined}
               // Only the plain hero is one number and its arrow; a sparkline
@@ -574,20 +575,14 @@ const styles = StyleSheet.create({
   },
   heroValue: {
     ...typography.statsValueLarge,
-    lineHeight: 28,
-    letterSpacing: -0.5,
   },
   heroValueFixed: {
     ...typography.statsValueLarge,
-    lineHeight: 28,
-    letterSpacing: -0.5,
     minWidth: 38,
     textAlign: 'right' as const,
   },
   secondaryValueFixed: {
     ...typography.bodyBold,
-    lineHeight: 20,
-    letterSpacing: -0.3,
     minWidth: 30,
     textAlign: 'right' as const,
     flexShrink: 1,

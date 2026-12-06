@@ -122,6 +122,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
     <View testID={`activity-card-${activity.id}-secondary-stats`} style={styles.secondaryRow}>
       {/* A second touch area for the card's own press. The card's label speaks
           these stats, so a screen reader never reaches this. */}
+      {/* press-area: the card's second touch area over its secondary stats */}
       <PressTarget
         onPress={handlePress}
         accessible={false}
@@ -207,6 +208,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
             ]}
           >
             {/* Press overlay */}
+            {/* press-area: the card's press overlay */}
             <PressTarget
               testID={`activity-card-${activity.id}`}
               onPress={handlePress}

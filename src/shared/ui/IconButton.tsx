@@ -55,6 +55,13 @@ export interface IconButtonProps {
   accessibilityRole?: 'button' | 'link';
   /** Drawn in the small button's square, still lifted to the tap-target minimum. */
   compact?: boolean;
+  /**
+   * A full circle of this diameter, for a floating or bar control. It is as large as given, so the
+   * caller keeps it at or above the tap-target minimum.
+   */
+  round?: number;
+  /** The fill of a round button, under a white glyph; without it the variant's ground applies. */
+  ground?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string | undefined;
 }
@@ -136,11 +143,22 @@ export function IconButton({
   accessibilityState,
   accessibilityRole = 'button',
   compact = false,
+  round,
+  ground,
   style,
   testID,
 }: IconButtonProps) {
   const { isDark } = useTheme();
-  const skin = iconButtonSkin({ variant, selected: selected === true, isDark });
+  const base = iconButtonSkin({ variant, selected: selected === true, isDark });
+  const skin: IconButtonSkin =
+    ground === undefined || selected === true
+      ? base
+      : {
+          backgroundColor: ground,
+          borderColor: ground,
+          borderWidth: 0,
+          glyph: colors.textOnFill,
+        };
 
   return (
     <PressTarget
@@ -160,6 +178,12 @@ export function IconButton({
       style={({ pressed }) => [
         styles.base,
         compact && styles.compact,
+        round !== undefined && {
+          width: round,
+          height: round,
+          borderRadius: layout.borderRadiusFull,
+          overflow: 'visible',
+        },
         {
           backgroundColor: skin.backgroundColor,
           borderColor: skin.borderColor,

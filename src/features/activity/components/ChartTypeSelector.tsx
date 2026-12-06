@@ -92,6 +92,7 @@ export function ChartTypeSelector({
             const label = chartTypeLabel(config, t);
 
             return (
+              // press-area: a chip drawn around a chart's own glyph and colour
               <PressTarget
                 key={config.id}
                 testID={`chart-type-${config.id}`}

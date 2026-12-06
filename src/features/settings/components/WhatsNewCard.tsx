@@ -15,25 +15,43 @@ import { useLaunchSurfaces } from '../hooks/useLaunchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 export function WhatsNewCard() {
-  const { t } = useTranslation();
   const card = useLaunchSurfaces().whatsNewCard;
   const startTour = useWhatsNewStore((s) => s.startTour);
   const markSeen = useWhatsNewStore((s) => s.markSeen);
-  const version = card?.version;
+  const cardVersion = card?.version;
 
   const open = useCallback(() => startTour('whatsNew'), [startTour]);
   const dismiss = useCallback(() => {
-    if (version) markSeen(version);
-  }, [markSeen, version]);
+    if (cardVersion) markSeen(cardVersion);
+  }, [markSeen, cardVersion]);
 
   if (!card) return null;
 
+  return (
+    <WhatsNewCardView
+      version={card.version}
+      slideCount={card.slideCount}
+      open={open}
+      dismiss={dismiss}
+    />
+  );
+}
+
+interface ViewProps {
+  version: string;
+  slideCount: number;
+  open: () => void;
+  dismiss: () => void;
+}
+
+export function WhatsNewCardView({ version, slideCount, open, dismiss }: ViewProps) {
+  const { t } = useTranslation();
   return (
     <OfferCard
       testID="whats-new-update-card"
       actionsTestID="whats-new-update-actions"
       icon="new-box"
-      title={t('whatsNew.updateCardTitle', { version: card.version })}
+      title={t('whatsNew.updateCardTitle', { version })}
       dismiss={{
         testID: 'whats-new-update-dismiss',
         label: t('whatsNew.updateCardDismiss'),
@@ -43,7 +61,7 @@ export function WhatsNewCard() {
         { testID: 'whats-new-update-open', label: t('whatsNew.updateCardOpen'), onPress: open },
       ]}
     >
-      <OfferLine>{t('whatsNew.updateCardBody', { count: card.slideCount })}</OfferLine>
+      <OfferLine>{t('whatsNew.updateCardBody', { count: slideCount })}</OfferLine>
     </OfferCard>
   );
 }

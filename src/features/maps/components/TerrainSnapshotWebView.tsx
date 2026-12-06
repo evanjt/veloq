@@ -1,7 +1,7 @@
 /**
  * Hidden WebView pool that renders 3D terrain maps and captures JPEG snapshots.
  *
- * Rendered once in the feed screen, behind content (zIndex: -1, surface opacity: 0.01, covered by an opaque fill).
+ * Rendered once in the feed screen, behind content (zIndex: -1, surface opacity: opacity.liveHidden, covered by an opaque fill).
  * opacity: 0 throttles rAF on Android WebView; off-screen positioning prevents
  * WebGL compositing. opacity: 0.01 keeps both rAF and GPU rendering active.
  * Two WebView workers process snapshot requests in parallel. Each worker:
@@ -26,6 +26,7 @@ import React, {
 import { AppState, View, StyleSheet, useWindowDimensions } from 'react-native';
 
 import { useTheme } from '@/shared/app';
+import { opacity } from '@/theme';
 
 import { WebView } from 'react-native-webview';
 import { veloqWebViewNativeConfig, type WebViewHandle } from '@/features/maps/lib/veloqWebView';
@@ -1546,7 +1547,7 @@ const styles = StyleSheet.create({
   },
   surface: {
     ...StyleSheet.absoluteFill,
-    opacity: 0.01,
+    opacity: opacity.liveHidden,
   },
   cover: StyleSheet.absoluteFill,
 });

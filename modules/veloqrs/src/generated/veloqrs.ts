@@ -5808,6 +5808,10 @@ export enum FfiActivityProvenance {
    * A Garmin original stored on this phone, which fills the activity.
    */
   GarminOnPhone,
+  /**
+   * A file imported on this phone, stored under the key the file's bytes make.
+   */
+  FileOnPhone,
 }
 
 const FfiConverterTypeFfiActivityProvenance = (() => {
@@ -5819,6 +5823,8 @@ const FfiConverterTypeFfiActivityProvenance = (() => {
           return FfiActivityProvenance.Intervals;
         case 2:
           return FfiActivityProvenance.GarminOnPhone;
+        case 3:
+          return FfiActivityProvenance.FileOnPhone;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -5829,6 +5835,8 @@ const FfiConverterTypeFfiActivityProvenance = (() => {
           return c.writeI32(1);
         case FfiActivityProvenance.GarminOnPhone:
           return c.writeI32(2);
+        case FfiActivityProvenance.FileOnPhone:
+          return c.writeI32(3);
       }
     }
     allocationSize(value: TypeName): number {
@@ -6044,6 +6052,11 @@ export type FfiActivityDetailData = {
    */
   heatmapHidden: boolean;
   /**
+   * Whether a regional orthophoto covers any of the activity's ground. None
+   * when the activity has no bounds or no imagery providers are registered.
+   */
+  imagerySharp?: boolean;
+  /**
    * The screen's cards and chart lanes in the order the athlete's layout
    * draws them, hidden ones included. A `lane_` block is shown when the
    * athlete chose that lane; with none shown the screen draws the sport's
@@ -6111,6 +6124,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         heldBack: FfiConverterOptionalTypeFfiActivityHeldBack.readFromCursor(c),
         provenance: FfiConverterTypeFfiActivityProvenance.readFromCursor(c),
         heatmapHidden: FfiConverterBool.readFromCursor(c),
+        imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
         blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
       };
     }
@@ -6184,6 +6198,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         c,
       );
       FfiConverterBool.writeIntoCursor(value.heatmapHidden, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.imagerySharp, c);
       FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
     }
     allocationSize(value: TypeName): number {
@@ -6241,6 +6256,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         ) +
         FfiConverterTypeFfiActivityProvenance.allocationSize(value.provenance) +
         FfiConverterBool.allocationSize(value.heatmapHidden) +
+        FfiConverterOptionalBoolean.allocationSize(value.imagerySharp) +
         FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks)
       );
     }
@@ -13107,6 +13123,13 @@ export type FfiFeedCard = {
    * rows it hid from this one.
    */
   heatmapHidden: boolean;
+  /**
+   * Whether a regional orthophoto covers any of the activity's ground, so a
+   * surface choosing between imagery and the basemap knows the imagery is
+   * sharp there. None when the activity has no bounds or no imagery
+   * providers are registered.
+   */
+  imagerySharp?: boolean;
 };
 
 /**
@@ -13153,6 +13176,7 @@ const FfiConverterTypeFfiFeedCard = (() => {
           FfiConverterOptionalTypeFfiActivitySyncFailure.readFromCursor(c),
         stub: FfiConverterTypeFfiStubVerdict.readFromCursor(c),
         heatmapHidden: FfiConverterBool.readFromCursor(c),
+        imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -13180,6 +13204,7 @@ const FfiConverterTypeFfiFeedCard = (() => {
       );
       FfiConverterTypeFfiStubVerdict.writeIntoCursor(value.stub, c);
       FfiConverterBool.writeIntoCursor(value.heatmapHidden, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.imagerySharp, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -13205,7 +13230,8 @@ const FfiConverterTypeFfiFeedCard = (() => {
           value.syncFailure,
         ) +
         FfiConverterTypeFfiStubVerdict.allocationSize(value.stub) +
-        FfiConverterBool.allocationSize(value.heatmapHidden)
+        FfiConverterBool.allocationSize(value.heatmapHidden) +
+        FfiConverterOptionalBoolean.allocationSize(value.imagerySharp)
       );
     }
   }
@@ -35866,6 +35892,13 @@ export type FfiRouteDetailData = {
    * hidden ones included.
    */
   blocks: Array<FfiLayoutBlock>;
+  /**
+   * Whether a regional orthophoto covers any of this ground, so the map
+   * choosing between imagery and the basemap knows the imagery is sharp
+   * there. None when the ground has no bounds or no imagery providers are
+   * registered.
+   */
+  imagerySharp?: boolean;
 };
 
 /**
@@ -35901,6 +35934,7 @@ const FfiConverterTypeFfiRouteDetailData = (() => {
           FfiConverterSequenceTypeFfiMapSignature.readFromCursor(c),
         missingTimeStreamIds: FfiConverterSequenceString.readFromCursor(c),
         blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
+        imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -35919,6 +35953,7 @@ const FfiConverterTypeFfiRouteDetailData = (() => {
       );
       FfiConverterSequenceString.writeIntoCursor(value.missingTimeStreamIds, c);
       FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.imagerySharp, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -35934,7 +35969,8 @@ const FfiConverterTypeFfiRouteDetailData = (() => {
           value.mapSignatures,
         ) +
         FfiConverterSequenceString.allocationSize(value.missingTimeStreamIds) +
-        FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks)
+        FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks) +
+        FfiConverterOptionalBoolean.allocationSize(value.imagerySharp)
       );
     }
   }
@@ -39440,6 +39476,13 @@ export type FfiSectionDetailData = {
    * hidden ones included.
    */
   blocks: Array<FfiLayoutBlock>;
+  /**
+   * Whether a regional orthophoto covers any of this ground, so the map
+   * choosing between imagery and the basemap knows the imagery is sharp
+   * there. None when the ground has no bounds or no imagery providers are
+   * registered.
+   */
+  imagerySharp?: boolean;
 };
 
 /**
@@ -39484,6 +39527,7 @@ const FfiConverterTypeFfiSectionDetailData = (() => {
           FfiConverterSequenceTypeFfiSectionGeometryVersion.readFromCursor(c),
         pinnedVersion: FfiConverterOptionalFloat64.readFromCursor(c),
         blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
+        imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -39518,6 +39562,7 @@ const FfiConverterTypeFfiSectionDetailData = (() => {
       );
       FfiConverterOptionalFloat64.writeIntoCursor(value.pinnedVersion, c);
       FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.imagerySharp, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -39545,7 +39590,8 @@ const FfiConverterTypeFfiSectionDetailData = (() => {
           value.geometryVersions,
         ) +
         FfiConverterOptionalFloat64.allocationSize(value.pinnedVersion) +
-        FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks)
+        FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks) +
+        FfiConverterOptionalBoolean.allocationSize(value.imagerySharp)
       );
     }
   }
@@ -47829,6 +47875,12 @@ export interface BasemapManagerLike {
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<number>;
   /**
+   * Whether a regional orthophoto covers the point, so a map that is not
+   * about one activity can tell if imagery is sharp where it is centred.
+   * None while the satellite composite is not registered.
+   */
+  regionalImageryCoversPoint(lng: number, lat: number): boolean | undefined;
+  /**
    * Zero the tile counters.
    */
   resetTileCounts(): void;
@@ -48090,6 +48142,30 @@ export class BasemapManager
         __error.stack = __stack;
       }
       throw __error;
+    }
+  }
+
+  /**
+   * Whether a regional orthophoto covers the point, so a map that is not
+   * about one activity can tell if imagery is sharp where it is centred.
+   * None while the satellite composite is not registered.
+   */
+  regionalImageryCoversPoint(lng: number, lat: number): boolean | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_basemapmanager_regional_imagery_covers_point(
+          uniffiTypeBasemapManagerObjectFactory.clonePointer(this),
+          FfiConverterFloat64.lower(lng, nativeModule().rustbuffer_alloc),
+          FfiConverterFloat64.lower(lat, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterOptionalBoolean.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
     }
   }
 
@@ -57898,6 +57974,11 @@ export interface SyncManagerLike {
    */
   importProgress(): FfiImportProgress;
   /**
+   * Whether the import reads a file of this name: a format it decodes that
+   * is not litter. A picked folder is staged by this rule alone.
+   */
+  importReadsName(name: string): boolean;
+  /**
    * How much of the signed-in athlete's library is on the device: the
    * activity pages and the GPS tracks, each as stored against upstream.
    *
@@ -58604,6 +58685,25 @@ export class SyncManager
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
+  }
+
+  /**
+   * Whether the import reads a file of this name: a format it decodes that
+   * is not litter. A picked folder is staged by this rule alone.
+   */
+  importReadsName(name: string): boolean {
+    return FfiConverterBool.lift(
+      uniffiCaller.rustCall(
+        /*caller:*/ (callStatus) => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_syncmanager_import_reads_name(
+            uniffiTypeSyncManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
   }
 
   /**
@@ -63290,6 +63390,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point() !==
+    18649
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_basemapmanager_regional_imagery_covers_point",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_basemapmanager_reset_tile_counts() !==
     19326
   ) {
@@ -65303,6 +65411,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_syncmanager_import_progress",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name() !==
+    63663
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_syncmanager_import_reads_name",
     );
   }
   if (

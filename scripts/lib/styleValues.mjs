@@ -316,6 +316,19 @@ export function judged(rel) {
 const BADGE_OWNERS = new Set(['src/shared/ui/Badge.tsx', 'src/shared/ui/FloatingPill.tsx']);
 
 /**
+ * The file that draws a triangle from border widths. There the widths are the
+ * shape's own half-extents and no line is stroked, so no stroke token applies.
+ */
+/**
+ * The file that derives the widget palette. A codegen script runs it outside the
+ * React Native runtime, so it reads the two pure theme modules directly and not
+ * the index, which pulls in the native component library.
+ */
+const THEME_MODULE_OWNERS = new Set(['src/shared/theme/widgetTheme.ts']);
+
+const BORDER_SHAPE_OWNERS = new Set(['src/shared/ui/CompassArrow.tsx']);
+
+/**
  * Whether `className` judges `rel`. The containers are built in
  * `src/shared/ui`, so a card or a button drawn there is the owner, not a copy.
  * A badge or a pill drawn anywhere outside its owners is a copy.
@@ -323,6 +336,8 @@ const BADGE_OWNERS = new Set(['src/shared/ui/Badge.tsx', 'src/shared/ui/Floating
 export function judgedFor(className, rel) {
   if (className === 'container' && rel.startsWith('src/shared/ui/')) return false;
   if (className === 'badge' && BADGE_OWNERS.has(rel)) return false;
+  if (className === 'theme-import' && THEME_MODULE_OWNERS.has(rel)) return false;
+  if (className === 'border-width' && BORDER_SHAPE_OWNERS.has(rel)) return false;
   return judged(rel);
 }
 

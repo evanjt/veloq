@@ -211,6 +211,12 @@ fn import_library_archive(path: &Path) -> Result<Progress, (Halt, Progress)> {
     Ok(archive::progress_of(report.rides()))
 }
 
+/// Whether the walk would decode a file of this name. A file only its bytes
+/// identify is not named here, since watches name their files by extension.
+pub fn reads_name(name: &str) -> bool {
+    walk::reads_name(name)
+}
+
 /// Stop the job at its next entry. What is stored stays, and the checkpoint
 /// with it.
 pub fn cancel() {

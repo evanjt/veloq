@@ -327,6 +327,69 @@ fn entries_are_classified_by_name_then_by_header() {
     assert_eq!(progress.failed, 2);
 }
 
+const EMPTY_GPX: &[u8] = b"<?xml version=\"1.0\"?><gpx/>";
+
+/// Scenario: a folder holds a bad GPX in a subfolder and an archive, which holds
+/// a bad GPX and a nested archive with another.
+///
+/// Expected behaviour: each failure is named relative to the folder the
+/// collection was picked from, and the running line names the last entry the
+/// same way. No part of the root path appears in either.
+#[test]
+fn failures_name_each_entry_relative_to_the_collection_root() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_entry_names.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    std::fs::create_dir(files.path().join("sub")).unwrap();
+    write(&files.path().join("sub"), "broken.gpx", EMPTY_GPX);
+    let nested = zip_of(&[("worse.gpx", EMPTY_GPX.to_vec())]);
+    let pack = zip_of(&[("bad.gpx", EMPTY_GPX.to_vec()), ("inner.zip", nested)]);
+    write(files.path(), "pack.zip", &pack);
+
+    let progress = run(install, files.path());
+
+    let names: Vec<&str> = progress.failures.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "pack.zip/bad.gpx",
+            "pack.zip/inner.zip/worse.gpx",
+            "sub/broken.gpx"
+        ],
+        "{progress:#?}"
+    );
+    assert_eq!(progress.current.as_deref(), Some("sub/broken.gpx"));
+}
+
+/// Scenario: the collection is an archive, and its entries include a nested
+/// archive and the `__MACOSX` folder a platform leaves in an archive.
+///
+/// Expected behaviour: entries are named from the archive itself, so the
+/// archive's own name is not repeated in front of them, and the platform folder
+/// is not part of the collection, so it is neither failed nor named.
+#[test]
+fn an_archive_collection_names_its_entries_from_the_archive() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_archive_names.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let nested = zip_of(&[("worse.gpx", EMPTY_GPX.to_vec())]);
+    let pack = zip_of(&[
+        ("__MACOSX/bad.gpx", EMPTY_GPX.to_vec()),
+        ("bad.gpx", EMPTY_GPX.to_vec()),
+        ("inner.zip", nested),
+    ]);
+    let archive = files.path().join("pack.zip");
+    std::fs::write(&archive, pack).unwrap();
+
+    let progress = run(install, &archive);
+
+    let names: Vec<&str> = progress.failures.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["bad.gpx", "inner.zip/worse.gpx"], "{progress:#?}");
+    assert_eq!(progress.current.as_deref(), Some("inner.zip/worse.gpx"));
+}
+
 /// Scenario: an archive is a bomb: an entry inflates past the largest file the
 /// import reads.
 ///
@@ -1179,4 +1242,14 @@ fn a_library_export_handed_to_the_job_is_restored_not_walked() {
         })
     );
     assert_eq!(refused.stored, 0);
+}
+
+#[test]
+fn reads_name_follows_the_walk_naming_rule() {
+    for name in ["a.fit", "A.FIT", "ride.gpx", "x.TCX", "x.zip", "ride.fit.gz"] {
+        assert!(reads_name(name), "{name} is read");
+    }
+    for name in ["GarminDevice.xml", ".DS_Store", "song.mp3", "._a.fit", "noext"] {
+        assert!(!reads_name(name), "{name} is left out");
+    }
 }

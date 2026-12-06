@@ -11,7 +11,7 @@ import { StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 
 import { useTheme } from '@/shared/app';
-import { layout, mapPalette } from '@/theme';
+import { layout, mapPalette, spacing } from '@/theme';
 import {
   EMPTY_FEATURE_COLLECTION,
   featureCollection,
@@ -33,7 +33,7 @@ export const HOME_RADIUS_MAP_HEIGHT = 180;
 
 /** Street level. Past this the basemap has nothing more to show. */
 const MAX_ZOOM = 17;
-const FIT_PADDING = 24;
+const FIT_PADDING = spacing.lg;
 /** A circle smaller than this is fitted as if it were this, so a street stays legible. */
 const MIN_FIT_M = 100;
 

@@ -14,10 +14,8 @@ import { useTheme } from '@/shared/app';
 import { useMapHeldFocus, useMapSheetHost } from '@/shared/app/MapSheetHost';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import {
-  colors,
   colorWithOpacity,
   iconSize,
-  ink,
   layout,
   mapPalette,
   opacity,
@@ -64,6 +62,7 @@ import type { ActivityType, RouteGroup, RoutePoint } from '@/types';
 import type { SectionDeltaLine } from '../lib/deltaLayout';
 import { ROUTE_MAP_FIT_PADDING, routeCameraSpec } from '../lib/routeMapCamera';
 import { DetailMapLegend, hasLegendLayers, type DetailMapLegendLayers } from './DetailMapLegend';
+import { ExpandMark } from '@/shared/ui/ExpandMark';
 import { Icon } from '@/shared/ui/Icon';
 import { PressTarget } from '@/shared/ui/PressTarget';
 
@@ -74,6 +73,8 @@ type RouteGroupForMap = Omit<RouteGroup, 'signature'> & {
 
 interface RouteMapViewProps {
   routeGroup: RouteGroupForMap;
+  /** Whether a regional orthophoto covers the ground shown; a smart style draws satellite only when it does. */
+  imagerySharp?: boolean | undefined;
   selectedSportType?: ActivityType | undefined;
   height?: number | undefined;
   /** Enable map interaction (zoom, pan). Default false for preview, true for detail. */
@@ -119,6 +120,7 @@ const NO_INSET = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export function RouteMapView({
   routeGroup,
+  imagerySharp,
   selectedSportType,
   height = 200,
   interactive = false,
@@ -154,7 +156,7 @@ export function RouteMapView({
   const chosenStyle = selectedSportType
     ? getStyleForActivity(selectedSportType)
     : preferences.defaultStyle;
-  const mapStyle = useDrawnMapStyle(chosenStyle);
+  const mapStyle = useDrawnMapStyle(chosenStyle, imagerySharp);
   const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(mapStyle);
   const activityColor = sportMarkColour(selectedSportType ?? 'Other', isDark);
   const palette = mapPalette(mapStyle);
@@ -418,11 +420,7 @@ export function RouteMapView({
         bottomInset={coveredBottom}
         edgeRadius={coveredBottomRadius}
       />
-      {showExpandIcon ? (
-        <View style={styles.expandOverlay}>
-          <Icon name="fullscreen" size={iconSize.md} color={colors.textOnFill} />
-        </View>
-      ) : null}
+      {showExpandIcon ? <ExpandMark /> : null}
       {interactive && detailLayers.rows.length > 0 ? (
         <>
           <View
@@ -473,6 +471,7 @@ export function RouteMapView({
           {content}
         </View>
       ) : (
+        // press-area: a map preview that opens fullscreen
         <PressTarget
           testID="route-map-container"
           style={[styles.container, { height }]}
@@ -530,13 +529,5 @@ const styles = StyleSheet.create({
   controlsContainer: {
     position: 'absolute',
     right: layout.cardMargin,
-  },
-  expandOverlay: {
-    position: 'absolute',
-    bottom: spacing.sm,
-    right: spacing.sm,
-    backgroundColor: colorWithOpacity(ink.black, opacity.disabled),
-    borderRadius: layout.borderRadiusSm,
-    padding: spacing.xs,
   },
 });

@@ -13,7 +13,7 @@ import { boundsOfLngLat, type LngLat, type LngLatBounds } from '@/features/maps'
 export const PREVIEW_BIN_DEG = 0.045;
 
 /** Fractional padding applied to the framed geometry before clamping. */
-export const PREVIEW_AREA_BOUNDS_PADDING = 0.15;
+export const PREVIEW_AREA_BOUNDS_SPAN_SHARE = 0.15;
 
 /** Floor under the framed box, so a single point does not fit to max zoom. */
 export const PREVIEW_MIN_EXTENT_DEG = 0.0045;
@@ -94,7 +94,7 @@ export function previewCameraBounds(
     }
   }
 
-  const framed = boundsOfLngLat(inside, PREVIEW_AREA_BOUNDS_PADDING);
+  const framed = boundsOfLngLat(inside, PREVIEW_AREA_BOUNDS_SPAN_SHARE);
   if (!framed) return area;
 
   const [minLng, maxLng] = grownToFloor(framed.sw[0], framed.ne[0]);

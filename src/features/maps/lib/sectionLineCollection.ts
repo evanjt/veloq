@@ -7,7 +7,7 @@
  * hands MapLibre the same collection object rather than a new one to compare.
  */
 import { decodeCoordsFlat } from 'veloqrs/src/coords';
-import { sectionPaletteIndex } from '@/theme/colors';
+import { sectionPaletteIndex } from '@/theme';
 import { EMPTY_FEATURE_COLLECTION } from './coordinates';
 import { createLayerHold } from './mapLayerHold';
 

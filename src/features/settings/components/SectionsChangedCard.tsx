@@ -18,6 +18,7 @@
 import React, { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { CutoverCounts } from 'veloqrs';
 
 import { useArchivedRetiredCount, useCutoverSummary } from '@/features/routes';
 import { useTheme } from '@/shared/app';
@@ -38,9 +39,6 @@ import { useSectionsChangedEligible } from '../hooks/useFeedAsk';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 export function SectionsChangedCard() {
-  const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const total = useArchivedRetiredCount();
   const { counts, countsOwed, settingsReset } = useCutoverSummary();
   const staged = useStagedHistory();
@@ -48,6 +46,7 @@ export function SectionsChangedCard() {
   const dismissState = useWhatsNewStore((s) => s.dismissSectionsChanged);
   const eligible = useSectionsChangedEligible();
 
+  const { t } = useTranslation();
   const changes = settingsReset ? describeSettingsReset(settingsReset, t as Translate) : '';
 
   const dismiss = useCallback(() => dismissState(state), [dismissState, state]);
@@ -62,6 +61,45 @@ export function SectionsChangedCard() {
 
   if (!eligible) return null;
 
+  return (
+    <SectionsChangedCardView
+      total={total}
+      counts={counts}
+      countsOwed={countsOwed}
+      staged={staged}
+      changes={changes}
+      dismiss={dismiss}
+      open={open}
+      openProgress={openProgress}
+    />
+  );
+}
+
+interface ViewProps {
+  total: number;
+  counts: CutoverCounts | null;
+  countsOwed: boolean;
+  staged: { done: number; daysToFinish?: number } | null;
+  /** The settings the cut reset, already described, or empty. */
+  changes: string;
+  dismiss: () => void;
+  open: () => void;
+  openProgress: () => void;
+}
+
+export function SectionsChangedCardView({
+  total,
+  counts,
+  countsOwed,
+  staged,
+  changes,
+  dismiss,
+  open,
+  openProgress,
+}: ViewProps) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = themePalette(isDark);
   return (
     <OfferCard
       testID="sections-changed-card"

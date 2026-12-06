@@ -139,7 +139,10 @@ describe('openSealedBackup', () => {
     await owner.ensurePlatformKey(KEY_ID);
     const result = await owner.openSealedBackup(KEY_ID, {
       withPlatformKey: async () => {
-        throw new Error('The secret does not open this backup');
+        throw Object.assign(new Error('VeloqError.Database'), {
+          tag: 'Database',
+          inner: { msg: 'The secret does not open this backup' },
+        });
       },
       withRecoveryKey: async () => 'prompted',
     });

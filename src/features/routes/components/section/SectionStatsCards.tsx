@@ -13,7 +13,7 @@ import { getIntlLocale } from '@/shared/format/format';
 import { formatAttemptFigure, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { colors, darkColors, iconSize, layout, spacing, themePalette, typography } from '@/theme';
 import { markedRowStyle } from '@/shared/ui/Card';
-import { Card, CardHeader, DisclosureChevron, PressTarget, Stack, Txt } from '@/shared/ui';
+import { Card, CardHeader, CollapsibleSection, PressTarget, Stack } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { rowIsMarked, rowPressAction, useRowPress } from '@/shared/app/rowFocus';
@@ -226,240 +226,229 @@ export function SectionStatsCards({
 
           return (
             <View key={yearData.year}>
-              <PressTarget
-                style={[styles.calendarYearRow, isDark && styles.calendarYearRowDark]}
-                accessibilityRole="button"
+              <CollapsibleSection
+                testID={`calendar-year-${yearData.year}`}
+                title={String(yearData.year)}
                 accessibilityLabel={`${t('stats.year')} ${yearData.year}`}
-                accessibilityState={{ expanded: isYearExpanded }}
-                onPress={() => toggleYear(yearData.year)}
-              >
-                <DisclosureChevron
-                  expanded={isYearExpanded}
-                  size={iconSize.md}
-                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
-                />
-                <Txt
-                  role="bodyBold"
-                  style={[isWholeRange && styles.calendarYearFill, isDark && styles.textLight]}
-                >
-                  {yearData.year}
-                </Txt>
-                {isWholeRange ? null : (
-                  <Text style={[styles.calendarYearSubtitle, isDark && styles.textSecondary]}>
-                    {yearFwd && yearRev ? (
-                      <>
-                        {`${t(countWords.count, { count: countOf(yearData) })} · `}
-                        <DirectionArrow
-                          direction="forward"
-                          color={forwardColour}
-                          size={iconSize.xs}
-                        />
-                        {` ${directionWord(t, 'forward')} `}
-                        <Text testID={`year-best-forward-${yearData.year}`}>
-                          {formatYearBest(yearFwd)}
-                        </Text>
-                        {'  '}
-                        <DirectionArrow
-                          direction="reverse"
-                          color={reverseColour}
-                          size={iconSize.xs}
-                        />
-                        {` ${directionWord(t, 'reverse')} `}
-                        <Text testID={`year-best-reverse-${yearData.year}`}>
-                          {formatYearBest(yearRev)}
-                        </Text>
-                      </>
-                    ) : (
-                      t(countWords.summary, {
-                        count: countOf(yearData),
-                        time: formatYearBest(yearFwd ?? yearRev),
-                      })
+                expanded={isYearExpanded}
+                onToggle={() => toggleYear(yearData.year)}
+                headerRight={
+                  <View style={styles.calendarYearFigures}>
+                    {isWholeRange ? null : (
+                      <Text style={[styles.calendarYearSubtitle, isDark && styles.textSecondary]}>
+                        {yearFwd && yearRev ? (
+                          <>
+                            {`${t(countWords.count, { count: countOf(yearData) })} · `}
+                            <DirectionArrow
+                              direction="forward"
+                              color={forwardColour}
+                              size={iconSize.xs}
+                            />
+                            {` ${directionWord(t, 'forward')} `}
+                            <Text testID={`year-best-forward-${yearData.year}`}>
+                              {formatYearBest(yearFwd)}
+                            </Text>
+                            {'  '}
+                            <DirectionArrow
+                              direction="reverse"
+                              color={reverseColour}
+                              size={iconSize.xs}
+                            />
+                            {` ${directionWord(t, 'reverse')} `}
+                            <Text testID={`year-best-reverse-${yearData.year}`}>
+                              {formatYearBest(yearRev)}
+                            </Text>
+                          </>
+                        ) : (
+                          t(countWords.summary, {
+                            count: countOf(yearData),
+                            time: formatYearBest(yearFwd ?? yearRev),
+                          })
+                        )}
+                      </Text>
                     )}
-                  </Text>
-                )}
-                {isYearFwdPr ? (
-                  <View style={styles.calendarTrophy}>
-                    <Icon name="trophy" size={iconSize.sm} color={recordGold} />
-                    {yearRev ? (
-                      <DirectionArrow
-                        direction="forward"
-                        color={forwardColour}
-                        size={iconSize.xs}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
-                {isYearRevPr ? (
-                  <View style={styles.calendarTrophy}>
-                    <Icon name="trophy" size={iconSize.sm} color={recordGold} />
-                    {yearFwd ? (
-                      <DirectionArrow
-                        direction="reverse"
-                        color={reverseColour}
-                        size={iconSize.xs}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
-              </PressTarget>
-              {isYearExpanded
-                ? yearData.months.map((monthData) => {
-                    const fwd = monthData.forward;
-                    const rev = monthData.reverse;
-                    const isMonthFwdYearBest =
-                      fwd && yearFwd && fwd.bestActivityId === yearFwd.bestActivityId;
-                    const isMonthRevYearBest =
-                      rev && yearRev && rev.bestActivityId === yearRev.bestActivityId;
-                    const isMonthFwdOverallPr =
-                      fwd && forwardPr && fwd.bestActivityId === forwardPr.bestActivityId;
-                    const isMonthRevOverallPr =
-                      rev && reversePr && rev.bestActivityId === reversePr.bestActivityId;
-
-                    const isMarkedMonth =
-                      marked?.year === yearData.year && marked.month === monthData.month;
-
-                    return (
-                      <View
-                        key={monthData.month}
-                        ref={isMarkedMonth ? markedRow : undefined}
-                        testID={`calendar-month-${yearData.year}-${monthData.month}`}
-                        style={[styles.calendarMonthRow, isDark && styles.calendarMonthRowDark]}
-                      >
-                        <Text style={[styles.calendarMonthName, isDark && styles.textSecondary]}>
-                          {monthNames[monthData.month - 1]}
-                        </Text>
-                        <Text
-                          style={[styles.calendarMonthCount, isDark && styles.textSecondary]}
-                          numberOfLines={2}
-                        >
-                          {t(countWords.count, { count: countOf(monthData) })}
-                        </Text>
-                        <View style={styles.calendarMonthEntries}>
-                          {fwd ? (
-                            <Stack row>
-                              <PressTarget
-                                style={[
-                                  styles.calendarMonthEntry,
-                                  rowIsMarked(selection, {
-                                    kind: 'effort',
-                                    id: fwd.bestActivityId,
-                                  }) && markedRowStyle,
-                                ]}
-                                accessibilityRole="button"
-                                accessibilityState={{
-                                  selected: rowIsMarked(selection, {
-                                    kind: 'effort',
-                                    id: fwd.bestActivityId,
-                                  }),
-                                }}
-                                accessibilityLabel={`${directionWord(t, 'forward')}, ${formatBest(fwd)}, ${fwd.bestActivityName}`}
-                                onPress={() =>
-                                  pressMonthEntry(
-                                    yearData.year,
-                                    monthData.month,
-                                    fwd.bestActivityId,
-                                    () => openDetail({ kind: 'activity', id: fwd.bestActivityId })
-                                  )
-                                }
-                              >
-                                <DirectionArrow
-                                  direction="forward"
-                                  color={forwardColour}
-                                  size={iconSize.xs}
-                                />
-                                <Text
-                                  testID="calendar-month-time"
-                                  style={[
-                                    styles.calendarMonthTime,
-                                    isDark && styles.textLight,
-                                    isMonthFwdYearBest && styles.calendarMonthTimeBest,
-                                  ]}
-                                >
-                                  {formatBest(fwd)}
-                                </Text>
-                                {isMonthFwdOverallPr ? (
-                                  <Icon name="trophy" size={iconSize.xs} color={recordGold} />
-                                ) : null}
-                                {isMonthFwdOverallPr ? (
-                                  <Text style={[styles.prTag, isDark && styles.prTagDark]}>
-                                    {t('sections.legendPr')}
-                                  </Text>
-                                ) : null}
-                                {fwd.bestActivityId === referenceActivityId ? (
-                                  <Text
-                                    style={[styles.referenceTag, isDark && styles.textSecondary]}
-                                  >
-                                    {t('sections.legendReference')}
-                                  </Text>
-                                ) : null}
-                              </PressTarget>
-                            </Stack>
-                          ) : null}
-                          {rev ? (
-                            <Stack row>
-                              <PressTarget
-                                style={[
-                                  styles.calendarMonthEntry,
-                                  rowIsMarked(selection, {
-                                    kind: 'effort',
-                                    id: rev.bestActivityId,
-                                  }) && markedRowStyle,
-                                ]}
-                                accessibilityRole="button"
-                                accessibilityState={{
-                                  selected: rowIsMarked(selection, {
-                                    kind: 'effort',
-                                    id: rev.bestActivityId,
-                                  }),
-                                }}
-                                accessibilityLabel={`${directionWord(t, 'reverse')}, ${formatBest(rev)}, ${rev.bestActivityName}`}
-                                onPress={() =>
-                                  pressMonthEntry(
-                                    yearData.year,
-                                    monthData.month,
-                                    rev.bestActivityId,
-                                    () => openDetail({ kind: 'activity', id: rev.bestActivityId })
-                                  )
-                                }
-                              >
-                                <DirectionArrow
-                                  direction="reverse"
-                                  color={reverseColour}
-                                  size={iconSize.xs}
-                                />
-                                <Text
-                                  testID="calendar-month-time"
-                                  style={[
-                                    styles.calendarMonthTime,
-                                    isDark && styles.textLight,
-                                    isMonthRevYearBest && styles.calendarMonthTimeBest,
-                                  ]}
-                                >
-                                  {formatBest(rev)}
-                                </Text>
-                                {isMonthRevOverallPr ? (
-                                  <Icon name="trophy" size={iconSize.xs} color={recordGold} />
-                                ) : null}
-                                {isMonthRevOverallPr ? (
-                                  <Text style={[styles.prTag, isDark && styles.prTagDark]}>
-                                    {t('sections.legendPr')}
-                                  </Text>
-                                ) : null}
-                                {rev.bestActivityId === referenceActivityId ? (
-                                  <Text
-                                    style={[styles.referenceTag, isDark && styles.textSecondary]}
-                                  >
-                                    {t('sections.legendReference')}
-                                  </Text>
-                                ) : null}
-                              </PressTarget>
-                            </Stack>
-                          ) : null}
-                        </View>
+                    {isYearFwdPr ? (
+                      <View style={styles.calendarTrophy}>
+                        <Icon name="trophy" size={iconSize.sm} color={recordGold} />
+                        {yearRev ? (
+                          <DirectionArrow
+                            direction="forward"
+                            color={forwardColour}
+                            size={iconSize.xs}
+                          />
+                        ) : null}
                       </View>
-                    );
-                  })
-                : null}
+                    ) : null}
+                    {isYearRevPr ? (
+                      <View style={styles.calendarTrophy}>
+                        <Icon name="trophy" size={iconSize.sm} color={recordGold} />
+                        {yearFwd ? (
+                          <DirectionArrow
+                            direction="reverse"
+                            color={reverseColour}
+                            size={iconSize.xs}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                }
+              >
+                {yearData.months.map((monthData) => {
+                  const fwd = monthData.forward;
+                  const rev = monthData.reverse;
+                  const isMonthFwdYearBest =
+                    fwd && yearFwd && fwd.bestActivityId === yearFwd.bestActivityId;
+                  const isMonthRevYearBest =
+                    rev && yearRev && rev.bestActivityId === yearRev.bestActivityId;
+                  const isMonthFwdOverallPr =
+                    fwd && forwardPr && fwd.bestActivityId === forwardPr.bestActivityId;
+                  const isMonthRevOverallPr =
+                    rev && reversePr && rev.bestActivityId === reversePr.bestActivityId;
+
+                  const isMarkedMonth =
+                    marked?.year === yearData.year && marked.month === monthData.month;
+
+                  return (
+                    <View
+                      key={monthData.month}
+                      ref={isMarkedMonth ? markedRow : undefined}
+                      testID={`calendar-month-${yearData.year}-${monthData.month}`}
+                      style={[styles.calendarMonthRow, isDark && styles.calendarMonthRowDark]}
+                    >
+                      <Text style={[styles.calendarMonthName, isDark && styles.textSecondary]}>
+                        {monthNames[monthData.month - 1]}
+                      </Text>
+                      <Text
+                        style={[styles.calendarMonthCount, isDark && styles.textSecondary]}
+                        numberOfLines={2}
+                      >
+                        {t(countWords.count, { count: countOf(monthData) })}
+                      </Text>
+                      <View style={styles.calendarMonthEntries}>
+                        {fwd ? (
+                          <Stack row>
+                            {/* press-area: a table cell that selects an effort */}
+                            <PressTarget
+                              style={[
+                                styles.calendarMonthEntry,
+                                rowIsMarked(selection, {
+                                  kind: 'effort',
+                                  id: fwd.bestActivityId,
+                                }) && markedRowStyle,
+                              ]}
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected: rowIsMarked(selection, {
+                                  kind: 'effort',
+                                  id: fwd.bestActivityId,
+                                }),
+                              }}
+                              accessibilityLabel={`${directionWord(t, 'forward')}, ${formatBest(fwd)}, ${fwd.bestActivityName}`}
+                              onPress={() =>
+                                pressMonthEntry(
+                                  yearData.year,
+                                  monthData.month,
+                                  fwd.bestActivityId,
+                                  () => openDetail({ kind: 'activity', id: fwd.bestActivityId })
+                                )
+                              }
+                            >
+                              <DirectionArrow
+                                direction="forward"
+                                color={forwardColour}
+                                size={iconSize.xs}
+                              />
+                              <Text
+                                testID="calendar-month-time"
+                                style={[
+                                  styles.calendarMonthTime,
+                                  isDark && styles.textLight,
+                                  isMonthFwdYearBest && styles.calendarMonthTimeBest,
+                                ]}
+                              >
+                                {formatBest(fwd)}
+                              </Text>
+                              {isMonthFwdOverallPr ? (
+                                <Icon name="trophy" size={iconSize.xs} color={recordGold} />
+                              ) : null}
+                              {isMonthFwdOverallPr ? (
+                                <Text style={[styles.prTag, isDark && styles.prTagDark]}>
+                                  {t('sections.legendPr')}
+                                </Text>
+                              ) : null}
+                              {fwd.bestActivityId === referenceActivityId ? (
+                                <Text style={[styles.referenceTag, isDark && styles.textSecondary]}>
+                                  {t('sections.legendReference')}
+                                </Text>
+                              ) : null}
+                            </PressTarget>
+                          </Stack>
+                        ) : null}
+                        {rev ? (
+                          <Stack row>
+                            {/* press-area: a table cell that selects an effort */}
+                            <PressTarget
+                              style={[
+                                styles.calendarMonthEntry,
+                                rowIsMarked(selection, {
+                                  kind: 'effort',
+                                  id: rev.bestActivityId,
+                                }) && markedRowStyle,
+                              ]}
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected: rowIsMarked(selection, {
+                                  kind: 'effort',
+                                  id: rev.bestActivityId,
+                                }),
+                              }}
+                              accessibilityLabel={`${directionWord(t, 'reverse')}, ${formatBest(rev)}, ${rev.bestActivityName}`}
+                              onPress={() =>
+                                pressMonthEntry(
+                                  yearData.year,
+                                  monthData.month,
+                                  rev.bestActivityId,
+                                  () => openDetail({ kind: 'activity', id: rev.bestActivityId })
+                                )
+                              }
+                            >
+                              <DirectionArrow
+                                direction="reverse"
+                                color={reverseColour}
+                                size={iconSize.xs}
+                              />
+                              <Text
+                                testID="calendar-month-time"
+                                style={[
+                                  styles.calendarMonthTime,
+                                  isDark && styles.textLight,
+                                  isMonthRevYearBest && styles.calendarMonthTimeBest,
+                                ]}
+                              >
+                                {formatBest(rev)}
+                              </Text>
+                              {isMonthRevOverallPr ? (
+                                <Icon name="trophy" size={iconSize.xs} color={recordGold} />
+                              ) : null}
+                              {isMonthRevOverallPr ? (
+                                <Text style={[styles.prTag, isDark && styles.prTagDark]}>
+                                  {t('sections.legendPr')}
+                                </Text>
+                              ) : null}
+                              {rev.bestActivityId === referenceActivityId ? (
+                                <Text style={[styles.referenceTag, isDark && styles.textSecondary]}>
+                                  {t('sections.legendReference')}
+                                </Text>
+                              ) : null}
+                            </PressTarget>
+                          </Stack>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })}
+              </CollapsibleSection>
             </View>
           );
         })}
@@ -484,22 +473,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   calendarSection: {},
-  calendarYearRow: {
+  calendarYearFigures: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
+    flexShrink: 1,
     gap: spacing.xs,
-  },
-  calendarYearRowDark: {},
-  // Without the subtitle the year takes its room, so the trophies keep the row's right edge.
-  calendarYearFill: {
-    flex: 1,
+    marginRight: spacing.xs,
   },
   calendarYearSubtitle: {
     ...typography.caption,
     color: colors.textSecondary,
-    flex: 1,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   calendarTrophy: {
     flexDirection: 'row',

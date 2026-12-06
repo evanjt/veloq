@@ -1,4 +1,4 @@
-import type { MapPalette } from '@/theme';
+import { opacity, type MapPalette } from '@/theme';
 import type { MapLayerSpec } from '@/features/maps';
 import { previewAreaLayerSpec } from './previewAreaOutline';
 
@@ -12,9 +12,9 @@ type GroupingLayerPaint = Record<
 /** How a preview layer draws, shared by the map's line layers and the legend swatches. */
 export function groupingLayerPaint({ layer, casing }: MapPalette): GroupingLayerPaint {
   return {
-    dropped: { colour: casing, opacity: 0.5, width: 1.5 },
-    other: { colour: layer.proposed, opacity: 0.4, width: 2 },
-    merging: { colour: layer.merging, opacity: 0.85, width: 3 },
+    dropped: { colour: casing, opacity: opacity.disabled, width: 1.5 },
+    other: { colour: layer.proposed, opacity: opacity.dim, width: 2 },
+    merging: { colour: layer.merging, opacity: opacity.pressed, width: 3 },
     largest: { colour: layer.proposed, opacity: 1, width: 4 },
   };
 }

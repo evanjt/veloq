@@ -7,6 +7,7 @@ import { importPickedArchive } from '@/features/settings/lib/backup';
 import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
 import {
   cancelCollectionImport,
+  importReadsName,
   readImportProgress,
   startCollectionImport,
 } from '@/shared/native/collectionImport';
@@ -46,11 +47,37 @@ async function stage(uris: { uri: string; name: string }[]): Promise<string> {
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
   for (const { uri, name } of uris) {
     const to = `${dir}/${name}`;
+    if (name.includes('/')) {
+      await FileSystem.makeDirectoryAsync(to.slice(0, to.lastIndexOf('/')), {
+        intermediates: true,
+      });
+    }
     // A picker copy is the app's own to move; a folder's entries belong to the athlete.
     if (isPickerCopy(uri)) await FileSystem.moveAsync({ from: uri, to });
     else await FileSystem.copyAsync({ from: uri, to });
   }
   return dir;
+}
+
+function lastSegment(uri: string): string {
+  return decodeURIComponent(uri.split(/%2F|\//).pop() ?? uri);
+}
+
+/**
+ * The files under a picked folder the engine reads, found depth first, each named by its path
+ * below the folder so two files of one name in different subfolders stay apart. Nothing is
+ * copied here: a folder holding maps or music is walked by name only.
+ */
+async function readableFiles(uri: string, prefix = ''): Promise<{ uri: string; name: string }[]> {
+  const saf = FileSystem.StorageAccessFramework;
+  const found: { uri: string; name: string }[] = [];
+  for (const child of await saf.readDirectoryAsync(uri)) {
+    const name = `${prefix}${lastSegment(child)}`;
+    const info = await FileSystem.getInfoAsync(child);
+    if (info.exists && info.isDirectory) found.push(...(await readableFiles(child, `${name}/`)));
+    else if (importReadsName(lastSegment(child))) found.push({ uri: child, name });
+  }
+  return found;
 }
 
 /**
@@ -183,14 +210,9 @@ export function useImportCollection() {
     const saf = FileSystem.StorageAccessFramework;
     const granted = await saf.requestDirectoryPermissionsAsync();
     if (!granted.granted) return;
-    const entries = await saf.readDirectoryAsync(granted.directoryUri);
-    if (!entries.length) return;
-    const dir = await stage(
-      entries.map((uri) => ({
-        uri,
-        name: decodeURIComponent(uri.split(/%2F|\//).pop() ?? uri),
-      }))
-    );
+    const files = await readableFiles(granted.directoryUri);
+    if (!files.length) return;
+    const dir = await stage(files);
     begin(dir, [dir]);
   }, [begin, running]);
 

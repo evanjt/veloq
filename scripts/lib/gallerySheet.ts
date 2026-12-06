@@ -5,6 +5,7 @@ import { contactSheet, type SheetRow, type SheetSection } from './contactSheet';
 
 export interface GalleryRecord {
   file: string;
+  annotatedFile?: string;
   id: string;
   variant: string;
   theme: string;
@@ -45,6 +46,7 @@ export function gallerySheet(manifest: GalleryManifest, entries?: readonly strin
         label: variant,
         tiles: ofVariant.map((r) => ({
           file: r.file,
+          ...(r.annotatedFile ? { annotatedFile: r.annotatedFile } : {}),
           locale: r.locale,
           ...(r.error ? { error: r.error } : {}),
           caption: [

@@ -6,13 +6,24 @@ import { useTheme } from '@/shared/app';
 import { useThemePreferenceStore } from '@/shared/app/ThemeProvider';
 import { changeLanguage, i18n, type SupportedLocale } from '@/i18n';
 import { Txt } from '@/shared/ui';
+import { TextScaleOverride } from '@/shared/ui/TextScaleOverride';
 import { layout, spacing } from '@/theme';
-import { captureMatrix, type CaptureCell } from './captureMatrix';
+import { AnnotationOverlay } from './AnnotationOverlay';
+import { annotationsFor, type Annotation } from './annotations';
+import {
+  annotatedFileName,
+  captureMatrix,
+  isAnnotatedCell,
+  type CaptureCell,
+} from './captureMatrix';
+import { collectNodes } from './collectNodes';
 import { GALLERY_ENTRIES, findVariant } from './registry';
 
 /** One manifest record: a cell and what became of it. */
 export interface ManifestRecord {
   file: string;
+  /** The annotated twin, present when the run annotated this cell. */
+  annotatedFile?: string;
   id: string;
   variant: string;
   theme: string;
@@ -57,11 +68,12 @@ function runName(): string {
  * under the document directory beside a manifest that gains a record per cell
  * and is marked done last.
  */
-export function CaptureRun() {
+export function CaptureRun({ annotate = false }: { annotate?: boolean }) {
   const theme = useTheme();
   const stageRef = useRef<React.ComponentRef<typeof View>>(null);
   const [cell, setCell] = useState<CaptureCell | null>(null);
   const [status, setStatus] = useState('starting');
+  const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const cellReady = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -108,6 +120,20 @@ export function CaptureRun() {
             image.encodeToBase64(ImageFormat.PNG),
             { encoding: FileSystem.EncodingType.Base64 }
           );
+          if (annotate && isAnnotatedCell(c)) {
+            const nodes = await collectNodes(stageRef.current as never);
+            setAnnotations(nodes.flatMap(annotationsFor));
+            await settle();
+            const overlaid = await makeImageFromView(stageRef as unknown as React.RefObject<null>);
+            setAnnotations([]);
+            if (!overlaid) throw new Error('annotated snapshot returned no image');
+            record.annotatedFile = annotatedFileName(c.file);
+            await FileSystem.writeAsStringAsync(
+              `${dir}${record.annotatedFile}`,
+              overlaid.encodeToBase64(ImageFormat.PNG),
+              { encoding: FileSystem.EncodingType.Base64 }
+            );
+          }
         } catch (e) {
           record.error = e instanceof Error ? e.message : String(e);
         }
@@ -129,7 +155,7 @@ export function CaptureRun() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [annotate]);
 
   const found = cell ? findVariant(cell.id, cell.variant) : undefined;
 
@@ -148,7 +174,10 @@ export function CaptureRun() {
           maxWidth: layout.maxContentWidth,
         }}
       >
-        {found ? found.entry.render(found.variant.props) : null}
+        <TextScaleOverride scale={cell?.scale ?? 1}>
+          {found ? found.entry.render(found.variant.props) : null}
+        </TextScaleOverride>
+        {annotations.length > 0 ? <AnnotationOverlay annotations={annotations} /> : null}
       </View>
     </View>
   );

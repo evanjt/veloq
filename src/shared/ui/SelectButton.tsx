@@ -15,8 +15,8 @@ import React, { useState } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Button } from './Button';
-import { Icon } from './Icon';
 import { MenuPopup } from './ContextMenu';
+import type { SlotGlyph } from '@/shared/activity/SportIcon';
 import * as haptics from './haptics';
 
 export interface SelectOption<T extends string> {
@@ -25,7 +25,7 @@ export interface SelectOption<T extends string> {
   /** What the button reads when this option is chosen, where the list's row says more than the button should. */
   buttonLabel?: string | undefined;
   /** A glyph drawn beside the label in the list. */
-  icon?: React.ComponentProps<typeof Icon>['name'] | undefined;
+  icon?: SlotGlyph | undefined;
 }
 
 export interface SelectButtonProps<T extends string> {

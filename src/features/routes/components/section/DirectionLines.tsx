@@ -4,8 +4,8 @@
  * direction; a direction with no attempts draws nothing, and with neither the lines are left out.
  */
 
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { FfiDirectionLine } from 'veloqrs';
 
@@ -25,7 +25,7 @@ interface DirectionLinesProps {
   /** What the figures read as, the basis the chart plots on. */
   basis: AttemptBasis;
   /** Called with the record's activity when its PR is pressed. Absent leaves the PR plain text. */
-  onShowRecord?: ((activityId: string) => void) | undefined;
+  onShowRecord?: ((activityId: string, direction: SectionDirection) => void) | undefined;
 }
 
 export function DirectionLines({
@@ -38,6 +38,16 @@ export function DirectionLines({
   const isMetric = useMetricSystem();
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
+  const [leadWidths, setLeadWidths] = useState<Partial<Record<SectionDirection, number>>>({});
+  const measureLead = useCallback(
+    (direction: SectionDirection) => (event: LayoutChangeEvent) => {
+      const width = event.nativeEvent.layout.width;
+      setLeadWidths((prev) => (prev[direction] === width ? prev : { ...prev, [direction]: width }));
+    },
+    []
+  );
+  // The widest leading content sets every row's slot, so the average starts at one x.
+  const leadSlot = Math.max(0, ...Object.values(leadWidths));
 
   const entries = (
     [
@@ -79,22 +89,30 @@ export function DirectionLines({
             </View>
             {pressable ? (
               <>
-                {parts.bestIsRecord ? null : (
-                  <FitText
-                    testID={`section-direction-line-${direction}`}
-                    style={[styles.text, { color: palette.textPrimary }]}
-                  >
-                    {parts.best}
-                  </FitText>
-                )}
-                <Button
-                  testID={`section-direction-record-${direction}`}
-                  label={record.text}
-                  accessibilityLabel={t('routes.prShowRide', { pr: record.text })}
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => onShowRecord(record.activityId)}
-                />
+                <Stack
+                  row
+                  gap="xxs"
+                  testID={`section-direction-lead-${direction}`}
+                  onLayout={measureLead(direction)}
+                  style={{ minWidth: leadSlot }}
+                >
+                  {parts.bestIsRecord ? null : (
+                    <FitText
+                      testID={`section-direction-line-${direction}`}
+                      style={[styles.text, { color: palette.textPrimary }]}
+                    >
+                      {parts.best}
+                    </FitText>
+                  )}
+                  <Button
+                    testID={`section-direction-record-${direction}`}
+                    label={record.text}
+                    accessibilityLabel={t('routes.prShowRide', { pr: record.text })}
+                    variant="ghost"
+                    size="md"
+                    onPress={() => onShowRecord(record.activityId, direction)}
+                  />
+                </Stack>
                 {parts.avg ? (
                   <FitText style={[styles.text, { color: palette.textPrimary }]}>
                     {parts.avg}
@@ -118,10 +136,9 @@ export function DirectionLines({
 
 const styles = StyleSheet.create({
   lines: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    columnGap: spacing.md,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    rowGap: spacing.xxs,
   },
   text: {
     ...typography.bodyBold,

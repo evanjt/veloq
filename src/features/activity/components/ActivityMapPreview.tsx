@@ -71,7 +71,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     useMapPreferences();
   // A body with no sport falls back to Other in every helper, as it always has.
   const sport = toActivityType(activity.sportType);
-  const mapStyle = useDrawnMapStyle(getStyleForActivity(sport, activity.id));
+  const mapStyle = useDrawnMapStyle(getStyleForActivity(sport, activity.id), activity.imagerySharp);
   const activityColor = sportMarkColour(sport, isDark);
   const terrain3DMode = terrain3DModeFor(getTerrain3DMode, activity);
   const savedCamera = getActivityCamera(activity.id) ?? null;

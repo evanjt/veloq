@@ -88,6 +88,18 @@ describe('the yearly history card', () => {
     expect(tree.queryByText('Sep')).toBeNull();
   });
 
+  it('opens a year from its shared header, which keeps the year and the figures ahead of the chevron', async () => {
+    const tree = await renderCard();
+
+    fireEvent.press(tree.getByTestId('calendar-year-2026'));
+
+    expect(tree.getByLabelText('Year 2026').props.accessibilityState.expanded).toBe(true);
+    expect(tree.getByText('Apr')).toBeTruthy();
+    expect(
+      tree.getByTestId('calendar-year-2026').findByProps({ name: 'chevron-down' })
+    ).toBeTruthy();
+  });
+
   it('keeps a single year closed until it is opened', async () => {
     const tree = render(
       <SectionStatsCards

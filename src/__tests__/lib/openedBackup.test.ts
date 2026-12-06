@@ -16,12 +16,13 @@ import { markPlatformRecordAnswered } from '@/features/settings/lib/autobackup/a
 import { importWaitsForSignIn } from '@/features/settings/lib/backup';
 import { importBackupFile } from '@/features/settings/lib/importBackupFile';
 import {
-  applyOpenedBackup,
+  applyOpenedFile,
   fileNameOf,
   openedFrom,
-  receiveOpenedBackup,
+  receiveOpenedFile,
 } from '@/features/settings/lib/openedBackup';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
+import { readImportProgress, startCollectionImport } from '@/shared/native/collectionImport';
 
 const t = ((key: string) => key) as never;
 let mockHead = '';
@@ -48,6 +49,11 @@ jest.mock('@/features/settings/lib/backup', () => ({ importWaitsForSignIn: jest.
 jest.mock('@/features/settings/lib/autobackup/autoBackup', () => ({
   markPlatformRecordAnswered: jest.fn(),
 }));
+jest.mock('@/shared/native/collectionImport', () => ({
+  startCollectionImport: jest.fn(() => true),
+  readImportProgress: jest.fn(() => ({ phase: 'Done', failed: 0, stored: 1 })),
+}));
+jest.mock('veloqrs', () => ({ FfiImportPhase: { Running: 'Running', Done: 'Done' } }));
 jest.mock('@/shared/app/AuthStore', () => ({
   getStoredCredentials: jest.fn(() => ({ athleteId: 'i1001' })),
 }));
@@ -67,6 +73,8 @@ beforeEach(() => {
   jest.mocked(importWaitsForSignIn).mockReturnValue(false);
   jest.mocked(getStoredCredentials).mockReturnValue({ athleteId: 'i1001' } as never);
   jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([]);
+  jest.mocked(startCollectionImport).mockReturnValue(true);
+  jest.mocked(readImportProgress).mockReturnValue({ phase: 'Done', failed: 0, stored: 1 } as never);
   imported.mockResolvedValue({
     success: true,
     unplacedCount: 0,
@@ -87,7 +95,7 @@ describe('which links are files', () => {
     'passes %s through',
     (url) => {
       expect(openedFrom(url)).toBeNull();
-      expect(receiveOpenedBackup(url)).toBe(false);
+      expect(receiveOpenedFile(url)).toBe(false);
     }
   );
 
@@ -105,9 +113,9 @@ describe('which links are files', () => {
 describe('restoring an opened file', () => {
   it('imports an iOS Inbox copy by its name and deletes both copies', async () => {
     const inbox = 'file:///docs/Inbox/veloq-2026-10-01.zip';
-    expect(receiveOpenedBackup(inbox)).toBe(true);
+    expect(receiveOpenedFile(inbox)).toBe(true);
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
 
     const { uri, name } = importedAs();
     expect(name).toBe('veloq-2026-10-01.zip');
@@ -120,9 +128,9 @@ describe('restoring an opened file', () => {
 
   it('imports an opened sealed backup by its name and deletes both copies', async () => {
     const inbox = 'file:///docs/Inbox/veloq-backup-2026-03-14-073005.sealed';
-    expect(receiveOpenedBackup(inbox)).toBe(true);
+    expect(receiveOpenedFile(inbox)).toBe(true);
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
 
     expect(importedAs().name).toBe('veloq-backup-2026-03-14-073005.sealed');
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(inbox, { idempotent: true });
@@ -135,9 +143,9 @@ describe('restoring an opened file', () => {
     ['VlFTRUFMRUQAAQAAAAAAAA', 'false.sealed'],
   ])('names a file that does not name itself by its first bytes %s', async (head, expected) => {
     mockHead = head;
-    receiveOpenedBackup('content://mail.provider/attachments/0.1/BEST/false');
+    receiveOpenedFile('content://mail.provider/attachments/0.1/BEST/false');
 
-    await applyOpenedBackup(t);
+    await applyOpenedFile(t);
 
     expect(importedAs().name).toBe(expected);
     // A provider's file is the provider's, never deleted.
@@ -147,9 +155,9 @@ describe('restoring an opened file', () => {
   it('hands a file of no known kind over under its own name, for the import to refuse', async () => {
     mockHead = 'iVBORw0KGgo';
     imported.mockResolvedValueOnce({ success: false, refusal: 'missing' });
-    receiveOpenedBackup('content://mail.provider/attachments/0.1/BEST/false');
+    receiveOpenedFile('content://mail.provider/attachments/0.1/BEST/false');
 
-    await applyOpenedBackup(t);
+    await applyOpenedFile(t);
 
     expect(importedAs().name).toBe('false');
     expect(markPlatformRecordAnswered).not.toHaveBeenCalled();
@@ -167,9 +175,9 @@ describe('restoring an opened file', () => {
         contentSize: 1024,
       },
     ]);
-    receiveOpenedBackup('veloq://expo-sharing');
+    receiveOpenedFile('veloq://expo-sharing');
 
-    await applyOpenedBackup(t);
+    await applyOpenedFile(t);
 
     expect(importedAs().name).toBe('ride-backup.zip');
     expect(FileSystem.copyAsync).toHaveBeenCalledWith(
@@ -179,9 +187,9 @@ describe('restoring an opened file', () => {
   });
 
   it('takes nothing from a share that carries no file', async () => {
-    receiveOpenedBackup('veloq://expo-sharing');
+    receiveOpenedFile('veloq://expo-sharing');
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
 
     expect(imported).not.toHaveBeenCalled();
     expect(clearSharedPayloads).toHaveBeenCalled();
@@ -189,25 +197,25 @@ describe('restoring an opened file', () => {
 
   it('keeps a signed-in file until the engine opens, then restores it once', async () => {
     jest.mocked(importWaitsForSignIn).mockReturnValue(true);
-    receiveOpenedBackup('file:///docs/Inbox/early.zip');
+    receiveOpenedFile('file:///docs/Inbox/early.zip');
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(false);
+    await expect(applyOpenedFile(t)).resolves.toBe(false);
     expect(imported).not.toHaveBeenCalled();
 
     jest.mocked(importWaitsForSignIn).mockReturnValue(false);
-    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
     expect(importedAs().name).toBe('early.zip');
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(false);
+    await expect(applyOpenedFile(t)).resolves.toBe(false);
     expect(imported).toHaveBeenCalledTimes(1);
   });
 
   it('hands a signed-out file to the import path, which holds it for sign-in', async () => {
     jest.mocked(importWaitsForSignIn).mockReturnValue(true);
     jest.mocked(getStoredCredentials).mockReturnValue({ athleteId: null } as never);
-    receiveOpenedBackup('file:///docs/Inbox/before-sign-in.veloq');
+    receiveOpenedFile('file:///docs/Inbox/before-sign-in.veloq');
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
 
     expect(importedAs().name).toBe('before-sign-in.veloq');
   });
@@ -215,14 +223,123 @@ describe('restoring an opened file', () => {
   it('deletes its copy when the import throws', async () => {
     imported.mockRejectedValueOnce(new Error('disk full'));
     jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
-    receiveOpenedBackup('file:///docs/Inbox/broken.zip');
+    receiveOpenedFile('file:///docs/Inbox/broken.zip');
 
-    await expect(applyOpenedBackup(t)).resolves.toBe(true);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
 
     const { uri } = importedAs();
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(uri, { idempotent: true });
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith('file:///docs/Inbox/broken.zip', {
       idempotent: true,
     });
+  });
+});
+
+describe('an activity file opened into the app', () => {
+  const base64 = (bytes: Uint8Array | string) =>
+    Buffer.from(typeof bytes === 'string' ? bytes : bytes).toString('base64');
+  const fitHead = () => {
+    const bytes = new Uint8Array(14);
+    bytes[0] = 14;
+    bytes.set(Buffer.from('.FIT'), 8);
+    return base64(bytes);
+  };
+  const gpxHead = base64(
+    '<?xml version="1.0" encoding="UTF-8"?>\n<!-- made by a tool -->\n<gpx version="1.1">'
+  );
+  const tcxHead = base64(
+    '\ufeff<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">'
+  );
+
+  /** The directory handed to the engine and the file moved or copied into it. */
+  function startedOn(): string {
+    expect(startCollectionImport).toHaveBeenCalledTimes(1);
+    return jest.mocked(startCollectionImport).mock.calls[0]![0];
+  }
+
+  it.each([
+    ['a FIT', fitHead(), 'ride.fit'],
+    ['a GPX', gpxHead, 'ride.gpx'],
+    ['a TCX', tcxHead, 'ride.tcx'],
+  ])('imports %s file as an activity, never as a backup', async (_label, head, name) => {
+    mockHead = head;
+    const inbox = `file:///docs/Inbox/${name}`;
+    receiveOpenedFile(inbox);
+
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
+
+    expect(imported).not.toHaveBeenCalled();
+    expect(startedOn()).toMatch(/^file:\/\/\/cache\/collection-imports\//);
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+      to: expect.stringMatching(new RegExp(`/${name}$`)),
+    });
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(startedOn(), { idempotent: true });
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(inbox, { idempotent: true });
+  });
+
+  it('gives a file the provider left unnamed the extension its bytes say', async () => {
+    mockHead = fitHead();
+    receiveOpenedFile('content://mail.provider/attachments/0.1/BEST/false');
+
+    await applyOpenedFile(t);
+
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+      to: expect.stringMatching(/\/false\.fit$/),
+    });
+  });
+
+  it('keeps a backup on the restore path', async () => {
+    mockHead = 'UEsDB';
+    receiveOpenedFile('file:///docs/Inbox/veloq.zip');
+
+    await applyOpenedFile(t);
+
+    expect(startCollectionImport).not.toHaveBeenCalled();
+    expect(imported).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an XML file of another root off the import', async () => {
+    mockHead = base64('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg">');
+    receiveOpenedFile('file:///docs/Inbox/picture.svg');
+
+    await applyOpenedFile(t);
+
+    expect(startCollectionImport).not.toHaveBeenCalled();
+  });
+
+  it('takes a second file after the first import settles', async () => {
+    mockHead = fitHead();
+    let reads = 0;
+    jest
+      .mocked(readImportProgress)
+      .mockImplementation(
+        () => ({ phase: reads++ === 0 ? 'Running' : 'Done', failed: 0, stored: 1 }) as never
+      );
+    jest.useFakeTimers();
+    try {
+      receiveOpenedFile('file:///docs/Inbox/first.fit');
+      const first = applyOpenedFile(t);
+      receiveOpenedFile('file:///docs/Inbox/second.fit');
+      await jest.advanceTimersByTimeAsync(5000);
+      await first;
+      await jest.advanceTimersByTimeAsync(5000);
+      expect(startCollectionImport).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cleans up and says so when the engine will not start the import', async () => {
+    mockHead = fitHead();
+    jest.mocked(startCollectionImport).mockReturnValue(false);
+    const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+    receiveOpenedFile('file:///docs/Inbox/busy.fit');
+
+    await applyOpenedFile(t);
+
+    expect(alert).toHaveBeenCalled();
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(startedOn(), { idempotent: true });
   });
 });

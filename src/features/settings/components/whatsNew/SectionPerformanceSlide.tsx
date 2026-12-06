@@ -32,6 +32,7 @@ import {
   colorWithOpacity,
   ink,
   opacity,
+  stroke,
   type MapDivStep,
 } from '@/theme';
 import {
@@ -226,7 +227,7 @@ export function SectionPerformanceSlide() {
               p1={vec(PAD, PANEL_HEIGHT / 2)}
               p2={vec(panelWidth - PAD, PANEL_HEIGHT / 2)}
               color={gridColor}
-              strokeWidth={1}
+              strokeWidth={stroke.one}
             />
             {pictures.deltaPaths.map((path, i) => {
               const newest = i === pictures.deltaPaths.length - 1;
@@ -235,7 +236,7 @@ export function SectionPerformanceSlide() {
                   key={i}
                   path={path}
                   style="stroke"
-                  strokeWidth={newest ? 2 : 1}
+                  strokeWidth={newest ? stroke.two : stroke.one}
                   strokeJoin="round"
                   color={
                     newest
@@ -257,7 +258,7 @@ export function SectionPerformanceSlide() {
                 p1={vec(stretch.p1.x, stretch.p1.y)}
                 p2={vec(stretch.p2.x, stretch.p2.y)}
                 color={stretchRamp[STRETCH_STEPS[stretch.kind]]}
-                strokeWidth={4}
+                strokeWidth={stroke.three}
                 strokeCap="round"
               />
             ))}

@@ -21,13 +21,11 @@ import { useNotificationPreferences } from '../stores/NotificationPreferencesSto
 import { useNotificationPrompt } from '../stores/NotificationPromptStore';
 
 export function NotificationsCard() {
-  const { t } = useTranslation();
   const setEnabled = useNotificationPreferences((s) => s.setEnabled);
   const acceptPrivacy = useNotificationPreferences((s) => s.acceptPrivacy);
   const dismiss = useNotificationPrompt((s) => s.dismiss);
   const [enabling, setEnabling] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const [expanded, setExpanded] = useState(false);
 
   const eligible = useNotificationsEligible();
 
@@ -49,6 +47,26 @@ export function NotificationsCard() {
 
   if (!eligible) return null;
 
+  return (
+    <NotificationsCardView
+      enable={enable}
+      dismiss={dismiss}
+      enabling={enabling}
+      blocked={blocked}
+    />
+  );
+}
+
+interface ViewProps {
+  enable: () => void;
+  dismiss: () => void;
+  enabling: boolean;
+  blocked: boolean;
+}
+
+export function NotificationsCardView({ enable, dismiss, enabling, blocked }: ViewProps) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
   return (
     <OfferCard
       testID="notifications-card"

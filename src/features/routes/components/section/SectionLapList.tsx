@@ -326,6 +326,7 @@ export function SectionLapList({
                     {lapContent}
                   </View>
                 ) : (
+                  // press-area: a table row
                   <PressTarget
                     key={lap.id}
                     style={rowStyle}

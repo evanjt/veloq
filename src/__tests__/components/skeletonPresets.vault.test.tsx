@@ -39,6 +39,7 @@ jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 jest.mock('@/features/routes/hooks/useEngine', () => ({}));
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => 'satellite',
     getTerrain3DMode: () => 'smart',
     getActivityCamera: () => undefined,

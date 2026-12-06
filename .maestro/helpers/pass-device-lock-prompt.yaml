@@ -1,0 +1,22 @@
+# Wait for the recovery key screen, cancelling the device lock prompt it raises
+# on a phone with a screen lock. The prompt is the system's own window and hides
+# the screen beneath it, so its absence is read as the screen not showing.
+# Cancelled, the screen stays open and locked, with Unlock to ask again.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-screen"
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      platform: Android
+      notVisible:
+        id: "recovery-key-screen"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-screen"
+    timeout: 15000

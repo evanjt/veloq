@@ -101,6 +101,7 @@ export function IntervalsTable({
       });
 
     return (
+      // press-area: a table row
       <PressTarget
         onPress={handlePress}
         accessibilityRole="button"

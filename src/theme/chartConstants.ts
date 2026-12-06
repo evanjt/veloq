@@ -9,12 +9,12 @@
 export const PERFORMANCE_PLOT_HEIGHT = 220;
 
 /**
- * The least height the region under the plot takes, in every view, so the panel's total does not
- * move when the view changes. It is zero until a device measurement of each view's total sizes it
- * to the tallest view.
+ * What the tallest view draws around its plot, so the panel's total does not move when the view
+ * changes. Ahead or behind sets it: the compare row above the plot, then the x axis, the scrub
+ * reading, a two-line caption, the end line and the missing line, 164 dp on a phone 360 dp wide.
  */
-export const PERFORMANCE_BELOW_PLOT_HEIGHT = 0;
+export const PERFORMANCE_BELOW_PLOT_HEIGHT = 164;
 
-/** The loading placeholder holds the panel's plot and its reserve, so the panel does not jump when it loads. */
+/** The panel's plot and its reserve. The region under the controls and the loading placeholder both take it. */
 export const PERFORMANCE_PLACEHOLDER_HEIGHT =
   PERFORMANCE_PLOT_HEIGHT + PERFORMANCE_BELOW_PLOT_HEIGHT;

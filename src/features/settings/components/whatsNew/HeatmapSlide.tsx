@@ -16,6 +16,7 @@ import {
   colorWithOpacity,
   ink,
   opacity,
+  stroke,
 } from '@/theme';
 
 const COLS = 7;
@@ -46,7 +47,7 @@ const HRV_VALUES = [
 ];
 const SPARKLINE_WIDTH = HEATMAP_WIDTH;
 const SPARKLINE_HEIGHT = 40;
-const SPARKLINE_PADDING = 4;
+const SPARKLINE_PADDING = spacing.xs;
 
 // RHR sparkline data (illustrative, ~30 days)
 const RHR_VALUES = [
@@ -178,7 +179,7 @@ export function HeatmapSlide() {
           r={4}
           color="transparent"
           style="stroke"
-          strokeWidth={2}
+          strokeWidth={stroke.two}
         >
           {/* Workaround: use the color prop for stroke color via a nested approach */}
         </RoundedRect>
@@ -191,7 +192,7 @@ export function HeatmapSlide() {
           r={4}
           color={primaryColor}
           style="stroke"
-          strokeWidth={2}
+          strokeWidth={stroke.two}
         />
 
         {/* Vertical dashed line from selected cell to sparklines */}
@@ -199,7 +200,7 @@ export function HeatmapSlide() {
           p1={vec(hrvPoint.x, HEATMAP_HEIGHT + 4)}
           p2={vec(hrvPoint.x, totalHeight)}
           color={dashLineColor}
-          strokeWidth={1}
+          strokeWidth={stroke.one}
         >
           <DashPathEffect intervals={[3, 3]} />
         </Line>
@@ -209,7 +210,7 @@ export function HeatmapSlide() {
           path={hrvPath}
           color={hrvColor}
           style="stroke"
-          strokeWidth={2}
+          strokeWidth={stroke.two}
           strokeCap="round"
           strokeJoin="round"
           transform={[{ translateY: HEATMAP_HEIGHT + 8 }]}
@@ -223,7 +224,7 @@ export function HeatmapSlide() {
           path={rhrPath}
           color={rhrColor}
           style="stroke"
-          strokeWidth={2}
+          strokeWidth={stroke.two}
           strokeCap="round"
           strokeJoin="round"
           transform={[{ translateY: HEATMAP_HEIGHT + 8 + SPARKLINE_HEIGHT + 4 }]}

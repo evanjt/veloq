@@ -332,6 +332,7 @@ export function ActivityHeatmap({
     return activeCells.map((cell) => {
       const { x, y } = cellPosition(cell.col, cell.row);
       return (
+        // press-area: a heatmap cell's hit layer
         <PressTarget
           key={cell.date}
           testID={`activity-heatmap-day-${cell.date}`}

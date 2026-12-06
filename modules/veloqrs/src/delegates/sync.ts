@@ -116,6 +116,12 @@ export function startImport(host: DelegateHost, path: string): boolean {
   return host.timed('startImport', () => host.engine.sync().startImport(path));
 }
 
+/** Whether the import reads a file of this name. False while the engine is closed. */
+export function importReadsName(host: DelegateHost, name: string): boolean {
+  if (!host.ready) return false;
+  return host.timed('importReadsName', () => host.engine.sync().importReadsName(name));
+}
+
 /** Stop the import at its next file. What is stored stays. */
 export function cancelImport(host: DelegateHost): void {
   if (!host.ready) return;

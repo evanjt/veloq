@@ -101,6 +101,7 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
             </Txt>
           </View>
           {selectedVolume ? (
+            // press-area: a row that clears the selected muscle
             <PressTarget
               accessibilityRole="button"
               accessibilityLabel={`${t('strength.clearMuscle', { muscle: selectedName })}, ${selectedSummary}`}

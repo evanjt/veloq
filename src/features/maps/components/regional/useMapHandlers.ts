@@ -80,7 +80,8 @@ interface UseMapHandlersResult {
   handleViewDetails: () => void;
   handleZoomToActivity: () => void;
   /** Open the popup for an activity and bring its bounds on screen. */
-  handleFocusActivity: (activity: ActivityBoundsItem) => void;
+  /** Opens the activity and fits it; false when the fit could not run yet. */
+  handleFocusActivity: (activity: ActivityBoundsItem) => boolean;
   /** Single tap entry point. The page has already resolved which layer was hit. */
   handleSurfacePress: (event: MapPressEvent) => void;
   /** A tap on bare ground, which closes every popup and any fan-out. */
@@ -174,10 +175,11 @@ export function useMapHandlers({
   }, [select]);
 
   const fitToActivity = useCallback(
-    (activity: ActivityBoundsItem) => {
-      if (!fitPadding) return;
+    (activity: ActivityBoundsItem): boolean => {
+      const surface = surfaceRef.current;
+      if (!fitPadding || !surface) return false;
       const normalised = normaliseBounds(activity.bounds);
-      surfaceRef.current?.fitBounds(
+      surface.fitBounds(
         {
           sw: [normalised.minLng, normalised.minLat],
           ne: [normalised.maxLng, normalised.maxLat],
@@ -185,6 +187,7 @@ export function useMapHandlers({
         fitPadding,
         cameraMove.move
       );
+      return true;
     },
     [surfaceRef, fitPadding]
   );
@@ -196,9 +199,9 @@ export function useMapHandlers({
   }, [fitToActivity]);
 
   const handleFocusActivity = useCallback(
-    (activity: ActivityBoundsItem) => {
+    (activity: ActivityBoundsItem): boolean => {
       handleMarkerTap(activity);
-      fitToActivity(activity);
+      return fitToActivity(activity);
     },
     [handleMarkerTap, fitToActivity]
   );

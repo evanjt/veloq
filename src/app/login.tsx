@@ -443,7 +443,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 18,
     marginBottom: spacing.sm,
   },
   linksRow: {

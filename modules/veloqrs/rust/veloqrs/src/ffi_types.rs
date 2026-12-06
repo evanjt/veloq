@@ -3260,6 +3260,11 @@ pub struct FfiFeedCard {
     /// record carries the same flag; a list that offers a bulk hide marks the
     /// rows it hid from this one.
     pub heatmap_hidden: bool,
+    /// Whether a regional orthophoto covers any of the activity's ground, so a
+    /// surface choosing between imagery and the basemap knows the imagery is
+    /// sharp there. None when the activity has no bounds or no imagery
+    /// providers are registered.
+    pub imagery_sharp: Option<bool>,
 }
 
 /// One page of feed cards, newest first, with the count of everything the
@@ -3935,6 +3940,9 @@ pub struct FfiActivityDetailData {
     /// Whether the athlete hid this activity from the heatmap. It stays in
     /// every list, statistic and section and on its own map.
     pub heatmap_hidden: bool,
+    /// Whether a regional orthophoto covers any of the activity's ground. None
+    /// when the activity has no bounds or no imagery providers are registered.
+    pub imagery_sharp: Option<bool>,
     /// The screen's cards and chart lanes in the order the athlete's layout
     /// draws them, hidden ones included. A `lane_` block is shown when the
     /// athlete chose that lane; with none shown the screen draws the sport's
@@ -4264,6 +4272,11 @@ pub struct FfiSectionDetailData {
     /// The section card's blocks in the order the athlete's layout draws them,
     /// hidden ones included.
     pub blocks: Vec<FfiLayoutBlock>,
+    /// Whether a regional orthophoto covers any of this ground, so the map
+    /// choosing between imagery and the basemap knows the imagery is sharp
+    /// there. None when the ground has no bounds or no imagery providers are
+    /// registered.
+    pub imagery_sharp: Option<bool>,
 }
 
 /// The purpose preset in force and how the athlete's layouts stand against it.
@@ -4705,6 +4718,11 @@ pub struct FfiRouteDetailData {
     /// The screen's blocks in the order the athlete's layout draws them,
     /// hidden ones included.
     pub blocks: Vec<FfiLayoutBlock>,
+    /// Whether a regional orthophoto covers any of this ground, so the map
+    /// choosing between imagery and the basemap knows the imagery is sharp
+    /// there. None when the ground has no bounds or no imagery providers are
+    /// registered.
+    pub imagery_sharp: Option<bool>,
 }
 
 // ============================================================================

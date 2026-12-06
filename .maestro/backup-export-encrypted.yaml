@@ -1,0 +1,98 @@
+# Encrypted export
+# Saves the recovery key, or reads it when saved, then exports the library encrypted. The export waits
+# on the saved key, and once it is saved writes a sealed zip and offers it: on
+# Android the choice of share or save, named by the file, on iOS the share
+# sheet. The flow stops there with the file written, so a runner can take it to
+# another phone, where backup-import-recovery-key.yaml opens it with the key
+# this flow logs.
+# Precondition: a phone with no screen lock, since the key screen asks the
+# device lock and a flow cannot answer it.
+
+appId: ${APP_ID}
+tags:
+  - pack-settings
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-recovery-key"
+    timeout: 15000
+
+- tapOn:
+    id: "backup-recovery-key"
+
+- runFlow:
+    file: helpers/save-recovery-key.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-settings-screen"
+    timeout: 10000
+
+- assertNotVisible:
+    id: "backup-recovery-key-consequence"
+
+- scrollUntilVisible:
+    element:
+      id: "backup-export-row"
+    direction: DOWN
+    timeout: 20000
+
+- tapOn:
+    id: "backup-export-row"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-export-button"
+    timeout: 10000
+
+- tapOn:
+    id: "backup-export-button"
+
+- extendedWaitUntil:
+    visible:
+      id: "export-form-sheet"
+    timeout: 10000
+
+- tapOn:
+    id: "export-form-encrypted"
+
+- tapOn:
+    id: "export-form-confirm"
+
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "veloq-.*\\.sealed\\.zip"
+          timeout: 60000
+      - copyTextFrom:
+          text: "veloq-.*\\.sealed\\.zip"
+      - evalScript: "${console.log('export file ' + maestro.copiedText)}"
+
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            id: "export-form-sheet"
+          timeout: 10000
+      - extendedWaitUntil:
+          visible:
+            text: "veloq-.*"
+          timeout: 60000
+
+- takeScreenshot: "screenshots/backup-export-encrypted-offered"
+- assertNotVisible:
+    id: "backup-error-message"

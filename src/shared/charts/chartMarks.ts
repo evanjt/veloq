@@ -1,4 +1,4 @@
-import { opacity, stroke, layout } from '@/theme';
+import { opacity, spacing, stroke, layout } from '@/theme';
 
 import type { XY } from './svgPath';
 
@@ -30,7 +30,7 @@ export const LINE_JOIN = 'round' as const;
 export const LINE_CAP = 'round' as const;
 
 /** A dot is 8px across, set off from the line under it by a 2px ring in the surface colour. */
-export const DOT_RADIUS = 4;
+export const DOT_RADIUS = spacing.xs;
 const DOT_RING = chartStroke.ring;
 
 /** The two discs a dot is drawn as, the surface ring under the fill. */

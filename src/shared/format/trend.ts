@@ -16,7 +16,7 @@
  * `npm run audit`; edit the Rust table and run `npm run config:trend`.
  */
 
-import type { VerdictRung } from '@/theme/colors';
+import type { VerdictRung } from '@/theme';
 
 import { TREND_DEADBAND, TREND_POLARITY, type TrendMetric } from './trendTable.generated';
 

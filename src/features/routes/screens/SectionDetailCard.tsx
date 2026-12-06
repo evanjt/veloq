@@ -58,6 +58,7 @@ import {
   useMapSheetStopActions,
   useMapSheetToolActive,
 } from '@/shared/app/mapSheetStop';
+import type { ChartDirection } from '@/features/routes/lib/scatterData';
 import type { ShowAttemptRequest } from '@/features/routes/components/section/PerformanceChartPanel';
 import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { focusOnMap } from '@/shared/app/mapSelection';
@@ -233,10 +234,10 @@ function SectionDetailCardContent({
   // the range widens to all time before the chart can select it, and the sheet comes to Half so
   // the attempt's card is on screen.
   const [showAttempt, setShowAttempt] = useState<ShowAttemptRequest | null>(null);
-  const showRecordRide = (activityId: string) => {
+  const showRecordRide = (activityId: string, direction: ChartDirection) => {
     const plotted = performance?.chartData.points.some((point) => point.activityId === activityId);
     if (!plotted) setSectionTimeRange('all');
-    setShowAttempt((last) => ({ activityId, nonce: (last?.nonce ?? 0) + 1 }));
+    setShowAttempt((last) => ({ activityId, direction, nonce: (last?.nonce ?? 0) + 1 }));
     requestStop(MAP_SHEET_HALF_STOP);
   };
   // The open is timed to the frame that draws the visits, which the

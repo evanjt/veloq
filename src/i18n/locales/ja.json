@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "Garmin のファイルから補完",
+      "fileOnPhone": "この端末のファイルから取り込み",
       "veloqNumbers": "Garminのファイルから、このスマートフォン上でVeloqが算出しました。"
     },
     "syncFailed": {
@@ -2261,6 +2262,10 @@
     "terrain3DSmart": "スマート",
     "terrain3DAlways": "常時",
     "terrain3DSmartHint": "スマートは、ルートの最低点と最高点の差が{{height}}以上あるとき、フィードのカードとアクティビティの地図を3Dで表示します。",
+    "smartSatellite": "スマート衛星",
+    "smartFallback": "画像が不十分な場所",
+    "smartFallbackTheme": "テーマ",
+    "smartSatelliteHint": "スマート衛星は、国の航空測量がルートをカバーしている場所では航空画像を、それ以外では{{fallback}}の地図を表示します。",
     "noData": "データなし",
     "primarySport": "主要スポーツ",
     "routeMatching": "ルートマッチング",
@@ -3869,7 +3874,8 @@
       },
       "provenance": {
         "intervals": "intervals.icu から同期",
-        "garminOnPhone": "Garmin からスマートフォンに記録"
+        "garminOnPhone": "Garmin からスマートフォンに記録",
+        "fileOnPhone": "この端末のファイルから取り込み"
       },
       "group": {
         "time": "時間と距離",

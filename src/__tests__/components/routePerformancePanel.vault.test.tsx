@@ -33,7 +33,10 @@ jest.mock('@/shared/app', () => ({
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 jest.mock('@/shared/app/NetworkContext', () => ({ useIsOnline: () => true }));
 jest.mock('@/features/settings', () => ({
-  useMapPreferences: () => ({ getStyleForActivity: () => 'light' }),
+  useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
+    getStyleForActivity: () => 'light',
+  }),
 }));
 
 const attempt = (id: string, day: number, duration: number) => ({

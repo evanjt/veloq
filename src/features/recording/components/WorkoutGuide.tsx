@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, Card } from '@/shared/ui';
 import { Stack } from '@/shared/ui/Stack';
 import { formatDistance, formatDuration } from '@/shared/format/format';
-import { spacing, typography } from '@/theme';
+import { opacity, spacing, typography } from '@/theme';
 import { useWorkoutView } from '@/features/recording/hooks/useWorkoutView';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import {
@@ -106,7 +106,7 @@ function WorkoutGuideInner({
                 styles.row,
                 {
                   color: i === follow.index && !finished ? textPrimary : textSecondary,
-                  opacity: i < follow.index || finished ? 0.5 : 1,
+                  opacity: i < follow.index || finished ? opacity.disabled : 1,
                 },
               ]}
             >

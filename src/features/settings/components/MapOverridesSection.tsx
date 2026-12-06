@@ -31,8 +31,8 @@ export const MAP_ACTIVITY_GROUPS: {
   types: SPORT_FAMILY_MEMBERS[key].map(toActivityType),
 }));
 
-const MAP_STYLES_WITH_DEFAULT = ['default', 'light', 'dark', 'satellite'] as const;
-type StyleOption = (typeof MAP_STYLES_WITH_DEFAULT)[number] | 'smart';
+const MAP_STYLES_WITH_DEFAULT = ['default', 'light', 'dark', 'satellite', 'smart'] as const;
+type StyleOption = (typeof MAP_STYLES_WITH_DEFAULT)[number];
 const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
 
 const STYLE_LABELS: Record<StyleOption, string> = {
@@ -40,7 +40,7 @@ const STYLE_LABELS: Record<StyleOption, string> = {
   light: 'settings.light',
   dark: 'settings.dark',
   satellite: 'settings.satellite',
-  smart: 'settings.terrain3DSmart',
+  smart: 'settings.smartSatellite',
 };
 
 /** The Explore Map and per-sport style and 3D choices, on their own screen. */

@@ -9,18 +9,17 @@ import { BYTES_PER_BUDGET_MB, type BasemapTileSizes, useTileCacheSettings } from
 import { mapCacheTotal } from '../lib/mapCacheTotal';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../lib/insightsListRoutes';
 import { storageSegments } from '../lib/storageSegments';
-import {
-  colors,
-  darkColors,
-  layout,
-  sequentialRamp,
-  spacing,
-  themePalette,
-  stroke,
-  typography,
-} from '@/theme';
+import { layout, sequentialRamp, spacing, themePalette, stroke, typography } from '@/theme';
 
-import { Button, composeAccessibilityLabel, ProgressBar, Row, StatTile, Txt } from '@/shared/ui';
+import {
+  Button,
+  composeAccessibilityLabel,
+  Divider,
+  ProgressBar,
+  Row,
+  StatTile,
+  Txt,
+} from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 import { ABSENT } from '@/shared/format/absent';
 
@@ -262,14 +261,16 @@ export function StorageStatsPanel({
         </View>
       </View>
 
-      <View style={[styles.infoRow, isDark && styles.infoRowDark]}>
+      <Divider />
+      <View style={styles.infoRow}>
         <Txt role="bodySmall" tone="secondary">
           {t('settings.dateRange')}
         </Txt>
         <Txt role="bodySmallBold">{dateRangeText}</Txt>
       </View>
 
-      <View style={[styles.infoRow, isDark && styles.infoRowDark]}>
+      <Divider />
+      <View style={styles.infoRow}>
         <Txt role="bodySmall" tone="secondary">
           {t('settings.lastSynced')}
         </Txt>
@@ -278,7 +279,8 @@ export function StorageStatsPanel({
 
       {/* The one storage control the athlete has: how much of the device the
           tiles may hold, what raising it buys, and what the store holds of it. */}
-      <View style={[styles.budgetBlock, isDark && styles.infoRowDark]}>
+      <Divider />
+      <View style={styles.budgetBlock}>
         <Row
           testID="settings-tile-cache-limit"
           behaviour="navigate"
@@ -354,17 +356,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderTopWidth: stroke.one,
-    borderTopColor: colors.border,
-  },
-  infoRowDark: {
-    borderTopColor: darkColors.border,
   },
   // The limit is a row of its own, and what raising it buys and what the store
   // holds against it sit under the row, at the label's inset.
   budgetBlock: {
-    borderTopWidth: stroke.one,
-    borderTopColor: colors.border,
     paddingBottom: spacing.sm,
   },
   budgetDetail: {

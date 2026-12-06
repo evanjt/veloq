@@ -1,0 +1,59 @@
+# Back Up Now with the recovery key saved
+# Once the key is saved, Back Up Now writes the sealed archive to the phone's
+# backup carrier and says so. Demo mode starts a new library, and with it a new
+# key, on every launch, so the flow saves the key first and logs it for the
+# runner that opens the archive.
+# Precondition: a phone with no screen lock, since the key screen asks the
+# device lock and a flow cannot answer it.
+
+appId: ${APP_ID}
+tags:
+  - pack-settings
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-recovery-key"
+    timeout: 15000
+
+- tapOn:
+    id: "backup-recovery-key"
+
+- runFlow:
+    file: helpers/save-recovery-key.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-settings-screen"
+    timeout: 10000
+
+- assertNotVisible:
+    id: "backup-recovery-key-consequence"
+
+- scrollUntilVisible:
+    element:
+      id: "backup-now-button"
+    direction: DOWN
+    centerElement: true
+
+- tapOn:
+    id: "backup-now-button"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-success-message"
+    timeout: 60000
+
+- assertNotVisible:
+    id: "backup-error-message"
+
+- assertNotVisible:
+    id: "recovery-key-screen"

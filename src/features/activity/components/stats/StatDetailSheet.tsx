@@ -5,7 +5,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Card, Dot, SheetHeader } from '@/shared/ui';
+import { Card, Divider, Dot, SheetHeader } from '@/shared/ui';
 import { Txt, textTone } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { StatTile } from '@/shared/ui/StatTile';
@@ -13,12 +13,10 @@ import {
   chartStreamColour,
   iconSize,
   layout,
-  opacity,
   type Palette,
   spacing,
   themedStyles,
   typography,
-  stroke,
 } from '@/theme';
 import type { StatDetail } from './types';
 
@@ -97,6 +95,7 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
                   label={detail.label}
                   value={detail.value}
                 />
+                <Divider style={styles.detailDivider} />
               </View>
             ))}
           </View>
@@ -106,8 +105,7 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
   );
 }
 
-const makeStyles = (palette: Palette, isDark: boolean) => {
-  const overlay = isDark ? opacity.overlayDark : opacity.overlay;
+const makeStyles = (palette: Palette) => {
   return StyleSheet.create({
     sheet: {
       paddingBottom: layout.screenPadding,
@@ -160,9 +158,10 @@ const makeStyles = (palette: Palette, isDark: boolean) => {
       marginBottom: spacing.md,
     },
     detailRow: {
-      paddingVertical: spacing.sm,
-      borderBottomWidth: stroke.one,
-      borderBottomColor: overlay.light,
+      paddingTop: spacing.sm,
+    },
+    detailDivider: {
+      marginTop: spacing.sm,
     },
   });
 };

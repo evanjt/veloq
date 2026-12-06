@@ -27,6 +27,7 @@ export { RestoreOfferCard } from './components/RestoreOfferCard';
 export type { RecoveryKeySheetInput } from './lib/recoveryKeySheet';
 export { RecoveryKeyScreen } from './components/RecoveryKeyScreen';
 export { WhatsNewCard } from './components/WhatsNewCard';
+export { OFFER_PREVIEWS, OfferPreview, type PreviewableOffer } from './components/OfferPreview';
 export { TourOfferCard } from './components/TourOfferCard';
 export { GarminOfferCard } from './components/GarminOfferCard';
 export { NotificationsCard } from './components/NotificationsCard';
@@ -41,7 +42,7 @@ export {
   excludeLocalBackupsFromDeviceBackup,
   moveOlderBackupsToSharedFolder,
 } from './lib/autobackup/backends/localBackend';
-export { applyOpenedBackup, receiveOpenedBackup } from './lib/openedBackup';
+export { applyOpenedFile, receiveOpenedFile } from './lib/openedBackup';
 export { runLaunchRestores } from './lib/launchRestore';
 export { useLastBackupTimestamp, useAutoBackupEnabled } from './hooks/useLastBackupTimestamp';
 export { resumeRecordImport, type ExportForm } from './lib/backup';

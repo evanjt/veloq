@@ -5,7 +5,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { SeasonComparison } from '@/features/stats/components/SeasonComparison';
 import { getEngine } from '@/shared/native/engine';
-import { darkColors } from '@/theme';
+import { themePalette } from '@/theme';
+import { markedRowStyle } from '@/shared/ui/Card';
 import { capturePans, scrub, scrubPan } from '../__shared__/chartScrub';
 import { fitnessScreenRead } from '../__shared__/fitnessScreenRead';
 import { WithScreenRead } from '../__shared__/withScreenRead';
@@ -25,6 +26,17 @@ jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: true }) }));
 
 afterEach(() => jest.restoreAllMocks());
+
+/** The ground the summary strip sits on: the nearest ancestor of its row that paints one. */
+function summaryGround() {
+  let node = screen
+    .UNSAFE_getAllByType(View)
+    .find((view) => StyleSheet.flatten(view.props.style)?.minHeight === 44)?.parent;
+  while (node && StyleSheet.flatten(node.props.style)?.backgroundColor === undefined) {
+    node = node.parent;
+  }
+  return StyleSheet.flatten(node?.props.style)?.backgroundColor;
+}
 
 it('draws the season summary with a visible dark region tint', async () => {
   (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue({
@@ -48,10 +60,7 @@ it('draws the season summary with a visible dark region tint', async () => {
   );
 
   await waitFor(() => {
-    const summary = screen
-      .UNSAFE_getAllByType(View)
-      .find((view) => StyleSheet.flatten(view.props.style)?.minHeight === 44);
-    expect(StyleSheet.flatten(summary?.props.style)?.backgroundColor).toBe(darkColors.stateHover);
+    expect(summaryGround()).toBe(themePalette(true).surfaceTinted);
   });
 
   const chart = view.UNSAFE_getAllByType(View).find((node) => node.props.onLayout);
@@ -59,10 +68,7 @@ it('draws the season summary with a visible dark region tint', async () => {
     await fireEvent(chart!, 'layout', { nativeEvent: { layout: { width: 360, height: 200 } } });
   });
   await scrub(scrubPan(built), 10);
-  const selected = screen
-    .UNSAFE_getAllByType(View)
-    .find((node) => StyleSheet.flatten(node.props.style)?.minHeight === 44);
-  expect(StyleSheet.flatten(selected?.props.style)?.backgroundColor).toBe(darkColors.statePressed);
+  expect(summaryGround()).toBe(markedRowStyle.backgroundColor);
   await view.unmount();
   client.clear();
 });

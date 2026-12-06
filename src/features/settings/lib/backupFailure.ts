@@ -17,6 +17,7 @@ import {
 } from '@/features/settings/lib/autobackup/backends/errors';
 import {
   isRestoreRefusedError,
+  namedRefusal,
   RESTORE_REFUSAL_KEYS,
   type RestoreRefusalKey,
 } from '@/features/settings/lib/restoreRefusal';
@@ -38,6 +39,9 @@ export function describeBackupFailure(error: unknown): BackupFailureDescription 
   if (isRestoreRefusedError(error))
     return { kind: 'key', key: RESTORE_REFUSAL_KEYS[error.refusal] };
   if (engineErrorTag(error)) {
+    // An engine refusal names itself in its words; the variant only says which family it is.
+    const named = namedRefusal(error);
+    if (named) return { kind: 'key', key: RESTORE_REFUSAL_KEYS[named] };
     return { kind: 'key', key: engineErrorKey(error, 'backup.backupFailedMessage') };
   }
   if (error instanceof Error && error.message) return { kind: 'message', message: error.message };

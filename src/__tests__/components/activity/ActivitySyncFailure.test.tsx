@@ -41,6 +41,7 @@ jest.mock('@/features/activity/components/ActivityCardContextMenu', () => {
 
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
+    preferences: { smartFallback: 'theme' },
     getStyleForActivity: () => 'satellite',
     getTerrain3DMode: () => 'smart',
     setActivityOverride: jest.fn(),

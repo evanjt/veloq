@@ -16,13 +16,14 @@
  * by one, and the read reached a day further back than the first cell.
  */
 
+import { spacing } from '@/theme';
 import { getMonday } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 
 /** The most weeks the grid draws, and the span it asks the engine for at most. */
 export const HEATMAP_WEEKS = 52;
 export const HEATMAP_CELL_SIZE = 10;
-export const HEATMAP_CELL_GAP = 2;
+export const HEATMAP_CELL_GAP = spacing.xxs;
 /** One column's width, cell and gap. */
 export const HEATMAP_PITCH = HEATMAP_CELL_SIZE + HEATMAP_CELL_GAP;
 

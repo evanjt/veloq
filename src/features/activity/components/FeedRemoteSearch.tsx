@@ -15,7 +15,6 @@ import type { FfiRemoteActivity } from 'veloqrs';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { sportIcon } from '@/shared/activity/sportIcon';
 import { formatDistance, formatDuration, formatShortDateWithYear } from '@/shared/format/format';
 import { downloadRemoteActivity } from '@/shared/native/remoteActivitySearch';
 import { Badge, Button, Card, InlineNotice, Spinner } from '@/shared/ui';
@@ -75,8 +74,8 @@ function RemoteRow({ row, isMetric }: { row: FfiRemoteActivity; isMetric: boolea
       </View>
       <Badge
         tone="neutral"
-        size="sm"
-        icon={sportIcon(row.sportType).glyph}
+        size="md"
+        icon={{ sport: row.sportType }}
         text={t('feed.remote.notOnDevice')}
         isDark={isDark}
         testID={`remote-activity-${row.id}-mark`}

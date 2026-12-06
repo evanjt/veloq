@@ -100,6 +100,53 @@ describe('the hand-rolled button ratchet', () => {
 
     expect(runGuard(root, {}).status).toBe(0);
   });
+  describe('a press area', () => {
+    const area = (comment: string) =>
+      `export const A = () => (\n  <View>\n    ${comment}\n    <PressTarget onPress={go} />\n  </View>\n);\n`;
+
+    it.each([
+      ['a JSX comment', '{/* press-area: the whole card opens the detail */}'],
+      ['a line comment', '// press-area: the whole card opens the detail'],
+    ])('is not counted when %s above it gives a reason', (_label, comment) => {
+      const root = treeWith({ 'src/features/a/A.tsx': area(comment) });
+
+      expect(runGuard(root, {}).status).toBe(0);
+    });
+
+    it('is counted when the marker gives no reason', () => {
+      const root = treeWith({ 'src/features/a/A.tsx': area('// press-area:') });
+
+      expect(runGuard(root, {}).status).toBe(1);
+    });
+
+    it('reads a marker at the head of a multi-line comment', () => {
+      const root = treeWith({
+        'src/features/a/A.tsx': area(
+          '{/* press-area: the card is the target;\n       its chips are read through the actions. */}'
+        ),
+      });
+
+      expect(runGuard(root, {}).status).toBe(0);
+    });
+
+    it('does not carry a marker past a code line to the next tag', () => {
+      const root = treeWith({
+        'src/features/a/A.tsx':
+          '// press-area: first\nconst x = 1;\nexport const A = () => <PressTarget onPress={go} />;\n',
+      });
+
+      expect(runGuard(root, {}).status).toBe(1);
+    });
+
+    it('marks only the tag below it', () => {
+      const root = treeWith({
+        'src/features/a/A.tsx': `${area('// press-area: a card')}export const B = () => <PressTarget onPress={go} />;\n`,
+      });
+
+      expect(runGuard(root, {}).status).toBe(1);
+    });
+  });
+
   describe('Paper buttons', () => {
     const paperImport = (names: string) =>
       `import { ${names} } from 'react-native-paper';\nexport const A = () => null;\n`;

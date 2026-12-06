@@ -22,7 +22,7 @@ import { EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 
 /** Room around the route's own line for traces that stray outside it, as a fraction of its span. */
-const ROUTE_MAP_BOUNDS_PADDING = 0.1;
+const ROUTE_MAP_BOUNDS_SPAN_SHARE = 0.1;
 
 interface RouteMapSpecInput {
   /** The route's representative line, as points and as the collection drawn. */
@@ -78,7 +78,7 @@ export function routeMapSpecs(input: RouteMapSpecInput): MapSubjectSpecs {
     }),
     images: ENDPOINT_AND_DIRECTION_IMAGES,
     interactiveLayers: input.effortsTappable ? [EFFORT_HIT_LAYER_ID] : undefined,
-    bounds: boundsOfLngLat(input.routeCoords, ROUTE_MAP_BOUNDS_PADDING),
+    bounds: boundsOfLngLat(input.routeCoords, ROUTE_MAP_BOUNDS_SPAN_SHARE),
   };
 }
 

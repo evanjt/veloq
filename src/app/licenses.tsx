@@ -703,7 +703,6 @@ const styles = {
   },
   introText: {
     ...typography.bodySmall,
-    lineHeight: 20,
   },
   sectionFrame: {
     marginHorizontal: layout.screenPadding,
@@ -746,7 +745,6 @@ const styles = {
   entryDescription: {
     ...typography.caption,
     marginTop: spacing.xs,
-    lineHeight: 16,
   },
   licenseTextContainer: (isDark: boolean) => ({
     marginTop: spacing.sm,
@@ -756,7 +754,6 @@ const styles = {
   }),
   licenseText: {
     ...typography.caption,
-    lineHeight: 16,
   },
   footer: {
     paddingHorizontal: layout.screenPadding,
@@ -765,7 +762,6 @@ const styles = {
   footerText: {
     ...typography.caption,
     textAlign: 'center' as const,
-    lineHeight: 18,
   },
 };
 

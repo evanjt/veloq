@@ -71,7 +71,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     marginTop: spacing.xs,
-    lineHeight: 17,
   },
   noteDark: {
     color: darkColors.textSecondary,

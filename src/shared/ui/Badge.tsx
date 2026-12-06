@@ -13,7 +13,7 @@
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
-import { Icon, type IconName } from './Icon';
+import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import {
   colors,
@@ -71,7 +71,7 @@ interface BadgeProps {
   label?: string | undefined;
   size?: BadgeSize;
   /** A leading glyph, drawn at the extra-small icon size in the ink. */
-  icon?: IconName | undefined;
+  icon?: SlotGlyph | undefined;
   isDark: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -93,10 +93,11 @@ export function Badge({ tone, text, label, size = 'md', icon, isDark, style, tes
       testID={testID}
     >
       {icon ? (
-        <Icon
-          name={icon}
-          size={iconSize.xs}
+        <SlotIcon
+          glyph={icon}
+          size={size === 'md' && typeof icon !== 'string' ? iconSize.md : iconSize.xs}
           color={ink}
+          ground={fill}
           testID={testID ? `${testID}-glyph` : undefined}
         />
       ) : null}

@@ -299,6 +299,40 @@ describe('RegionalMapView', () => {
   });
 
   /**
+   * Scenario: a cold link names an activity before the map has been measured, so the fit
+   * has no padding to clear the sheet with when the activity first loads.
+   *
+   * Expected behaviour: the fit is held and runs over that activity's bounds once the map
+   * reports its size, rather than being marked done and dropped.
+   */
+  it('fits a focused activity once the map is measured after the link arrived', async () => {
+    mockFitBounds.mockClear();
+    await renderRegional({
+      activities: [
+        activity('a1'),
+        activity('a2', {
+          bounds: [
+            [-23.0, -43.2],
+            [-22.9, -43.1],
+          ],
+        }),
+      ],
+      focusActivityId: 'a2',
+      bottomClearance: 140,
+    });
+    expect(mockFitBounds).not.toHaveBeenCalled();
+
+    await fireEvent(screen.getByTestId('maplibre-map', MAP_PAGE), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
+    });
+
+    const focusFits = mockFitBounds.mock.calls.filter(
+      ([bounds]) => (bounds as { sw: [number, number] }).sw[1] === -23.0
+    );
+    expect(focusFits.length).toBeGreaterThan(0);
+  });
+
+  /**
    * Scenario: the sheet is raised over the foot of the map and the athlete presses fit-all.
    *
    * Expected behaviour: the fit clears the sheet and the top controls, and reserves no room for a

@@ -13,6 +13,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { i18n, initialiseI18n } from '@/i18n';
 import { SectionHeader } from '@/features/routes/components/section/SectionHeader';
 import type { FrequentSection } from '@/types';
+import { typography } from '@/theme';
 import type { FfiDirectionLine } from 'veloqrs';
 
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides());
@@ -86,7 +87,19 @@ describe('section card direction line', () => {
     expect(getByTestId('section-direction-line-forward')).toHaveTextContent('7:10 best');
     expect(getByTestId('section-direction-record-forward')).toHaveTextContent('PR 6:49');
     fireEvent.press(getByLabelText('PR 6:49, show the ride'));
-    expect(onShowRecord).toHaveBeenCalledWith('old-ride');
+    expect(onShowRecord).toHaveBeenCalledWith('old-ride', 'forward');
+  });
+
+  vaultIt("sets the record press and the average in the line's own type", async () => {
+    const { getByTestId, getByText } = await header({
+      forwardLine: null,
+      reverseLine: { ...line(430, 440, false), recordTimeSecs: 409, recordActivityId: 'old-ride' },
+      onShowRecord: jest.fn(),
+    });
+
+    expect(getByTestId('section-direction-record-reverse-label')).toHaveTextContent('PR 6:49');
+    expect(getByTestId('section-direction-record-reverse-label')).toHaveStyle(typography.bodyBold);
+    expect(getByText(/avg/)).toHaveStyle(typography.bodyBold);
   });
 
   vaultIt('draws one direction when only one has attempts', async () => {

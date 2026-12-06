@@ -1,0 +1,92 @@
+# Backup waits on the recovery key
+# Turning automatic backup on, with no recovery key saved, opens the recovery
+# key screen and writes nothing. A backup carrier holds no end-to-end
+# encryption of its own, so nothing leaves the phone until the athlete has
+# saved the key and typed part of it back. Back Up Now waits on it the same way.
+#
+# On a phone with a screen lock the key screen asks the device lock first,
+# and the flow cancels that prompt rather than answer it, which leaves the key
+# screen locked and the key unsaved.
+
+appId: ${APP_ID}
+tags:
+  - pack-settings
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-recovery-key"
+    timeout: 15000
+
+- assertVisible:
+    id: "backup-recovery-key-consequence"
+
+- scrollUntilVisible:
+    element:
+      id: "backup-auto-switch"
+    direction: DOWN
+    centerElement: true
+
+- tapOn:
+    id: "backup-auto-switch"
+
+- runFlow:
+    file: helpers/pass-device-lock-prompt.yaml
+
+- takeScreenshot: "screenshots/backup-recovery-key-gate-switch"
+
+- repeat:
+    while:
+      notVisible:
+        id: "backup-settings-screen"
+    times: 3
+    commands:
+      - runFlow:
+          file: helpers/go-back.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-recovery-key-consequence"
+    timeout: 10000
+
+- assertNotVisible:
+    id: "backup-success-message"
+
+- scrollUntilVisible:
+    element:
+      id: "backup-now-button"
+    direction: DOWN
+    centerElement: true
+
+- tapOn:
+    id: "backup-now-button"
+
+- runFlow:
+    file: helpers/pass-device-lock-prompt.yaml
+
+- takeScreenshot: "screenshots/backup-recovery-key-gate-now"
+
+- repeat:
+    while:
+      notVisible:
+        id: "backup-settings-screen"
+    times: 3
+    commands:
+      - runFlow:
+          file: helpers/go-back.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-recovery-key-consequence"
+    timeout: 10000
+
+- assertNotVisible:
+    id: "backup-success-message"

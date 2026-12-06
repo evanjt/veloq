@@ -4,6 +4,9 @@
  * drag must travel further than the threshold, up to open and down to close. These run on the
  * UI thread.
  */
+
+import { SCRUB_LEAD } from '@/shared/charts/scrubPanDecision';
+
 const DRAG_THRESHOLD = 24;
 const FLING_VELOCITY = 500;
 
@@ -40,4 +43,30 @@ export function inScreenSheetSettleHeight(
 ): number {
   'worklet';
   return inScreenSheetExpandedAfterDrag(expanded, translationY, velocityY) ? raised : lowered;
+}
+
+interface SheetDragInput {
+  /** Travel since the touch began. */
+  translationX: number;
+  translationY: number;
+  slop: number;
+}
+
+/**
+ * Whether a drag moves the sheet. It takes any drag that has travelled past the slop vertically
+ * and that a chart scrub would not claim, so a slanted drag from a chart row moves the sheet.
+ * A drag the scrub claims, sideways by more than `SCRUB_LEAD` per point of vertical travel, is
+ * left to it. Before either travel passes the slop it waits.
+ */
+export function inScreenSheetDragDecision({
+  translationX,
+  translationY,
+  slop,
+}: SheetDragInput): 'activate' | 'fail' | 'wait' {
+  'worklet';
+  const dx = Math.abs(translationX);
+  const dy = Math.abs(translationY);
+  if (dx > SCRUB_LEAD * dy && dx > slop) return 'fail';
+  if (dy > slop) return 'activate';
+  return 'wait';
 }

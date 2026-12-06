@@ -23,6 +23,7 @@ import {
   smallElementShadow,
   spacing,
   stroke,
+  opacity,
   typography,
   themePalette,
 } from '@/theme';
@@ -236,8 +237,8 @@ export function TrimSlider({
   }));
 
   const panelBg = isDark
-    ? colorWithOpacity(darkColors.surfaceRaised, 0.92)
-    : colorWithOpacity(colors.surface, 0.95);
+    ? colorWithOpacity(darkColors.surfaceRaised, opacity.solid)
+    : colorWithOpacity(colors.surface, opacity.solid);
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
 
   const stepButton = (bound: TrimBound, delta: 1 | -1) => {

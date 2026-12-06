@@ -6,8 +6,10 @@ import {
   type SportFamily,
 } from '@/shared/native/sportTaxonomy.generated';
 
+import { SPORT_FAMILY_ICONS } from './sportFamilyIcons';
+
 export type { SportFamily };
-export { SPORT_FAMILY_MEMBERS };
+export { SPORT_FAMILY_MEMBERS, SPORT_FAMILY_ICONS };
 
 /** The families in the order a stack of them is drawn, as the engine declares them. */
 export const SPORT_FAMILY_ORDER = Object.keys(SPORT_FAMILY_MEMBERS) as SportFamily[];
@@ -22,17 +24,6 @@ export const SPORT_FAMILY_LABELS = {
   Strength: 'sportFamilies.strength',
   Other: 'sportFamilies.other',
 } as const satisfies Record<SportFamily, string>;
-
-/** Each family's glyph. */
-export const SPORT_FAMILY_ICONS: Record<SportFamily, MaterialIconName> = {
-  Ride: 'bike',
-  Winter: 'ski',
-  Run: 'run',
-  Water: 'swim',
-  Foot: 'walk',
-  Strength: 'dumbbell',
-  Other: 'heart-pulse',
-};
 
 const FAMILY_OF: ReadonlyMap<string, SportFamily> = new Map(
   SPORT_FAMILY_ORDER.flatMap((family) =>

@@ -465,6 +465,7 @@ export function ActivityPage(props: {
 const PROVENANCE_KEYS = {
   intervals: 'connectPage.activity.provenance.intervals',
   garminOnPhone: 'connectPage.activity.provenance.garminOnPhone',
+  fileOnPhone: 'connectPage.activity.provenance.fileOnPhone',
 } as const;
 
 /** The date and time of a stored local start, as `2026-05-02 08:15`. */

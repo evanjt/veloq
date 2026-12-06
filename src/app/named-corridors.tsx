@@ -138,6 +138,7 @@ function NamedCorridorsScreenContent() {
                   ) : (
                     // The text beside the footprint opens the section, named by the
                     // link line, so the target is the block and not one line of it.
+                    // press-area: a block of text beside a footprint that opens the section
                     <PressTarget
                       testID={`named-corridor-${corridor.intentId}-open`}
                       onPress={() => navigateTo(`/section/${corridor.sectionId}`)}

@@ -138,14 +138,18 @@ pub enum ActivityProvenance {
     Intervals,
     /// A Garmin original stored on this phone, which fills the activity.
     GarminOnPhone,
+    /// A file imported on this phone, stored under the key the file's bytes make.
+    FileOnPhone,
 }
 
-/// The provenance of the activity stored under `key`. Only a Garmin original
-/// reads as filled from a file; every other key reads as `Intervals`, which
-/// the screen marks with nothing.
+/// The provenance of the activity stored under `key`. A Garmin original and an
+/// imported file each read as their own source; every other key reads as
+/// `Intervals`, which the screen marks with nothing.
 pub fn provenance_of(key: &str) -> ActivityProvenance {
     if garmin_id_of_source_key(key).is_some() {
         ActivityProvenance::GarminOnPhone
+    } else if key.starts_with(FILE_KEY_PREFIX) {
+        ActivityProvenance::FileOnPhone
     } else {
         ActivityProvenance::Intervals
     }
@@ -369,6 +373,15 @@ mod tests {
         );
         assert_eq!(provenance_of("i123"), ActivityProvenance::Intervals);
         assert_eq!(provenance_of("local-ab"), ActivityProvenance::Intervals);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_imported_file_reads_as_filled_from_a_file_on_the_phone() {
+        assert_eq!(
+            provenance_of(&file_source_key(b"abc")),
+            ActivityProvenance::FileOnPhone
+        );
     }
 
     #[test]

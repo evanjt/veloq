@@ -1,12 +1,13 @@
 /**
- * A backup file opened into the app from outside it: tapped in mail, Files or
- * a file manager, or shared from another app.
+ * A file opened into the app from outside it: tapped in mail, Files or a file
+ * manager, or shared from another app. A backup is restored; an activity file
+ * (FIT, GPX or TCX), told by its first bytes, goes through the collection import.
  *
  * The system hands it over as a link. A file opened on iOS arrives as a
  * `file:` URL to the copy iOS made in the app's `Inbox`, one opened on Android
  * as a `content:` or `file:` URI, and a share on Android as the scheme's
  * `expo-sharing` link, which names nothing and leaves the file with
- * expo-sharing. Each is restored through the import picker's own path.
+ * expo-sharing. Each is read through the import picker's own path.
  *
  * A launch hands the link over before the engine is open, so a signed-in
  * athlete's file waits here until the launch opens the engine and asks for it.
@@ -19,12 +20,15 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { getStoredCredentials } from '@/shared/app/AuthStore';
 import { debug } from '@/shared/debug/debug';
-import { restoreCopyUri } from '@/shared/storage/cacheFiles';
+import { FfiImportPhase } from 'veloqrs';
+import { readImportProgress, startCollectionImport } from '@/shared/native/collectionImport';
+import { IMPORT_STAGING_DIR, restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { inform } from '@/shared/ui/dialog';
 import { markPlatformRecordAnswered } from './autobackup/autoBackup';
 import { importWaitsForSignIn } from './backup';
 import { importBackupFile } from './importBackupFile';
-import { backupExtension, extensionOfBytes, HEAD_BYTES } from './backupFileKind';
+import { ACTIVITY_HEAD_BYTES, activityExtensionOfBytes } from './activityFileKind';
+import { backupExtension, extensionOfBytes } from './backupFileKind';
 import { takeSharedFile } from './shareFile';
 
 const log = debug.create('OpenedBackup');
@@ -52,16 +56,45 @@ export function fileNameOf(uri: string): string {
   return last.slice(Math.max(last.lastIndexOf('/'), last.lastIndexOf(':')) + 1);
 }
 
-/** The name the import path reads a copy by: its own when it says the kind, else its first bytes'. */
-async function nameToImport(copyUri: string, name: string): Promise<string> {
+/** The name the import path reads a backup by: its own when it says the kind, else its first bytes'. */
+function nameToImport(head: string, name: string): string {
   if (backupExtension(name)) return name;
-  const head = await FileSystem.readAsStringAsync(copyUri, {
-    encoding: FileSystem.EncodingType.Base64,
-    position: 0,
-    length: HEAD_BYTES,
-  });
   const extension = extensionOfBytes(head);
   return extension ? `${name || 'backup'}${extension}` : name;
+}
+
+/** How often a running collection import is read again, in milliseconds. */
+const FOLLOW_MS = 1000;
+
+/**
+ * Import an opened activity file through the collection import, alone in a staging directory the
+ * way a pick is, and wait for the job to settle so the next opened file starts after it.
+ */
+async function importActivityFile(
+  copyUri: string,
+  name: string,
+  extension: string,
+  t: TFunction
+): Promise<void> {
+  const cacheDir = FileSystem.cacheDirectory;
+  if (!cacheDir) throw new Error('Device storage not available');
+  const dir = `${cacheDir}${IMPORT_STAGING_DIR}opened-${Date.now().toString(36)}`;
+  try {
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    const staged = name.toLowerCase().endsWith(extension)
+      ? name
+      : `${name || 'activity'}${extension}`;
+    await FileSystem.copyAsync({ from: copyUri, to: `${dir}/${staged}` });
+    if (!startCollectionImport(dir)) {
+      inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
+      return;
+    }
+    while (readImportProgress().phase === FfiImportPhase.Running) {
+      await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
+    }
+  } finally {
+    await FileSystem.deleteAsync(dir, { idempotent: true }).catch(() => {});
+  }
 }
 
 /** iOS copies an opened file into the documents `Inbox`, where only the app deletes it. */
@@ -77,7 +110,17 @@ async function importOpened(opened: Opened, t: TFunction): Promise<void> {
   const copyUri = await restoreCopyUri(`opened-${Date.now()}`);
   try {
     await FileSystem.copyAsync({ from: source.uri, to: copyUri });
-    const result = await importBackupFile(copyUri, await nameToImport(copyUri, name), t);
+    const head = await FileSystem.readAsStringAsync(copyUri, {
+      encoding: FileSystem.EncodingType.Base64,
+      position: 0,
+      length: ACTIVITY_HEAD_BYTES,
+    });
+    const activity = activityExtensionOfBytes(head);
+    if (activity) {
+      await importActivityFile(copyUri, name, activity, t);
+      return;
+    }
+    const result = await importBackupFile(copyUri, nameToImport(head, name), t);
     // The athlete chose this backup, which answers the one restore a first
     // signed-in launch offers.
     if (result?.success) markPlatformRecordAnswered();
@@ -96,7 +139,7 @@ let applying: Promise<boolean> | null = null;
  * Take a link the system handed the app. Answers whether it was a file opened
  * or shared into the app, which is then the latest one waiting to restore.
  */
-export function receiveOpenedBackup(url: string): boolean {
+export function receiveOpenedFile(url: string): boolean {
   const opened = openedFrom(url);
   if (opened) pending = opened;
   return opened !== null;
@@ -115,7 +158,7 @@ async function applyPending(t: TFunction): Promise<boolean> {
     try {
       await importOpened(opened, t);
     } catch (error) {
-      log.warn('Opened backup not read:', error instanceof Error ? error.message : error);
+      log.warn('Opened file not read:', error instanceof Error ? error.message : error);
       inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
     }
   }
@@ -123,11 +166,11 @@ async function applyPending(t: TFunction): Promise<boolean> {
 }
 
 /**
- * Restore the file waiting from `receiveOpenedBackup`, once the engine is open
+ * Restore the file waiting from `receiveOpenedFile`, once the engine is open
  * or nobody is signed in. Resolves true when one was taken, whatever became of
  * it, and false when none waits or it waits for the engine.
  */
-export function applyOpenedBackup(t: TFunction): Promise<boolean> {
+export function applyOpenedFile(t: TFunction): Promise<boolean> {
   applying ??= applyPending(t).finally(() => {
     applying = null;
   });

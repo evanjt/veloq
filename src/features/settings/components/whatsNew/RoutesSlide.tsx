@@ -8,7 +8,7 @@ import { View, StyleSheet } from 'react-native';
 import { Path, Rect } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, spacing, colorWithOpacity } from '@/theme';
+import { colors, darkColors, spacing, stroke, colorWithOpacity } from '@/theme';
 import { Card } from '@/shared/ui';
 
 const MAP_SIZE = 96;
@@ -70,7 +70,7 @@ export function RoutesSlide() {
               key={i}
               path={trace}
               style="stroke"
-              strokeWidth={1.5}
+              strokeWidth={stroke.two}
               strokeJoin="round"
               color={colorWithOpacity(palette.actionPrimary, FAINT_OPACITY)}
             />

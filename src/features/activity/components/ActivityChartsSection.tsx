@@ -863,12 +863,7 @@ const styles = StyleSheet.create({
   },
   fullscreenCloseButton: {
     position: 'absolute',
-    width: controlHeight.button,
-    height: controlHeight.button,
-    borderRadius: layout.borderRadiusFull,
     backgroundColor: opacity.overlay.medium,
-    justifyContent: 'center',
-    alignItems: 'center',
     zIndex: layers.raised,
   },
   fullscreenControls: {

@@ -7,7 +7,7 @@
  * alert or the backup row.
  */
 
-import { engineErrorTag } from '@/shared/native/engineError';
+import { engineErrorMessage, engineErrorTag } from '@/shared/native/engineError';
 
 export type RestoreRefusal =
   | 'signInRequired'
@@ -59,13 +59,6 @@ export function isRestoreRefusedError(error: unknown): error is RestoreRefusedEr
   return error instanceof RestoreRefusedError;
 }
 
-/**
- * The refusal behind anything a restore threw.
- *
- * The engine's two refusals carry no variant of their own, so they are read
- * from its message: "another athlete" crosses as `Database` and the signed-out
- * refusal as `NotFound`, and either would otherwise read as a failed database.
- */
 /** The engine's refusal of a sealed backup opened with no secret. */
 const SEALED_NEEDS_SECRET = 'This backup is sealed and needs its secret';
 /** The engine's refusal of a secret no wrap of the backup opens. */
@@ -73,17 +66,31 @@ const SEALED_WRONG_SECRET = 'The secret does not open this backup';
 
 /** Whether a restore was refused because the key typed does not open the backup. */
 export function isWrongSecretError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes(SEALED_WRONG_SECRET);
+  return engineErrorMessage(error).includes(SEALED_WRONG_SECRET);
 }
 
-export function restoreRefusal(error: unknown): RestoreRefusal {
-  if (isRestoreRefusedError(error)) return error.refusal;
-  const message = error instanceof Error ? error.message : '';
+/**
+ * The refusal an error's words name, or `undefined` when they name none.
+ *
+ * The engine's refusals carry no variant of their own, so they are read from
+ * its words: "another athlete" crosses as `Database` and the signed-out refusal
+ * as `NotFound`, and either would otherwise read as a failed database.
+ */
+export function namedRefusal(error: unknown): RestoreRefusal | undefined {
+  const message = engineErrorMessage(error);
   if (message.includes('another athlete')) return 'differentAccount';
   if (message.includes('Sign in before importing')) return 'signInRequired';
   if (message.includes(SEALED_NEEDS_SECRET) || isWrongSecretError(error)) {
     return 'recoveryKeyNeeded';
   }
+  return undefined;
+}
+
+/** The refusal behind anything a restore threw. */
+export function restoreRefusal(error: unknown): RestoreRefusal {
+  if (isRestoreRefusedError(error)) return error.refusal;
+  const named = namedRefusal(error);
+  if (named) return named;
   if (engineErrorTag(error) === 'NotInitialized') return 'signInRequired';
   return 'failed';
 }

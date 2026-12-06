@@ -26,7 +26,7 @@ import {
   SECTION_LINE_DASH,
 } from '@/features/maps';
 import type { SectionMapLayers } from './useSectionMapLayers';
-import { SECTION_MAP_BOUNDS_PADDING } from '../lib/sectionMapCamera';
+import { SECTION_MAP_BOUNDS_SPAN_SHARE } from '../lib/sectionMapCamera';
 import { SECTION_EFFORT_HIT_LAYER_ID } from '../lib/effortAtTap';
 import { buildScrubLayers, SCRUB_SOURCE_ID, scrubMarkerCollection } from '../lib/scrubMarker';
 
@@ -329,6 +329,6 @@ export function sectionMapSpecs(
     images: ENDPOINT_AND_DIRECTION_IMAGES,
     interactiveLayers:
       input.effortsTappable && input.hasAllTraces ? [SECTION_EFFORT_HIT_LAYER_ID] : undefined,
-    bounds: boundsOfLngLat(input.extentCoords, SECTION_MAP_BOUNDS_PADDING),
+    bounds: boundsOfLngLat(input.extentCoords, SECTION_MAP_BOUNDS_SPAN_SHARE),
   };
 }

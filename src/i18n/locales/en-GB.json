@@ -37,6 +37,7 @@
     },
     "provenance": {
       "garminOnPhone": "Filled in from your Garmin file",
+      "fileOnPhone": "Imported from a file on this phone",
       "veloqNumbers": "Worked out by Veloq on this phone from your Garmin files."
     },
     "syncFailed": {
@@ -2261,6 +2262,10 @@
     "terrain3DSmart": "Smart",
     "terrain3DAlways": "Always",
     "terrain3DSmartHint": "Smart shows feed cards and activity maps in 3D when a route's lowest and highest points are {{height}} or more apart.",
+    "smartSatellite": "Smart satellite",
+    "smartFallback": "Where imagery is poor",
+    "smartFallbackTheme": "Theme",
+    "smartSatelliteHint": "Smart satellite shows imagery where a national aerial survey covers the route, and the {{fallback}} map elsewhere.",
     "noData": "No data",
     "permissions": "Permissions",
     "primarySport": "Primary sport",
@@ -3933,7 +3938,8 @@
       },
       "provenance": {
         "intervals": "Synced from intervals.icu",
-        "garminOnPhone": "Recorded on the phone from Garmin"
+        "garminOnPhone": "Recorded on the phone from Garmin",
+        "fileOnPhone": "Imported from a file on this phone"
       },
       "group": {
         "time": "Time and distance",

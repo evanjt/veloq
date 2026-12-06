@@ -96,7 +96,8 @@ fn listed_offset(listed: &ListedActivity) -> Option<i64> {
 
 /// The intervals.icu activity body the row is stored with. A figure neither
 /// the file nor the list entry gives is left out, never written as zero. A
-/// file with no list entry behind it is named by its sport.
+/// file with no list entry behind it is named by its sport. The recording
+/// device is named by the file's `file_id`, when the file carries one.
 fn body_of(
     key: &str,
     sport: &str,
@@ -135,6 +136,9 @@ fn body_of(
             .into(),
     );
     raw.insert("type".into(), sport.into());
+    if let Some(device) = &activity.device {
+        raw.insert("device_name".into(), device.as_str().into());
+    }
     raw.insert(
         "start_date_local".into(),
         local.format("%Y-%m-%dT%H:%M:%S").to_string().into(),

@@ -20,6 +20,7 @@ import { useTheme } from '@/shared/app';
 import { spacing, themePalette, typography } from '@/theme';
 
 import { DENSE_TEXT_SCALE } from './DenseText';
+import { scaleTextStyle, useTextScaleOverride } from './TextScaleOverride';
 
 export type TextRole = keyof typeof typography;
 
@@ -70,10 +71,13 @@ type TxtProps = Omit<TextProps, 'style' | 'role'> & {
 
 export function Txt({ role = 'body', tone = 'primary', dense, style, ref, ...props }: TxtProps) {
   const { isDark } = useTheme();
+  const override = useTextScaleOverride();
   const cap = dense ? { maxFontSizeMultiplier: DENSE_TEXT_SCALE } : undefined;
-  const drawn = [textStyle(role, tone, isDark), style];
-  if (ref) return <NativeText {...cap} {...props} ref={ref} style={drawn} />;
-  return <Text {...cap} {...props} style={drawn} />;
+  const base = [textStyle(role, tone, isDark), style];
+  const drawn = override === null ? base : scaleTextStyle(base, override);
+  const fixed = override === null ? undefined : { allowFontScaling: false };
+  if (ref) return <NativeText {...cap} {...fixed} {...props} ref={ref} style={drawn} />;
+  return <Text {...cap} {...fixed} {...props} style={drawn} />;
 }
 
 /** A caption line under a title or value, in the secondary ink and the scale's smallest gap. */

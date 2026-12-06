@@ -32,6 +32,34 @@ describe('describing a failed backup', () => {
     });
   });
 
+  it('words an engine refusal by the words it carries, not its variant', () => {
+    const anotherAthlete = Object.assign(new Error('VeloqError.Database'), {
+      tag: 'Database',
+      inner: { msg: 'Record belongs to another athlete' },
+    });
+    const signedOut = Object.assign(new Error('VeloqError.NotFound'), {
+      tag: 'NotFound',
+      inner: { msg: 'Sign in before importing a backup' },
+    });
+    const wrongKey = Object.assign(new Error('VeloqError.Database'), {
+      tag: 'Database',
+      inner: { msg: 'The secret does not open this backup' },
+    });
+
+    expect(describeBackupFailure(anotherAthlete)).toEqual({
+      kind: 'key',
+      key: 'backup.backupDifferentAccount',
+    });
+    expect(describeBackupFailure(signedOut)).toEqual({
+      kind: 'key',
+      key: 'backup.signInRequired',
+    });
+    expect(describeBackupFailure(wrongKey)).toEqual({
+      kind: 'key',
+      key: 'backup.recoveryKeyNeeded',
+    });
+  });
+
   it('keeps a transfer failure on its own line', () => {
     expect(describeBackupFailure(transferFailure('PUT', 403))).toEqual({
       kind: 'key',

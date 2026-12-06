@@ -257,6 +257,7 @@ function RecordingDetailScreenContent() {
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl + scrollEndInset }}>
         {coordinates.length >= 2 && (
           <View style={[styles.mapContainer, { height: mapHeight, borderColor: border }]}>
+            {/* press-area: a map preview that opens fullscreen */}
             <PressTarget
               testID="recording-map-preview"
               style={[styles.mapPress, { height: mapHeight }]}

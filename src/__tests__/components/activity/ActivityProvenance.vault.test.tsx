@@ -47,6 +47,14 @@ describe('ActivityProvenanceLine', () => {
     expect(mockNavigateTo).toHaveBeenCalledWith('/garmin-connector');
   });
 
+  it('says a file on this phone filled the ride, with nothing to open', () => {
+    render(<ActivityProvenanceLine provenance={FfiActivityProvenance.FileOnPhone} />);
+
+    expect(screen.getByTestId('activity-provenance')).toBeTruthy();
+    expect(screen.getByText('activity.provenance.fileOnPhone')).toBeTruthy();
+    expect(mockNavigateTo).not.toHaveBeenCalled();
+  });
+
   it("shows nothing for a ride that is intervals.icu's own copy", () => {
     render(<ActivityProvenanceLine provenance={FfiActivityProvenance.Intervals} />);
 

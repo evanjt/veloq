@@ -1,5 +1,8 @@
 # Measurement only, left out of the flow packs. Demo mode, Debug Mode on, the
 # heatmap on, and the camera framed on the Rio run. Run by scripts/measure-under-point.sh.
+# The layer toggles are read before they are tapped, since a run keeps the last
+# state. Sections and routes are off so a tap on the heatmap reaches the lookup
+# and not a feature drawn over it.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -40,20 +43,43 @@ appId: ${APP_ID}
 - runFlow:
     file: ../helpers/open-link.yaml
     env:
-      LINK: "veloq://map?activity=demo-test-1"
+      LINK: "veloq://map?focus=demo-test-1"
       TARGET: "map-screen"
 - runFlow:
     file: ../helpers/open-map-layers.yaml
-- tapOn:
-    id: "map-toggle-heatmap"
+- runFlow:
+    when:
+      visible:
+        id: "map-toggle-heatmap"
+        checked: false
+    commands:
+      - tapOn:
+          id: "map-toggle-heatmap"
+- runFlow:
+    when:
+      visible:
+        id: "map-toggle-sections"
+        checked: true
+    commands:
+      - tapOn:
+          id: "map-toggle-sections"
+- runFlow:
+    when:
+      visible:
+        id: "map-toggle-routes"
+        checked: true
+    commands:
+      - tapOn:
+          id: "map-toggle-routes"
 - waitForAnimationToEnd:
     timeout: 3000
 - runFlow:
     file: ../helpers/close-map-layers.yaml
 - waitForAnimationToEnd:
     timeout: 6000
+- takeScreenshot: "screenshots/under-point-framed"
 - tapOn:
-    point: "14%,61%"
+    point: "530,720"
 - waitForAnimationToEnd:
     timeout: 6000
 - takeScreenshot: "screenshots/under-point-map"
